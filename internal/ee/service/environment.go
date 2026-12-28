@@ -57,7 +57,7 @@ func (s *environmentService) CreateEnvironment(ctx context.Context, req dto.Crea
 	// Check environment limits for prod and sandbox environments
 	if envType == types.EnvironmentProduction || envType == types.EnvironmentDevelopment {
 		// Get tenant config with defaults (tenant-level, no environment_id)
-		tenantConfig, err := GetSetting[types.TenantConfig](
+		tenantConfig, err := GetSetting[settings.TenantConfig](
 			s.settingsService.(*settingsService),
 			ctx,
 			types.SettingKeyTenantConfig,
@@ -92,6 +92,7 @@ func (s *environmentService) CreateEnvironment(ctx context.Context, req dto.Crea
 	if err := s.repo.Create(ctx, env); err != nil {
 		return nil, err
 	}
+	StartARRBackfillIfEnabled(types.SetEnvironmentID(ctx, env.ID), s.ServiceParams)
 
 	return dto.NewEnvironmentResponse(env), nil
 }

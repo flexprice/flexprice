@@ -292,3 +292,23 @@ func TestCascade_CommitmentUpdatedOrTerminatedOrWithoutSubscription_YieldsNothin
 		require.Empty(t, c.Cascade(context.Background(), event), "event %s", event.EventName)
 	}
 }
+
+func TestCascade_SubscriptionPausedAndResumed_YieldSubscriptionUpdated(t *testing.T) {
+	t.Parallel()
+
+	c := NewEventCascader(testLogger(t), nil, cascaderules.NewSubscriptionPauseCascadeRule(testLogger(t))).(*eventCascader)
+	for _, name := range []types.WebhookEventName{types.WebhookEventSubscriptionPaused, types.WebhookEventSubscriptionResumed} {
+		cascaded := c.Cascade(context.Background(), &types.WebhookEvent{
+			EventName:     name,
+			EntityID:      "sub_123",
+			TenantID:      "ten_1",
+			EnvironmentID: "env_1",
+			Payload:       []byte(`{"subscription_id":"sub_123","tenant_id":"ten_1"}`),
+		})
+
+		require.Len(t, cascaded, 1, "event %s should cascade one event", name)
+		require.Equal(t, types.WebhookEventSubscriptionUpdated, cascaded[0].EventName)
+		require.Equal(t, "sub_123", cascaded[0].EntityID)
+		require.Equal(t, "env_1", cascaded[0].EnvironmentID)
+	}
+}

@@ -271,6 +271,15 @@ definitions:
       pagination:
         $ref: '#/definitions/types.PaginationResponse'
     type: object
+  ListWorkflowRunsResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/WorkflowRunResponse'
+        type: array
+      pagination:
+        $ref: '#/definitions/types.PaginationResponse'
+    type: object
   ListWorkflowsResponse:
     properties:
       items:
@@ -712,6 +721,10 @@ definitions:
         type: array
       end_time:
         type: string
+      exclude_contract_charges:
+        description: ExcludeContractCharges leaves out commitments of a subscription
+          that belongs to a contract.
+        type: boolean
       expand:
         type: string
       filters:
@@ -726,6 +739,10 @@ definitions:
         maximum: 1000
         minimum: 1
         type: integer
+      no_product:
+        description: NoProduct matches commitments with no product. It can not be
+          combined with product_ids.
+        type: boolean
       offset:
         minimum: 0
         type: integer
@@ -734,6 +751,10 @@ definitions:
         - asc
         - desc
         type: string
+      product_ids:
+        items:
+          type: string
+        type: array
       scope_entity_ids:
         items:
           type: string
@@ -793,6 +814,12 @@ definitions:
         - asc
         - desc
         type: string
+      product_ids:
+        description: ProductIDs matches contracts with a performance obligation on
+          any of the products.
+        items:
+          type: string
+        type: array
       sort:
         items:
           $ref: '#/definitions/types.SortCondition'
@@ -1579,6 +1606,130 @@ definitions:
           items:
             type: string
           type: array
+        type: array
+    type: object
+  ArrWaterfallCustomerCounts:
+    properties:
+      churned:
+        type: integer
+      closing:
+        type: integer
+      new:
+        type: integer
+      opening:
+        type: integer
+    type: object
+  ArrWaterfallItem:
+    properties:
+      change:
+        type: string
+      closing:
+        type: string
+      customer_id:
+        type: string
+      customer_name:
+        type: string
+      movement:
+        $ref: '#/definitions/types.ARRWaterfallMovement'
+      opening:
+        type: string
+      period_start:
+        type: string
+      product_id:
+        type: string
+      product_name:
+        type: string
+    type: object
+  ArrWaterfallMovements:
+    properties:
+      churn:
+        type: string
+      contraction:
+        type: string
+      expansion:
+        type: string
+      new:
+        type: string
+    type: object
+  ArrWaterfallPeriodTotal:
+    properties:
+      closing:
+        type: string
+      customers:
+        $ref: '#/definitions/ArrWaterfallCustomerCounts'
+      movements:
+        $ref: '#/definitions/ArrWaterfallMovements'
+      ndr:
+        type: string
+      opening:
+        type: string
+      period_end:
+        type: string
+      period_start:
+        type: string
+    type: object
+  ArrWaterfallRequest:
+    properties:
+      classify_by:
+        $ref: '#/definitions/types.ARRWaterfallClassifyBy'
+      currency:
+        type: string
+      customer_ids:
+        items:
+          type: string
+        type: array
+      customer_view:
+        $ref: '#/definitions/types.ARRWaterfallCustomerView'
+      discounts:
+        $ref: '#/definitions/types.ARRWaterfallDiscounts'
+      end_date:
+        description: YYYY-MM-DD; defaults to today, and a later date reads up to today
+        type: string
+      granularity:
+        $ref: '#/definitions/types.ARRWaterfallGranularity'
+      include_items:
+        type: boolean
+      limit:
+        type: integer
+      metric:
+        $ref: '#/definitions/types.ARRWaterfallMetric'
+      movement:
+        $ref: '#/definitions/types.ARRWaterfallMovement'
+      offset:
+        type: integer
+      plan_ids:
+        items:
+          type: string
+        type: array
+      product_ids:
+        items:
+          type: string
+        type: array
+      start_date:
+        description: YYYY-MM-DD; defaults to 12 months back
+        type: string
+    type: object
+  ArrWaterfallResponse:
+    properties:
+      as_of:
+        type: string
+      currencies:
+        items:
+          type: string
+        type: array
+      currency:
+        type: string
+      items:
+        items:
+          $ref: '#/definitions/ArrWaterfallItem'
+        type: array
+      pagination:
+        $ref: '#/definitions/types.PaginationResponse'
+      status:
+        $ref: '#/definitions/types.ARRWaterfallStatus'
+      totals:
+        items:
+          $ref: '#/definitions/ArrWaterfallPeriodTotal'
         type: array
     type: object
   AttributedToCustomerResult:
@@ -2717,6 +2868,23 @@ definitions:
     - term_end
     - term_start
     type: object
+  CompleteEmailSenderOAuthRequest:
+    properties:
+      code:
+        maxLength: 2048
+        type: string
+      state:
+        maxLength: 4096
+        type: string
+    required:
+    - code
+    - state
+    type: object
+  CompleteEmailSenderOAuthResponse:
+    properties:
+      result:
+        $ref: '#/definitions/types.MailboxConnectResult'
+    type: object
   ComputeInvoiceResponse:
     properties:
       invoice:
@@ -2766,8 +2934,7 @@ definitions:
       product_id:
         type: string
       reason:
-        description: Reason is exact_name, lookup_key or similar_name.
-        type: string
+        $ref: '#/definitions/types.ContractProductMatchReason'
     type: object
   ContractProductMatch:
     properties:
@@ -2778,8 +2945,7 @@ definitions:
       product_id:
         type: string
       status:
-        description: Status is matched, possible, new or unavailable.
-        type: string
+        $ref: '#/definitions/types.ContractProductMatchStatus'
     type: object
   ContractResponse:
     properties:
@@ -2819,6 +2985,12 @@ definitions:
         description: 'Name is the contract''s name: the reviewer''s, else "Customer
           · Contract type · Start month".'
         type: string
+      product_values:
+        additionalProperties:
+          type: string
+        description: ProductValues is how the contract value splits across its products,
+          by product ID. Set only by a search with product_ids.
+        type: object
       status:
         $ref: '#/definitions/types.Status'
       tenant_id:
@@ -2837,15 +3009,16 @@ definitions:
       path:
         type: string
       step:
-        type: string
+        $ref: '#/definitions/types.ContractReviewStep'
     type: object
   ContractReviewCustomer:
     properties:
       choice:
+        allOf:
+        - $ref: '#/definitions/types.ContractReviewChoice'
         enum:
         - existing
         - new
-        type: string
       customer_id:
         type: string
     required:
@@ -2854,9 +3027,13 @@ definitions:
   ContractReviewProduct:
     properties:
       choice:
+        allOf:
+        - $ref: '#/definitions/types.ContractReviewChoice'
         enum:
         - existing
         - new
+      name:
+        description: Name is a new product's name.
         type: string
       product_id:
         type: string
@@ -2869,11 +3046,22 @@ definitions:
         description: DeliveryDate is YYYY-MM-DD, point_in_time only.
         format: date
         type: string
+      first_day:
+        description: FirstDay and LastDay bound the days the revenue is earned; ignored
+          in a request.
+        format: date
+        readOnly: true
+        type: string
       kind:
+        allOf:
+        - $ref: '#/definitions/types.ContractPromiseKind'
         description: Kind is fixed; only fixed promises count towards the contract
           value.
         enum:
         - fixed
+      last_day:
+        format: date
+        readOnly: true
         type: string
       name:
         description: Name is what the promise is called; Ferry AI names it after its
@@ -2886,24 +3074,26 @@ definitions:
       product_name:
         type: string
       recognition:
+        allOf:
+        - $ref: '#/definitions/types.RecognitionMethod'
         description: |-
           Recognition is straight_line (over ServiceDuration, or from ServiceStart to ServiceEnd) or point_in_time
           (on DeliveryDate).
         enum:
         - straight_line
         - point_in_time
-        type: string
       service_duration:
         description: |-
           ServiceDuration is a straight_line duration in ServiceDurationUnit (day, month or year), counted from the
           contract's effective date; set it or the period, never both.
         type: integer
       service_duration_unit:
+        allOf:
+        - $ref: '#/definitions/types.ContractServiceDurationUnit'
         enum:
         - day
         - month
         - year
-        type: string
       service_end:
         format: date
         type: string
@@ -2916,18 +3106,14 @@ definitions:
           charges[0]; empty for one added by hand.
         type: string
       value:
-        description: Value is a plain decimal in the contract's currency.
+        description: Value is a plain decimal in the contract's currency; empty when
+          it was cleared.
         type: string
-    required:
-    - kind
-    - recognition
-    - value
     type: object
   ContractReviewResponse:
     properties:
       checks:
-        description: Checks are what does not add up across the contract, each counted
-          in to_check under its step.
+        description: Checks are what does not add up across the contract.
         items:
           $ref: '#/definitions/ContractReviewCheck'
         type: array
@@ -2938,7 +3124,10 @@ definitions:
       contract_id:
         type: string
       customer:
-        $ref: '#/definitions/ContractReviewCustomer'
+        allOf:
+        - $ref: '#/definitions/ContractReviewCustomer'
+        description: Customer is the saved choice, else the likeliest match, else
+          a new customer.
       edited:
         items:
           type: string
@@ -2952,7 +3141,8 @@ definitions:
       products:
         additionalProperties:
           $ref: '#/definitions/ContractReviewProduct'
-        description: Products holds the saved product decisions by charge path.
+        description: 'Products holds the choices by charge path: saved, else the clear
+          match, else new; an uncertain match has none.'
         type: object
       promises:
         description: 'Promises are the performance obligations: the saved ones, or
@@ -2962,11 +3152,109 @@ definitions:
         type: array
       result:
         $ref: '#/definitions/extraction.Result'
+      revenue:
+        description: 'Revenue has one line per billed product: Ferry AI''s, with the
+          reviewer''s changes from the revenue step.'
+        items:
+          $ref: '#/definitions/ContractReviewPromise'
+        type: array
       suggested_promises:
         description: SuggestedPromises are Ferry AI's promises, one per charge, whatever
           has been saved.
         items:
           $ref: '#/definitions/ContractReviewPromise'
+        type: array
+    type: object
+  ContractScheduleInvoice:
+    properties:
+      date:
+        format: date
+        type: string
+      lines:
+        items:
+          $ref: '#/definitions/ContractScheduleLine'
+        type: array
+      total:
+        type: string
+    type: object
+  ContractScheduleLine:
+    properties:
+      amount:
+        type: string
+      period_end:
+        description: PeriodEnd is the last day the line covers.
+        format: date
+        type: string
+      period_start:
+        format: date
+        type: string
+      source:
+        description: Source is the product's path in the review, e.g. charges[0].
+        type: string
+    type: object
+  ContractScheduleMonth:
+    properties:
+      arr:
+        type: string
+      invoiced:
+        type: string
+      invoiced_by_source:
+        additionalProperties:
+          type: string
+        description: Keyed like ContractScheduleLine.Source.
+        type: object
+      period:
+        description: YYYY-MM
+        type: string
+      recognized:
+        type: string
+      recognized_by_source:
+        additionalProperties:
+          type: string
+        type: object
+    type: object
+  ContractSchedulesResponse:
+    properties:
+      invoiced_total:
+        type: string
+      invoices:
+        items:
+          $ref: '#/definitions/ContractScheduleInvoice'
+        type: array
+      months:
+        items:
+          $ref: '#/definitions/ContractScheduleMonth'
+        type: array
+      recognized_total:
+        type: string
+    type: object
+  ContractValidation:
+    properties:
+      message:
+        type: string
+      path:
+        description: Path is the term it is about, e.g. charges[0].amount, or the
+          product, e.g. charges[0].
+        type: string
+      stage:
+        description: Stage is the review stage that fixes it.
+        enum:
+        - overview
+        - products
+        - invoicing
+        - revenue
+        type: string
+      type:
+        allOf:
+        - $ref: '#/definitions/types.ContractValidationType'
+        description: Type is needs_review for a value to confirm or change, or invalid
+          for one creation would refuse.
+    type: object
+  ContractValidationsResponse:
+    properties:
+      validations:
+        items:
+          $ref: '#/definitions/ContractValidation'
         type: array
     type: object
   CostAnalyticItem:
@@ -3965,6 +4253,10 @@ definitions:
         type: string
       name:
         type: string
+      product_id:
+        description: ProductID is the product a new usage price on this feature takes
+          when it is created without one
+        type: string
       reporting_unit:
         $ref: '#/definitions/types.ReportingUnit'
       type:
@@ -4238,6 +4530,14 @@ definitions:
         $ref: '#/definitions/meter.Aggregation'
       event_name:
         example: api_request
+        type: string
+      filter_expression:
+        description: |-
+          FilterExpression is a CEL expression that must be true for an event to count, on top of the filters.
+          It reads event.hour and event.minute (both in UTC), event.timestamp, event.source, event.external_customer_id
+          and event.property("name"), which is null when the event lacks the property.
+          Property numbers are decimals, so do arithmetic on them with decimals: event.property("seconds") / 60.0 > 5.0.
+        example: event.hour >= 18
         type: string
       filters:
         items:
@@ -4732,15 +5032,10 @@ definitions:
         type: string
       include_price_ids:
         description: |-
-          IncludePriceIDs selects which plan prices to attach. Nil/omitted attaches matching-cadence
-          prices plus ONETIME; [] attaches none (LineItems extras still apply); a non-empty list
-          attaches only those IDs. Each listed ID must belong to the plan, match the subscription
-          currency, and have a cadence that equals or strictly divides the subscription cadence.
-          Pointer-slice distinguishes nil from [].
-          NOTE: no `dive,required` on this tag — swaggo misinterprets `required`
-          inside `dive` as marking the whole field required, which then shows up
-          in the OpenAPI schema and breaks callers that omit the field. Per-element
-          non-emptiness is enforced explicitly in Validate() below.
+          IncludePriceIDs selects plan prices to attach. Omitted: those whose billing_period and billing_period_count
+          both match the subscription, plus ONETIME. []: none; line_items still apply. A list: only those IDs, each
+          from the plan, in the subscription currency, on a cadence that equals, divides or is a whole multiple of
+          the subscription's. No `dive,required` tag: swaggo would mark the whole field required.
         items:
           type: string
         type: array
@@ -4819,6 +5114,11 @@ definitions:
         type: array
       plan_id:
         type: string
+      pricing_mode:
+        allOf:
+        - $ref: '#/definitions/types.SubscriptionPricingMode'
+        description: PricingMode defaults to manual. Latest derives read-only charges
+          from plan prices.
       proration_behavior:
         allOf:
         - $ref: '#/definitions/types.ProrationBehavior'
@@ -5089,6 +5389,7 @@ definitions:
   CreateWorkflowDefinitionRequest:
     properties:
       definition:
+        additionalProperties: true
         type: object
       lookup_key:
         maxLength: 255
@@ -5100,6 +5401,21 @@ definitions:
     - definition
     - lookup_key
     - name
+    type: object
+  CreateWorkflowRunRequest:
+    properties:
+      idempotency_key:
+        maxLength: 255
+        type: string
+      input:
+        additionalProperties: true
+        type: object
+      workflow_definition_id:
+        type: string
+      workflow_definition_lookup_key:
+        type: string
+    required:
+    - idempotency_key
     type: object
   CreditGrantApplicationResponse:
     properties:
@@ -5651,10 +5967,24 @@ definitions:
     type: object
   EmailLogResponse:
     properties:
+      answered_email_log_id:
+        description: AnsweredEmailLogID is the thread message a console reply answers.
+        type: string
+      attachments:
+        items:
+          type: string
+        type: array
+      body_text:
+        description: BodyText is what the sender wrote, without the quoted history.
+        type: string
       cc_addresses:
         items:
           type: string
         type: array
+      connection_id:
+        description: ConnectionID is the connected mailbox that sent or received the
+          email.
+        type: string
       created_at:
         type: string
       created_by:
@@ -5665,6 +5995,10 @@ definitions:
         type: string
       delivery_status:
         $ref: '#/definitions/types.EmailDeliveryStatus'
+      direction:
+        $ref: '#/definitions/types.EmailDirection'
+      email_thread_id:
+        type: string
       entity_id:
         type: string
       entity_type:
@@ -5673,12 +6007,25 @@ definitions:
         type: string
       from_address:
         type: string
+      from_name:
+        type: string
       id:
         type: string
       idempotency_key:
         type: string
       metadata:
         $ref: '#/definitions/types.Metadata'
+      next_attempt_at:
+        description: NextAttemptAt is when a queued email waiting out a provider rate
+          limit may be tried again.
+        type: string
+      pending_provider_thread_cursor:
+        type: string
+      pending_provider_thread_id:
+        description: |-
+          PendingProviderThreadID is the provider thread of a sent email whose thread is not yet fully recorded, and
+          PendingProviderThreadCursor the page of it to read next.
+        type: string
       provider:
         $ref: '#/definitions/types.EmailProvider'
       provider_message_id:
@@ -6087,6 +6434,13 @@ definitions:
       meter_id:
         type: string
       name:
+        type: string
+      price_count:
+        description: |-
+          PriceCount is the number of current prices on the feature, overrides left out. Set only when the request expands
+          price_count.
+        type: integer
+      product_id:
         type: string
       reporting_unit:
         $ref: '#/definitions/types.ReportingUnit'
@@ -7070,6 +7424,12 @@ definitions:
         description: line_item_discount is the discount amount in invoice currency
           applied directly to this line item.
         type: string
+      line_item_ids:
+        description: line_item_ids are the line_items combined into this row; set
+          only on combined rows of grouped_line_items
+        items:
+          type: string
+        type: array
       metadata:
         $ref: '#/definitions/types.Metadata'
       meter_display_name:
@@ -7100,6 +7460,10 @@ definitions:
       price_unit_amount:
         type: string
       price_unit_id:
+        type: string
+      product_id:
+        description: product_id is the product of the price or commitment this line
+          item bills, as it was when the line was last computed.
         type: string
       quantity:
         type: string
@@ -7354,6 +7718,15 @@ definitions:
         - $ref: '#/definitions/types.FxConversion'
         description: fx_conversion is the frozen fiat→fiat conversion applied at finalize;
           nil when the invoice was never converted.
+      grouped_line_items:
+        description: |-
+          grouped_line_items is what to show a customer: line_items with one row per usage meter or fixed charge,
+          however many prices or charge periods it was billed over. A combined row lists its sources in line_item_ids,
+          has no price_id when they were not all billed at one rate, and reuses the id of its latest source. Omitted
+          when nothing combines; show line_items then. Edits and credit notes always work on line_items.
+        items:
+          $ref: '#/definitions/InvoiceLineItemResponse'
+        type: array
       hosted_invoice_url:
         description: hosted_invoice_url is the page where the customer can view, download
           and pay this invoice
@@ -8010,6 +8383,8 @@ definitions:
       event_name:
         example: api_request
         type: string
+      filter_expression:
+        type: string
       filters:
         items:
           $ref: '#/definitions/meter.Filter'
@@ -8296,8 +8671,8 @@ definitions:
       created_at:
         type: string
       earned_to_date:
-        description: EarnedToDate is the revenue its posted (draft and finalized)
-          journal entries recognized; previews are left out.
+        description: EarnedToDate is the revenue its posted journal entries recognized;
+          previews are left out.
         type: string
       id:
         type: string
@@ -8548,6 +8923,11 @@ definitions:
           OverriddenPriceID is the plan or add-on price version this subscription price's amounts are computed
           from. Set only when override_source is MARKUP.
         type: string
+      override_count:
+        description: |-
+          OverrideCount is the number of subscription overrides of a plan or add-on price. Set only when the request expands
+          override_count.
+        type: integer
       override_source:
         allOf:
         - $ref: '#/definitions/types.PriceOverrideSource'
@@ -8668,6 +9048,84 @@ definitions:
       updated_by:
         type: string
     type: object
+  ProductItemsRequest:
+    properties:
+      commitment_ids:
+        items:
+          type: string
+        type: array
+      feature_ids:
+        items:
+          type: string
+        type: array
+      preview:
+        description: Preview returns what would move and changes nothing.
+        type: boolean
+      price_ids:
+        items:
+          type: string
+        type: array
+    type: object
+  ProductItemsResponse:
+    properties:
+      movements:
+        $ref: '#/definitions/ProductMovements'
+      workflow_id:
+        type: string
+    type: object
+  ProductMovementItems:
+    properties:
+      ids:
+        items:
+          type: string
+        type: array
+      total:
+        type: integer
+    type: object
+  ProductMovements:
+    properties:
+      active_subscriptions:
+        $ref: '#/definitions/ProductMovementItems'
+      draft_invoices:
+        $ref: '#/definitions/ProductMovementItems'
+      finalized_invoices:
+        $ref: '#/definitions/ProductMovementItems'
+      kept_contract_prices:
+        allOf:
+        - $ref: '#/definitions/ProductMovementItems'
+        description: KeptContractPrices are the prices of a contract's subscription,
+          which keep the product they were signed with.
+      overrides:
+        $ref: '#/definitions/ProductMovementItems'
+      prices:
+        $ref: '#/definitions/ProductMovementItems'
+    type: object
+  ProductReferenceCounts:
+    properties:
+      commitments:
+        type: integer
+      contracts:
+        type: integer
+      features:
+        type: integer
+      prices:
+        type: integer
+    type: object
+  ProductReferences:
+    properties:
+      addon_prices:
+        $ref: '#/definitions/ListPricesResponse'
+      commitments:
+        $ref: '#/definitions/ListCommitmentsResponse'
+      contracts:
+        $ref: '#/definitions/ListContractsResponse'
+      features:
+        $ref: '#/definitions/ListFeaturesResponse'
+      plan_prices:
+        $ref: '#/definitions/ListPricesResponse'
+      subscription_prices:
+        $ref: '#/definitions/ListPricesResponse'
+    type: object
   ProductResponse:
     properties:
       created_at:
@@ -8680,6 +9138,14 @@ definitions:
         type: string
       name:
         type: string
+      reference_counts:
+        allOf:
+        - $ref: '#/definitions/ProductReferenceCounts'
+        description: ReferenceCounts is set only when the request expands reference_counts.
+      references:
+        allOf:
+        - $ref: '#/definitions/ProductReferences'
+        description: References is set only when the request expands references.
       status:
         $ref: '#/definitions/types.Status'
       updated_at:
@@ -8766,8 +9232,6 @@ definitions:
     type: object
   RecognizeRevenueRequest:
     properties:
-      as_of:
-        type: string
       contract_id:
         type: string
       customer_id:
@@ -9361,10 +9825,6 @@ definitions:
         items:
           type: string
         type: array
-      posted_by:
-        description: 'only entries posted at or before it: the books as they were
-          then'
-        type: string
     required:
     - period_start
     type: object
@@ -9413,45 +9873,44 @@ definitions:
         type: string
       pob_id:
         type: string
+      product_id:
+        type: string
     type: object
   SaveContractReviewRequest:
     properties:
       add_charges:
         description: AddCharges appends a blank charge of each kind after the existing
-          ones; charges step only.
+          ones; products step only.
         items:
-          enum:
-          - recurring_fixed
-          - one_time
-          type: string
+          $ref: '#/definitions/types.ContractChargeKind'
         type: array
       confirmed:
-        description: Confirmed replaces the step's confirmed term paths; omit it to
-          keep them.
+        description: Confirmed adds to the confirmed term paths.
         items:
           type: string
         type: array
       customer:
         allOf:
         - $ref: '#/definitions/ContractReviewCustomer'
-        description: Customer is the customer decision, saved on the customer step
+        description: Customer is the customer decision, saved on the overview step
           only.
       products:
         additionalProperties:
           $ref: '#/definitions/ContractReviewProduct'
         description: |-
-          Products replaces the product decisions by charge path, e.g. "charges[0]"; charges step only.
+          Products replaces the product decisions by charge path, e.g. "charges[0]"; products step only.
           Omit it to keep them.
         type: object
       promises:
-        description: Promises replaces the performance obligations; promises step
-          only. Omit it to keep them.
+        description: |-
+          Promises are the revenue lines the reviewer changed, each naming its product in source; revenue step only. They
+          replace the earlier changes; omit it to keep them. An amount or timing left out keeps following its product.
         items:
           $ref: '#/definitions/ContractReviewPromise'
         type: array
       removed_charges:
         description: RemovedCharges replaces the removed charge paths, e.g. "charges[1]";
-          charges step only. Omit it to keep them.
+          products step only. Omit it to keep them.
         items:
           type: string
         type: array
@@ -9840,6 +10299,22 @@ definitions:
       usage:
         description: usage is the total usage amount from this source (optional, for
           additional context)
+        type: string
+    type: object
+  StartEmailSenderOAuthRequest:
+    properties:
+      provider:
+        allOf:
+        - $ref: '#/definitions/types.MailboxProvider'
+        enum:
+        - google
+        - microsoft
+    required:
+    - provider
+    type: object
+  StartEmailSenderOAuthResponse:
+    properties:
+      authorization_url:
         type: string
     type: object
   StatementImportProgressResponse:
@@ -10288,6 +10763,15 @@ definitions:
         $ref: '#/definitions/SubscriptionChangeEntityPolicies'
       idempotency_key:
         type: string
+      include_price_ids:
+        description: |-
+          IncludePriceIDs selects target plan prices to attach, with the same rules as subscription create.
+          Omitted: those whose billing_period and billing_period_count both match the subscription, plus ONETIME.
+          []: none. A list: only those IDs. A deferred change checks the list again when it takes effect and
+          fails if a listed price has since ended.
+        items:
+          type: string
+        type: array
       metadata:
         additionalProperties:
           type: string
@@ -10782,6 +11266,11 @@ definitions:
     type: object
   SubscriptionResponse:
     properties:
+      activated_at:
+        description: |-
+          ActivatedAt is when the subscription first became active. An incomplete subscription with it had a renewal fail.
+          It is null if the subscription never became active, or did so before this was recorded.
+        type: string
       active_pause_id:
         description: |-
           ActivePauseID references the current active pause configuration
@@ -10972,6 +11461,8 @@ definitions:
       plan_id:
         description: PlanID is the identifier for the plan in our system
         type: string
+      pricing_mode:
+        $ref: '#/definitions/types.SubscriptionPricingMode'
       proration_behavior:
         $ref: '#/definitions/types.ProrationBehavior'
       settings:
@@ -11017,6 +11508,11 @@ definitions:
     type: object
   SubscriptionResponseV2:
     properties:
+      activated_at:
+        description: |-
+          ActivatedAt is when the subscription first became active. An incomplete subscription with it had a renewal fail.
+          It is null if the subscription never became active, or did so before this was recorded.
+        type: string
       active_pause_id:
         description: |-
           ActivePauseID references the current active pause configuration
@@ -11207,6 +11703,8 @@ definitions:
           is behind the plan's current max prices.sequence — i.e. plan-price
           changes have not yet been reconciled into this subscription's line items.
         type: boolean
+      pricing_mode:
+        $ref: '#/definitions/types.SubscriptionPricingMode'
       proration_behavior:
         $ref: '#/definitions/types.ProrationBehavior'
       settings:
@@ -12081,6 +12579,11 @@ definitions:
         $ref: '#/definitions/types.AlertSettings'
       description:
         type: string
+      filter_expression:
+        description: |-
+          FilterExpression replaces the filter expression of the feature's meter for events processed from now on.
+          Omit it to leave the expression unchanged, or send an empty string to remove it.
+        type: string
       filters:
         items:
           $ref: '#/definitions/meter.Filter'
@@ -12234,8 +12737,8 @@ definitions:
           $ref: '#/definitions/CreatePriceTier'
         type: array
       product_id:
-        description: ProductID sets the price's product while it has none; once set
-          it never changes.
+        description: ProductID sets the price's product while it has none; change
+          product moves it to another one.
         type: string
       tier_mode:
         allOf:
@@ -12591,6 +13094,7 @@ definitions:
   UpdateWorkflowDefinitionRequest:
     properties:
       definition:
+        additionalProperties: true
         type: object
       name:
         maxLength: 255
@@ -13185,7 +13689,8 @@ definitions:
   WaterfallRequest:
     properties:
       as_of:
-        description: 'report date: pending and scheduled split here; defaults to now'
+        description: 'report date: months ended by it get balances, and a range ended
+          by it is forecast at it; defaults to now'
         type: string
       contract_ids:
         items:
@@ -13220,6 +13725,10 @@ definitions:
         description: YYYY-MM
         type: string
       pob_ids:
+        items:
+          type: string
+        type: array
+      product_ids:
         items:
           type: string
         type: array
@@ -13268,6 +13777,11 @@ definitions:
         type: string
       pob_id:
         type: string
+      product_id:
+        type: string
+      product_name:
+        description: set with product_id, also for an archived product
+        type: string
     type: object
   WorkflowActionResponse:
     properties:
@@ -13289,12 +13803,14 @@ definitions:
       description:
         type: string
       input_schema:
+        additionalProperties: true
         type: object
       kind:
         type: string
       name:
         type: string
       output_schema:
+        additionalProperties: true
         type: object
       title:
         type: string
@@ -13310,6 +13826,7 @@ definitions:
       current_version_id:
         type: string
       definition:
+        additionalProperties: true
         type: object
       environment_id:
         type: string
@@ -13335,6 +13852,7 @@ definitions:
       created_by:
         type: string
       definition:
+        additionalProperties: true
         type: object
       environment_id:
         type: string
@@ -13384,6 +13902,65 @@ definitions:
       workflow_id:
         type: string
       workflow_type:
+        type: string
+    type: object
+  WorkflowRunDefinitionResponse:
+    properties:
+      created_at:
+        type: string
+      created_by:
+        type: string
+      current_version_id:
+        type: string
+      environment_id:
+        type: string
+      id:
+        type: string
+      lookup_key:
+        type: string
+      name:
+        type: string
+      status:
+        $ref: '#/definitions/types.Status'
+      tenant_id:
+        type: string
+      updated_at:
+        type: string
+      updated_by:
+        type: string
+      version:
+        $ref: '#/definitions/WorkflowDefinitionVersionResponse'
+    type: object
+  WorkflowRunResponse:
+    properties:
+      completed_at:
+        type: string
+      created_at:
+        type: string
+      error:
+        $ref: '#/definitions/types.WorkflowRunError'
+      id:
+        type: string
+      idempotency_key:
+        type: string
+      input:
+        additionalProperties: true
+        type: object
+      output:
+        $ref: '#/definitions/types.WorkflowRunOutput'
+      started_at:
+        type: string
+      status:
+        $ref: '#/definitions/types.WorkflowRunStatus'
+      updated_at:
+        type: string
+      workflow_definition:
+        allOf:
+        - $ref: '#/definitions/WorkflowRunDefinitionResponse'
+        description: WorkflowDefinition is returned only when expanded.
+      workflow_definition_id:
+        type: string
+      workflow_definition_version_id:
         type: string
     type: object
   errors.ErrorCode:
@@ -13464,6 +14041,10 @@ definitions:
         $ref: '#/definitions/extraction.Term'
       kind:
         type: string
+      list_amount:
+        allOf:
+        - $ref: '#/definitions/extraction.Term'
+        description: ListAmount is the struck-out price the amount replaces.
       name:
         $ref: '#/definitions/extraction.Term'
       promise_name:
@@ -13492,6 +14073,9 @@ definitions:
         $ref: '#/definitions/extraction.Term'
       unit:
         $ref: '#/definitions/extraction.Term'
+      waived:
+        description: Waived marks a zero amount the contract says is waived.
+        type: boolean
     type: object
   extraction.Commitment:
     properties:
@@ -13536,8 +14120,25 @@ definitions:
     type: object
   extraction.Customer:
     properties:
-      billing_address:
+      address_city:
         $ref: '#/definitions/extraction.Term'
+      address_country:
+        allOf:
+        - $ref: '#/definitions/extraction.Term'
+        description: Country is a two-letter ISO 3166-1 code.
+      address_line1:
+        $ref: '#/definitions/extraction.Term'
+      address_line2:
+        $ref: '#/definitions/extraction.Term'
+      address_postal_code:
+        $ref: '#/definitions/extraction.Term'
+      address_state:
+        $ref: '#/definitions/extraction.Term'
+      billing_address:
+        allOf:
+        - $ref: '#/definitions/extraction.Term'
+        description: BillingAddress is the address parts on one line, kept for the
+          portal that still reads it.
       billing_email:
         $ref: '#/definitions/extraction.Term'
       legal_name:
@@ -13566,7 +14167,7 @@ definitions:
       reason:
         type: string
       status:
-        type: string
+        $ref: '#/definitions/types.ContractCustomerMatchStatus'
       steps:
         type: integer
     type: object
@@ -13664,8 +14265,6 @@ definitions:
         type: array
       term:
         $ref: '#/definitions/extraction.ContractTerm'
-      to_check:
-        $ref: '#/definitions/extraction.ToCheck'
     type: object
   extraction.Term:
     properties:
@@ -13698,21 +14297,6 @@ definitions:
         type: string
       up_to:
         type: string
-    type: object
-  extraction.ToCheck:
-    properties:
-      charges:
-        type: integer
-      customer:
-        type: integer
-      overview:
-        type: integer
-      promises:
-        type: integer
-      terms:
-        type: integer
-      total:
-        type: integer
     type: object
   Addon:
     properties:
@@ -13906,6 +14490,8 @@ definitions:
         type: string
       name:
         type: string
+      product_id:
+        type: string
       reporting_unit:
         $ref: '#/definitions/types.ReportingUnit'
       status:
@@ -13943,6 +14529,11 @@ definitions:
           EventName is the unique identifier for the event that this meter is tracking
           It is a mandatory field in the events table and hence being used as the primary matching field
           We can have multiple meters tracking the same event but with different filters and aggregation
+        type: string
+      filter_expression:
+        description: |-
+          FilterExpression is an optional CEL expression over the whole event that must be true, on top
+          of the filters, for the event to count. For ex event.hour >= 18, in UTC
         type: string
       filters:
         description: |-
@@ -15111,6 +15702,7 @@ definitions:
     enum:
     - 604800000000000
     - 3600000000000
+    - 604800000000000
     - 7200000000000
     properties:
       unit:
@@ -15121,6 +15713,7 @@ definitions:
     x-enum-varnames:
     - CollectionsPaidWindow
     - EntitlementGrantMinDuration
+    - CollectionsPaidWindow
     - ExportWorkflowTimeout
   types.DurationUnit:
     enum:
@@ -15145,6 +15738,7 @@ definitions:
     - failed
     - suppressed
     - skipped
+    - received
     type: string
     x-enum-varnames:
     - EmailDeliveryStatusQueued
@@ -15156,6 +15750,7 @@ definitions:
     - EmailDeliveryStatusFailed
     - EmailDeliveryStatusSuppressed
     - EmailDeliveryStatusSkipped
+    - EmailDeliveryStatusReceived
   types.EmailLogFilter:
     properties:
       customer_ids:
@@ -15166,6 +15761,11 @@ definitions:
         items:
           $ref: '#/definitions/types.EmailDeliveryStatus'
         type: array
+      direction:
+        allOf:
+        - $ref: '#/definitions/types.EmailDirection'
+        description: Direction selects emails sent to customers (outbound, the default)
+          or received from them (inbound).
       end_time:
         type: string
       entity_ids:
@@ -15203,26 +15803,38 @@ definitions:
     enum:
     - resend
     - local
+    - nylas
     type: string
     x-enum-varnames:
     - EmailProviderResend
     - EmailProviderLocal
+    - EmailProviderNylas
   types.EmailTemplateKey:
     enum:
     - invoice_finalized
     - invoice_payment_reminder
+    - dunning_reply
+    - customer_reply
+    - mailbox_message
     type: string
     x-enum-varnames:
     - EmailTemplateInvoiceFinalized
     - EmailTemplateInvoicePaymentReminder
+    - EmailTemplateDunningReply
+    - EmailTemplateCustomerReply
+    - EmailTemplateMailboxMessage
   types.EmailTrigger:
     enum:
     - auto
     - manual
+    - inbound
+    - external
     type: string
     x-enum-varnames:
     - EmailTriggerAuto
     - EmailTriggerManual
+    - EmailTriggerInbound
+    - EmailTriggerExternal
   types.EntitlementAggregationMode:
     enum:
     - additive
@@ -15634,6 +16246,10 @@ definitions:
         type: array
       name_contains:
         type: string
+      no_product:
+        description: NoProduct matches features with no product. It can not be combined
+          with product_ids.
+        type: boolean
       offset:
         minimum: 0
         type: integer
@@ -15642,6 +16258,10 @@ definitions:
         - asc
         - desc
         type: string
+      product_ids:
+        items:
+          type: string
+        type: array
       sort:
         items:
           $ref: '#/definitions/types.SortCondition'
@@ -16617,6 +17237,14 @@ definitions:
         type: array
       entity_type:
         $ref: '#/definitions/types.PriceEntityType'
+      exclude_contract_charges:
+        description: ExcludeContractCharges leaves out prices of a subscription that
+          belongs to a contract.
+        type: boolean
+      exclude_overrides:
+        description: ExcludeOverrides leaves out subscription prices that override
+          a plan or add-on price.
+        type: boolean
       expand:
         type: string
       filters:
@@ -16632,6 +17260,10 @@ definitions:
         items:
           type: string
         type: array
+      no_product:
+        description: NoProduct matches prices with no product. It can not be combined
+          with product_ids.
+        type: boolean
       offset:
         minimum: 0
         type: integer
@@ -16960,11 +17592,13 @@ definitions:
     - customer_id
     - contract_id
     - pob_id
+    - product_id
     type: string
     x-enum-varnames:
     - RevenueReportGroupByCustomer
     - RevenueReportGroupByContract
     - RevenueReportGroupByPOB
+    - RevenueReportGroupByProduct
   types.RoundType:
     enum:
     - up
@@ -17104,6 +17738,7 @@ definitions:
     - paddle
     - whop
     - tabs
+    - nylas
     - aws_marketplace
     - gcp_marketplace
     - azure_marketplace
@@ -17129,6 +17764,7 @@ definitions:
     - SecretProviderPaddle
     - SecretProviderWhop
     - SecretProviderTabs
+    - SecretProviderNylas
     - SecretProviderAWSMarketplace
     - SecretProviderGCPMarketplace
     - SecretProviderAzureMarketplace
@@ -17533,6 +18169,7 @@ definitions:
     - feature
     - customer
     - plan
+    - addon
     - subscription
     - invoice
     - payment
@@ -17545,16 +18182,19 @@ definitions:
     - checkout_session
     - payment_method
     - price
+    - product
     - event
     - commitment
     - billing_term
     - billing_instalment
+    - contract
     - workflow_run
     type: string
     x-enum-varnames:
     - SystemEntityTypeFeature
     - SystemEntityTypeCustomer
     - SystemEntityTypePlan
+    - SystemEntityTypeAddon
     - SystemEntityTypeSubscription
     - SystemEntityTypeInvoice
     - SystemEntityTypePayment
@@ -17567,10 +18207,12 @@ definitions:
     - SystemEntityTypeCheckoutSession
     - SystemEntityTypePaymentMethod
     - SystemEntityTypePrice
+    - SystemEntityTypeProduct
     - SystemEntityTypeEvent
     - SystemEntityTypeCommitment
     - SystemEntityTypeBillingTerm
     - SystemEntityTypeBillingInstalment
+    - SystemEntityTypeContract
     - SystemEntityTypeWorkflowRun
   types.TaskStatus:
     enum:
@@ -17828,9 +18470,7 @@ definitions:
       period_end:
         type: string
       period_start:
-        description: |-
-          Exact-match on the window boundaries. Together with SubscriptionID these identify a single row:
-          they are the columns the table's unique index is built on.
+        description: A daily window may contain multiple incremental records.
         type: string
       plan_id:
         type: string
@@ -18134,6 +18774,8 @@ definitions:
     - commitment.created
     - commitment.updated
     - commitment.terminated
+    - workflow_run.completed
+    - workflow_run.failed
     - billing_terms.created
     - billing_terms.updated
     - billing_instalment.created
@@ -18198,6 +18840,8 @@ definitions:
     - marketplace.connection.auth_failed
     - marketplace.usage_flush.completed
     - marketplace.usage_flush.failed
+    - price_sync.completed
+    - price.product_changed
     type: string
     x-enum-varnames:
     - WebhookEventSubscriptionCreated
@@ -18221,6 +18865,8 @@ definitions:
     - WebhookEventCommitmentCreated
     - WebhookEventCommitmentUpdated
     - WebhookEventCommitmentTerminated
+    - WebhookEventWorkflowRunCompleted
+    - WebhookEventWorkflowRunFailed
     - WebhookEventBillingTermsCreated
     - WebhookEventBillingTermsUpdated
     - WebhookEventBillingInstalmentCreated
@@ -18285,6 +18931,8 @@ definitions:
     - WebhookEventMarketplaceConnectionAuthFailed
     - WebhookEventMarketplaceUsageFlushCompleted
     - WebhookEventMarketplaceUsageFlushFailed
+    - WebhookEventPriceSyncCompleted
+    - WebhookEventPriceProductChanged
   types.WindowSize:
     enum:
     - MINUTE
@@ -18515,6 +19163,10 @@ definitions:
       price_unit_amount:
         type: string
       price_unit_id:
+        type: string
+      product_id:
+        description: product_id is the product of the price or commitment this line
+          item bills, as it was when the line was last computed.
         type: string
       quantity:
         type: string
@@ -19253,6 +19905,70 @@ definitions:
       steps:
         type: integer
     type: object
+  types.ARRWaterfallClassifyBy:
+    enum:
+    - customer
+    - product
+    type: string
+    x-enum-varnames:
+    - ARRWaterfallClassifyByCustomer
+    - ARRWaterfallClassifyByProduct
+  types.ARRWaterfallCustomerView:
+    enum:
+    - subscription
+    - billing
+    type: string
+    x-enum-varnames:
+    - ARRWaterfallCustomerViewSubscription
+    - ARRWaterfallCustomerViewBilling
+  types.ARRWaterfallDiscounts:
+    enum:
+    - included
+    - excluded
+    type: string
+    x-enum-varnames:
+    - ARRWaterfallDiscountsIncluded
+    - ARRWaterfallDiscountsExcluded
+  types.ARRWaterfallGranularity:
+    enum:
+    - month
+    - week
+    - day
+    type: string
+    x-enum-varnames:
+    - ARRWaterfallGranularityMonth
+    - ARRWaterfallGranularityWeek
+    - ARRWaterfallGranularityDay
+  types.ARRWaterfallMetric:
+    enum:
+    - arr
+    - mrr
+    type: string
+    x-enum-varnames:
+    - ARRWaterfallMetricARR
+    - ARRWaterfallMetricMRR
+  types.ARRWaterfallMovement:
+    enum:
+    - new
+    - expansion
+    - contraction
+    - churn
+    type: string
+    x-enum-varnames:
+    - ARRWaterfallMovementNew
+    - ARRWaterfallMovementExpansion
+    - ARRWaterfallMovementContraction
+    - ARRWaterfallMovementChurn
+  types.ARRWaterfallStatus:
+    enum:
+    - disabled
+    - preparing
+    - ready
+    type: string
+    x-enum-varnames:
+    - ARRWaterfallStatusDisabled
+    - ARRWaterfallStatusPreparing
+    - ARRWaterfallStatusReady
   types.BankAccountSource:
     enum:
     - statement
@@ -19384,6 +20100,28 @@ definitions:
     - CollectionsColumnChasing
     - CollectionsColumnHeld
     - CollectionsColumnPaidThisWeek
+  types.ContractChargeKind:
+    enum:
+    - recurring_fixed
+    - one_time
+    type: string
+    x-enum-varnames:
+    - ContractChargeKindRecurringFixed
+    - ContractChargeKindOneTime
+  types.ContractCustomerMatchStatus:
+    enum:
+    - pending
+    - existing
+    - possible
+    - new
+    - unavailable
+    type: string
+    x-enum-varnames:
+    - ContractCustomerMatchPending
+    - ContractCustomerMatchExisting
+    - ContractCustomerMatchPossible
+    - ContractCustomerMatchNew
+    - ContractCustomerMatchUnavailable
   types.ContractDocument:
     properties:
       file_name:
@@ -19409,6 +20147,80 @@ definitions:
     - ContractExtractionStatusProcessing
     - ContractExtractionStatusCompleted
     - ContractExtractionStatusFailed
+  types.ContractProductMatchReason:
+    enum:
+    - exact_name
+    - lookup_key
+    - similar_name
+    type: string
+    x-enum-varnames:
+    - ContractProductMatchReasonExactName
+    - ContractProductMatchReasonLookupKey
+    - ContractProductMatchReasonSimilarName
+  types.ContractProductMatchStatus:
+    enum:
+    - matched
+    - possible
+    - new
+    - unavailable
+    type: string
+    x-enum-varnames:
+    - ContractProductMatchMatched
+    - ContractProductMatchPossible
+    - ContractProductMatchNew
+    - ContractProductMatchUnavailable
+  types.ContractPromiseKind:
+    enum:
+    - fixed
+    type: string
+    x-enum-varnames:
+    - ContractPromiseKindFixed
+  types.ContractReviewChoice:
+    enum:
+    - existing
+    - new
+    type: string
+    x-enum-varnames:
+    - ContractReviewChoiceExisting
+    - ContractReviewChoiceNew
+  types.ContractReviewStep:
+    enum:
+    - overview
+    - products
+    - invoicing
+    - revenue
+    - customer
+    - charges
+    - promises
+    - terms
+    type: string
+    x-enum-varnames:
+    - ContractReviewStepOverview
+    - ContractReviewStepProducts
+    - ContractReviewStepInvoicing
+    - ContractReviewStepRevenue
+    - ContractReviewStepCustomer
+    - ContractReviewStepCharges
+    - ContractReviewStepPromises
+    - ContractReviewStepTerms
+  types.ContractServiceDurationUnit:
+    enum:
+    - day
+    - month
+    - year
+    type: string
+    x-enum-varnames:
+    - ContractServiceDurationDay
+    - ContractServiceDurationMonth
+    - ContractServiceDurationYear
+  types.ContractValidationType:
+    enum:
+    - needs_review
+    - invalid
+    type: string
+    x-enum-varnames:
+    - ContractValidationNeedsReview
+    - ContractValidationInvalid
   types.CustomerDeletionCategoryType:
     enum:
     - customer_pg
@@ -19451,6 +20263,14 @@ definitions:
     - CustomerDeletionStateCompleted
     - CustomerDeletionStateFailed
     - CustomerDeletionStateCancelled
+  types.EmailDirection:
+    enum:
+    - outbound
+    - inbound
+    type: string
+    x-enum-varnames:
+    - EmailDirectionOutbound
+    - EmailDirectionInbound
   types.EmailType:
     enum:
     - invoice
@@ -19602,12 +20422,10 @@ definitions:
     enum:
     - preview
     - draft
-    - finalized
     type: string
     x-enum-varnames:
     - JournalEntryStatusPreview
     - JournalEntryStatusDraft
-    - JournalEntryStatusFinalized
   types.ListResponse-dto_EventDeletionStatusResponse:
     properties:
       items:
@@ -19626,6 +20444,22 @@ definitions:
       pagination:
         $ref: '#/definitions/types.PaginationResponse'
     type: object
+  types.MailboxConnectResult:
+    enum:
+    - connected
+    - already_connected
+    type: string
+    x-enum-varnames:
+    - MailboxConnected
+    - MailboxAlreadyConnected
+  types.MailboxProvider:
+    enum:
+    - google
+    - microsoft
+    type: string
+    x-enum-varnames:
+    - MailboxProviderGoogle
+    - MailboxProviderMicrosoft
   types.MarketplaceFailureReason:
     enum:
     - auth_failed
@@ -19829,6 +20663,14 @@ definitions:
     - StatementRowStatusAlreadyImported
     - StatementRowStatusDebitIgnored
     - StatementRowStatusUnparseable
+  types.SubscriptionPricingMode:
+    enum:
+    - manual
+    - latest
+    type: string
+    x-enum-varnames:
+    - SubscriptionPricingManual
+    - SubscriptionPricingLatest
   types.SuggestionSource:
     enum:
     - ai
@@ -19921,6 +20763,78 @@ definitions:
       status:
         $ref: '#/definitions/types.Status'
     type: object
+  types.WorkflowRunError:
+    properties:
+      message:
+        type: string
+      step_id:
+        description: StepID is the failed step; empty when the run stopped outside
+          a step.
+        type: string
+    type: object
+  types.WorkflowRunFilter:
+    properties:
+      end_time:
+        type: string
+      expand:
+        type: string
+      limit:
+        maximum: 1000
+        minimum: 1
+        type: integer
+      offset:
+        minimum: 0
+        type: integer
+      order:
+        enum:
+        - asc
+        - desc
+        type: string
+      sort:
+        type: string
+      start_time:
+        type: string
+      status:
+        items:
+          $ref: '#/definitions/types.WorkflowRunStatus'
+        type: array
+      workflow_definition_id:
+        type: string
+    type: object
+  types.WorkflowRunOutput:
+    additionalProperties:
+      $ref: '#/definitions/types.WorkflowStepResult'
+    type: object
+  types.WorkflowRunStatus:
+    enum:
+    - queued
+    - running
+    - completed
+    - failed
+    type: string
+    x-enum-varnames:
+    - WorkflowRunStatusQueued
+    - WorkflowRunStatusRunning
+    - WorkflowRunStatusCompleted
+    - WorkflowRunStatusFailed
+  types.WorkflowStepResult:
+    properties:
+      error:
+        $ref: '#/definitions/types.WorkflowRunError'
+      output:
+        additionalProperties: true
+        type: object
+      status:
+        $ref: '#/definitions/types.WorkflowStepStatus'
+    type: object
+  types.WorkflowStepStatus:
+    enum:
+    - succeeded
+    - failed
+    type: string
+    x-enum-varnames:
+    - WorkflowStepStatusSucceeded
+    - WorkflowStepStatusFailed
   types.WorkflowTriggerType:
     enum:
     - manual
@@ -19929,6 +20843,8 @@ definitions:
     - WorkflowTriggerTypeManual
   usageanalytics.RollupConfig:
     properties:
+      backfill_complete:
+        type: boolean
       created_at:
         type: string
       created_by:
@@ -19936,6 +20852,8 @@ definitions:
       environment_id:
         type: string
       id:
+        type: string
+      live_ingestion_from:
         type: string
       property_slots:
         additionalProperties:
@@ -20510,19 +21428,6 @@ definitions:
       usage_record:
         $ref: '#/definitions/webhookDto.MarketplaceUsageRecord'
     type: object
-  webhookDto.Meter:
-    properties:
-      aggregation:
-        $ref: '#/definitions/meter.Aggregation'
-      event_name:
-        type: string
-      id:
-        type: string
-      name:
-        type: string
-      reset_usage:
-        $ref: '#/definitions/types.ResetUsage'
-    type: object
   webhookDto.Payment:
     properties:
       amount:
@@ -20607,59 +21512,6 @@ definitions:
         $ref: '#/definitions/types.Metadata'
       name:
         type: string
-      prices:
-        items:
-          $ref: '#/definitions/webhookDto.Price'
-        type: array
-    type: object
-  webhookDto.Price:
-    properties:
-      amount:
-        type: string
-      billing_cadence:
-        $ref: '#/definitions/types.BillingCadence'
-      billing_model:
-        $ref: '#/definitions/types.BillingModel'
-      billing_period:
-        $ref: '#/definitions/types.BillingPeriod'
-      billing_period_count:
-        type: integer
-      currency:
-        type: string
-      description:
-        type: string
-      display_amount:
-        type: string
-      display_name:
-        type: string
-      display_price_unit_amount:
-        type: string
-      id:
-        type: string
-      invoice_cadence:
-        $ref: '#/definitions/types.InvoiceCadence'
-      lookup_key:
-        type: string
-      metadata:
-        $ref: '#/definitions/price.JSONBMetadata'
-      meter:
-        $ref: '#/definitions/webhookDto.Meter'
-      meter_id:
-        type: string
-      price_unit:
-        type: string
-      price_unit_amount:
-        type: string
-      tier_mode:
-        $ref: '#/definitions/types.BillingTier'
-      tiers:
-        items:
-          $ref: '#/definitions/price.PriceTier'
-        type: array
-      transform_quantity:
-        $ref: '#/definitions/price.JSONBTransformQuantity'
-      type:
-        $ref: '#/definitions/types.PriceType'
     type: object
   webhookDto.ProviderDetails:
     properties:
@@ -20796,10 +21648,6 @@ definitions:
         type: string
       invoicing_customer_id:
         type: string
-      line_items:
-        items:
-          $ref: '#/definitions/webhookDto.SubscriptionLineItem'
-        type: array
       lookup_key:
         type: string
       metadata:
@@ -20811,9 +21659,8 @@ definitions:
       plan:
         allOf:
         - $ref: '#/definitions/webhookDto.Plan'
-        description: |-
-          Plan, LineItems and CouponAssociations are populated only on the invoice
-          webhook (newInvoiceSubscription), where a consumer needs to price a line.
+        description: Plan and CouponAssociations are populated only on the invoice
+          webhook (newInvoiceSubscription).
       plan_id:
         type: string
       start_date:
@@ -20825,51 +21672,6 @@ definitions:
       trial_end:
         type: string
       trial_start:
-        type: string
-    type: object
-  webhookDto.SubscriptionLineItem:
-    properties:
-      billing_period:
-        $ref: '#/definitions/types.BillingPeriod'
-      billing_period_count:
-        type: integer
-      currency:
-        type: string
-      display_name:
-        type: string
-      end_date:
-        type: string
-      entity_id:
-        type: string
-      entity_type:
-        $ref: '#/definitions/types.SubscriptionLineItemEntityType'
-      id:
-        type: string
-      invoice_cadence:
-        $ref: '#/definitions/types.InvoiceCadence'
-      metadata:
-        additionalProperties:
-          type: string
-        type: object
-      meter_display_name:
-        type: string
-      meter_id:
-        type: string
-      plan_display_name:
-        type: string
-      price:
-        $ref: '#/definitions/webhookDto.Price'
-      price_id:
-        type: string
-      price_type:
-        $ref: '#/definitions/types.PriceType'
-      price_unit:
-        type: string
-      quantity:
-        type: string
-      start_date:
-        type: string
-      subscription_id:
         type: string
     type: object
   webhookDto.SubscriptionPhase:
@@ -21057,6 +21859,32 @@ definitions:
         $ref: '#/definitions/types.WebhookEventName'
       wallet:
         $ref: '#/definitions/webhookDto.Wallet'
+    type: object
+  webhookDto.WorkflowRunSummary:
+    properties:
+      completed_at:
+        type: string
+      error:
+        $ref: '#/definitions/types.WorkflowRunError'
+      id:
+        type: string
+      idempotency_key:
+        type: string
+      started_at:
+        type: string
+      status:
+        $ref: '#/definitions/types.WorkflowRunStatus'
+      workflow_definition_id:
+        type: string
+      workflow_definition_version_id:
+        type: string
+    type: object
+  webhookDto.WorkflowRunWebhookPayload:
+    properties:
+      event_type:
+        $ref: '#/definitions/types.WebhookEventName'
+      workflow_run:
+        $ref: '#/definitions/webhookDto.WorkflowRunSummary'
     type: object
 info:
   contact:
@@ -21914,8 +22742,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: Property mappings are immutable. Restoring an archived configuration
-        requires the original mapping.
+      description: Saves the mapping and ingestion cutover. Reads stay on canonical
+        usage until a manually started backfill passes verification. Restoring requires
+        the original mapping.
       operationId: createAnalyticsRollupConfig
       parameters:
       - description: Configuration
@@ -23545,6 +24374,72 @@ paths:
       tags:
       - Commitments
       x-scope: read
+  /connections/email-sender/oauth/complete:
+    post:
+      consumes:
+      - application/json
+      operationId: completeEmailSenderOAuth
+      parameters:
+      - description: Code and state returned by Nylas
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/CompleteEmailSenderOAuthRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/CompleteEmailSenderOAuthResponse'
+        "400":
+          description: Invalid or expired authorization
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Authorization started by another session
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Complete a Nylas mailbox connection
+      tags:
+      - Connections
+      x-scope: write
+  /connections/email-sender/oauth/start:
+    post:
+      consumes:
+      - application/json
+      operationId: startEmailSenderOAuth
+      parameters:
+      - description: Mailbox provider
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/StartEmailSenderOAuthRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/StartEmailSenderOAuthResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Start a Nylas mailbox connection
+      tags:
+      - Connections
+      x-scope: write
   /contracts/{id}:
     get:
       description: Use when you need to load a single revenue recognition contract
@@ -23633,12 +24528,14 @@ paths:
     post:
       consumes:
       - application/json
-      description: 'Use after reviewing a draft contract. Creates its subscription
-        from the charges, and the given performance obligations, as drafts. With activate
-        true, then activates the contract and its subscription; if activation fails
-        the contract stays a completed draft to activate again. With revenue recognition
-        on, its performance obligations follow asynchronously: active, or satisfied
-        once their service has ended.'
+      description: 'Use after reviewing a draft contract. Without a body, creates
+        and activates an uploaded contract from its saved review, and is refused with
+        the validations left in details while there are any. With one, creates its
+        subscription from the charges, and the given performance obligations, as drafts.
+        With activate true, then activates the contract and its subscription; if activation
+        fails the contract stays a completed draft to activate again. With revenue
+        recognition on, its performance obligations follow asynchronously: active,
+        or satisfied once their service has ended.'
       operationId: completeContractDraft
       parameters:
       - description: Contract ID
@@ -23646,10 +24543,10 @@ paths:
         name: id
         required: true
         type: string
-      - description: Customer, products, charges, performance obligations and activation
+      - description: Customer, products, charges, performance obligations and activation.
+          Omit to use the saved review
         in: body
         name: request
-        required: true
         schema:
           $ref: '#/definitions/CompleteDraftRequest'
       produces:
@@ -23677,6 +24574,40 @@ paths:
       tags:
       - Contracts
       x-scope: write
+  /contracts/{id}/document:
+    get:
+      description: Use to open or download the file a contract was uploaded from,
+        exactly as it was uploaded. Contracts that were not uploaded have none.
+      operationId: getContractDocument
+      parameters:
+      - description: Contract ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/pdf
+      - image/png
+      - image/jpeg
+      responses:
+        "200":
+          description: The uploaded file (PDF, PNG or JPG)
+          schema:
+            type: file
+        "404":
+          description: Resource not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get contract document
+      tags:
+      - Contracts
+      x-scope: read
   /contracts/{id}/review:
     get:
       description: Use to load the reviewer's working copy of an uploaded contract's
@@ -23718,10 +24649,12 @@ paths:
     put:
       consumes:
       - application/json
-      description: 'Use to save one review step (overview, customer, charges, promises
-        or terms) of an uploaded contract: edited term values, confirmed terms, on
-        the customer step the customer decision, on the charges step added and removed
-        charges, and on the promises step the performance obligations.'
+      description: 'Use to save one review step (overview, products, invoicing or
+        revenue) of an uploaded contract: edited term values, confirmed terms, on
+        overview the customer decision, on products the product decisions and added
+        and removed charges, and on revenue the performance obligations. The older
+        steps customer, charges, promises and terms still work. Refused once the contract
+        is created.'
       operationId: saveContractReviewStep
       parameters:
       - description: Contract ID
@@ -23732,6 +24665,9 @@ paths:
       - description: Review step
         enum:
         - overview
+        - products
+        - invoicing
+        - revenue
         - customer
         - charges
         - promises
@@ -23771,6 +24707,81 @@ paths:
       tags:
       - Contracts
       x-scope: write
+  /contracts/{id}/schedules:
+    get:
+      description: Use to show what an uploaded contract will invoice, recognize as
+        revenue and add to ARR, by month and by product, from its saved review. Empty
+        while its term, prices or invoice frequencies are missing or don't fit. Amounts
+        exclude tax.
+      operationId: getContractSchedules
+      parameters:
+      - description: Contract ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ContractSchedulesResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Resource not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get contract schedules
+      tags:
+      - Contracts
+      x-scope: read
+  /contracts/{id}/validations:
+    get:
+      description: Use to list what still stops an uploaded contract from being created
+        from its saved review, for every stage at once. Empty when it can be created,
+        and once it is.
+      operationId: getContractValidations
+      parameters:
+      - description: Contract ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ContractValidationsResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Resource not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get contract validations
+      tags:
+      - Contracts
+      x-scope: read
   /contracts/search:
     post:
       consumes:
@@ -29626,7 +30637,8 @@ paths:
       - Products
   /products/{id}:
     delete:
-      description: Use when retiring a product. Fails while any published price references
+      description: Use when retiring a product. Fails with the references in the error
+        details while a feature, price, commitment, or draft or active contract uses
         it.
       operationId: deleteProduct
       parameters:
@@ -29667,6 +30679,10 @@ paths:
         in: path
         name: id
         required: true
+        type: string
+      - description: Set to references to include what uses the product
+        in: query
+        name: expand
         type: string
       produces:
       - application/json
@@ -29734,6 +30750,101 @@ paths:
       summary: Update product
       tags:
       - Products
+  /products/{id}/assign:
+    post:
+      consumes:
+      - application/json
+      description: Use when features, prices or commitments have no product yet. Past
+        invoices and revenue of the items move to the product in the background. Set
+        preview to see what would move without changing anything.
+      operationId: assignProduct
+      parameters:
+      - description: Product ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Items
+        in: body
+        name: items
+        required: true
+        schema:
+          $ref: '#/definitions/ProductItemsRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ProductItemsResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Resource not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Assign product
+      tags:
+      - Products
+      x-scope: write
+  /products/{id}/change:
+    post:
+      consumes:
+      - application/json
+      description: Use when moving one feature, price or commitment from its current
+        product to this one. Its past invoices and revenue move in the background.
+        Set preview to see what would move without changing anything. An item whose
+        last change is still running is refused.
+      operationId: changeProduct
+      parameters:
+      - description: Product ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Items
+        in: body
+        name: items
+        required: true
+        schema:
+          $ref: '#/definitions/ProductItemsRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ProductItemsResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Resource not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: Last product change already in progress
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Change product
+      tags:
+      - Products
+      x-scope: write
   /products/search:
     post:
       consumes:
@@ -30004,9 +31115,8 @@ paths:
       - application/json
       description: Use to recognize revenue now instead of waiting for the daily run,
         for one contract, one customer or the whole environment. Posts billing the
-        hooks missed, then recomputes the non-finalized (preview and draft) recognition
-        entries; finalized entries are never changed. Runs in the background; poll
-        GET /revenue_recognition/recognize/{workflow_id}.
+        hooks missed, then recomputes the recognition entries. Runs in the background;
+        poll GET /revenue_recognition/recognize/{workflow_id}.
       operationId: recognizeRevenue
       parameters:
       - description: 'Scope: contract_id, customer_id, or empty for the whole environment'
@@ -30081,6 +31191,41 @@ paths:
       tags:
       - Revenue Recognition
       x-scope: read
+  /revenue_reports/arr_waterfall:
+    post:
+      consumes:
+      - application/json
+      description: 'Use when showing ARR or MRR movement across periods (month, week,
+        or day): opening, new, expansion, contraction, churn, closing, unit counts,
+        and NDR, with optional paged per-customer or per-customer-product items.'
+      operationId: getArrWaterfall
+      parameters:
+      - description: ARR waterfall request
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/ArrWaterfallRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ArrWaterfallResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get ARR waterfall
+      tags:
+      - Revenue Reports
+      x-scope: read
   /revenue_reports/invoicing_schedule:
     post:
       consumes:
@@ -30126,7 +31271,7 @@ paths:
       description: 'Use when explaining how deferred revenue, unbilled receivable
         or another ledger account moved in ended months: opening balance, movements
         by category (invoiced, earned, adjustments, payments, refunds) and closing
-        balance, optionally per customer, contract or performance obligation.'
+        balance, optionally per customer, contract, performance obligation or product.'
       operationId: getRevenueRollforward
       parameters:
       - description: Rollforward request
@@ -30160,8 +31305,8 @@ paths:
     post:
       consumes:
       - application/json
-      description: 'Use when showing revenue per customer, contract or performance
-        obligation and month: actual (posted), pending (earned, not yet posted) and
+      description: 'Use when showing revenue per customer, contract, performance obligation
+        or product and month: actual (posted), pending (earned, not yet posted) and
         scheduled (invoiced, not yet earned), with optional month-end deferred and
         unbilled balances. Covers at most 36 months.'
       operationId: getRevenueWaterfall
@@ -30570,8 +31715,10 @@ paths:
     post:
       consumes:
       - application/json
-      description: Use when applying a plan change (e.g. upgrade or downgrade). Executes
-        proration and generates invoice or credit as needed.
+      deprecated: true
+      description: |-
+        Deprecated: use POST /subscriptions/{id}/change/v2/execute, which keeps the same subscription. Use this endpoint only to change the billing interval or to change a parent subscription, which v2 does not support.
+        Use when applying a plan change (e.g. upgrade or downgrade). Executes proration and generates invoice or credit as needed.
       operationId: executeSubscriptionChange
       parameters:
       - description: Subscription ID
@@ -30613,8 +31760,10 @@ paths:
     post:
       consumes:
       - application/json
-      description: Use when showing a customer the cost of a plan change before they
-        confirm (e.g. upgrade/downgrade preview with proration).
+      deprecated: true
+      description: |-
+        Deprecated: use POST /subscriptions/{id}/change/v2/preview, which keeps the same subscription. Use this endpoint only to change the billing interval or to change a parent subscription, which v2 does not support.
+        Use when showing a customer the cost of a plan change before they confirm (e.g. upgrade/downgrade preview with proration).
       operationId: previewSubscriptionChange
       parameters:
       - description: Subscription ID
@@ -30703,7 +31852,7 @@ paths:
             $ref: '#/definitions/errors.ErrorResponse'
       security:
       - ApiKeyAuth: []
-      summary: Execute a plan change (v2, swap in place)
+      summary: Execute a plan change
       tags:
       - Subscriptions
       x-scope: write
@@ -30748,7 +31897,7 @@ paths:
             $ref: '#/definitions/errors.ErrorResponse'
       security:
       - ApiKeyAuth: []
-      summary: Preview a plan change (v2, swap in place)
+      summary: Preview a plan change
       tags:
       - Subscriptions
       x-scope: read
@@ -34382,8 +35531,9 @@ paths:
       description: Fired when an invoice communication (e.g. email notification) is
         triggered. `invoice.line_items` omits line items with neither an amount nor
         a quantity (period fan-out emits one per window whether or not usage landed
-        in it), and `invoice.subscription.plan.prices` carries only the prices this
-        invoice references, not the plan's full catalogue. Doc-only for parsing.
+        in it). `invoice.subscription` leaves out its line items and its plan's prices;
+        fetch them with GET /subscriptions/{id} and GET /prices/{id}. Doc-only for
+        parsing.
       produces:
       - application/json
       responses:
@@ -34400,9 +35550,9 @@ paths:
       - application/json
       description: Fired when a new invoice is created in draft state. `invoice.line_items`
         omits line items with neither an amount nor a quantity (period fan-out emits
-        one per window whether or not usage landed in it), and `invoice.subscription.plan.prices`
-        carries only the prices this invoice references, not the plan's full catalogue.
-        Doc-only for parsing.
+        one per window whether or not usage landed in it). `invoice.subscription`
+        leaves out its line items and its plan's prices; fetch them with GET /subscriptions/{id}
+        and GET /prices/{id}. Doc-only for parsing.
       produces:
       - application/json
       responses:
@@ -34436,9 +35586,9 @@ paths:
       - application/json
       description: Fired when an invoice payment is overdue past the due date. `invoice.line_items`
         omits line items with neither an amount nor a quantity (period fan-out emits
-        one per window whether or not usage landed in it), and `invoice.subscription.plan.prices`
-        carries only the prices this invoice references, not the plan's full catalogue.
-        Doc-only for parsing.
+        one per window whether or not usage landed in it). `invoice.subscription`
+        leaves out its line items and its plan's prices; fetch them with GET /subscriptions/{id}
+        and GET /prices/{id}. Doc-only for parsing.
       produces:
       - application/json
       responses:
@@ -34486,9 +35636,9 @@ paths:
       - application/json
       description: Fired when an invoice is updated. `invoice.line_items` omits line
         items with neither an amount nor a quantity (period fan-out emits one per
-        window whether or not usage landed in it), and `invoice.subscription.plan.prices`
-        carries only the prices this invoice references, not the plan's full catalogue.
-        Doc-only for parsing.
+        window whether or not usage landed in it). `invoice.subscription` leaves out
+        its line items and its plan's prices; fetch them with GET /subscriptions/{id}
+        and GET /prices/{id}. Doc-only for parsing.
       produces:
       - application/json
       responses:
@@ -34505,9 +35655,9 @@ paths:
       - application/json
       description: Fired when an invoice is finalized and locked for payment. `invoice.line_items`
         omits line items with neither an amount nor a quantity (period fan-out emits
-        one per window whether or not usage landed in it), and `invoice.subscription.plan.prices`
-        carries only the prices this invoice references, not the plan's full catalogue.
-        Doc-only for parsing.
+        one per window whether or not usage landed in it). `invoice.subscription`
+        leaves out its line items and its plan's prices; fetch them with GET /subscriptions/{id}
+        and GET /prices/{id}. Doc-only for parsing.
       produces:
       - application/json
       responses:
@@ -34524,9 +35674,9 @@ paths:
       - application/json
       description: Fired when an invoice payment status changes. `invoice.line_items`
         omits line items with neither an amount nor a quantity (period fan-out emits
-        one per window whether or not usage landed in it), and `invoice.subscription.plan.prices`
-        carries only the prices this invoice references, not the plan's full catalogue.
-        Doc-only for parsing.
+        one per window whether or not usage landed in it). `invoice.subscription`
+        leaves out its line items and its plan's prices; fetch them with GET /subscriptions/{id}
+        and GET /prices/{id}. Doc-only for parsing.
       produces:
       - application/json
       responses:
@@ -34543,9 +35693,9 @@ paths:
       - application/json
       description: Fired when an invoice is voided (e.g. order cancelled or duplicate).
         `invoice.line_items` omits line items with neither an amount nor a quantity
-        (period fan-out emits one per window whether or not usage landed in it), and
-        `invoice.subscription.plan.prices` carries only the prices this invoice references,
-        not the plan's full catalogue. Doc-only for parsing.
+        (period fan-out emits one per window whether or not usage landed in it). `invoice.subscription`
+        leaves out its line items and its plan's prices; fetch them with GET /subscriptions/{id}
+        and GET /prices/{id}. Doc-only for parsing.
       produces:
       - application/json
       responses:
@@ -35325,6 +36475,38 @@ paths:
       summary: wallet.updated
       tags:
       - Wallet
+  /webhook-events/workflow_run.completed:
+    post:
+      consumes:
+      - application/json
+      description: Fired when a workflow run completes; every step succeeded. Step
+        results come from GET /workflows/runs/{id}. Doc-only for parsing.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Webhook payload
+          schema:
+            $ref: '#/definitions/webhookDto.WorkflowRunWebhookPayload'
+      summary: workflow_run.completed
+      tags:
+      - Workflow Runs
+  /webhook-events/workflow_run.failed:
+    post:
+      consumes:
+      - application/json
+      description: Fired when a workflow run fails. `workflow_run.error` names the
+        failed step and its message. Doc-only for parsing.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Webhook payload
+          schema:
+            $ref: '#/definitions/webhookDto.WorkflowRunWebhookPayload'
+      summary: workflow_run.failed
+      tags:
+      - Workflow Runs
   /workflows/actions:
     get:
       description: 'Use when building the workflow editor palette: the actions a workflow
@@ -35767,6 +36949,138 @@ paths:
       summary: Query workflow definitions
       tags:
       - Workflow
+      x-scope: read
+  /workflows/runs:
+    post:
+      consumes:
+      - application/json
+      description: 'Use when starting a workflow, by workflow_definition_lookup_key
+        or workflow_definition_id, with its input. The run executes the workflow''s
+        current version in the background: 202 returns it queued, and GET /workflows/runs/{id}
+        or the workflow_run.completed and workflow_run.failed webhooks give the outcome.
+        Sending the same idempotency_key again returns the run it created, with 200.'
+      operationId: createWorkflowRun
+      parameters:
+      - description: Workflow run
+        in: body
+        name: workflow_run
+        required: true
+        schema:
+          $ref: '#/definitions/CreateWorkflowRunRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Run already created for this idempotency_key
+          schema:
+            $ref: '#/definitions/WorkflowRunResponse'
+        "202":
+          description: Run accepted
+          schema:
+            $ref: '#/definitions/WorkflowRunResponse'
+        "400":
+          description: Invalid request or input
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Workflows are disabled in this region
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Workflow not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Trigger workflow run
+      tags:
+      - Workflow Runs
+  /workflows/runs/{id}:
+    get:
+      description: 'Use when checking a run''s outcome: its status, input, the version
+        it executed, each step''s result and, when it failed, the error with the failed
+        step and message.'
+      operationId: getWorkflowRun
+      parameters:
+      - description: Workflow run ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 'Comma-separated fields to expand: workflow_definition'
+        in: query
+        name: expand
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/WorkflowRunResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Workflows are disabled in this region
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Workflow run not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get workflow run
+      tags:
+      - Workflow Runs
+  /workflows/runs/search:
+    post:
+      consumes:
+      - application/json
+      description: Use when listing or searching runs, newest first, filtered by workflow,
+        status or creation time.
+      operationId: queryWorkflowRuns
+      parameters:
+      - description: Filter
+        in: body
+        name: filter
+        required: true
+        schema:
+          $ref: '#/definitions/types.WorkflowRunFilter'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ListWorkflowRunsResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Workflows are disabled in this region
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Query workflow runs
+      tags:
+      - Workflow Runs
       x-scope: read
   /workflows/search:
     post:

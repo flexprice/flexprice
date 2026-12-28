@@ -87,6 +87,7 @@ func (s *tenantService) CreateTenant(ctx context.Context, req admindto.CreateTen
 			if err := s.EnvironmentRepo.Create(ctx, env); err != nil {
 				return err
 			}
+			service.StartARRBackfillIfEnabled(types.SetEnvironmentID(types.SetTenantID(ctx, env.TenantID), env.ID), s.ServiceParams)
 		}
 		if req.CreateProduction {
 			settingCtx := types.SetEnvironmentID(ctx, "")

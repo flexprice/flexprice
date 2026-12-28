@@ -47,6 +47,8 @@ const (
 	FieldPeriodStart = "period_start"
 	// FieldPeriodEnd holds the string denoting the period_end field in the database.
 	FieldPeriodEnd = "period_end"
+	// FieldReportingTimestamp holds the string denoting the reporting_timestamp field in the database.
+	FieldReportingTimestamp = "reporting_timestamp"
 	// FieldSynced holds the string denoting the synced field in the database.
 	FieldSynced = "synced"
 	// FieldSyncs holds the string denoting the syncs field in the database.
@@ -74,6 +76,7 @@ var Columns = []string{
 	FieldCurrency,
 	FieldPeriodStart,
 	FieldPeriodEnd,
+	FieldReportingTimestamp,
 	FieldSynced,
 	FieldSyncs,
 }
@@ -205,6 +208,11 @@ func ByPeriodStart(opts ...sql.OrderTermOption) OrderOption {
 // ByPeriodEnd orders the results by the period_end field.
 func ByPeriodEnd(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldPeriodEnd, opts...).ToFunc()
+}
+
+// ByReportingTimestamp orders the results by the reporting_timestamp field.
+func ByReportingTimestamp(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldReportingTimestamp, opts...).ToFunc()
 }
 
 // BySynced orders the results by the synced field.

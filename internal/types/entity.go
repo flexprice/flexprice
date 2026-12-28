@@ -12,6 +12,7 @@ const (
 	SystemEntityTypeFeature         SystemEntityType = "feature"
 	SystemEntityTypeCustomer        SystemEntityType = "customer"
 	SystemEntityTypePlan            SystemEntityType = "plan"
+	SystemEntityTypeAddon           SystemEntityType = "addon"
 	SystemEntityTypeSubscription    SystemEntityType = "subscription"
 	SystemEntityTypeInvoice         SystemEntityType = "invoice"
 	SystemEntityTypePayment         SystemEntityType = "payment"
@@ -24,14 +25,20 @@ const (
 	SystemEntityTypeCheckoutSession SystemEntityType = "checkout_session"
 	SystemEntityTypePaymentMethod   SystemEntityType = "payment_method"
 	SystemEntityTypePrice           SystemEntityType = "price"
+	SystemEntityTypeProduct         SystemEntityType = "product"
 	SystemEntityTypeEvent           SystemEntityType = "event"
 	SystemEntityTypeCommitment      SystemEntityType = "commitment"
 
 	SystemEntityTypeBillingTerm       SystemEntityType = "billing_term"
 	SystemEntityTypeBillingInstalment SystemEntityType = "billing_instalment"
+	SystemEntityTypeContract          SystemEntityType = "contract"
 
 	SystemEntityTypeWorkflowRun SystemEntityType = "workflow_run"
 )
+
+func (t SystemEntityType) ValidateEmailAutoSend() error {
+	return validateEnum("auto_send.entities", t, []SystemEntityType{SystemEntityTypeInvoice})
+}
 
 type EntityCreationStatus string
 

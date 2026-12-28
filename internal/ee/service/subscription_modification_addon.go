@@ -41,6 +41,9 @@ func (s *subscriptionModificationService) loadSubscriptionWithLineItems(
 	if err != nil {
 		return nil, err
 	}
+	if err := sub.PricingMode.RequireManual(types.ManualAddons); err != nil {
+		return nil, err
+	}
 
 	sub.LineItems = lineItems
 	return sub, nil

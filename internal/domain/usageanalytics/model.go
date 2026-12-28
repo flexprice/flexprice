@@ -165,6 +165,12 @@ func (q *Query) Validate() error {
 	if n := len(q.GroupBy); n == 0 || n > MaxGroupByKeys {
 		return ierr.Validationf("group_by needs 1 to %d keys", MaxGroupByKeys)
 	}
+	if len(q.Filters) > MaxFilters {
+		return ierr.Validationf("at most %d filters", MaxFilters)
+	}
+	if len(q.Metrics) > MaxMetrics {
+		return ierr.Validationf("at most %d metrics", MaxMetrics)
+	}
 	for _, k := range q.Keys() {
 		if !k.valid() {
 			return ierr.Validationf("invalid key %q", k)
@@ -180,9 +186,7 @@ func (q *Query) Validate() error {
 		}
 		seen[k] = true
 	}
-	if len(q.Filters) > MaxFilters {
-		return ierr.Validationf("at most %d filters", MaxFilters)
-	}
+
 	for _, f := range q.Filters {
 		if f.Key.Kind == KeyMonth {
 			return ierr.Validationf("month cannot be filtered")
@@ -197,9 +201,7 @@ func (q *Query) Validate() error {
 	if len(q.Search) > MaxSearchLength {
 		return ierr.Validationf("search is longer than %d characters", MaxSearchLength)
 	}
-	if len(q.Metrics) > MaxMetrics {
-		return ierr.Validationf("at most %d metrics", MaxMetrics)
-	}
+
 	for _, m := range q.Metrics {
 		if m.Type != types.AggregationCountUnique {
 			return ierr.Validationf("unsupported metric type %q; supported: %s", m.Type, types.AggregationCountUnique)

@@ -262,7 +262,7 @@ func (r *workflowExecutionRepository) UpdateStatus(
 		"status", status,
 	)
 
-	entExec, err := r.getEnt(ctx, workflowID, runID)
+	entExec, err := r.getEnt(types.WithForceWriter(ctx), workflowID, runID)
 	if err != nil {
 		SetSpanError(span, err)
 		return err
@@ -408,6 +408,9 @@ func (o WorkflowExecutionQueryOptions) applyEntityQueryOptions(ctx context.Conte
 	}
 	if f.EntityID != "" {
 		query = query.Where(workflowexecution.EntityIDEQ(f.EntityID))
+	}
+	if f.WorkflowIDPrefix != "" {
+		query = query.Where(workflowexecution.WorkflowIDHasPrefix(f.WorkflowIDPrefix))
 	}
 	if f.TimeRangeFilter != nil {
 		if f.TimeRangeFilter.StartTime != nil {

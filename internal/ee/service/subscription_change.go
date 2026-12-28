@@ -319,6 +319,10 @@ func (s *subscriptionChangeService) scheduleChangeForPeriodEnd(
 			Mark(ierr.ErrDatabase)
 	}
 
+	if err := sub.PricingMode.RequireManual(types.ManualPlanChanges); err != nil {
+		return nil, err
+	}
+
 	// Validate subscription is active
 	if sub.SubscriptionStatus != types.SubscriptionStatusActive {
 		return nil, ierr.NewError("subscription must be active to schedule changes").
@@ -447,6 +451,9 @@ func (s *subscriptionChangeService) validateProrationForSubscriptionChange(
 
 // validateSubscriptionForChange checks if subscription can be changed
 func (s *subscriptionChangeService) validateSubscriptionForChange(sub *subscription.Subscription) error {
+	if err := sub.PricingMode.RequireManual(types.ManualPlanChanges); err != nil {
+		return err
+	}
 	// Check subscription status
 	switch sub.SubscriptionStatus {
 	case types.SubscriptionStatusActive, types.SubscriptionStatusTrialing:
@@ -977,23 +984,6 @@ func (s *subscriptionChangeService) createNewSubscription(
 	}
 
 	return newSub, nil
-}
-
-// mergeSubscriptionMetadata merges old subscription metadata with change-request metadata.
-// Keys in overlay (change request) take precedence over keys in base (old subscription),
-// so callers can explicitly override specific keys while everything else carries forward.
-func mergeSubscriptionMetadata(base, overlay map[string]string) map[string]string {
-	if len(base) == 0 && len(overlay) == 0 {
-		return nil
-	}
-	merged := make(map[string]string, len(base)+len(overlay))
-	for k, v := range base {
-		merged[k] = v
-	}
-	for k, v := range overlay {
-		merged[k] = v
-	}
-	return merged
 }
 
 // inheritPaddleEntityMappings copies Paddle subscription entity mappings from the old

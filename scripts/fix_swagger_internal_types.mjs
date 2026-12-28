@@ -13,6 +13,7 @@
  *    etc.) with format: date-time so the spec has ≥150 date-time fields for SDK generation.
  * 5. In swagger-3-0.json only: orders paths by tag so the docs sidebar lists the API groups A to Z.
  * 6. In swagger-3-0.json only: marks properties deprecated where their replacement exists (DEPRECATED_PROPERTIES).
+ * 7. In swagger-3-0.json only: declares error responses as JSON where the operation produces files.
  *
  * Usage: node scripts/fix_swagger_internal_types.mjs [--spec path/to/swagger-3-0.json]
  */
@@ -198,6 +199,16 @@ function main() {
   const HTTP_METHODS = new Set(['get', 'put', 'post', 'delete', 'patch', 'head', 'options', 'trace']);
   const tagOf = (item) => Object.entries(item).find(([method]) => HTTP_METHODS.has(method))?.[1]?.tags?.[0] ?? '';
   spec.paths = Object.fromEntries(Object.entries(spec.paths).sort(([, a], [, b]) => tagOf(a).localeCompare(tagOf(b))));
+
+  // 7. Swagger 2.0 has one `produces` list per operation, so the converter gives a file route's errors the file types.
+  for (const operation of Object.values(spec.paths).flatMap((item) => Object.values(item))) {
+    for (const response of Object.values(operation.responses ?? {})) {
+      const [mediaType, body] = Object.entries(response.content ?? {})[0] ?? [];
+      if (mediaType !== '*/*' && body?.schema?.$ref === '#/components/schemas/errors.ErrorResponse') {
+        response.content = { 'application/json': body };
+      }
+    }
+  }
 
   writeFileSync(specPath, JSON.stringify(spec, null, 2) + '\n', 'utf8');
   console.log(`Added x-speakeasy-name-override to ${count} prefixed schemas in swagger-3-0.json.`);

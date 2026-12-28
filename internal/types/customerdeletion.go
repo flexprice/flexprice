@@ -175,34 +175,6 @@ func (f CustomerDeletionFilter) Validate() error {
 	return nil
 }
 
-func (f *CustomerDeletionFilter) GetLimit() int {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetLimit()
-	}
-	return f.QueryFilter.GetLimit()
-}
-
-func (f *CustomerDeletionFilter) GetOffset() int {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetOffset()
-	}
-	return f.QueryFilter.GetOffset()
-}
-
-func (f *CustomerDeletionFilter) GetSort() string {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetSort()
-	}
-	return f.QueryFilter.GetSort()
-}
-
-func (f *CustomerDeletionFilter) GetOrder() string {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetOrder()
-	}
-	return f.QueryFilter.GetOrder()
-}
-
 func (f *CustomerDeletionFilter) GetStatus() string {
 	if f != nil && f.QueryFilter != nil && f.QueryFilter.Status != nil {
 		if status := string(*f.QueryFilter.Status); status != "" {
@@ -210,11 +182,4 @@ func (f *CustomerDeletionFilter) GetStatus() string {
 		}
 	}
 	return string(StatusPublished)
-}
-
-func (f *CustomerDeletionFilter) IsUnlimited() bool {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().IsUnlimited()
-	}
-	return f.QueryFilter.IsUnlimited()
 }

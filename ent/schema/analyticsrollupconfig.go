@@ -18,6 +18,8 @@ func (AnalyticsRollupConfig) Fields() []ent.Field {
 	return []ent.Field{
 		field.String("id").SchemaType(map[string]string{"postgres": "varchar(50)"}).Unique().Immutable(),
 		field.JSON("property_slots", map[string]string{}).SchemaType(map[string]string{"postgres": "jsonb"}),
+		field.Time("live_ingestion_from").Optional().Nillable(),
+		field.Bool("backfill_complete").Default(false),
 		field.Int64("version").Default(1),
 	}
 }

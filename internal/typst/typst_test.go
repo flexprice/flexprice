@@ -211,6 +211,55 @@ func (s *TypstCompilerSuite) TestInvoiceCompilation() {
 	s.NoError(err)
 }
 
+// Every address field the invoice data carries must be printed: blanking any one of them has
+// to change the rendered PDF.
+func (s *TypstCompilerSuite) TestInvoiceCompilationPrintsFullAddresses() {
+	address := func() map[string]any {
+		return map[string]any{
+			"street":      "456 Customer St.",
+			"city":        "Customer City",
+			"state":       "NY",
+			"postal_code": "67890",
+			"country":     "USA",
+		}
+	}
+
+	render := func(billerAddress, recipientAddress map[string]any) []byte {
+		invoiceJSON, err := json.Marshal(map[string]any{
+			"currency":       "USD",
+			"invoice_status": "FINALIZED",
+			"biller":         map[string]any{"name": "Company Inc.", "address": billerAddress},
+			"recipient":      map[string]any{"name": "John Doe", "address": recipientAddress},
+			"line_items":     []any{},
+		})
+		s.Require().NoError(err)
+
+		pdf, err := s.compiler.CompileTemplate(types.TemplateInvoiceDefault, invoiceJSON)
+		s.Require().NoError(err)
+		return pdf
+	}
+
+	fullAddresses := render(address(), address())
+	s.Require().True(bytes.Equal(fullAddresses, render(address(), address())),
+		"the comparison below needs typst to render identical input to identical bytes")
+
+	for _, party := range []string{"biller", "recipient"} {
+		for _, field := range []string{"street", "city", "state", "postal_code", "country"} {
+			s.Run(party+" "+field, func() {
+				billerAddress, recipientAddress := address(), address()
+				if party == "biller" {
+					billerAddress[field] = ""
+				} else {
+					recipientAddress[field] = ""
+				}
+
+				s.False(bytes.Equal(fullAddresses, render(billerAddress, recipientAddress)),
+					"%s %s is not printed on the invoice PDF", party, field)
+			})
+		}
+	}
+}
+
 // Both templates must compile with a logo or an icon, the path a branded tenant takes.
 func (s *TypstCompilerSuite) TestInvoiceCompilationWithBranding() {
 	var png bytes.Buffer

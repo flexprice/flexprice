@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/wallet"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/interfaces"
@@ -230,7 +231,7 @@ func (s *customerPortalService) validateTopupAmount(ctx context.Context, w *wall
 
 func (s *customerPortalService) minTopupAmount(ctx context.Context, currency string) (decimal.Decimal, error) {
 	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-	cfg, err := GetSetting[types.WalletTopupConfig](settingsSvc, ctx, types.SettingKeyWalletTopupConfig)
+	cfg, err := GetSetting[settings.WalletTopupConfig](settingsSvc, ctx, types.SettingKeyWalletTopupConfig)
 	if err != nil {
 		return decimal.Zero, err
 	}

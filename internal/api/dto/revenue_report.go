@@ -27,7 +27,6 @@ type RollforwardRequest struct {
 	CustomerIDs []string                     `json:"customer_ids,omitempty"`
 	ContractIDs []string                     `json:"contract_ids,omitempty"`
 	POBIDs      []string                     `json:"pob_ids,omitempty"`
-	PostedBy    *time.Time                   `json:"posted_by,omitempty"`                                 // only entries posted at or before it: the books as they were then
 	Limit       int                          `json:"limit,omitempty" validate:"omitempty,min=0,max=1000"` // item rows per page; totals are never paged
 	Offset      int                          `json:"offset,omitempty" validate:"omitempty,min=0"`
 }
@@ -126,6 +125,7 @@ type RollforwardRow struct {
 	CustomerID *string                                    `json:"customer_id,omitempty"`
 	ContractID *string                                    `json:"contract_id,omitempty"`
 	POBID      *string                                    `json:"pob_id,omitempty"`
+	ProductID  *string                                    `json:"product_id,omitempty"`
 	Opening    decimal.Decimal                            `json:"opening" swaggertype:"string"`
 	Movements  map[types.MovementCategory]decimal.Decimal `json:"movements" swaggertype:"object,string"` // a missing category is 0
 	Closing    decimal.Decimal                            `json:"closing" swaggertype:"string"`
@@ -143,10 +143,11 @@ type WaterfallRequest struct {
 	CustomerIDs []string                   `json:"customer_ids,omitempty"`
 	ContractIDs []string                   `json:"contract_ids,omitempty"`
 	POBIDs      []string                   `json:"pob_ids,omitempty"`
+	ProductIDs  []string                   `json:"product_ids,omitempty"`
 	// SubscriptionIDs keeps what the subscriptions' invoices and credit notes posted; contract revenue is not by subscription.
 	SubscriptionIDs []string   `json:"subscription_ids,omitempty"`
 	Details         bool       `json:"details,omitempty"`                                   // month-end deferred and unbilled balances
-	AsOf            *time.Time `json:"as_of,omitempty"`                                     // report date: pending and scheduled split here; defaults to now
+	AsOf            *time.Time `json:"as_of,omitempty"`                                     // report date: months ended by it get balances, and a range ended by it is forecast at it; defaults to now
 	Limit           int        `json:"limit,omitempty" validate:"omitempty,min=0,max=1000"` // rows per page; totals are never paged
 	Offset          int        `json:"offset,omitempty" validate:"omitempty,min=0"`
 }
@@ -162,6 +163,11 @@ func (r *WaterfallRequest) Validate() error {
 	if !end.Before(start.AddDate(0, maxWaterfallMonths, 0)) {
 		return ierr.NewErrorf("a waterfall covers at most %d months", maxWaterfallMonths).
 			WithHintf("Request at most %d months", maxWaterfallMonths).
+			Mark(ierr.ErrValidation)
+	}
+	if lo.Contains(r.ProductIDs, "") {
+		return ierr.NewError("blank product id").
+			WithHint("product_ids must not contain a blank value").
 			Mark(ierr.ErrValidation)
 	}
 	return validateGroupBy(r.ReportGroupBy())
@@ -187,10 +193,12 @@ type WaterfallResponse struct {
 
 // WaterfallRow is one group's cells; only the grouped key is set, and a null key collects lines without one.
 type WaterfallRow struct {
-	CustomerID *string          `json:"customer_id,omitempty"`
-	ContractID *string          `json:"contract_id,omitempty"`
-	POBID      *string          `json:"pob_id,omitempty"`
-	Cells      []*WaterfallCell `json:"cells"` // one per requested period, in order
+	CustomerID  *string          `json:"customer_id,omitempty"`
+	ContractID  *string          `json:"contract_id,omitempty"`
+	POBID       *string          `json:"pob_id,omitempty"`
+	ProductID   *string          `json:"product_id,omitempty"`
+	ProductName *string          `json:"product_name,omitempty"` // set with product_id, also for an archived product
+	Cells       []*WaterfallCell `json:"cells"`                  // one per requested period, in order
 }
 
 type WaterfallCell struct {
@@ -280,21 +288,14 @@ type RevenueRecognitionRunResponse struct {
 
 // RecognizeRevenueRequest limits recognition to one contract or one customer; empty covers the whole environment.
 type RecognizeRevenueRequest struct {
-	ContractID string     `json:"contract_id,omitempty"`
-	CustomerID string     `json:"customer_id,omitempty"`
-	AsOf       *time.Time `json:"as_of,omitempty"`
+	ContractID string `json:"contract_id,omitempty"`
+	CustomerID string `json:"customer_id,omitempty"`
 }
 
 func (r *RecognizeRevenueRequest) Validate() error {
 	if r.ContractID != "" && r.CustomerID != "" {
 		return ierr.NewError("set contract_id or customer_id, not both").
 			WithHint("Recognize revenue for one contract, one customer, or the whole environment").
-			Mark(ierr.ErrValidation)
-	}
-	// Recalculation books ended months as drafts, so a future cutoff would book revenue not yet earned.
-	if r.AsOf != nil && r.AsOf.After(clock.Now()) {
-		return ierr.NewError("as_of cannot be in the future").
-			WithHint("Leave as_of empty to recognize up to now").
 			Mark(ierr.ErrValidation)
 	}
 	return nil

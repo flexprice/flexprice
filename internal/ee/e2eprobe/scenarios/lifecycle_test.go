@@ -142,7 +142,7 @@ func TestLifecycle_IngestFailureIsInfra(t *testing.T) {
 func TestPollWindow_Until(t *testing.T) {
 	calls := 0
 	p := pollWindow{every: time.Millisecond, within: time.Second}
-	err := p.until(context.Background(), func() error {
+	err := p.until(context.Background(), func(context.Context) error {
 		calls++
 		if calls < 3 {
 			return errors.New("not yet")
@@ -153,15 +153,47 @@ func TestPollWindow_Until(t *testing.T) {
 		t.Fatalf("err = %v after %d calls", err, calls)
 	}
 
-	err = fastPoll.until(context.Background(), func() error { return probetest.ServerError(503) })
+	err = fastPoll.until(context.Background(), func(context.Context) error { return probetest.ServerError(503) })
 	if err == nil || !e2eprobe.IsInfra(err) || !strings.Contains(err.Error(), "25ms") {
 		t.Fatalf("a timeout must wrap the last error: %v", err)
 	}
 
 	ctx, stop := context.WithCancel(context.Background())
 	stop()
-	if err := fastPoll.until(ctx, func() error { return errors.New("x") }); !errors.Is(err, context.Canceled) {
+	if err := fastPoll.until(ctx, func(context.Context) error { return errors.New("x") }); !errors.Is(err, context.Canceled) {
 		t.Fatalf("a cancelled parent must surface as such: %v", err)
+	}
+}
+
+func TestPollWindow_CutsOffAnAttemptThatOutlastsIt(t *testing.T) {
+	notYet := errors.New("not yet")
+	cases := []struct {
+		name     string
+		finished []error // attempts that answer before one hangs
+		want     error
+	}{
+		{"nothing answered", nil, context.DeadlineExceeded},
+		{"the last answer says why", []error{notYet}, notYet},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			err := fastPoll.until(context.Background(), func(ctx context.Context) error {
+				calls++
+				if calls <= len(tc.finished) {
+					return tc.finished[calls-1]
+				}
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-time.After(5 * time.Second):
+					return nil
+				}
+			})
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("an answer after the window must not pass: %v, want %v", err, tc.want)
+			}
+		})
 	}
 }
 

@@ -99,6 +99,16 @@ func EnvironmentID(v string) predicate.AnalyticsRollupConfig {
 	return predicate.AnalyticsRollupConfig(sql.FieldEQ(FieldEnvironmentID, v))
 }
 
+// LiveIngestionFrom applies equality check predicate on the "live_ingestion_from" field. It's identical to LiveIngestionFromEQ.
+func LiveIngestionFrom(v time.Time) predicate.AnalyticsRollupConfig {
+	return predicate.AnalyticsRollupConfig(sql.FieldEQ(FieldLiveIngestionFrom, v))
+}
+
+// BackfillComplete applies equality check predicate on the "backfill_complete" field. It's identical to BackfillCompleteEQ.
+func BackfillComplete(v bool) predicate.AnalyticsRollupConfig {
+	return predicate.AnalyticsRollupConfig(sql.FieldEQ(FieldBackfillComplete, v))
+}
+
 // Version applies equality check predicate on the "version" field. It's identical to VersionEQ.
 func Version(v int64) predicate.AnalyticsRollupConfig {
 	return predicate.AnalyticsRollupConfig(sql.FieldEQ(FieldVersion, v))
@@ -537,6 +547,66 @@ func EnvironmentIDEqualFold(v string) predicate.AnalyticsRollupConfig {
 // EnvironmentIDContainsFold applies the ContainsFold predicate on the "environment_id" field.
 func EnvironmentIDContainsFold(v string) predicate.AnalyticsRollupConfig {
 	return predicate.AnalyticsRollupConfig(sql.FieldContainsFold(FieldEnvironmentID, v))
+}
+
+// LiveIngestionFromEQ applies the EQ predicate on the "live_ingestion_from" field.
+func LiveIngestionFromEQ(v time.Time) predicate.AnalyticsRollupConfig {
+	return predicate.AnalyticsRollupConfig(sql.FieldEQ(FieldLiveIngestionFrom, v))
+}
+
+// LiveIngestionFromNEQ applies the NEQ predicate on the "live_ingestion_from" field.
+func LiveIngestionFromNEQ(v time.Time) predicate.AnalyticsRollupConfig {
+	return predicate.AnalyticsRollupConfig(sql.FieldNEQ(FieldLiveIngestionFrom, v))
+}
+
+// LiveIngestionFromIn applies the In predicate on the "live_ingestion_from" field.
+func LiveIngestionFromIn(vs ...time.Time) predicate.AnalyticsRollupConfig {
+	return predicate.AnalyticsRollupConfig(sql.FieldIn(FieldLiveIngestionFrom, vs...))
+}
+
+// LiveIngestionFromNotIn applies the NotIn predicate on the "live_ingestion_from" field.
+func LiveIngestionFromNotIn(vs ...time.Time) predicate.AnalyticsRollupConfig {
+	return predicate.AnalyticsRollupConfig(sql.FieldNotIn(FieldLiveIngestionFrom, vs...))
+}
+
+// LiveIngestionFromGT applies the GT predicate on the "live_ingestion_from" field.
+func LiveIngestionFromGT(v time.Time) predicate.AnalyticsRollupConfig {
+	return predicate.AnalyticsRollupConfig(sql.FieldGT(FieldLiveIngestionFrom, v))
+}
+
+// LiveIngestionFromGTE applies the GTE predicate on the "live_ingestion_from" field.
+func LiveIngestionFromGTE(v time.Time) predicate.AnalyticsRollupConfig {
+	return predicate.AnalyticsRollupConfig(sql.FieldGTE(FieldLiveIngestionFrom, v))
+}
+
+// LiveIngestionFromLT applies the LT predicate on the "live_ingestion_from" field.
+func LiveIngestionFromLT(v time.Time) predicate.AnalyticsRollupConfig {
+	return predicate.AnalyticsRollupConfig(sql.FieldLT(FieldLiveIngestionFrom, v))
+}
+
+// LiveIngestionFromLTE applies the LTE predicate on the "live_ingestion_from" field.
+func LiveIngestionFromLTE(v time.Time) predicate.AnalyticsRollupConfig {
+	return predicate.AnalyticsRollupConfig(sql.FieldLTE(FieldLiveIngestionFrom, v))
+}
+
+// LiveIngestionFromIsNil applies the IsNil predicate on the "live_ingestion_from" field.
+func LiveIngestionFromIsNil() predicate.AnalyticsRollupConfig {
+	return predicate.AnalyticsRollupConfig(sql.FieldIsNull(FieldLiveIngestionFrom))
+}
+
+// LiveIngestionFromNotNil applies the NotNil predicate on the "live_ingestion_from" field.
+func LiveIngestionFromNotNil() predicate.AnalyticsRollupConfig {
+	return predicate.AnalyticsRollupConfig(sql.FieldNotNull(FieldLiveIngestionFrom))
+}
+
+// BackfillCompleteEQ applies the EQ predicate on the "backfill_complete" field.
+func BackfillCompleteEQ(v bool) predicate.AnalyticsRollupConfig {
+	return predicate.AnalyticsRollupConfig(sql.FieldEQ(FieldBackfillComplete, v))
+}
+
+// BackfillCompleteNEQ applies the NEQ predicate on the "backfill_complete" field.
+func BackfillCompleteNEQ(v bool) predicate.AnalyticsRollupConfig {
+	return predicate.AnalyticsRollupConfig(sql.FieldNEQ(FieldBackfillComplete, v))
 }
 
 // VersionEQ applies the EQ predicate on the "version" field.

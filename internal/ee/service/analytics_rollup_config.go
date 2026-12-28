@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 	"strings"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
@@ -78,7 +79,16 @@ func (s *analyticsRollupConfigService) Create(ctx context.Context, req dto.Creat
 	if err != nil {
 		return nil, err
 	}
+	cutover := nextRollupCutover()
 	if prev != nil {
+		// A config created before cutovers existed needs its first activation.
+		if prev.Status == types.StatusPublished && !prev.BackfillComplete && maps.Equal(prev.PropertySlots, req.PropertySlots) {
+			if prev.LiveIngestionFrom == nil || prev.LiveIngestionFrom.IsZero() {
+				prev.LiveIngestionFrom = &cutover
+				return s.saveLifecycle(ctx, prev)
+			}
+			return prev, nil
+		}
 		if prev.Status != types.StatusArchived {
 			return nil, ierr.NewError("rollup configuration already exists").Mark(ierr.ErrAlreadyExists)
 		}
@@ -86,13 +96,34 @@ func (s *analyticsRollupConfigService) Create(ctx context.Context, req dto.Creat
 			return nil, ierr.Validationf("restoring a rollup configuration requires the original property slots")
 		}
 		prev.Status = types.StatusPublished
+		prev.LiveIngestionFrom = &cutover
 		return s.saveLifecycle(ctx, prev)
 	}
 	return s.repo.Create(ctx, &usageanalytics.RollupConfig{
 		ID: types.GenerateUUIDWithPrefix(types.UUIDPrefixAnalyticsRollupConfig), EnvironmentID: types.GetEnvironmentID(ctx),
 		BaseModel: types.GetDefaultBaseModel(ctx), Version: 1,
-		PropertySlots: maps.Clone(req.PropertySlots),
+		LiveIngestionFrom: &cutover, PropertySlots: maps.Clone(req.PropertySlots),
 	})
+}
+
+func nextRollupCutover() time.Time {
+	return clock.Now().Add(15 * time.Minute).Truncate(time.Second)
+}
+
+// A new version keeps an in-flight backfill from publishing after a repair
+// becomes necessary. Canonical reads continue until the manual rebuild finishes.
+func requireRollupRepair(ctx context.Context, repo usageanalytics.RollupConfigRepository) error {
+	cfg, err := repo.Lookup(ctx)
+	if err != nil || cfg == nil || cfg.Status != types.StatusPublished {
+		return err
+	}
+	if !cfg.BackfillComplete && cfg.LiveIngestionFrom != nil && cfg.LiveIngestionFrom.After(clock.Now()) {
+		return nil
+	}
+	cutover := nextRollupCutover()
+	cfg.LiveIngestionFrom = &cutover
+	_, err = (&analyticsRollupConfigService{repo: repo}).saveLifecycle(ctx, cfg)
+	return err
 }
 
 func (s *analyticsRollupConfigService) saveLifecycle(ctx context.Context, c *usageanalytics.RollupConfig) (*usageanalytics.RollupConfig, error) {

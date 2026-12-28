@@ -104,11 +104,9 @@ func (s *billingService) CalculateMeterUsageCharges(
 		return nil, decimal.Zero, nil
 	}
 
-	// A customer on the usage rollup path has no entitlements, grants or commitments: its charge is price × quantity.
-	// TODO: carry the usage read's path with the usage instead of checking eligibility again. A write that makes the
-	// customer ineligible between the two checks prices rollup usage, which has no line items, on the full path.
-	if periodStart.Equal(sub.CurrentPeriodStart) && periodEnd.Equal(sub.CurrentPeriodEnd) &&
-		NewUsageRollupService(s.ServiceParams).IsUsageRollupEligible(ctx, sub, source) {
+	// Eligibility can change between reading usage and pricing it. Use the decision that produced these quantities.
+	if usage.FromUsageRollup && source == types.UsageSourceWallet &&
+		periodStart.Equal(sub.CurrentPeriodStart) && periodEnd.Equal(sub.CurrentPeriodEnd) {
 		return s.usageRollupCharges(ctx, usage, periodStart, periodEnd)
 	}
 

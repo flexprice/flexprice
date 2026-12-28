@@ -386,6 +386,10 @@ func NewWorkflowDefinitionVersionRepository(p RepositoryParams) workflow.Version
 	return entRepo.NewWorkflowDefinitionVersionRepository(p.EntClient)
 }
 
+func NewWorkflowRunRepository(p RepositoryParams) workflow.RunRepository {
+	return entRepo.NewWorkflowRunRepository(p.EntClient)
+}
+
 func NewScheduledTaskRepository(p RepositoryParams) scheduledtask.Repository {
 	return entRepo.NewScheduledTaskRepository(p.EntClient, p.Logger)
 }
@@ -452,9 +456,9 @@ func NewEventDeletionLogRepository(p RepositoryParams) events.DeletedEventsLogRe
 }
 
 func NewRollupConfigRepository(p RepositoryParams) usageanalytics.RollupConfigRepository {
-	return entRepo.NewRollupConfigRepository(p.EntClient, p.InMemoryCache)
+	return entRepo.NewRollupConfigRepository(p.EntClient, p.RedisCache)
 }
 
-func NewExpandedUsageRepository(p RepositoryParams) usageanalytics.ExpandedUsageRepository {
-	return clickhouseRepo.NewExpandedUsageRepository(p.ClickHouseDB)
+func NewMeterUsageExpandedRepository(p RepositoryParams) usageanalytics.MeterUsageExpandedRepository {
+	return clickhouseRepo.NewMeterUsageExpandedRepository(p.ClickHouseDB)
 }

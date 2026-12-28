@@ -228,6 +228,14 @@ func AllTemporalScheduleConfigs() []types.ScheduleConfig {
 			Input:     models.StaleExportSweepWorkflowInput{},
 			TaskQueue: types.TemporalTaskQueueCron,
 		},
+		{
+			// Always declared; a no-op unless an environment has ARR enabled and a completed backfill.
+			ID:        types.ScheduleIDARRReplay,
+			Interval:  24 * time.Hour,
+			Workflow:  cronWorkflows.ARRReplayCron,
+			Input:     models.ARRReplayCronInput{},
+			TaskQueue: types.TemporalTaskQueueCron,
+		},
 	}
 }
 

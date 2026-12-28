@@ -25,4 +25,7 @@ type Repository interface {
 	// UpdateBillingEntity saves only the connection's owning billing entity.
 	UpdateBillingEntity(ctx context.Context, connection *Connection) error
 	Delete(ctx context.Context, connection *Connection) error
+	// GetForUpdate reads a connection, archived or not, past the cache, and locks its row until the surrounding
+	// transaction ends. Get cannot: it may answer from the cache, only for published rows, and takes no lock.
+	GetForUpdate(ctx context.Context, id string) (*Connection, error)
 }

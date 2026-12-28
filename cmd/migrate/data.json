@@ -109,6 +109,14 @@
             "description": "Triggered when a feature's wallet balance crosses an alert threshold (critical, warning, or info)"
         },
         {
+            "name": "workflow_run.completed",
+            "description": "Fired when a workflow run completes"
+        },
+        {
+            "name": "workflow_run.failed",
+            "description": "Fired when a workflow run fails"
+        },
+        {
             "name": "invoice.communication.triggered",
             "description": "Fired when an invoice communication is triggered"
         },

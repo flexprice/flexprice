@@ -10,18 +10,31 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/flexprice/flexprice/internal/domain/usageanalytics"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 )
 
 // Billing is already committed. Retrying this message on an analytics error
 // could count the same insert twice in the incremental materialized view.
 func (s *meterUsageTrackingService) recordExpandedUsage(ctx context.Context, records []*events.MeterUsage) {
-	if len(records) == 0 || s.rollupConfigs == nil || validateRollupScope(ctx) != nil {
+	if len(records) == 0 || s.RollupConfigs == nil || validateRollupScope(ctx) != nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	cfg, err := s.rollupConfigs.LookupForIngestion(ctx)
+	needsRepair := false
+	defer func() {
+		if !needsRepair {
+			return
+		}
+		repairCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer stop()
+		if err := requireRollupRepair(repairCtx, s.RollupConfigs); err != nil {
+			s.Logger.Error(ctx, "failed to suspend analytics rollups after an ingestion failure", "error", err)
+		}
+	}()
+	cfg, err := s.RollupConfigs.LookupForIngestion(ctx)
 	if err != nil {
+		needsRepair = true
 		s.Logger.Error(ctx, "expanded usage configuration lookup failed", "error", err, "record_count", len(records))
 		return
 	}
@@ -29,36 +42,57 @@ func (s *meterUsageTrackingService) recordExpandedUsage(ctx context.Context, rec
 		return
 	}
 	if err := validateRollupSlots(cfg.PropertySlots); err != nil {
+		needsRepair = true
 		s.Logger.Error(ctx, "invalid stored rollup configuration", "error", err)
 		return
 	}
 
-	zones := s.expandedUsageTimezones(ctx, records)
+	// Use the same millisecond precision as the canonical ClickHouse column.
+	if cfg.LiveIngestionFrom != nil {
+		live := make([]*events.MeterUsage, 0, len(records))
+		for _, m := range records {
+			if m.IngestedAt.UnixMilli() >= cfg.LiveIngestionFrom.UnixMilli() {
+				live = append(live, m)
+			}
+		}
+		records = live
+		if len(records) == 0 {
+			return
+		}
+	}
+	zones := expandedUsageTimezones(ctx, s.ServiceParams, records)
 	rows := make([]usageanalytics.ExpandedUsage, 0, len(records))
 	for _, m := range records {
 		zone := zones[m.ExternalCustomerID]
 		if zone == "" {
+			needsRepair = true
 			s.Logger.Error(ctx, "expanded usage requires repair", "event_id", m.ID, "error", errors.New("customer timezone unavailable"))
 			continue
 		}
-		row := usageanalytics.ExpandedUsage{Record: m, LocalDayStart: types.FloorToStartOfDay(m.Timestamp, zone).UTC()}
-		slots, err := flattenUsage(m, cfg)
+		row, err := expandUsage(m, cfg, zone)
 		if err != nil {
+			needsRepair = true
 			s.Logger.Error(ctx, "expanded usage invalid properties", "event_id", m.ID, "error", err)
 			continue
 		}
-		row.Slots = slots
+		// A replacement is already represented in the additive view.
+		// Keep its latest version in expanded usage for the next rebuild.
+		if m.ForceReprocess {
+			row.IsBackfill = true
+			needsRepair = true
+		}
 		rows = append(rows, row)
 	}
 	if len(rows) == 0 {
 		return
 	}
-	if err := s.expandedUsage.BulkInsert(ctx, rows); err != nil {
+	if err := s.MeterUsageExpandedRepo.BulkInsert(ctx, rows); err != nil {
+		needsRepair = true
 		s.Logger.Error(ctx, "expanded usage insert requires repair", "error", err, "record_count", len(rows), "first_event_id", rows[0].Record.ID)
 	}
 }
 
-func (s *meterUsageTrackingService) expandedUsageTimezones(ctx context.Context, records []*events.MeterUsage) map[string]string {
+func expandedUsageTimezones(ctx context.Context, s ServiceParams, records []*events.MeterUsage) map[string]string {
 	zones := make(map[string]string)
 	var missing []string
 	for _, m := range records {
@@ -76,6 +110,11 @@ func (s *meterUsageTrackingService) expandedUsageTimezones(ctx context.Context, 
 	if len(missing) > 0 {
 		filter := types.NewNoLimitCustomerFilter()
 		filter.ExternalIDs = missing
+		// Historical usage can belong to customers archived since ingestion.
+		filter.Filters = []*types.FilterCondition{{
+			Field: lo.ToPtr("status"), Operator: lo.ToPtr(types.IN), DataType: lo.ToPtr(types.DataTypeArray),
+			Value: &types.Value{Array: []string{string(types.StatusPublished), string(types.StatusArchived)}},
+		}}
 		customers, err := s.CustomerRepo.ListAll(ctx, filter)
 		if err != nil {
 			s.Logger.Error(ctx, "expanded usage customer lookup failed", "error", err, "customer_count", len(missing))
@@ -93,6 +132,17 @@ func (s *meterUsageTrackingService) expandedUsageTimezones(ctx context.Context, 
 		}
 	}
 	return zones
+}
+
+func expandUsage(m *events.MeterUsage, cfg *usageanalytics.RollupConfig, zone string) (usageanalytics.ExpandedUsage, error) {
+	slots, err := flattenUsage(m, cfg)
+	if err != nil {
+		return usageanalytics.ExpandedUsage{}, err
+	}
+	loc := types.LoadTimezone(zone)
+	local := m.Timestamp.In(loc)
+	day := usageanalytics.DateStart(local.Year(), local.Month(), local.Day(), loc)
+	return usageanalytics.ExpandedUsage{Record: m, LocalDayStart: day.UTC(), Slots: slots}, nil
 }
 
 func flattenUsage(m *events.MeterUsage, cfg *usageanalytics.RollupConfig) ([8]string, error) {

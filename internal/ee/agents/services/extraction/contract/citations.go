@@ -72,9 +72,12 @@ func (s *ContractExtractionService) fieldValue(n map[string]any, path []string) 
 	if !s.isPlain(path) {
 		return s.toTerm(f)
 	}
-	if last := path[len(path)-1]; last == "page_start" || last == "page_end" {
+	switch path[len(path)-1] {
+	case "page_start", "page_end":
 		n, _ := strconv.Atoi(s.valueString(f.Value))
 		return n
+	case "waived":
+		return s.valueString(f.Value) == "true"
 	}
 	return s.valueString(f.Value)
 }
@@ -87,7 +90,7 @@ func (s *ContractExtractionService) isPlain(path []string) bool {
 	case "documents", "doubts":
 		return true
 	}
-	return lo.Contains(path, "tiers") || (path[0] == "charges" && path[len(path)-1] == "kind")
+	return lo.Contains(path, "tiers") || (path[0] == "charges" && lo.Contains([]string{"kind", "waived"}, path[len(path)-1]))
 }
 
 func (s *ContractExtractionService) toTerm(f reducto.Field) extraction.Term {

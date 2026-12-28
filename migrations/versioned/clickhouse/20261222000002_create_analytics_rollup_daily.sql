@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS flexprice.analytics_rollup_daily
     f8 LowCardinality(String) DEFAULT '',
     quantity SimpleAggregateFunction(sum, Decimal(38, 15)),
     event_count SimpleAggregateFunction(sum, Int64),
-    max_qty SimpleAggregateFunction(max, Decimal(25, 15))
+    max_qty SimpleAggregateFunction(max, Decimal(38, 15))
 )
 ENGINE = AggregatingMergeTree()
 PARTITION BY (tenant_id, environment_id, toYYYYMMDD(bucket_start))

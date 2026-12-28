@@ -20,15 +20,21 @@ type MeterService interface {
 	GetMeters(ctx context.Context, filter *types.MeterFilter) (*dto.ListMetersResponse, error)
 	GetAllMeters(ctx context.Context) (*dto.ListMetersResponse, error)
 	DisableMeter(ctx context.Context, id string) error
-	UpdateMeter(ctx context.Context, id string, filters []meter.Filter) (*meter.Meter, error)
+	UpdateMeter(ctx context.Context, id string, req dto.UpdateMeterRequest) (*meter.Meter, error)
 }
 
 type meterService struct {
-	meterRepo meter.Repository
+	meterRepo            meter.Repository
+	expressionEvaluator  expression.Evaluator
+	eventFilterEvaluator *expression.EventFilterEvaluator
 }
 
 func NewMeterService(meterRepo meter.Repository) MeterService {
-	return &meterService{meterRepo: meterRepo}
+	return &meterService{
+		meterRepo:            meterRepo,
+		expressionEvaluator:  expression.NewCELEvaluator(),
+		eventFilterEvaluator: expression.NewEventFilterEvaluator(),
+	}
 }
 
 func (s *meterService) CreateMeter(ctx context.Context, req *dto.CreateMeterRequest) (*meter.Meter, error) {
@@ -55,7 +61,7 @@ func (s *meterService) CreateMeter(ctx context.Context, req *dto.CreateMeterRequ
 	// Compile the aggregation expression up-front so a malformed expression is
 	// rejected at meter creation instead of silently failing for every event later.
 	if meter.Aggregation.Expression != "" {
-		if err := expression.NewCELEvaluator().Validate(meter.Aggregation.Expression); err != nil {
+		if err := s.expressionEvaluator.Validate(meter.Aggregation.Expression); err != nil {
 			return nil, ierr.NewError("invalid aggregation expression").
 				WithHint("The aggregation expression could not be compiled. Please check its syntax.").
 				WithReportableDetails(map[string]interface{}{
@@ -64,6 +70,9 @@ func (s *meterService) CreateMeter(ctx context.Context, req *dto.CreateMeterRequ
 				}).
 				Mark(ierr.ErrValidation)
 		}
+	}
+	if err := s.validateFilterExpression(meter.FilterExpression); err != nil {
+		return nil, err
 	}
 
 	if err := s.meterRepo.CreateMeter(ctx, meter); err != nil {
@@ -145,7 +154,7 @@ func (s *meterService) DisableMeter(ctx context.Context, id string) error {
 	return s.meterRepo.DisableMeter(ctx, id)
 }
 
-func (s *meterService) UpdateMeter(ctx context.Context, id string, filters []meter.Filter) (*meter.Meter, error) {
+func (s *meterService) UpdateMeter(ctx context.Context, id string, req dto.UpdateMeterRequest) (*meter.Meter, error) {
 	// Validate input
 	if id == "" {
 		return nil, ierr.NewError("id is required").
@@ -153,13 +162,13 @@ func (s *meterService) UpdateMeter(ctx context.Context, id string, filters []met
 			Mark(ierr.ErrValidation)
 	}
 
-	if len(filters) == 0 {
+	if len(req.Filters) == 0 && req.FilterExpression == nil {
 		return nil, ierr.NewError("filters cannot be empty").
-			WithHint("Filters cannot be empty").
+			WithHint("Provide at least one filter or a filter expression").
 			Mark(ierr.ErrValidation)
 	}
 
-	for _, filter := range filters {
+	for _, filter := range req.Filters {
 		if !filter.Exclude {
 			continue
 		}
@@ -174,17 +183,41 @@ func (s *meterService) UpdateMeter(ctx context.Context, id string, filters []met
 		return nil, err
 	}
 
-	// Merge filters
-	mergedFilters := mergeFilters(existingMeter.Filters, filters)
-
-	// Update only the filters field in the database
-	if err := s.meterRepo.UpdateMeter(ctx, id, mergedFilters); err != nil {
-		return nil, err
+	updated := *existingMeter
+	var mergedFilters []meter.Filter
+	if len(req.Filters) > 0 {
+		mergedFilters = mergeFilters(existingMeter.Filters, req.Filters)
+		updated.Filters = mergedFilters
+	}
+	if req.FilterExpression != nil {
+		updated.FilterExpression = strings.TrimSpace(*req.FilterExpression)
+		if err := s.validateFilterExpression(updated.FilterExpression); err != nil {
+			return nil, err
+		}
+		req.FilterExpression = &updated.FilterExpression
 	}
 
-	// Return the updated meter object
-	existingMeter.Filters = mergedFilters
-	return existingMeter, nil
+	if err := s.meterRepo.UpdateMeter(ctx, id, mergedFilters, req.FilterExpression); err != nil {
+		return nil, err
+	}
+	return &updated, nil
+}
+
+// validateFilterExpression accepts an empty expression, which counts every event the filters let through.
+func (s *meterService) validateFilterExpression(expr string) error {
+	if expr == "" {
+		return nil
+	}
+	if err := s.eventFilterEvaluator.Validate(expr); err != nil {
+		return ierr.NewError("invalid filter expression").
+			WithHint("The filter expression is not valid. Please check its syntax.").
+			WithReportableDetails(map[string]interface{}{
+				"expression": expr,
+				"error":      err.Error(),
+			}).
+			Mark(ierr.ErrValidation)
+	}
+	return nil
 }
 
 func mergeFilters(existing, additions []meter.Filter) []meter.Filter {

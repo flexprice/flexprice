@@ -42,6 +42,7 @@ Gin HTTP handlers: deserialize requests, validate input, call service layer, ser
 - No direct DB / repository calls from handlers.
 - Every new route registered in `router.go` and annotated for Swagger.
 - Auth middleware already applied at router level — do not re-implement auth in handlers.
+- Public API contract changes (DTOs in `internal/api/dto/`, route/handler signatures, and regenerated Swagger in `docs/swagger/`) ship in a separate contract-only PR without business-logic or repository implementation, and require human review (not auto-approved).
 
 ## Common pitfalls
 - `GetPreviewInvoice` is a POST but read-only — must carry `@x-scope "read"` to avoid MCP treating it as a write.

@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS flexprice.meter_usage_expanded
     id String CODEC(ZSTD(1)),
     ingested_at DateTime64(3, 'UTC'),
     local_day_start DateTime('UTC'),
-    qty_total Decimal(25, 15),
+    qty_total Decimal(38, 15),
     is_backfill UInt8 DEFAULT 0,
     f1 LowCardinality(String) DEFAULT '',
     f2 LowCardinality(String) DEFAULT '',

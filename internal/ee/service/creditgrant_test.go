@@ -463,61 +463,74 @@ func (s *CreditGrantServiceTestSuite) TestMonthlyGrantWeeklySubscription() {
 
 // Test Case 6: Test ProcessScheduledCreditGrantApplications function
 func (s *CreditGrantServiceTestSuite) TestProcessScheduledCreditGrantApplications() {
-	// Create a recurring credit grant
-	creditGrantReq := dto.CreateCreditGrantRequest{
-		Name:           "Scheduled Credit Grant",
-		Scope:          types.CreditGrantScopeSubscription,
-		SubscriptionID: &s.testData.subscription.ID,
-		Credits:        decimal.NewFromInt(75),
-		Cadence:        types.CreditGrantCadenceOneTime,
-		ExpirationType: types.CreditGrantExpiryTypeNever,
-		Priority:       lo.ToPtr(1),
-		PlanID:         &s.testData.plan.ID,
-		StartDate:      &s.testData.now,
-		Metadata:       types.Metadata{"test": "scheduled_processing"},
+	tests := []struct {
+		name         string
+		scheduledFor time.Duration
+		wantTotal    int
+		wantStatus   types.ApplicationStatus
+	}{
+		{name: "past due application is applied", scheduledFor: -1 * time.Hour, wantTotal: 1, wantStatus: types.ApplicationStatusApplied},
+		{name: "future application stays pending", scheduledFor: 24 * time.Hour, wantTotal: 0, wantStatus: types.ApplicationStatusPending},
 	}
 
-	creditGrantResp, err := s.creditGrantService.CreateCreditGrant(s.GetContext(), creditGrantReq)
-	s.NoError(err)
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.SetupTest()
 
-	// Create a scheduled application manually (simulating next period)
-	nextPeriodStart := s.testData.now.Add(30 * 24 * time.Hour)
-	nextPeriodEnd := s.testData.now.Add(60 * 24 * time.Hour)
+			creditGrantReq := dto.CreateCreditGrantRequest{
+				Name:           "Scheduled Credit Grant",
+				Scope:          types.CreditGrantScopeSubscription,
+				SubscriptionID: &s.testData.subscription.ID,
+				Credits:        decimal.NewFromInt(75),
+				Cadence:        types.CreditGrantCadenceOneTime,
+				ExpirationType: types.CreditGrantExpiryTypeNever,
+				Priority:       lo.ToPtr(1),
+				PlanID:         &s.testData.plan.ID,
+				StartDate:      &s.testData.now,
+				Metadata:       types.Metadata{"test": "scheduled_processing"},
+			}
 
-	scheduledApp := &creditgrantapplication.CreditGrantApplication{
-		ID:                              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CREDIT_GRANT_APPLICATION),
-		CreditGrantID:                   creditGrantResp.CreditGrant.ID,
-		SubscriptionID:                  s.testData.subscription.ID,
-		ScheduledFor:                    s.testData.now.Add(-1 * time.Hour), // Scheduled for past (ready for processing)
-		PeriodStart:                     nextPeriodStart,
-		PeriodEnd:                       &nextPeriodEnd,
-		ApplicationStatus:               types.ApplicationStatusPending,
-		ApplicationReason:               types.ApplicationReasonRecurringCreditGrant,
-		SubscriptionStatusAtApplication: s.testData.subscription.SubscriptionStatus,
-		RetryCount:                      0,
-		Credits:                         decimal.NewFromInt(75), // Set the credit amount from the grant
-		Metadata:                        types.Metadata{},
-		IdempotencyKey:                  "test_idempotency_key",
-		EnvironmentID:                   types.GetEnvironmentID(s.GetContext()),
-		BaseModel:                       types.GetDefaultBaseModel(s.GetContext()),
+			creditGrantResp, err := s.creditGrantService.CreateCreditGrant(s.GetContext(), creditGrantReq)
+			s.NoError(err)
+
+			// Create a scheduled application manually (simulating next period)
+			nextPeriodStart := s.testData.now.Add(30 * 24 * time.Hour)
+			nextPeriodEnd := s.testData.now.Add(60 * 24 * time.Hour)
+
+			scheduledApp := &creditgrantapplication.CreditGrantApplication{
+				ID:                              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CREDIT_GRANT_APPLICATION),
+				CreditGrantID:                   creditGrantResp.CreditGrant.ID,
+				SubscriptionID:                  s.testData.subscription.ID,
+				ScheduledFor:                    s.testData.now.Add(tt.scheduledFor),
+				PeriodStart:                     nextPeriodStart,
+				PeriodEnd:                       &nextPeriodEnd,
+				ApplicationStatus:               types.ApplicationStatusPending,
+				ApplicationReason:               types.ApplicationReasonRecurringCreditGrant,
+				SubscriptionStatusAtApplication: s.testData.subscription.SubscriptionStatus,
+				RetryCount:                      0,
+				Credits:                         decimal.NewFromInt(75), // Set the credit amount from the grant
+				Metadata:                        types.Metadata{},
+				IdempotencyKey:                  "test_idempotency_key",
+				EnvironmentID:                   types.GetEnvironmentID(s.GetContext()),
+				BaseModel:                       types.GetDefaultBaseModel(s.GetContext()),
+			}
+
+			err = s.GetStores().CreditGrantApplicationRepo.Create(s.GetContext(), scheduledApp)
+			s.NoError(err)
+
+			response, err := s.creditGrantService.ProcessScheduledCreditGrantApplications(s.GetContext())
+			s.NoError(err)
+			s.NotNil(response)
+			s.Equal(tt.wantTotal, response.TotalApplicationsCount)
+			s.Equal(tt.wantTotal, response.SuccessApplicationsCount)
+			s.Equal(0, response.FailedApplicationsCount)
+
+			processedApp, err := s.GetStores().CreditGrantApplicationRepo.Get(s.GetContext(), scheduledApp.ID)
+			s.NoError(err)
+			s.Equal(tt.wantStatus, processedApp.ApplicationStatus)
+			s.Equal(decimal.NewFromInt(75), processedApp.Credits)
+		})
 	}
-
-	err = s.GetStores().CreditGrantApplicationRepo.Create(s.GetContext(), scheduledApp)
-	s.NoError(err)
-
-	// Process scheduled applications
-	response, err := s.creditGrantService.ProcessScheduledCreditGrantApplications(s.GetContext())
-	s.NoError(err)
-	s.NotNil(response)
-	s.Equal(1, response.TotalApplicationsCount)
-	s.Equal(1, response.SuccessApplicationsCount)
-	s.Equal(0, response.FailedApplicationsCount)
-
-	// Verify the application was processed
-	processedApp, err := s.GetStores().CreditGrantApplicationRepo.Get(s.GetContext(), scheduledApp.ID)
-	s.NoError(err)
-	s.Equal(types.ApplicationStatusApplied, processedApp.ApplicationStatus)
-	s.Equal(decimal.NewFromInt(75), processedApp.Credits)
 }
 
 // Test Case 7: Create a credit grant application with default values and check processing

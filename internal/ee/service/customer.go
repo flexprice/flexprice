@@ -311,6 +311,12 @@ func (s *customerService) UpdateCustomer(ctx context.Context, id string, req dto
 		cust.AddressCountry = *req.AddressCountry
 	}
 	if req.Timezone != nil {
+		// Historical daily buckets use the previous local midnight.
+		if s.RollupConfigs != nil && types.LoadTimezone(cust.Timezone).String() != types.LoadTimezone(*req.Timezone).String() {
+			if err := requireRollupRepair(ctx, s.RollupConfigs); err != nil {
+				return nil, err
+			}
+		}
 		cust.Timezone = *req.Timezone
 	}
 	if req.TaxTreatment != nil {

@@ -3,6 +3,9 @@ package scenario
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -16,12 +19,16 @@ import (
 type recordingNotifier struct {
 	opened, resolved int32
 	mu               sync.Mutex
-	openedCtxErr     []error // ctx.Err() seen by each Opened
+	openedCtxErr     []error       // ctx.Err() seen by each Opened
+	openedCh         chan struct{} // signalled on Opened when set
 	digests          []incident.Digest
 }
 
 func (r *recordingNotifier) Opened(ctx context.Context, _ incident.Incident, _ incident.BindingState) error {
 	atomic.AddInt32(&r.opened, 1)
+	if r.openedCh != nil {
+		r.openedCh <- struct{}{}
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.openedCtxErr = append(r.openedCtxErr, ctx.Err())
@@ -290,6 +297,159 @@ func TestRunOnce_RunTimeoutBoundsAScenario(t *testing.T) {
 	}
 	if st := tracker.Snapshot().Bindings["usage · taxed"]; st == nil || st.Runs != 1 {
 		t.Error("a timed-out run must still be recorded")
+	}
+}
+
+func TestRunOnce_ASlowCallFailsAPassingRun(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
+	defer srv.Close()
+	client := &http.Client{Transport: e2eprobe.NewCallTimer(nil)}
+	deps, _ := newDeps(t, true)
+	// Any real call takes longer than a nanosecond.
+	deps.Suite.Defaults.Alert.SlowCall = suite.Duration{Duration: time.Nanosecond}
+	cat := NewCatalog()
+	registerStub(cat, "usage", []e2eprobe.Trait{e2eprobe.TraitEvents}, time.Hour, func(ctx context.Context, sc *Context) e2eprobe.Result {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/v1/subscriptions/subs_1", nil)
+		if err != nil {
+			return sc.Fail("request", err)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			return sc.Fail("get", err)
+		}
+		_ = resp.Body.Close()
+		return sc.Result("assert")
+	})
+	tracker, _ := newTracker(t, deps)
+	b := suite.Binding{Scenario: "usage", Persona: "taxed", Every: time.Hour}
+	r, _ := NewRunner(cat, deps, []suite.Binding{b}, tracker, nil, Options{})
+	res := r.RunOnce(context.Background(), b)
+	if res.Status != e2eprobe.StatusFail || res.Step != "slow_call" || !res.Infra || !strings.HasPrefix(res.Reason, "GET /v1/subscriptions/subs_1 took ") {
+		t.Fatalf("result = %+v", res)
+	}
+	if st := tracker.Snapshot().Bindings["usage · taxed"]; st.Consecutive != 1 {
+		t.Errorf("the tracker must count it as a failure: %+v", st)
+	}
+}
+
+func TestRunOnce_APulseDoesNotWaitForARunSlot(t *testing.T) {
+	deps, _ := newDeps(t, true)
+	cat := NewCatalog()
+	started := make(chan struct{})
+	registerStub(cat, "hung", nil, time.Hour, func(ctx context.Context, _ *Context) e2eprobe.Result {
+		close(started)
+		<-ctx.Done()
+		return e2eprobe.Pass()
+	})
+	registerStub(cat, "pulse", nil, time.Minute, func(context.Context, *Context) e2eprobe.Result { return e2eprobe.Pass() })
+	hung := suite.Binding{Scenario: "hung", Persona: "taxed", Every: time.Hour, Kind: e2eprobe.KindProbe}
+	pulse := suite.Binding{Scenario: "pulse", Persona: "taxed", Every: time.Minute, Kind: e2eprobe.KindPulse}
+	tracker, _ := newTracker(t, deps)
+	r, _ := NewRunner(cat, deps, []suite.Binding{hung, pulse}, tracker, nil, Options{Concurrency: 1})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	go r.RunOnce(ctx, hung)
+	<-started
+	if res := r.RunOnce(ctx, pulse); res.Status != e2eprobe.StatusPass {
+		t.Fatalf("every run slot is held by a hung scenario; the pulse must run anyway, got %+v", res)
+	}
+}
+
+func TestStart_ConfirmsAFailureBeforeTheNextScheduledRun(t *testing.T) {
+	deps, _ := newDeps(t, true)
+	deps.Now = time.Now
+	cat := NewCatalog()
+	var runs int32
+	registerStub(cat, "cancel", nil, time.Hour, func(context.Context, *Context) e2eprobe.Result {
+		atomic.AddInt32(&runs, 1)
+		return e2eprobe.Mismatch("assert", []string{"still active"}, nil)
+	})
+	n := &recordingNotifier{openedCh: make(chan struct{}, 1)}
+	tracker, err := incident.NewTracker(func(incident.Key) incident.Policy {
+		return incident.Policy{AfterFailures: 3, AfterDuration: 40 * time.Millisecond, SkipAfter: time.Hour}
+	}, incident.DefaultRollup(), n, incident.FileStore(""), deps.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := suite.Binding{Scenario: "cancel", Persona: "taxed", Every: time.Hour}
+	r, _ := NewRunner(cat, deps, []suite.Binding{b}, tracker, nil, Options{})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	go func() {
+		<-n.openedCh
+		cancel()
+	}()
+	r.Start(ctx)
+	if got := atomic.LoadInt32(&runs); got != 3 || atomic.LoadInt32(&n.opened) != 1 {
+		t.Fatalf("an hourly scenario must page after three confirming runs, not three hours: %d runs, %d pages", got, n.opened)
+	}
+}
+
+func TestConfirmIn_LeavesTheTickAlone(t *testing.T) {
+	deps, _ := newDeps(t, true)
+	cat := NewCatalog()
+	failing := func(context.Context, *Context) e2eprobe.Result {
+		return e2eprobe.Mismatch("assert", []string{"wrong"}, nil)
+	}
+	registerStub(cat, "ingest", nil, 0, failing)
+	registerStub(cat, "usage", nil, time.Hour, failing)
+	tracker, err := incident.NewTracker(func(incident.Key) incident.Policy {
+		return incident.Policy{AfterFailures: 3, AfterDuration: 20 * time.Minute, SkipAfter: time.Hour}
+	}, incident.DefaultRollup(), &recordingNotifier{}, incident.FileStore(""), deps.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	onTick := suite.Binding{Scenario: "ingest", Persona: "taxed"}
+	hourly := suite.Binding{Scenario: "usage", Persona: "taxed", Every: time.Hour}
+	r, _ := NewRunner(cat, deps, []suite.Binding{onTick, hourly}, tracker, nil, Options{})
+	r.RunOnce(context.Background(), onTick)
+	r.RunOnce(context.Background(), hourly)
+	if got := r.confirmIn(onTick); got != 0 {
+		t.Errorf("a batch already sent has nothing to re-run: %s", got)
+	}
+	if got := r.confirmIn(hourly); got != 10*time.Minute {
+		t.Errorf("confirmIn = %s, want 10m", got)
+	}
+}
+
+func TestSecondRunIn_SpreadsHourlyBindingsOverTheHour(t *testing.T) {
+	deps, _ := newDeps(t, false)
+	r := &Runner{deps: deps}
+	slices := map[time.Duration]int{}
+	for _, p := range deps.Suite.Personas {
+		gap := r.secondRunIn(suite.Binding{Scenario: "invoice-freshness", Persona: p.Name, Every: time.Hour}, time.Hour)
+		if gap < 30*time.Minute || gap >= 90*time.Minute {
+			t.Errorf("%s: second run after %s, want 30m to 90m", p.Name, gap)
+		}
+		slices[(gap%time.Hour).Truncate(10*time.Minute)]++
+	}
+	if len(slices) < 4 {
+		t.Errorf("hourly runs sit in %d of the hour's six ten-minute slices: %v", len(slices), slices)
+	}
+	if got := r.secondRunIn(suite.Binding{Scenario: "ingest", Persona: "taxed"}, 10*time.Minute); got != 10*time.Minute {
+		t.Errorf("a binding on the tick keeps it, got %s", got)
+	}
+}
+
+func TestNextDue_IsTheNextSlotOnThePhaseHoweverLate(t *testing.T) {
+	at := func(minute int) time.Time { return testNow.Add(time.Duration(minute) * time.Minute) }
+	cases := []struct {
+		name string
+		now  int
+		want int
+	}{
+		{"on time", 0, 10},
+		{"a run that ended inside the interval", 9, 10},
+		{"one slot missed", 14, 20},
+		{"several slots missed", 37, 40},
+		{"exactly on a later slot, which this run takes", 20, 30},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := nextDue(at(0), 10*time.Minute, at(tc.now)); !got.Equal(at(tc.want)) {
+				t.Errorf("nextDue = %s, want %s", got, at(tc.want))
+			}
+		})
 	}
 }
 

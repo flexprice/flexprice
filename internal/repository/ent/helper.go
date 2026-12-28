@@ -3,6 +3,9 @@ package ent
 import (
 	"context"
 
+	"entgo.io/ent/dialect/sql"
+
+	"github.com/flexprice/flexprice/ent/contractassociation"
 	"github.com/flexprice/flexprice/internal/tracing"
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -25,11 +28,16 @@ func SetTracingService(svc *tracing.Service) {
 // with db.system=postgresql so it is recognized as a database call by trace
 // backends (e.g. SigNoz's Database Calls tab).
 func StartRepositorySpan(ctx context.Context, repository, operation string, params map[string]interface{}) *tracing.Span {
-	if tracingSvc == nil {
-		return nil
-	}
-	span, _ := tracingSvc.StartRepositorySpan(ctx, "postgresql", repository, operation, params)
+	span, _ := startRepositorySpanWithContext(ctx, repository, operation, params)
 	return span
+}
+
+// Pass the returned context to nested repository, database and cache calls.
+func startRepositorySpanWithContext(ctx context.Context, repository, operation string, params map[string]any) (*tracing.Span, context.Context) {
+	if tracingSvc == nil {
+		return nil, ctx
+	}
+	return tracingSvc.StartRepositorySpan(ctx, "postgresql", repository, operation, params)
 }
 
 // FinishSpan safely finishes a span, handling nil spans.
@@ -55,4 +63,16 @@ func afterCommit(ctx context.Context, fn func()) {
 	if !types.RegisterPostCommit(ctx, fn) {
 		fn()
 	}
+}
+
+func contractSubscriptionIDs(ctx context.Context) *sql.Selector {
+	t := sql.Table(contractassociation.Table)
+	return sql.Select(t.C(contractassociation.FieldEntityID)).
+		From(t).
+		Where(sql.And(
+			sql.EQ(t.C(contractassociation.FieldTenantID), types.GetTenantID(ctx)),
+			sql.EQ(t.C(contractassociation.FieldEnvironmentID), types.GetEnvironmentID(ctx)),
+			sql.EQ(t.C(contractassociation.FieldEntityType), string(types.RevRecEntityTypeSubscription)),
+			sql.EQ(t.C(contractassociation.FieldStatus), string(types.StatusPublished)),
+		))
 }

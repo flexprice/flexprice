@@ -5,6 +5,7 @@ import (
 	"sort"
 	"sync"
 
+	"github.com/flexprice/flexprice/internal/domain/analytics"
 	"github.com/flexprice/flexprice/internal/domain/arrfact"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	arrfactRepo "github.com/flexprice/flexprice/internal/repository/arrfact"
@@ -24,6 +25,21 @@ type InMemoryARRFactStore struct {
 	mu    sync.RWMutex
 	byID  map[string]*arrfact.ARRFact
 	byKey map[arrFactSegmentKey]string
+
+	WaterfallResult    *analytics.ARRWaterfallResult
+	LastWaterfallQuery *analytics.ARRWaterfallQuery
+}
+
+func (s *InMemoryARRFactStore) QueryWaterfall(_ context.Context, q *analytics.ARRWaterfallQuery) (*analytics.ARRWaterfallResult, error) {
+	s.LastWaterfallQuery = q
+	if s.WaterfallResult != nil {
+		return s.WaterfallResult, nil
+	}
+	return &analytics.ARRWaterfallResult{
+		Currencies: []string{},
+		Totals:     []analytics.ARRWaterfallPeriodTotal{},
+		Items:      []analytics.ARRWaterfallItem{},
+	}, nil
 }
 
 var _ arrfactRepo.Repository = (*InMemoryARRFactStore)(nil)
@@ -144,4 +160,5 @@ func (s *InMemoryARRFactStore) Clear() {
 	defer s.mu.Unlock()
 	s.byID = make(map[string]*arrfact.ARRFact)
 	s.byKey = make(map[arrFactSegmentKey]string)
+	s.WaterfallResult, s.LastWaterfallQuery = nil, nil
 }

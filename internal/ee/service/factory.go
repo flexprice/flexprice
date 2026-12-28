@@ -66,12 +66,14 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/wallet"
 	"github.com/flexprice/flexprice/internal/domain/workflow"
 	"github.com/flexprice/flexprice/internal/domain/workflowexecution"
-	"github.com/flexprice/flexprice/internal/ee/service/billingjournal"
+	accountingsvc "github.com/flexprice/flexprice/internal/ee/service/accounting"
+	billingsvc "github.com/flexprice/flexprice/internal/ee/service/billing"
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
 	journalsvc "github.com/flexprice/flexprice/internal/ee/service/journal"
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
 	revrecsvc "github.com/flexprice/flexprice/internal/ee/service/revrec"
 	"github.com/flexprice/flexprice/internal/email"
+	"github.com/flexprice/flexprice/internal/email/nylas"
 	"github.com/flexprice/flexprice/internal/httpclient"
 	"github.com/flexprice/flexprice/internal/integration"
 	"github.com/flexprice/flexprice/internal/interfaces"
@@ -82,7 +84,7 @@ import (
 	"github.com/flexprice/flexprice/internal/pubsub"
 	"github.com/flexprice/flexprice/internal/rbac"
 	arrfactRepo "github.com/flexprice/flexprice/internal/repository/arrfact"
-	journalRepo "github.com/flexprice/flexprice/internal/repository/journal"
+	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
 	productRepo "github.com/flexprice/flexprice/internal/repository/product"
 	"github.com/flexprice/flexprice/internal/security"
 	"github.com/flexprice/flexprice/internal/storage"
@@ -99,6 +101,8 @@ type ServiceParams struct {
 	DB            postgres.IClient
 	PDFGenerator  pdf.Generator
 	EmailProvider email.Provider
+	// NylasClient serves connected mailboxes; nil when Nylas is not configured.
+	NylasClient   *nylas.Client
 	TracingSvc    *tracing.Service
 	InMemoryCache cache.InMemoryCache
 	RedisCache    cache.RedisCache
@@ -113,6 +117,8 @@ type ServiceParams struct {
 	ProcessedEventRepo           events.ProcessedEventRepository
 	RawEventRepo                 events.RawEventRepository
 	MeterUsageRepo               events.MeterUsageRepository
+	MeterUsageExpandedRepo       usageanalytics.MeterUsageExpandedRepository
+	RollupConfigs                usageanalytics.RollupConfigRepository
 	UsageAnalyticsRepo           usageanalytics.Repository
 	MeterUsageCheckpointRepo     meterusagecheckpoint.Repository
 	MeterRepo                    meter.Repository
@@ -177,11 +183,12 @@ type ServiceParams struct {
 	BillingTermRepo              billingterm.TermRepository
 	BillingInstalmentRepo        billingterm.InstalmentRepository
 	ProductRepo                  productRepo.Repository
+	ContractRepo                 contractRepo.Repository
 	ContractService              contractsvc.ContractService
 	POBService                   pobsvc.PerformanceObligationService
-	JournalRepo                  journalRepo.Repository
 	JournalService               journalsvc.JournalService
-	BillingJournalService        billingjournal.BillingJournalService
+	AccountingService            accountingsvc.AccountingService
+	BillingAccountingService     billingsvc.BillingAccountingService
 	RevenueRecognitionService    revrecsvc.RevenueRecognitionService
 	BillingEntityRepo            billingentity.Repository
 	InvoiceReminderRepo          collections.InvoiceReminderRepository
@@ -191,6 +198,7 @@ type ServiceParams struct {
 	CustomerDeletionRepo         customerdeletion.Repository
 	WorkflowDefinitionRepo       workflow.Repository
 	WorkflowVersionRepo          workflow.VersionRepository
+	WorkflowRunRepo              workflow.RunRepository
 
 	// Publishers
 	EventPublisher   publisher.EventPublisher
@@ -217,6 +225,7 @@ type ServiceParams struct {
 	WalletBalanceAlertPubSub types.WalletBalanceAlertPubSub
 	WebhookPubSub            pubsub.PubSub
 	EmailEventsPubSub        types.EmailEventsPubSub
+	ARREventsPubSub          types.ARREventsPubSub
 	UsageBenchmarkPubSub     types.UsageBenchmarkPubSub
 
 	// RevenueFacts is the revenue_facts service the invoice hooks call after
@@ -239,6 +248,7 @@ func NewServiceParams(
 	db postgres.IClient,
 	pdfGenerator pdf.Generator,
 	emailProvider email.Provider,
+	nylasClient *nylas.Client,
 	tracingSvc *tracing.Service,
 	inMemoryCache cache.InMemoryCache,
 	redisCache cache.RedisCache,
@@ -250,6 +260,8 @@ func NewServiceParams(
 	processedEventRepo events.ProcessedEventRepository,
 	rawEventRepo events.RawEventRepository,
 	meterUsageRepo events.MeterUsageRepository,
+	meterUsageExpandedRepo usageanalytics.MeterUsageExpandedRepository,
+	rollupConfigs usageanalytics.RollupConfigRepository,
 	usageAnalyticsRepo usageanalytics.Repository,
 	meterUsageCheckpointRepo meterusagecheckpoint.Repository,
 	meterRepo meter.Repository,
@@ -307,6 +319,7 @@ func NewServiceParams(
 	walletBalanceAlertPubSub types.WalletBalanceAlertPubSub,
 	webhookPubSub pubsub.PubSub,
 	emailEventsPubSub types.EmailEventsPubSub,
+	arrEventsPubSub types.ARREventsPubSub,
 	usageBenchmarkPubSub types.UsageBenchmarkPubSub,
 	planPriceSyncRepo planpricesync.Repository,
 	addonPriceSyncRepo addonpricesync.Repository,
@@ -324,11 +337,12 @@ func NewServiceParams(
 	billingTermRepo billingterm.TermRepository,
 	billingInstalmentRepo billingterm.InstalmentRepository,
 	productRepo productRepo.Repository,
+	contractRepo contractRepo.Repository,
 	contractService contractsvc.ContractService,
 	pobService pobsvc.PerformanceObligationService,
-	journalRepo journalRepo.Repository,
 	journalService journalsvc.JournalService,
-	billingJournalService billingjournal.BillingJournalService,
+	accountingService accountingsvc.AccountingService,
+	billingAccountingService billingsvc.BillingAccountingService,
 	revenueRecognitionService revrecsvc.RevenueRecognitionService,
 	billingEntityRepo billingentity.Repository,
 	invoiceReminderRepo collections.InvoiceReminderRepository,
@@ -339,6 +353,7 @@ func NewServiceParams(
 	arrFactRepo arrfactRepo.Repository,
 	workflowDefinitionRepo workflow.Repository,
 	workflowDefinitionVersionRepo workflow.VersionRepository,
+	workflowRunRepo workflow.RunRepository,
 ) ServiceParams {
 	return ServiceParams{
 		Logger:                       logger,
@@ -346,6 +361,7 @@ func NewServiceParams(
 		DB:                           db,
 		PDFGenerator:                 pdfGenerator,
 		EmailProvider:                emailProvider,
+		NylasClient:                  nylasClient,
 		TracingSvc:                   tracingSvc,
 		InMemoryCache:                inMemoryCache,
 		RedisCache:                   redisCache,
@@ -357,6 +373,8 @@ func NewServiceParams(
 		ProcessedEventRepo:           processedEventRepo,
 		RawEventRepo:                 rawEventRepo,
 		MeterUsageRepo:               meterUsageRepo,
+		MeterUsageExpandedRepo:       meterUsageExpandedRepo,
+		RollupConfigs:                rollupConfigs,
 		UsageAnalyticsRepo:           usageAnalyticsRepo,
 		MeterUsageCheckpointRepo:     meterUsageCheckpointRepo,
 		MeterRepo:                    meterRepo,
@@ -416,6 +434,7 @@ func NewServiceParams(
 		WalletBalanceAlertPubSub:     walletBalanceAlertPubSub,
 		WebhookPubSub:                webhookPubSub,
 		EmailEventsPubSub:            emailEventsPubSub,
+		ARREventsPubSub:              arrEventsPubSub,
 		UsageBenchmarkPubSub:         usageBenchmarkPubSub,
 		PlanPriceSyncRepo:            planPriceSyncRepo,
 		AddonPriceSyncRepo:           addonPriceSyncRepo,
@@ -432,11 +451,12 @@ func NewServiceParams(
 		BillingTermRepo:              billingTermRepo,
 		BillingInstalmentRepo:        billingInstalmentRepo,
 		ProductRepo:                  productRepo,
+		ContractRepo:                 contractRepo,
 		ContractService:              contractService,
 		POBService:                   pobService,
-		JournalRepo:                  journalRepo,
 		JournalService:               journalService,
-		BillingJournalService:        billingJournalService,
+		AccountingService:            accountingService,
+		BillingAccountingService:     billingAccountingService,
 		RevenueRecognitionService:    revenueRecognitionService,
 		BillingEntityRepo:            billingEntityRepo,
 		InvoiceReminderRepo:          invoiceReminderRepo,
@@ -446,5 +466,6 @@ func NewServiceParams(
 		CustomerDeletionRepo:         customerDeletionRepo,
 		WorkflowDefinitionRepo:       workflowDefinitionRepo,
 		WorkflowVersionRepo:          workflowDefinitionVersionRepo,
+		WorkflowRunRepo:              workflowRunRepo,
 	}
 }
