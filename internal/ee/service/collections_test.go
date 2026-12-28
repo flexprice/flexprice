@@ -83,7 +83,7 @@ func TestBoard_LimitZeroReturnsCountsAndTotalsOnly(t *testing.T) {
 		require.Equal(t, []string{"eur", "usd"}, resp.AvailableCurrencies)
 		require.Equal(t, []types.CollectionsColumnKey{
 			types.CollectionsColumnNotDue, types.CollectionsColumnOverdue, types.CollectionsColumnChasing,
-			types.CollectionsColumnHeld, types.CollectionsColumnPaidThisWeek,
+			types.CollectionsColumnReplied, types.CollectionsColumnHeld, types.CollectionsColumnPaidThisWeek,
 		}, lo.Map(resp.Columns, func(c dto.CollectionsBoardColumn, _ int) types.CollectionsColumnKey { return c.Key }))
 		for _, col := range resp.Columns {
 			require.NotNil(t, col.Cards)
@@ -94,7 +94,7 @@ func TestBoard_LimitZeroReturnsCountsAndTotalsOnly(t *testing.T) {
 		require.Equal(t, 3, resp.Columns[0].Count)
 		require.Equal(t, 7, resp.Columns[1].Count)
 		require.True(t, decimal.NewFromInt(70).Equal(resp.Columns[1].Totals[0].Amount))
-		require.Equal(t, []dto.CollectionsCurrencyTotal{{Currency: "eur", Amount: decimal.NewFromInt(40)}}, resp.Columns[4].Totals, "paid shows the invoice total")
+		require.Equal(t, []dto.CollectionsCurrencyTotal{{Currency: "eur", Amount: decimal.NewFromInt(40)}}, resp.Columns[5].Totals, "paid shows the invoice total")
 	}
 	require.Equal(t, "Overdue, waiting on you", boardColumns[1].title)
 	require.Equal(t, "Reminder approved", boardColumns[2].title)
@@ -129,7 +129,7 @@ func TestBoard_PositiveLimitReturnsTheFirstPage(t *testing.T) {
 	require.Empty(t, first.ReminderStatusReason)
 	require.True(t, decimal.NewFromInt(100).Equal(first.Amount), "the amount is the remaining balance")
 
-	held := resp.Columns[3]
+	held := resp.Columns[4]
 	require.False(t, held.HasMore)
 	require.Len(t, held.Cards, 1)
 	require.Equal(t, types.ReminderStatusHeld, held.Cards[0].ReminderStatus)
@@ -156,7 +156,7 @@ func TestBoard_NotDueAndPaidCardsHaveNoReminderFields(t *testing.T) {
 		require.Empty(t, c.ReminderStatus)
 		require.Nil(t, c.DaysOverdue)
 	}
-	paid := resp.Columns[4].Cards[0]
+	paid := resp.Columns[5].Cards[0]
 	require.NotNil(t, paid.PaidAt)
 	require.True(t, decimal.NewFromInt(10).Equal(paid.Amount), "paid cards show the invoice total")
 	require.Nil(t, paid.DueDate)

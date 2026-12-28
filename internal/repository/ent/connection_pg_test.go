@@ -41,8 +41,8 @@ func createMailbox(ctx context.Context, t *testing.T, repo domainConnection.Repo
 	return c
 }
 
-// The grant-hash filter counts a holder in another tenant only with the cross-tenant flag, and never an excluded or
-// archived one. List never reads another tenant.
+// The grant-hash filter sees a holder in another tenant only with the cross-tenant flag, and never an excluded or
+// archived connection.
 func TestConnectionListByGrantHash(t *testing.T) {
 	f, repo := connectionFixture(t)
 	hash := "hash-" + f.run
@@ -65,8 +65,8 @@ func TestConnectionListByGrantHash(t *testing.T) {
 	require.Zero(t, n, "without the flag only the tenant in ctx is read")
 	holders, err := repo.List(f.ctx, &types.ConnectionFilter{GrantHash: hash, AcrossTenants: true})
 	require.NoError(t, err)
-	require.Equal(t, []string{mine.ID}, lo.Map(holders, func(c *domainConnection.Connection, _ int) string { return c.ID }),
-		"List stays in the tenant in ctx even with the flag")
+	require.ElementsMatch(t, []string{mine.ID, theirs.ID}, lo.Map(holders, func(c *domainConnection.Connection, _ int) string { return c.ID }),
+		"routing a Nylas notification lists the grant's holders in every tenant")
 
 	require.NoError(t, repo.Delete(f.other, theirs))
 	n, err = repo.Count(f.ctx, elsewhere)

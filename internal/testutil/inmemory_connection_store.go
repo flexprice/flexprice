@@ -91,12 +91,6 @@ func (s *InMemoryConnectionStore) ListPublishedInScope(ctx context.Context) ([]*
 }
 
 func (s *InMemoryConnectionStore) List(ctx context.Context, filter *types.ConnectionFilter) ([]*connection.Connection, error) {
-	// Like Postgres, List is always scoped: AcrossTenants applies to Count alone.
-	if filter != nil && filter.AcrossTenants {
-		scoped := *filter
-		scoped.AcrossTenants = false
-		filter = &scoped
-	}
 	items, err := s.store.List(ctx, filter, connectionFilterFn, connectionSortFn)
 	if err != nil {
 		return nil, err

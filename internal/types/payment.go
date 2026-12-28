@@ -38,6 +38,11 @@ func (s PaymentStatus) IsCollectable() bool {
 	return s == PaymentStatusPending || s == PaymentStatusFailed
 }
 
+// SettlesInvoice reports whether an invoice in this payment status is fully paid.
+func (s PaymentStatus) SettlesInvoice() bool {
+	return s == PaymentStatusSucceeded || s == PaymentStatusOverpaid
+}
+
 // IsSettled reports whether an invoice in this status has nothing left to pay. Refunded invoices
 // count, because a refund returns money that was already paid.
 func (s PaymentStatus) IsSettled() bool {

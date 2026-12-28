@@ -486,6 +486,12 @@ func (o EmailLogQueryOptions) applyConversationOptions(f *types.EmailLogFilter, 
 	if len(f.PendingProviderThreadIDs) > 0 {
 		query = query.Where(emaillog.PendingProviderThreadIDIn(f.PendingProviderThreadIDs...))
 	}
+	if f.RetryWaitingAt != nil {
+		query = query.Where(emaillog.NextAttemptAtGT(*f.RetryWaitingAt))
+	}
+	if len(f.ExcludeConnectionIDs) > 0 {
+		query = query.Where(emaillog.Or(emaillog.ConnectionIDIsNil(), emaillog.ConnectionIDNotIn(f.ExcludeConnectionIDs...)))
+	}
 	for _, key := range f.MetadataTrue {
 		query = query.Where(metadataFlag(key, "="))
 	}

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
@@ -20,12 +21,15 @@ import (
 type ReminderService interface {
 	List(ctx context.Context, req *dto.ListRemindersRequest) (*dto.ListRemindersResponse, error)
 	Get(ctx context.Context, invoiceID string) (*dto.InvoiceReminderResponse, error)
+	ListThreads(ctx context.Context, invoiceID string) (*dto.EmailThreadsResponse, error)
+	ReplyToThread(ctx context.Context, invoiceID, threadID, idempotencyKey string, req *dto.SendEmailThreadReplyRequest) (*dto.EmailMessageResponse, error)
 	ListEmailSenders(ctx context.Context) (*dto.ListEmailSendersResponse, error)
 	StartEmailSenderOAuth(ctx context.Context, req *dto.StartEmailSenderOAuthRequest) (*dto.StartEmailSenderOAuthResponse, error)
 	EmailSenderOAuthCallback(code, state, providerError string) (string, error)
 	CompleteEmailSenderOAuth(ctx context.Context, req *dto.CompleteEmailSenderOAuthRequest) (*dto.CompleteEmailSenderOAuthResponse, error)
 	UpdateEmailSender(ctx context.Context, id string, req *dto.UpdateEmailSenderRequest) error
 	DeleteEmailSender(ctx context.Context, id string) error
+	HandleNylasWebhook(ctx context.Context, body []byte, header http.Header) error
 	UpdateReminder(ctx context.Context, invoiceID string, req *dto.UpdateReminderRequest) (*dto.InvoiceReminderResponse, error)
 	BulkUpdateReminders(ctx context.Context, req *dto.BulkUpdateRemindersRequest) (*dto.BulkUpdateRemindersResponse, error)
 }
@@ -77,8 +81,15 @@ func (s *reminderService) List(ctx context.Context, req *dto.ListRemindersReques
 		return nil, err
 	}
 	filter := collections.InvoiceFilter{Column: types.CollectionsColumnOverdue, CustomerID: req.CustomerID}
-	if req.Status != "" {
-		filter.Statuses = []types.ReminderStatus{types.ReminderStatus(req.Status)}
+	switch req.Status {
+	case "":
+	case types.ReminderFilterNeedsReply:
+		awaiting := true
+		filter.AwaitingReply = &awaiting
+	default:
+		// The tabs are exclusive: an invoice awaiting an answer is in Replies, not its status tab, until answered.
+		awaiting := false
+		filter.Statuses, filter.AwaitingReply = []types.ReminderStatus{types.ReminderStatus(req.Status)}, &awaiting
 	}
 	query := collections.Query{AsOf: asOf, Text: req.Q, Currency: normalizedCurrency(req.Currency), Range: req.ToDomain()}
 
@@ -109,13 +120,15 @@ func (s *reminderService) List(ctx context.Context, req *dto.ListRemindersReques
 		return nil, err
 	}
 	summaryReminder := dto.ReminderSummary{
-		OverdueTotals: dtoTotals(summary.Totals),
-		InvoiceCount:  summary.InvoiceCount,
-		CustomerCount: summary.CustomerCount,
-		ToReview:      summary.Statuses[types.ReminderStatusPending],
-		Approved:      summary.Statuses[types.ReminderStatusApproved],
-		Held:          summary.Statuses[types.ReminderStatusHeld],
-		Skipped:       summary.Statuses[types.ReminderStatusSkipped],
+		OverdueTotals:   dtoTotals(summary.Totals),
+		InvoiceCount:    summary.InvoiceCount,
+		CustomerCount:   summary.CustomerCount,
+		ToReview:        summary.Statuses[types.ReminderStatusPending],
+		Approved:        summary.Statuses[types.ReminderStatusApproved],
+		Held:            summary.Statuses[types.ReminderStatusHeld],
+		Skipped:         summary.Statuses[types.ReminderStatusSkipped],
+		Replies:         summary.Replies,
+		RepliesAnswered: summary.RepliesAnswered,
 	}
 	resp := &dto.ListRemindersResponse{
 		AsOf:                asOf,
@@ -149,7 +162,30 @@ func (s *reminderService) Get(ctx context.Context, invoiceID string) (*dto.Invoi
 		return nil, err
 	}
 	v, err := s.view(invoices[0], customers[invoices[0].CustomerID], rc)
-	return &v, err
+	if err != nil {
+		return nil, err
+	}
+	if v.EmailExtras, err = s.emailExtras(ctx, invoiceID); err != nil {
+		return nil, err
+	}
+	return &v, nil
+}
+
+// emailExtras reads what the reminder email would carry if it were sent now.
+func (s *reminderService) emailExtras(ctx context.Context, invoiceID string) (*dto.ReminderEmailExtras, error) {
+	cfg, err := GetSetting[types.EmailNotificationConfig](NewSettingsService(s.ServiceParams).(*settingsService), ctx, types.SettingKeyEmailNotificationConfig)
+	if err != nil {
+		return nil, err
+	}
+	inv, err := NewInvoiceService(s.ServiceParams).GetInvoice(ctx, invoiceID)
+	if err != nil {
+		return nil, err
+	}
+	url, payable, err := invoiceButton(ctx, s.ServiceParams, inv)
+	if err != nil {
+		return nil, err
+	}
+	return &dto.ReminderEmailExtras{InvoiceURL: url, Payable: payable, AttachPDF: cfg.AttachInvoicePDF}, nil
 }
 
 func (s *reminderService) UpdateReminder(ctx context.Context, invoiceID string, req *dto.UpdateReminderRequest) (*dto.InvoiceReminderResponse, error) {
@@ -260,6 +296,9 @@ func (s *reminderService) load(ctx context.Context, ids []string) ([]collections
 	if err != nil {
 		return nil, nil, rc, err
 	}
+	if err := attachReplies(ctx, s.ServiceParams, invoices); err != nil {
+		return nil, nil, rc, err
+	}
 
 	found := map[string]collections.InvoiceWithReminder{}
 	for _, row := range invoices {
@@ -360,7 +399,13 @@ func (s *reminderService) plan(ctx context.Context, row collections.InvoiceWithR
 	}
 	next := collections.NewInvoiceReminderBuilder(cur)
 	if mail != shown {
-		next = next.WithText(mail.tone, mail.subject, mail.body)
+		// Typed is decided now, against the template as it renders today: a later day's render must not decide it.
+		written, err := s.render(row, c, rc, mail.tone)
+		if err != nil {
+			return nil, err
+		}
+		typed := written.subject != mail.subject || written.body != mail.body
+		next = next.WithText(mail.tone, mail.subject, mail.body).WithTextEdited(typed)
 	}
 	return next.WithStatus(target, reason, approvedAt).Build(), nil
 }
@@ -505,6 +550,8 @@ func (s *reminderService) view(r collections.InvoiceWithReminder, c *customer.Cu
 		Amount:        r.AmountRemaining,
 		DueDate:       r.DueDate,
 		DaysOverdue:   days,
+		ReplyCount:    r.ReplyCount,
+		LastReplyAt:   r.LastReplyAt,
 		Status:        reminderStatusOf(r),
 		Tone:          mail.tone,
 		Subject:       mail.subject,
@@ -527,11 +574,22 @@ func (s *reminderService) view(r collections.InvoiceWithReminder, c *customer.Cu
 			view.OriginalTone = original.OriginalTone
 			view.OriginalSubject = original.OriginalSubject
 			view.OriginalBody = original.OriginalBody
+			if typed, ok := rem.SavedTextEdited(); ok {
+				view.TextEdited = typed
+			} else {
+				// Saved before the flag: compare with the template at the reminder's tone, as reads did then.
+				written, err := s.render(r, c, rc, mail.tone)
+				if err != nil {
+					return dto.InvoiceReminderResponse{}, err
+				}
+				view.TextEdited = written.subject != mail.subject || written.body != mail.body
+			}
 		}
 	}
 
 	view.Email = rc.emails[r.InvoiceID]
 	view.ToneReason = toneReason(view, days)
+	view.SuggestedTone, view.SuggestedReason = reminderToneForDays(days), ageToneReason(days)
 
 	return view, nil
 }
@@ -551,6 +609,15 @@ func toneReason(v dto.InvoiceReminderResponse, days int) string {
 		return fmt.Sprintf("Tone set to %s by you (%s).", reminderToneLabel(v.Tone), age)
 	}
 
+	return ageToneReason(days)
+}
+
+// ageToneReason is the reason for the tone the invoice's age alone picks.
+func ageToneReason(days int) string {
+	age := fmt.Sprintf("invoice is %s", overdueLabel(days))
+	if days == 0 {
+		age = "invoice became overdue today"
+	}
 	return fmt.Sprintf("%s, so a %s tone.", strings.ToUpper(age[:1])+age[1:], reminderToneLabel(reminderToneForDays(days)))
 }
 

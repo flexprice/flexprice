@@ -9,7 +9,9 @@ type Reminder struct {
 	// Body is the approved text; blank lines separate paragraphs.
 	Body string
 	// ViewURL opens the hosted invoice; empty means no button.
-	ViewURL     string
+	ViewURL string
+	// Payable labels the button Pay invoice: the hosted page can take payment for it.
+	Payable     bool
 	PDFAttached bool
 	// PDFURL is the invoice's own PDF link, shown when nothing is attached.
 	PDFURL string

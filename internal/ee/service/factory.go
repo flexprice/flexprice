@@ -29,6 +29,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/customerdeletion"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
+	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	"github.com/flexprice/flexprice/internal/domain/entitlement"
 	"github.com/flexprice/flexprice/internal/domain/entitlementgrant"
 	"github.com/flexprice/flexprice/internal/domain/entityintegrationmapping"
@@ -148,6 +149,7 @@ type ServiceParams struct {
 	FXRateRepo                   fxrate.Repository
 	HostedInvoiceTokenRepo       hostedinvoicetoken.Repository
 	EmailLogRepo                 emaillog.Repository
+	EmailThreadRepo              emailthread.Repository
 	TaxAssociationRepo           taxassociation.Repository
 	TaxAppliedRepo               taxapplied.Repository
 	CouponRepo                   coupon.Repository
@@ -290,6 +292,7 @@ func NewServiceParams(
 	fxRateRepo fxrate.Repository,
 	hostedInvoiceTokenRepo hostedinvoicetoken.Repository,
 	emailLogRepo emaillog.Repository,
+	emailThreadRepo emailthread.Repository,
 	couponRepo coupon.Repository,
 	couponAssociationRepo coupon_association.Repository,
 	couponApplicationRepo coupon_application.Repository,
@@ -398,6 +401,7 @@ func NewServiceParams(
 		FXRateRepo:                   fxRateRepo,
 		HostedInvoiceTokenRepo:       hostedInvoiceTokenRepo,
 		EmailLogRepo:                 emailLogRepo,
+		EmailThreadRepo:              emailThreadRepo,
 		TaxAssociationRepo:           taxConfigRepo,
 		TaxAppliedRepo:               taxAppliedRepo,
 		EventPublisher:               eventPublisher,

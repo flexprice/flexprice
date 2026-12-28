@@ -65,6 +65,12 @@ func (b *emailLogBuilder) WithThreadMessage(threadID, fromName, bodyText string,
 	return b
 }
 
+// WithPendingProviderThread marks a sent email whose provider thread is not yet fully recorded.
+func (b *emailLogBuilder) WithPendingProviderThread(providerThreadID string) *emailLogBuilder {
+	b.e.PendingProviderThreadID = lo.ToPtr(providerThreadID)
+	return b
+}
+
 func (b *emailLogBuilder) Build() *EmailLog {
 	return b.e
 }

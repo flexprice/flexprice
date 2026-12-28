@@ -847,8 +847,8 @@ type ConnectionFilter struct {
 	ExcludeConnectionIDs []string `json:"-" form:"-"`
 	// GrantHash keeps connections whose metadata holds this grant hash.
 	GrantHash string `json:"-" form:"-"`
-	// AcrossTenants drops the tenant and environment scope from Count only; List ignores it. It is the cross-tenant
-	// exception of the root AGENTS.md, for counting a Nylas grant's holders, so no other tenant's row is read.
+	// AcrossTenants drops the tenant and environment scope. It is the cross-tenant exception of the root AGENTS.md,
+	// only for finding a Nylas grant's holders; every follow-up runs scoped to each holder's tenant and environment.
 	AcrossTenants bool `json:"-" form:"-"`
 }
 

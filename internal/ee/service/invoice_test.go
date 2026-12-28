@@ -12,6 +12,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/commitment"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/customer"
+	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	"github.com/flexprice/flexprice/internal/domain/entityintegrationmapping"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/flexprice/flexprice/internal/domain/feature"
@@ -137,6 +138,7 @@ func (s *InvoiceServiceSuite) setupService() {
 		MeterUsageRepo:               s.GetStores().MeterUsageRepo,
 		CustomerRepo:                 s.GetStores().CustomerRepo,
 		InvoiceRepo:                  s.invoiceRepo,
+		EmailThreadRepo:              s.GetStores().EmailThreadRepo,
 		HostedInvoiceTokenRepo:       s.GetStores().HostedInvoiceTokenRepo,
 		InvoiceLineItemRepo:          s.GetStores().InvoiceLineItemRepo,
 		EntitlementRepo:              s.GetStores().EntitlementRepo,
@@ -1490,6 +1492,90 @@ func (s *InvoiceServiceSuite) TestUpdatePaymentStatus() {
 	}
 }
 
+// Settling an invoice closes its dunning threads in the same write; a partial payment keeps them open, and another
+// invoice's thread is never touched.
+func (s *InvoiceServiceSuite) TestSettlingPaymentClosesOnlyThatInvoicesThreads() {
+	full, part := decimal.NewFromInt(15), decimal.NewFromInt(5)
+	tests := []struct {
+		name       string
+		pay        func(ctx context.Context, invoiceID string) error
+		wantClosed bool
+	}{
+		{
+			name: "manual mark paid closes the thread",
+			pay: func(ctx context.Context, invoiceID string) error {
+				return s.service.UpdatePaymentStatus(ctx, invoiceID, types.PaymentStatusSucceeded, &full)
+			},
+			wantClosed: true,
+		},
+		{
+			name: "gateway payment of the balance closes the thread",
+			pay: func(ctx context.Context, invoiceID string) error {
+				return s.service.ReconcilePaymentStatus(ctx, dto.ReconcilePaymentStatusRequest{
+					InvoiceID: invoiceID, PaymentStatus: types.PaymentStatusSucceeded, Amount: &full,
+				})
+			},
+			wantClosed: true,
+		},
+		{
+			name: "partial gateway payment keeps the thread open",
+			pay: func(ctx context.Context, invoiceID string) error {
+				return s.service.ReconcilePaymentStatus(ctx, dto.ReconcilePaymentStatusRequest{
+					InvoiceID: invoiceID, PaymentStatus: types.PaymentStatusPending, Amount: &part,
+				})
+			},
+		},
+		{
+			name: "partial payment reported as succeeded keeps the thread open while money is owed",
+			pay: func(ctx context.Context, invoiceID string) error {
+				return s.service.ReconcilePaymentStatus(ctx, dto.ReconcilePaymentStatusRequest{
+					InvoiceID: invoiceID, PaymentStatus: types.PaymentStatusSucceeded, Amount: &part,
+				})
+			},
+		},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			ctx := s.GetContext()
+			paid, other := s.owedInvoiceWithThread(ctx), s.owedInvoiceWithThread(ctx)
+
+			s.Require().NoError(tt.pay(ctx, paid))
+
+			want := types.EmailThreadStatusOpen
+			if tt.wantClosed {
+				want = types.EmailThreadStatusClosed
+			}
+			s.Equal(want, s.threadStatus(ctx, paid))
+			s.Equal(types.EmailThreadStatusOpen, s.threadStatus(ctx, other), "another invoice's thread stays open")
+		})
+	}
+}
+
+// owedInvoiceWithThread creates a finalized invoice owing 15 with one open dunning thread and returns its id.
+func (s *InvoiceServiceSuite) owedInvoiceWithThread(ctx context.Context) string {
+	inv := &invoice.Invoice{
+		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE), CustomerID: s.testData.customer.ID,
+		InvoiceType: types.InvoiceTypeOneOff, InvoiceStatus: types.InvoiceStatusFinalized, PaymentStatus: types.PaymentStatusPending,
+		Currency: "usd", AmountDue: decimal.NewFromInt(15), AmountRemaining: decimal.NewFromInt(15), Total: decimal.NewFromInt(15),
+		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.invoiceRepo.Create(ctx, inv))
+	_, err := upsertProviderThread(ctx, ServiceParams{EmailThreadRepo: s.GetStores().EmailThreadRepo}, &emailthread.EmailThread{
+		ID: types.GenerateUUIDWithPrefix(types.UUIDPrefixEmailThread), EntityType: types.SystemEntityTypeInvoice, EntityID: inv.ID,
+		ConnectionID: lo.ToPtr("conn_1"), Provider: types.EmailProviderNylas, ProviderThreadID: "pthread-" + inv.ID,
+		ThreadStatus: types.EmailThreadStatusOpen, LastMessageAt: lo.ToPtr(time.Now().UTC()),
+	})
+	s.Require().NoError(err)
+	return inv.ID
+}
+
+func (s *InvoiceServiceSuite) threadStatus(ctx context.Context, invoiceID string) types.EmailThreadStatus {
+	threads, err := listInvoiceThreads(ctx, ServiceParams{EmailThreadRepo: s.GetStores().EmailThreadRepo, EmailLogRepo: s.GetStores().EmailLogRepo}, invoiceID)
+	s.Require().NoError(err)
+	s.Require().Len(threads, 1)
+	return threads[0].thread.ThreadStatus
+}
+
 func (s *InvoiceServiceSuite) TestUpdatePaymentStatusWithPayments() {
 	// Clear payment repository to ensure clean state
 	s.GetStores().PaymentRepo.(*testutil.InMemoryPaymentStore).Clear()
@@ -1562,6 +1648,7 @@ func (s *InvoiceServiceSuite) TestUpdatePaymentStatusWithPayments() {
 					MeterRepo:              s.GetStores().MeterRepo,
 					CustomerRepo:           s.GetStores().CustomerRepo,
 					InvoiceRepo:            s.invoiceRepo,
+					EmailThreadRepo:        s.GetStores().EmailThreadRepo,
 					HostedInvoiceTokenRepo: s.GetStores().HostedInvoiceTokenRepo,
 					ConnectionRepo:         s.GetStores().ConnectionRepo,
 					EntitlementRepo:        s.GetStores().EntitlementRepo,
@@ -2066,6 +2153,7 @@ func (s *InvoiceServiceSuite) setupWallets() {
 		MeterRepo:                s.GetStores().MeterRepo,
 		CustomerRepo:             s.GetStores().CustomerRepo,
 		InvoiceRepo:              s.invoiceRepo,
+		EmailThreadRepo:          s.GetStores().EmailThreadRepo,
 		HostedInvoiceTokenRepo:   s.GetStores().HostedInvoiceTokenRepo,
 		EntitlementRepo:          s.GetStores().EntitlementRepo,
 		EnvironmentRepo:          s.GetStores().EnvironmentRepo,
@@ -4149,6 +4237,7 @@ func (s *VoidPaymentLinksSuite) SetupTest() {
 		DB:                         s.GetDB(),
 		CustomerRepo:               stores.CustomerRepo,
 		InvoiceRepo:                stores.InvoiceRepo,
+		EmailThreadRepo:            stores.EmailThreadRepo,
 		InvoiceLineItemRepo:        stores.InvoiceLineItemRepo,
 		BillingInstalmentRepo:      stores.BillingInstalmentRepo,
 		WalletRepo:                 stores.WalletRepo,
