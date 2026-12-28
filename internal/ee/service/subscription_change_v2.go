@@ -876,15 +876,39 @@ func (s *subscriptionService) ExecutePlanChange(
 		return s.schedulePlanChangeForPeriodEnd(ctx, subscriptionID, req)
 	}
 
-	return s.executePlanChangeAt(ctx, subscriptionID, req, effectiveAt, "")
+	return s.executePlanChangeAt(ctx, subscriptionID, req, planChangeExecution{effectiveAt: effectiveAt})
+}
+
+func (s *subscriptionService) executeUnchargedPlanChange(
+	ctx context.Context,
+	subscriptionID string,
+	req dto.SubscriptionChangeV2Request,
+) (*dto.SubscriptionChangeV2Response, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+
+	if req.IsDeferred() {
+		return s.schedulePlanChangeForPeriodEnd(ctx, subscriptionID, req)
+	}
+
+	return s.executePlanChangeAt(ctx, subscriptionID, req, planChangeExecution{
+		effectiveAt:  clock.Now(),
+		refuseCharge: true,
+	})
+}
+
+type planChangeExecution struct {
+	effectiveAt         time.Time
+	executingScheduleID string
+	refuseCharge        bool
 }
 
 func (s *subscriptionService) executePlanChangeAt(
 	ctx context.Context,
 	subscriptionID string,
 	req dto.SubscriptionChangeV2Request,
-	effectiveAt time.Time,
-	executingScheduleID string,
+	execution planChangeExecution,
 ) (*dto.SubscriptionChangeV2Response, error) {
 	var resp *dto.SubscriptionChangeV2Response
 
@@ -895,20 +919,23 @@ func (s *subscriptionService) executePlanChangeAt(
 			return err
 		}
 
-		if executingScheduleID == "" {
+		if execution.executingScheduleID == "" {
 			if err := ensureNoPendingCheckoutSession(txCtx, s.ServiceParams, subscriptionID); err != nil {
 				return err
 			}
 		}
 
-		superseded, err := s.resolvePendingPlanChangeSchedule(txCtx, subscriptionID, req, executingScheduleID)
+		superseded, err := s.resolvePendingPlanChangeSchedule(txCtx, subscriptionID, req, execution.executingScheduleID)
 		if err != nil {
 			return err
 		}
 
-		r, err := s.resolvePlanChange(txCtx, sub, req, effectiveAt)
+		r, err := s.resolvePlanChange(txCtx, sub, req, execution.effectiveAt)
 		if err != nil {
 			return err
+		}
+		if execution.refuseCharge && planChangeNeedsPayment(r) {
+			return errPlanChangeNowNeedsPayment(r)
 		}
 
 		if err := s.applyResolvedPlanChange(txCtx, r); err != nil {
@@ -1030,6 +1057,16 @@ func (s *subscriptionService) executePlanChangePayFirst(
 
 func planChangeNeedsPayment(r *planChangeRequest) bool {
 	return r.settlementQuote != nil && r.settlementQuote.NetAmount().IsPositive()
+}
+
+func errPlanChangeNowNeedsPayment(r *planChangeRequest) error {
+	return ierr.NewError("this plan change now needs a payment").
+		WithHint("Your subscription was updated while the plan was changing. Please try again").
+		WithReportableDetails(map[string]any{
+			"subscription_id": r.currentSub.ID,
+			"target_plan_id":  r.toPlan.ID,
+		}).
+		Mark(ierr.ErrVersionConflict)
 }
 
 func validatePlanChangeCheckout(r *planChangeRequest, req dto.SubscriptionChangeV2Request, checkout *dto.CheckoutParams) error {
@@ -1857,7 +1894,8 @@ func (s *subscriptionService) ExecuteScheduledPlanChangeV2(
 	}
 
 	resp, err := s.executePlanChangeAt(
-		ctx, schedule.SubscriptionID, PlanChangeV2RequestFromConfig(config), schedule.ScheduledAt, schedule.ID,
+		ctx, schedule.SubscriptionID, PlanChangeV2RequestFromConfig(config),
+		planChangeExecution{effectiveAt: schedule.ScheduledAt, executingScheduleID: schedule.ID},
 	)
 	if err != nil {
 		if !IsTerminalPlanChangeError(err) {
