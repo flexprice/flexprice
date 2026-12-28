@@ -9,13 +9,13 @@ import (
 	"github.com/ThreeDotsLabs/watermill/message/router/middleware"
 	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/internal/config"
+	"github.com/flexprice/flexprice/internal/domain/systemevent"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/httpclient"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/metrics"
 	"github.com/flexprice/flexprice/internal/pubsub"
 	pubsubRouter "github.com/flexprice/flexprice/internal/pubsub/router"
-	repoent "github.com/flexprice/flexprice/internal/repository/ent"
 	"github.com/flexprice/flexprice/internal/svix"
 	"github.com/flexprice/flexprice/internal/telemetry"
 	"github.com/flexprice/flexprice/internal/tracing"
@@ -42,7 +42,7 @@ type handler struct {
 	logger          *logger.Logger
 	tracing         *tracing.Service
 	svixClient      *svix.Client
-	systemEventRepo *repoent.SystemEventRepository
+	systemEventRepo systemevent.Repository
 	cascader        EventCascader
 	telemetry       *telemetry.Reporter
 }
@@ -56,7 +56,7 @@ func NewHandler(
 	logger *logger.Logger,
 	tracingSvc *tracing.Service,
 	svixClient *svix.Client,
-	systemEventRepo *repoent.SystemEventRepository,
+	systemEventRepo systemevent.Repository,
 	cascader EventCascader,
 	telemetryReporter *telemetry.Reporter,
 ) (Handler, error) {
@@ -256,7 +256,15 @@ func (h *handler) processMessage(ctx context.Context, msg *message.Message) erro
 		"tenant_id", event.TenantID,
 	)
 
-	if h.config.Svix.Enabled {
+	// Only the send is skipped: a retry delivers without cascading, so this may be
+	// the first time the steps below run for this event.
+	if h.alreadyDelivered(ctx, &event) {
+		h.logger.Info(ctx, "webhook already delivered, not sending again",
+			"event_id", event.ID,
+			"event_name", event.EventName,
+			"tenant_id", event.TenantID,
+		)
+	} else if h.config.Svix.Enabled {
 		h.absorbDeliveryError(ctx, "svix", h.deliverSvix(ctx, &event, msg.UUID), &event, msg.UUID)
 	} else {
 		h.absorbDeliveryError(ctx, "native", h.deliverNative(ctx, &event, msg.UUID), &event, msg.UUID)
@@ -271,6 +279,24 @@ func (h *handler) processMessage(ctx context.Context, msg *message.Message) erro
 	}
 
 	return nil
+}
+
+// alreadyDelivered reports whether the event's webhook was sent before, by the stale-webhook
+// retry job or an earlier copy of the message. A failed lookup counts as not delivered.
+func (h *handler) alreadyDelivered(ctx context.Context, event *types.WebhookEvent) bool {
+	if h.systemEventRepo == nil || event.ID == "" {
+		return false
+	}
+
+	systemEvent, err := h.systemEventRepo.GetByID(ctx, event.TenantID, event.EnvironmentID, event.ID)
+	if err != nil {
+		h.logger.Info(ctx, "could not check whether the webhook was already delivered, sending it",
+			"error", err,
+			"event_id", event.ID,
+		)
+		return false
+	}
+	return systemEvent.PublishedAt != nil
 }
 
 func (h *handler) skipInternalEvent(ctx context.Context, event *types.WebhookEvent) (bool, error) {
