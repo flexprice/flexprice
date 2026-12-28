@@ -3608,6 +3608,15 @@ definitions:
     - entity_id
     - entity_type
     type: object
+  CreateAnalyticsRollupConfig:
+    properties:
+      property_slots:
+        additionalProperties:
+          type: string
+        type: object
+    required:
+    - property_slots
+    type: object
   CreateBillingEntityRequest:
     properties:
       billing_details:
@@ -15691,6 +15700,7 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
+    - 604800000000000
     - 3600000000000
     - 604800000000000
     - 7200000000000
@@ -15701,6 +15711,7 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
+    - CollectionsPaidWindow
     - EntitlementGrantMinDuration
     - CollectionsPaidWindow
     - ExportWorkflowTimeout
@@ -20830,6 +20841,35 @@ definitions:
     type: string
     x-enum-varnames:
     - WorkflowTriggerTypeManual
+  usageanalytics.RollupConfig:
+    properties:
+      backfill_complete:
+        type: boolean
+      created_at:
+        type: string
+      created_by:
+        type: string
+      environment_id:
+        type: string
+      id:
+        type: string
+      live_ingestion_from:
+        type: string
+      property_slots:
+        additionalProperties:
+          type: string
+        type: object
+      status:
+        $ref: '#/definitions/types.Status'
+      tenant_id:
+        type: string
+      updated_at:
+        type: string
+      updated_by:
+        type: string
+      version:
+        type: integer
+    type: object
   webhookDto.AlertWebhookPayload:
     properties:
       alert_status:
@@ -22636,6 +22676,111 @@ paths:
       tags:
       - Analytics
       x-scope: read
+  /analytics/rollup-config:
+    delete:
+      description: Property mappings are immutable. Restoring an archived configuration
+        requires the original mapping.
+      operationId: deleteAnalyticsRollupConfig
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Delete the environment's usage rollup configuration
+      tags:
+      - Analytics
+    get:
+      description: Property mappings are immutable. Restoring an archived configuration
+        requires the original mapping.
+      operationId: getAnalyticsRollupConfig
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/usageanalytics.RollupConfig'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get the environment's usage rollup configuration
+      tags:
+      - Analytics
+    post:
+      consumes:
+      - application/json
+      description: Saves the mapping and ingestion cutover. Reads stay on canonical
+        usage until a manually started backfill passes verification. Restoring requires
+        the original mapping.
+      operationId: createAnalyticsRollupConfig
+      parameters:
+      - description: Configuration
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/CreateAnalyticsRollupConfig'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/usageanalytics.RollupConfig'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Create the environment's usage rollup configuration
+      tags:
+      - Analytics
   /analytics/views:
     get:
       consumes:
