@@ -2556,6 +2556,7 @@ func (s *SubscriptionModificationServiceSuite) TestSettlePayFirst_ArchivesDraftW
 	// "is it gone" check would pass whether or not the cleanup ran.
 	filter := types.NewNoLimitInvoiceFilter()
 	filter.SubscriptionID = sub.ID
+	filter.Status = lo.ToPtr(types.StatusDeleted)
 	invoices, listErr := s.GetStores().InvoiceRepo.List(ctx, filter)
 	s.Require().NoError(listErr)
 	// Required non-empty first: a bare loop over an empty list asserts nothing and would pass

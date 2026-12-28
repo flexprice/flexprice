@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	stderrors "errors"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/settings"
@@ -10,6 +11,7 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
 	"github.com/samber/lo"
+	"go.temporal.io/api/serviceerror"
 )
 
 type SettingsService interface {
@@ -43,6 +45,8 @@ type SettingsService interface {
 	DeleteSettingByKey(ctx context.Context, key types.SettingKey) error
 
 	IsFeatureEnabled(ctx context.Context, flag types.FeatureFlag) (bool, error)
+
+	ListEnabledEnvironments(ctx context.Context, flag types.FeatureFlag) ([]types.TenantEnvironment, error)
 }
 
 type settingsService struct {
@@ -498,6 +502,13 @@ func (s *settingsService) UpdateSettingByKeyUnchecked(ctx context.Context, key t
 		}
 		StartARRBackfillIfEnabled(ctx, s.ServiceParams)
 		return resp, nil
+	case types.SettingKeyRevenueRecognitionConfig:
+		resp, err := updateSettingByKey[types.RevenueRecognitionConfig](s, ctx, key, req)
+		if err != nil {
+			return nil, err
+		}
+		StartRevenueRecognitionBackfillIfEnabled(ctx, s.ServiceParams)
+		return resp, nil
 	default:
 		return s.updateTypedSettingByKey(ctx, key, req)
 	}
@@ -541,8 +552,6 @@ func (s *settingsService) updateTypedSettingByKey(ctx context.Context, key types
 		return updateSettingByKey[types.WalletBalanceConfig](s, ctx, key, req)
 	case types.SettingKeyCustomCurrencyConfig:
 		return updateSettingByKey[*types.CustomCurrencyConfig](s, ctx, key, req)
-	case types.SettingKeyRevenueRecognitionConfig:
-		return updateSettingByKey[types.RevenueRecognitionConfig](s, ctx, key, req)
 	case types.SettingKeyTransactionsConfig:
 		return updateSettingByKey[types.TransactionsConfig](s, ctx, key, req)
 	default:
@@ -574,6 +583,41 @@ func StartARRBackfillIfEnabled(ctx context.Context, params ServiceParams) {
 		} else {
 			params.Logger.Info(runCtx, "skipped ARR backfill", "workflow_id", wfID)
 		}
+	}
+	if !types.RegisterPostCommit(ctx, run) {
+		run()
+	}
+}
+
+// StartRevenueRecognitionBackfillIfEnabled starts the environment's rebuild after commit when revenue recognition is on there.
+func StartRevenueRecognitionBackfillIfEnabled(ctx context.Context, params ServiceParams) {
+	runCtx := types.WithoutDBTransaction(ctx)
+	run := func() {
+		enabled, err := NewSettingsService(params).IsFeatureEnabled(runCtx, types.FeatureFlagRevRec)
+		if err != nil {
+			params.Logger.Error(runCtx, "failed to check the revenue recognition flag before starting its backfill", "error", err)
+			return
+		}
+		temporalSvc := arrTemporalService()
+		if !enabled || temporalSvc == nil {
+			return
+		}
+
+		in := workflowModels.RevenueRecognitionBackfillInput{TenantID: types.GetTenantID(runCtx), EnvironmentID: types.GetEnvironmentID(runCtx)}
+		_, err = temporalSvc.StartWorkflow(runCtx, workflowModels.StartWorkflowOptions{
+			ID:                                       in.WorkflowID(),
+			TaskQueue:                                types.TemporalRevenueRecognitionBackfillWorkflow.TaskQueueName(),
+			WorkflowExecutionErrorWhenAlreadyStarted: true,
+		}, types.TemporalRevenueRecognitionBackfillWorkflow, in)
+		if _, running := stderrors.AsType[*serviceerror.WorkflowExecutionAlreadyStarted](err); running || ierr.IsAlreadyExists(err) {
+			params.Logger.Info(runCtx, "revenue recognition backfill is already running", "workflow_id", in.WorkflowID())
+			return
+		}
+		if err != nil {
+			params.Logger.Error(runCtx, "failed to start the revenue recognition backfill", "workflow_id", in.WorkflowID(), "error", err)
+			return
+		}
+		params.Logger.Info(runCtx, "started the revenue recognition backfill", "workflow_id", in.WorkflowID())
 	}
 	if !types.RegisterPostCommit(ctx, run) {
 		run()

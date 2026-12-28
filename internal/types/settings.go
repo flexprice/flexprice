@@ -900,7 +900,7 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 		},
 		SettingKeyRevenueRecognitionConfig: {
 			Key:          SettingKeyRevenueRecognitionConfig,
-			DefaultValue: map[string]interface{}{"enabled": false},
+			DefaultValue: map[string]interface{}{},
 			Description:  "Enable revenue recognition",
 		},
 		SettingKeyBillingEntityConfig: {
@@ -1309,8 +1309,9 @@ func validateSAMLConfig(value map[string]interface{}) error {
 func (c SAMLConfig) Validate() error { return nil }
 
 // RevenueRecognitionConfig gates every revenue recognition write per environment.
+// Enabled is a pointer so a setting that holds only the method still follows feature_configs.revrec.enabled.
 type RevenueRecognitionConfig struct {
-	Enabled            bool               `json:"enabled"`
+	Enabled            *bool              `json:"enabled,omitempty"`
 	AmortizationMethod AmortizationMethod `json:"amortization_method,omitempty"`
 }
 
