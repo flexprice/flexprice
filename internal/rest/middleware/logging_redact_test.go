@@ -20,7 +20,7 @@ func TestRedactQueryHidesOAuthCallbackValues(t *testing.T) {
 // A request line dumped when a handler panics keeps the path and other parameters, but not the callback's secrets.
 func TestRedactQueryWriterHidesOAuthCallbackValues(t *testing.T) {
 	var out strings.Builder
-	line := "GET /v1/integrations/email-senders/oauth/callback?code=secret-code&provider=nylas&state=secret-state HTTP/1.1\r\n"
+	line := "GET /v1/webhooks/nylas/oauth/callback?code=secret-code&provider=nylas&state=secret-state HTTP/1.1\r\n"
 	n, err := RedactQueryWriter(&out).Write([]byte(line))
 	require.NoError(t, err)
 	require.Equal(t, len(line), n)

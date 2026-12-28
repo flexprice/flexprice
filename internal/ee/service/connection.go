@@ -980,15 +980,24 @@ func (s *connectionService) applyManagedStorageConfig(ctx context.Context, conn 
 	return nil
 }
 
-// refuseMailboxConnection keeps mailbox connections to the super-admin email sender routes, which own their
-// address, default and grant revocation.
+// refuseMailboxConnection keeps a mailbox's address and grant to its provider's sign-in, so it cannot be edited.
 func refuseMailboxConnection(conn *connection.Connection) error {
 	if conn.ProviderType != types.SecretProviderNylas {
 		return nil
 	}
-	return ierr.NewError("mailbox connections are managed under email senders").
-		WithHint("Change or disconnect a mailbox from Integrations > Email").
+	return ierr.NewError("mailbox connections cannot be edited").
+		WithHint("Reconnect or disconnect a mailbox from Integrations > Email").
 		Mark(ierr.ErrValidation)
+}
+
+// deleteMailbox removes a mailbox, which revokes its Nylas grant, so like connecting one it is for a super_admin.
+func (s *connectionService) deleteMailbox(ctx context.Context, id string) error {
+	if !types.IsSuperAdminUser(ctx) {
+		return ierr.NewError("only super_admin users can disconnect a mailbox").
+			WithHint("Ask a tenant super_admin to disconnect this mailbox").
+			Mark(ierr.ErrPermissionDenied)
+	}
+	return NewEmailSenderService(s.ServiceParams).DeleteEmailSender(ctx, id)
 }
 
 func (s *connectionService) UpdateConnection(ctx context.Context, id string, req dto.UpdateConnectionRequest) (*dto.ConnectionResponse, error) {
@@ -1241,8 +1250,8 @@ func (s *connectionService) DeleteConnection(ctx context.Context, id string) err
 		s.Logger.Error(ctx, "failed to get connection for deletion", "error", err, "connection_id", id)
 		return err
 	}
-	if err := refuseMailboxConnection(conn); err != nil {
-		return err
+	if conn.ProviderType == types.SecretProviderNylas {
+		return s.deleteMailbox(ctx, id)
 	}
 
 	scheduledTaskService := NewScheduledTaskService(

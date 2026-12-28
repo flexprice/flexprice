@@ -1,17 +1,5 @@
 package dto
 
-type EmailSender struct {
-	ID           string `json:"id"`
-	Provider     string `json:"provider"`
-	EmailAddress string `json:"email_address"`
-	DisplayName  string `json:"display_name,omitempty"`
-	Status       string `json:"status"`
-}
-
-type ListEmailSendersResponse struct {
-	Senders []EmailSender `json:"senders"`
-}
-
 type StartEmailSenderOAuthRequest struct {
 	Provider string `json:"provider" binding:"required,oneof=google microsoft"`
 }

@@ -796,6 +796,9 @@ func NewRouter(
 			connections.PUT("/:id", write(types.EntityConnection, types.ActionWrite), handlers.Connection.UpdateConnection)
 			connections.DELETE("/:id", write(types.EntityConnection, types.ActionWrite), handlers.Connection.DeleteConnection)
 			connections.POST("/search", read(types.EntityConnection, types.ActionRead), handlers.Connection.QueryConnections)
+			// A mailbox is connected through its provider's sign-in, not POST "", and only by a super_admin.
+			connections.POST("/nylas/oauth/start", write(types.EntityConnection, types.ActionWrite, superAdminOnly), handlers.Connection.StartEmailSenderOAuth)
+			connections.POST("/nylas/oauth/complete", write(types.EntityConnection, types.ActionWrite, superAdminOnly), handlers.Connection.CompleteEmailSenderOAuth)
 		}
 
 		marketplace := v1Private.Group("/marketplace")
@@ -847,11 +850,6 @@ func NewRouter(
 			integrations.POST("/sync", write(types.EntityIntegration, types.ActionWrite), handlers.Integration.Sync)
 			integrations.GET("/mappings", read(types.EntityIntegration, types.ActionRead), handlers.Integration.GetMappings)
 			integrations.GET("/config", read(types.EntityIntegration, types.ActionRead), handlers.Integration.GetConfig)
-			// Mailboxes connect through their provider's sign-in, so they have their own routes; changes stay super_admin only.
-			integrations.GET("/email-senders", read(types.EntityIntegration, types.ActionRead), handlers.Connection.ListEmailSenders)
-			integrations.POST("/email-senders/oauth/start", write(types.EntityIntegration, types.ActionWrite, superAdminOnly), handlers.Connection.StartEmailSenderOAuth)
-			integrations.POST("/email-senders/oauth/complete", write(types.EntityIntegration, types.ActionWrite, superAdminOnly), handlers.Connection.CompleteEmailSenderOAuth)
-			integrations.DELETE("/email-senders/:id", write(types.EntityIntegration, types.ActionWrite, superAdminOnly), handlers.Connection.DeleteEmailSender)
 			// paddleGroup := integrations.Group("/paddle")
 			// {
 			// 	paddleGroup.POST("/invoices/:invoice_id/sync", handlers.Paddle.SyncInvoice)
@@ -1040,7 +1038,8 @@ func NewRouter(
 		middleware.WebhookBodyLimitMiddleware(middleware.MaxWebhookBodyBytes),
 		middleware.WebhookActorMiddleware,
 		handlers.Webhook.HandleEmailWebhook)
-	v1Public.GET("/integrations/email-senders/oauth/callback", handlers.Connection.EmailSenderOAuthCallback)
+	// Outside the webhooks group, whose logging middleware would store the authorization code.
+	v1Public.GET("/webhooks/nylas/oauth/callback", handlers.Connection.EmailSenderOAuthCallback)
 
 	// Settings routes.
 	//

@@ -6038,19 +6038,6 @@ definitions:
       updated_by:
         type: string
     type: object
-  EmailSender:
-    properties:
-      display_name:
-        type: string
-      email_address:
-        type: string
-      id:
-        type: string
-      provider:
-        type: string
-      status:
-        type: string
-    type: object
   EntitlementResponse:
     properties:
       addon:
@@ -8180,13 +8167,6 @@ definitions:
         type: array
       pagination:
         $ref: '#/definitions/types.PaginationResponse'
-    type: object
-  ListEmailSendersResponse:
-    properties:
-      senders:
-        items:
-          $ref: '#/definitions/EmailSender'
-        type: array
     type: object
   ListEntityIntegrationMappingsResponse:
     properties:
@@ -24330,6 +24310,72 @@ paths:
       tags:
       - Commitments
       x-scope: read
+  /connections/nylas/oauth/complete:
+    post:
+      consumes:
+      - application/json
+      operationId: completeEmailSenderOAuth
+      parameters:
+      - description: Code and state returned by Nylas
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/CompleteEmailSenderOAuthRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/CompleteEmailSenderOAuthResponse'
+        "400":
+          description: Invalid or expired authorization
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Authorization started by another session
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Complete a Nylas mailbox connection
+      tags:
+      - Connections
+      x-scope: write
+  /connections/nylas/oauth/start:
+    post:
+      consumes:
+      - application/json
+      operationId: startEmailSenderOAuth
+      parameters:
+      - description: Mailbox provider
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/StartEmailSenderOAuthRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/StartEmailSenderOAuthResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Start a Nylas mailbox connection
+      tags:
+      - Connections
+      x-scope: write
   /contracts/{id}:
     get:
       description: Use when you need to load a single revenue recognition contract
@@ -28016,143 +28062,6 @@ paths:
       summary: Get integration configurations
       tags:
       - Integrations
-  /integrations/email-senders:
-    get:
-      operationId: listEmailSenders
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/ListEmailSendersResponse'
-        "500":
-          description: Server error
-          schema:
-            $ref: '#/definitions/errors.ErrorResponse'
-      security:
-      - ApiKeyAuth: []
-      summary: List connected email senders
-      tags:
-      - Integrations
-      x-scope: read
-  /integrations/email-senders/{id}:
-    delete:
-      operationId: deleteEmailSender
-      parameters:
-      - description: Connection ID
-        in: path
-        name: id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "204":
-          description: No Content
-        "404":
-          description: Sender not found
-          schema:
-            $ref: '#/definitions/errors.ErrorResponse'
-      security:
-      - ApiKeyAuth: []
-      summary: Disconnect an email sender
-      tags:
-      - Integrations
-      x-scope: write
-  /integrations/email-senders/oauth/callback:
-    get:
-      operationId: emailSenderOAuthCallback
-      parameters:
-      - description: Nylas authorization code
-        in: query
-        name: code
-        type: string
-      - description: Signed connection state
-        in: query
-        name: state
-        required: true
-        type: string
-      - description: Provider error when authorization was declined
-        in: query
-        name: error
-        type: string
-      produces:
-      - text/plain
-      responses:
-        "302":
-          description: Redirects to the console Integrations page
-          schema:
-            type: string
-      summary: Return from Nylas mailbox authorization
-      tags:
-      - Integrations
-  /integrations/email-senders/oauth/complete:
-    post:
-      consumes:
-      - application/json
-      operationId: completeEmailSenderOAuth
-      parameters:
-      - description: Code and state returned by Nylas
-        in: body
-        name: request
-        required: true
-        schema:
-          $ref: '#/definitions/CompleteEmailSenderOAuthRequest'
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/CompleteEmailSenderOAuthResponse'
-        "400":
-          description: Invalid or expired authorization
-          schema:
-            $ref: '#/definitions/errors.ErrorResponse'
-        "403":
-          description: Authorization started by another session
-          schema:
-            $ref: '#/definitions/errors.ErrorResponse'
-      security:
-      - ApiKeyAuth: []
-      summary: Complete a Nylas mailbox connection
-      tags:
-      - Integrations
-      x-scope: write
-  /integrations/email-senders/oauth/start:
-    post:
-      consumes:
-      - application/json
-      operationId: startEmailSenderOAuth
-      parameters:
-      - description: Mailbox provider
-        in: body
-        name: request
-        required: true
-        schema:
-          $ref: '#/definitions/StartEmailSenderOAuthRequest'
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/StartEmailSenderOAuthResponse'
-        "400":
-          description: Invalid request
-          schema:
-            $ref: '#/definitions/errors.ErrorResponse'
-        "500":
-          description: Server error
-          schema:
-            $ref: '#/definitions/errors.ErrorResponse'
-      security:
-      - ApiKeyAuth: []
-      summary: Start a Nylas mailbox connection
-      tags:
-      - Integrations
-      x-scope: write
   /integrations/link:
     delete:
       consumes:
@@ -36533,6 +36442,33 @@ paths:
       summary: workflow_run.failed
       tags:
       - Workflow Runs
+  /webhooks/nylas/oauth/callback:
+    get:
+      operationId: emailSenderOAuthCallback
+      parameters:
+      - description: Nylas authorization code
+        in: query
+        name: code
+        type: string
+      - description: Signed connection state
+        in: query
+        name: state
+        required: true
+        type: string
+      - description: Provider error when authorization was declined
+        in: query
+        name: error
+        type: string
+      produces:
+      - text/plain
+      responses:
+        "302":
+          description: Redirects to the console Integrations page
+          schema:
+            type: string
+      summary: Return from Nylas mailbox authorization
+      tags:
+      - Connections
   /workflows/actions:
     get:
       description: 'Use when building the workflow editor palette: the actions a workflow
