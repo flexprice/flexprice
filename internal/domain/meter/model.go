@@ -124,9 +124,10 @@ func FromEnt(e *ent.Meter) *Meter {
 			BucketSize: e.Aggregation.BucketSize,
 			GroupBy:    e.Aggregation.GroupBy,
 		},
-		Filters:       filters,
-		ResetUsage:    types.ResetUsage(e.ResetUsage),
-		EnvironmentID: e.EnvironmentID,
+		Filters:          filters,
+		FilterExpression: e.FilterExpression,
+		ResetUsage:       types.ResetUsage(e.ResetUsage),
+		EnvironmentID:    e.EnvironmentID,
 		BaseModel: types.BaseModel{
 			TenantID:  e.TenantID,
 			Status:    types.Status(e.Status),
@@ -361,6 +362,21 @@ func (m *Meter) InclusionFilters() map[string][]string {
 		included[f.Key] = f.Values
 	}
 	return included
+}
+
+// UsageQueryFilters returns the property filters that a query for this meter's usage has to apply.
+// A meter with an expression has none: its usage passed the filters when each event was counted, and
+// applying them again would drop usage from before a filter was added.
+func (m *Meter) UsageQueryFilters() map[string][]string {
+	if m.UsesExpression() {
+		return nil
+	}
+	return m.InclusionFilters()
+}
+
+// UsesExpression reports whether metering this meter runs CEL, which a query over raw events cannot do.
+func (m *Meter) UsesExpression() bool {
+	return m.FilterExpression != "" || m.Aggregation.Expression != ""
 }
 
 // ExclusionFilters combines values because one exclusion match is sufficient.

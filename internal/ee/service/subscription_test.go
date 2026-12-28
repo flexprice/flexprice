@@ -1619,6 +1619,32 @@ func (s *SubscriptionServiceSuite) TestGetUsageBySubscription() {
 	}
 }
 
+func (s *SubscriptionServiceSuite) TestGetUsageBySubscription_KeepsUsageCountedBeforeAFilterWasAdded() {
+	ctx := s.GetContext()
+	storage := s.testData.meters.storage
+	s.Require().NoError(s.GetStores().MeterRepo.UpdateMeter(ctx, storage.ID, storage.Filters, lo.ToPtr("event.hour >= 0")))
+
+	event := events.NewEvent(storage.EventName, types.GetTenantID(ctx), s.testData.customer.ExternalID,
+		map[string]interface{}{"region": "eu-west-1"}, s.testData.now.Add(-time.Hour), "counted_before_region_filter", "", "", types.GetEnvironmentID(ctx))
+	s.Require().NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, []*events.MeterUsage{
+		{Event: *event, MeterID: storage.ID, QtyTotal: decimal.NewFromInt(40)},
+	}))
+
+	usage, err := s.service.GetUsageBySubscription(ctx, &dto.GetUsageBySubscriptionRequest{
+		SubscriptionID: s.testData.subscription.ID,
+		StartTime:      s.testData.now.Add(-48 * time.Hour),
+		EndTime:        s.testData.now,
+	})
+	s.Require().NoError(err)
+
+	quantities := make(map[string]float64)
+	for _, charge := range usage.Charges {
+		quantities[charge.MeterID] = charge.Quantity
+	}
+	s.Equal(float64(40), quantities[storage.ID])
+	s.Equal(float64(300), quantities[s.testData.meters.storageArchive.ID])
+}
+
 func (s *SubscriptionServiceSuite) TestGetUsageBySubscription_IncludesHistoricalUsageLineItemAfterSubscriptionAdvanced() {
 	ctx := s.GetContext()
 	oldStart := s.testData.subscription.CurrentPeriodStart

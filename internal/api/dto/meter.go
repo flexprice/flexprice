@@ -48,12 +48,13 @@ type MeterResponse struct {
 
 func (r *MeterResponse) ToMeter() *meter.Meter {
 	return &meter.Meter{
-		ID:          r.ID,
-		Name:        r.Name,
-		EventName:   r.EventName,
-		Aggregation: r.Aggregation,
-		Filters:     r.Filters,
-		ResetUsage:  r.ResetUsage,
+		ID:               r.ID,
+		Name:             r.Name,
+		EventName:        r.EventName,
+		Aggregation:      r.Aggregation,
+		Filters:          r.Filters,
+		FilterExpression: r.FilterExpression,
+		ResetUsage:       r.ResetUsage,
 		BaseModel: types.BaseModel{
 			Status:    types.Status(r.Status),
 			CreatedAt: r.CreatedAt,
@@ -66,16 +67,17 @@ func (r *MeterResponse) ToMeter() *meter.Meter {
 // Convert domain Meter to MeterResponse
 func ToMeterResponse(m *meter.Meter) *MeterResponse {
 	return &MeterResponse{
-		ID:          m.ID,
-		Name:        m.Name,
-		TenantID:    m.TenantID,
-		EventName:   m.EventName,
-		Aggregation: m.Aggregation,
-		Filters:     m.Filters,
-		ResetUsage:  m.ResetUsage,
-		CreatedAt:   m.CreatedAt,
-		UpdatedAt:   m.UpdatedAt,
-		Status:      string(m.Status),
+		ID:               m.ID,
+		Name:             m.Name,
+		TenantID:         m.TenantID,
+		EventName:        m.EventName,
+		Aggregation:      m.Aggregation,
+		Filters:          m.Filters,
+		FilterExpression: m.FilterExpression,
+		ResetUsage:       m.ResetUsage,
+		CreatedAt:        m.CreatedAt,
+		UpdatedAt:        m.UpdatedAt,
+		Status:           string(m.Status),
 	}
 }
 
@@ -88,6 +90,7 @@ func (r *CreateMeterRequest) ToMeter(tenantID, createdBy string) *meter.Meter {
 	m.Aggregation.Expression = strings.TrimSpace(m.Aggregation.Expression)
 	m.Aggregation.GroupBy = strings.TrimSpace(m.Aggregation.GroupBy)
 	m.Filters = r.Filters
+	m.FilterExpression = strings.TrimSpace(r.FilterExpression)
 	m.ResetUsage = r.ResetUsage
 	m.Status = types.StatusPublished
 	return m
