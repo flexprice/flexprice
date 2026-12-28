@@ -37,7 +37,9 @@ export interface CustomerDashboardData {
   metadata: {
     fetchedAt: string;
     customerId: string;
+    /** Active subscriptions the customer has, which can be more than `activeSubscriptions` holds. */
     totalSubscriptions?: number;
+    /** Invoices the customer has, which can be more than `invoices` holds. */
     totalInvoices?: number;
     errors?: string[];
     warnings?: string[];
@@ -168,8 +170,8 @@ export class CustomerPortal {
     const metadata = {
       fetchedAt: now,
       customerId: customerExternalId,
-      totalSubscriptions: activeSubscriptions.length,
-      totalInvoices: invoices.length,
+      totalSubscriptions: subsResp?.pagination?.total ?? activeSubscriptions.length,
+      totalInvoices: invoicesResp?.pagination?.total ?? invoices.length,
       ...(errors.length ? { errors } : {}),
       ...(warnings.length ? { warnings } : {}),
     };
