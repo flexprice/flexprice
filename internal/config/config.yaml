@@ -700,7 +700,7 @@ email:
     api_key: "" # FLEXPRICE_EMAIL_NYLAS_API_KEY
     client_id: "" # FLEXPRICE_EMAIL_NYLAS_CLIENT_ID
     client_secret: "" # FLEXPRICE_EMAIL_NYLAS_CLIENT_SECRET
-    callback_url: "http://localhost:8080/v1/integrations/email-senders/oauth/callback" # FLEXPRICE_EMAIL_NYLAS_CALLBACK_URL; https://<api host>/v1/integrations/email-senders/oauth/callback elsewhere, registered exactly with Nylas
+    callback_url: "http://localhost:8080/v1/webhooks/nylas/oauth/callback" # FLEXPRICE_EMAIL_NYLAS_CALLBACK_URL; https://<api host>/v1/webhooks/nylas/oauth/callback elsewhere, registered exactly with Nylas
     # FLEXPRICE_EMAIL_NYLAS_WEBHOOK_SECRET. Signing secret of the Nylas webhook that posts to /v1/webhooks/email/nylas.
     # The webhook must subscribe to message.created and message.updated (Outbox-to-Sent moves arrive as updates and
     # resume cases), plus grant.expired and grant.deleted. Without the secret, mailbox sending stays off.

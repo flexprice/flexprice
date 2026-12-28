@@ -287,28 +287,6 @@ func TestConnectEmailSender_RevokesAGrantItCouldNotStore(t *testing.T) {
 	}
 }
 
-// The built-in sender is listed only where this deployment sends through Resend.
-func TestListEmailSenders_ListsTheBuiltInSenderOnlyWhenResendSends(t *testing.T) {
-	for name, tc := range map[string]struct {
-		enabled  bool
-		provider string
-		want     bool
-	}{
-		"resend":         {enabled: true, provider: "resend", want: true},
-		"local delivery": {enabled: true, provider: "local"},
-		"email off":      {provider: "resend"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			s, _ := emailSenderStoreTestService(t)
-			s.Config.Email.Enabled, s.Config.Email.Provider = tc.enabled, tc.provider
-			resp, err := s.ListEmailSenders(testutil.SetupContext())
-			require.NoError(t, err)
-			listed := len(resp.Senders) == 1 && resp.Senders[0].ID == "resend_fallback"
-			require.Equal(t, tc.want, listed)
-		})
-	}
-}
-
 // archiveFails is a connection store whose archive fails, as a commit lost after Nylas applied the revoke would.
 type archiveFails struct {
 	*testutil.InMemoryConnectionStore
@@ -336,10 +314,9 @@ func TestDeleteEmailSender_AnArchiveFailedAfterTheRevokeLeavesNoConnectedMailbox
 
 	require.Error(t, s.DeleteEmailSender(ctx, mailbox.ID))
 	require.Equal(t, 1, *revokes)
-	resp, err := s.ListEmailSenders(ctx)
+	stored, err := repo.Get(ctx, mailbox.ID)
 	require.NoError(t, err)
-	require.Len(t, resp.Senders, 1)
-	require.Equal(t, senderDisconnected, resp.Senders[0].Status)
+	require.Equal(t, senderDisconnected, stored.Metadata["sender_status"])
 
 	store.fail = false
 	require.NoError(t, s.DeleteEmailSender(ctx, mailbox.ID))
@@ -410,4 +387,19 @@ func TestDeleteEmailSender_LeavesAMailboxReconnectedMidRemoval(t *testing.T) {
 	kept, err := repo.Get(ctx, mailbox.ID)
 	require.NoError(t, err)
 	require.Equal(t, "connected", kept.Metadata["sender_status"])
+}
+
+// DELETE /connections/:id removes a mailbox the way its own removal does, revoking the grant, for a super_admin.
+func TestDeleteConnection_RemovesAMailboxAndRevokesItsGrant(t *testing.T) {
+	s, repo := emailSenderStoreTestService(t)
+	status := http.StatusOK
+	srv, revokes := fakeNylas(t, &status)
+	s.Config.Email.Nylas.BaseURL = srv.URL
+	ctx := context.WithValue(testutil.SetupContext(), types.CtxRoles, []string{types.RoleSuperAdmin.String()})
+	mailbox := storedMailbox(ctx, t, s, repo, "ar@flex.test", "grant-1", nil)
+
+	require.NoError(t, (&connectionService{ServiceParams: s.ServiceParams}).DeleteConnection(ctx, mailbox.ID))
+	require.Equal(t, 1, *revokes)
+	_, err := repo.Get(ctx, mailbox.ID)
+	require.True(t, ierr.IsNotFound(err))
 }

@@ -4526,6 +4526,172 @@
         "x-codegen-request-body-name": "request"
       }
     },
+    "/connections/nylas/oauth/complete": {
+      "post": {
+        "tags": [
+          "Connections"
+        ],
+        "summary": "Complete a Nylas mailbox connection",
+        "operationId": "completeEmailSenderOAuth",
+        "requestBody": {
+          "description": "Code and state returned by Nylas",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteEmailSenderOAuthRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompleteEmailSenderOAuthResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or expired authorization",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authorization started by another session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "write",
+        "x-codegen-request-body-name": "request"
+      }
+    },
+    "/connections/nylas/oauth/start": {
+      "post": {
+        "tags": [
+          "Connections"
+        ],
+        "summary": "Start a Nylas mailbox connection",
+        "operationId": "startEmailSenderOAuth",
+        "requestBody": {
+          "description": "Mailbox provider",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartEmailSenderOAuthRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartEmailSenderOAuthResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "write",
+        "x-codegen-request-body-name": "request"
+      }
+    },
+    "/webhooks/nylas/oauth/callback": {
+      "get": {
+        "tags": [
+          "Connections"
+        ],
+        "summary": "Return from Nylas mailbox authorization",
+        "operationId": "emailSenderOAuthCallback",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "description": "Nylas authorization code",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "description": "Signed connection state",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "description": "Provider error when authorization was declined",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Redirects to the console Integrations page",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/contracts/search": {
       "post": {
         "tags": [
@@ -11235,251 +11401,6 @@
             "ApiKeyAuth": []
           }
         ]
-      }
-    },
-    "/integrations/email-senders": {
-      "get": {
-        "tags": [
-          "Integrations"
-        ],
-        "summary": "List connected email senders",
-        "operationId": "listEmailSenders",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ListEmailSendersResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "ApiKeyAuth": []
-          }
-        ],
-        "x-scope": "read"
-      }
-    },
-    "/integrations/email-senders/oauth/callback": {
-      "get": {
-        "tags": [
-          "Integrations"
-        ],
-        "summary": "Return from Nylas mailbox authorization",
-        "operationId": "emailSenderOAuthCallback",
-        "parameters": [
-          {
-            "name": "code",
-            "in": "query",
-            "description": "Nylas authorization code",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "state",
-            "in": "query",
-            "description": "Signed connection state",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "error",
-            "in": "query",
-            "description": "Provider error when authorization was declined",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "302": {
-            "description": "Redirects to the console Integrations page",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/integrations/email-senders/oauth/complete": {
-      "post": {
-        "tags": [
-          "Integrations"
-        ],
-        "summary": "Complete a Nylas mailbox connection",
-        "operationId": "completeEmailSenderOAuth",
-        "requestBody": {
-          "description": "Code and state returned by Nylas",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CompleteEmailSenderOAuthRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CompleteEmailSenderOAuthResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid or expired authorization",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Authorization started by another session",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "ApiKeyAuth": []
-          }
-        ],
-        "x-scope": "write",
-        "x-codegen-request-body-name": "request"
-      }
-    },
-    "/integrations/email-senders/oauth/start": {
-      "post": {
-        "tags": [
-          "Integrations"
-        ],
-        "summary": "Start a Nylas mailbox connection",
-        "operationId": "startEmailSenderOAuth",
-        "requestBody": {
-          "description": "Mailbox provider",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/StartEmailSenderOAuthRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StartEmailSenderOAuthResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "ApiKeyAuth": []
-          }
-        ],
-        "x-scope": "write",
-        "x-codegen-request-body-name": "request"
-      }
-    },
-    "/integrations/email-senders/{id}": {
-      "delete": {
-        "tags": [
-          "Integrations"
-        ],
-        "summary": "Disconnect an email sender",
-        "operationId": "deleteEmailSender",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Connection ID",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "No Content",
-            "content": {}
-          },
-          "404": {
-            "description": "Sender not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "ApiKeyAuth": []
-          }
-        ],
-        "x-scope": "write"
       }
     },
     "/integrations/link": {
@@ -33368,26 +33289,6 @@
           }
         }
       },
-      "EmailSender": {
-        "type": "object",
-        "properties": {
-          "display_name": {
-            "type": "string"
-          },
-          "email_address": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "provider": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string"
-          }
-        }
-      },
       "EmailThreadResponse": {
         "type": "object",
         "properties": {
@@ -36318,17 +36219,6 @@
           },
           "pagination": {
             "$ref": "#/components/schemas/types.PaginationResponse"
-          }
-        }
-      },
-      "ListEmailSendersResponse": {
-        "type": "object",
-        "properties": {
-          "senders": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/EmailSender"
-            }
           }
         }
       },

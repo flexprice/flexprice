@@ -861,8 +861,8 @@ func TestDeleteConnection_RemoveConnection(t *testing.T) {
 	}
 }
 
-// A mailbox is changed or disconnected only through the super-admin email sender routes, so the generic
-// connection update and delete refuse it and leave it as it was.
+// A mailbox's address and grant come from its provider's sign-in, so the generic update refuses it, and only a
+// super_admin may delete it.
 func TestMailboxConnectionIsNotChangedThroughTheGenericRoutes(t *testing.T) {
 	svc, connRepo := newConnectionServiceForTest(t)
 	ctx := testutil.SetupContext()
@@ -879,7 +879,7 @@ func TestMailboxConnectionIsNotChangedThroughTheGenericRoutes(t *testing.T) {
 		Metadata: map[string]interface{}{"email_address": "someone@else.test"},
 	})
 	require.True(t, ierr.IsValidation(err), "update refused: %v", err)
-	require.True(t, ierr.IsValidation(svc.DeleteConnection(ctx, created.ID)), "delete refused")
+	require.True(t, ierr.IsPermissionDenied(svc.DeleteConnection(ctx, created.ID)), "delete refused to a non super_admin")
 
 	stored, err := connRepo.Get(ctx, created.ID)
 	require.NoError(t, err, "still connected")

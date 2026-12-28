@@ -25,7 +25,6 @@ import (
 
 // EmailSenderService manages the mailboxes reminders send from, which the console lists under Integrations.
 type EmailSenderService interface {
-	ListEmailSenders(ctx context.Context) (*dto.ListEmailSendersResponse, error)
 	StartEmailSenderOAuth(ctx context.Context, req *dto.StartEmailSenderOAuthRequest) (*dto.StartEmailSenderOAuthResponse, error)
 	EmailSenderOAuthCallback(code, state, providerError string) (string, error)
 	CompleteEmailSenderOAuth(ctx context.Context, req *dto.CompleteEmailSenderOAuthRequest) (*dto.CompleteEmailSenderOAuthResponse, error)
@@ -38,35 +37,6 @@ type emailOAuthState struct {
 	UserID        string `json:"u"`
 	Provider      string `json:"p"`
 	IssuedAt      int64  `json:"i"`
-}
-
-func (s *reminderService) ListEmailSenders(ctx context.Context) (*dto.ListEmailSendersResponse, error) {
-	connections, err := s.ConnectionRepo.ListAllPublished(ctx)
-	if err != nil {
-		return nil, err
-	}
-	resp := &dto.ListEmailSendersResponse{Senders: []dto.EmailSender{}}
-	for _, conn := range connections {
-		if conn.ProviderType != types.SecretProviderNylas {
-			continue
-		}
-		metadata := conn.Metadata
-		resp.Senders = append(resp.Senders, dto.EmailSender{
-			ID: conn.ID, Provider: metadataString(metadata, "provider"),
-			EmailAddress: metadataString(metadata, "email_address"),
-			DisplayName:  metadataString(metadata, "display_name"),
-			Status:       metadataString(metadata, "sender_status"),
-		})
-	}
-	// The built-in sender is listed only where this deployment actually sends through Resend.
-	if s.Config.Email.IsProviderConfigured() && s.Config.Email.Provider == string(types.EmailProviderResend) {
-		resp.Senders = append(resp.Senders, dto.EmailSender{
-			ID: "resend_fallback", Provider: string(types.EmailProviderResend),
-			EmailAddress: s.Config.Email.SenderLocalPart + "@" + s.Config.Email.SenderDomain,
-			DisplayName:  "Flexprice Default", Status: "built_in",
-		})
-	}
-	return resp, nil
 }
 
 func metadataString(metadata map[string]interface{}, key string) string {
