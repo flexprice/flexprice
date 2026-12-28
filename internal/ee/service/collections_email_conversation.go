@@ -181,11 +181,10 @@ type replyState struct {
 	lastReply *time.Time
 }
 
-// computeReplyState reads the reply state from a thread's email logs. A mailbox answer covers the customer's messages
-// written up to it, one held for a console reply aside; a sent console reply covers those written up to the message
-// it answered. The customer awaits an answer while their latest message (customerWrote) is covered by neither, so
-// an auto-reply never moves the state or the silence clock. Until the customer writes there is no exchange: a
-// merchant follow-up alone answers nothing.
+// computeReplyState reads a thread's reply state. A mailbox answer covers the customer's messages written up to it, one
+// held for a console reply aside; a sent console reply, those up to the message it answered. The customer awaits an
+// answer while their latest message (customerWrote: no auto-reply) is covered by neither. Until the customer writes
+// there is no exchange: a merchant follow-up alone answers nothing.
 func computeReplyState(logs []*emaillog.EmailLog, mailbox string) replyState {
 	sent := make(map[string]*emaillog.EmailLog, len(logs))
 	for _, e := range logs {
