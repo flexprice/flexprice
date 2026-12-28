@@ -18,6 +18,7 @@ import (
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 )
 
 type featureRepository struct {
@@ -436,6 +437,38 @@ func (r *featureRepository) Delete(ctx context.Context, id string) error {
 	SetSpanSuccess(span)
 	r.DeleteCache(ctx, id)
 	r.deleteFeatureCacheByMeterID(ctx, meterID)
+	return nil
+}
+
+func (r *featureRepository) SetProduct(ctx context.Context, ids []string, productID string) error {
+	span := StartRepositorySpan(ctx, "feature", "set_product", map[string]interface{}{
+		"count":      len(ids),
+		"product_id": productID,
+	})
+	defer FinishSpan(span)
+
+	features, err := r.client.Writer(ctx).Feature.Update().
+		Where(
+			feature.IDIn(ids...),
+			feature.TenantID(types.GetTenantID(ctx)),
+			feature.EnvironmentID(types.GetEnvironmentID(ctx)),
+		).
+		SetProductID(productID).
+		SetUpdatedAt(clock.Now()).
+		SetUpdatedBy(types.GetUserID(ctx)).
+		SaveReturning(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return ierr.WithError(err).WithHint("Failed to update the product of features").Mark(ierr.ErrDatabase)
+	}
+
+	afterCommit(ctx, func() {
+		for _, f := range features {
+			r.DeleteCache(ctx, f.ID)
+			r.deleteFeatureCacheByMeterID(ctx, lo.FromPtr(f.MeterID))
+		}
+	})
+	SetSpanSuccess(span)
 	return nil
 }
 

@@ -118,6 +118,7 @@ type CreditNoteFilter struct {
 	*TimeRangeFilter
 	CreditNoteIDs    []string           `json:"credit_note_ids,omitempty" form:"credit_note_ids"`
 	InvoiceID        string             `json:"invoice_id,omitempty" form:"invoice_id"`
+	InvoiceIDs       []string           `json:"-" form:"-"`
 	CreditNoteStatus []CreditNoteStatus `json:"credit_note_status,omitempty" form:"credit_note_status"`
 	CreditNoteType   CreditNoteType     `json:"credit_note_type,omitempty" form:"credit_note_type"`
 	// UpdatedAtGTE bounds updated_at, which every lifecycle change bumps.

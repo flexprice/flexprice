@@ -132,7 +132,7 @@ type UpdatePriceRequest struct {
 	// If provided as a group ID, the price will be assigned to that group (must exist and be published)
 	GroupID *string `json:"group_id,omitempty"`
 
-	// ProductID sets the price's product while it has none; once set it never changes.
+	// ProductID sets the price's product while it has none; change product moves it to another one.
 	ProductID string `json:"product_id,omitempty"`
 }
 

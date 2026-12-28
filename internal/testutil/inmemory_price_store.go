@@ -88,6 +88,9 @@ func priceFilterFn(ctx context.Context, p *price.Price, filter interface{}) bool
 		}
 	}
 
+	if len(f.ParentPriceIDs) > 0 && !lo.Contains(f.ParentPriceIDs, p.ParentPriceID) {
+		return false
+	}
 	if f.ParentPriceID != nil && p.ParentPriceID != *f.ParentPriceID {
 		return false
 	}
@@ -270,6 +273,21 @@ func (s *InMemoryPriceStore) Update(ctx context.Context, p *price.Price, bumpSeq
 		return ierr.WithError(err).
 			WithHint("Failed to update price").
 			Mark(ierr.ErrDatabase)
+	}
+	return nil
+}
+
+func (s *InMemoryPriceStore) SetProduct(ctx context.Context, ids []string, productID string) error {
+	prices, err := s.ListByIDs(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for _, p := range prices {
+		updated := *p
+		updated.ProductID = productID
+		if err := s.InMemoryStore.Update(ctx, p.ID, &updated); err != nil {
+			return err
+		}
 	}
 	return nil
 }

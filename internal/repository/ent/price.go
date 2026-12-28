@@ -576,6 +576,37 @@ func (r *priceRepository) CreateBulk(ctx context.Context, prices []*domainPrice.
 	return nil
 }
 
+func (r *priceRepository) SetProduct(ctx context.Context, ids []string, productID string) error {
+	span, ctx := startRepositorySpanWithContext(ctx, "price", "set_product", map[string]interface{}{
+		"count":      len(ids),
+		"product_id": productID,
+	})
+	defer FinishSpan(span)
+
+	_, err := r.client.Writer(ctx).Price.Update().
+		Where(
+			price.IDIn(ids...),
+			price.TenantID(types.GetTenantID(ctx)),
+			price.EnvironmentID(types.GetEnvironmentID(ctx)),
+		).
+		SetProductID(productID).
+		SetUpdatedAt(clock.Now()).
+		SetUpdatedBy(types.GetUserID(ctx)).
+		SaveReturning(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return ierr.WithError(err).WithHint("Failed to update the product of prices").Mark(ierr.ErrDatabase)
+	}
+
+	afterCommit(ctx, func() {
+		for _, id := range ids {
+			r.DeleteCache(ctx, id)
+		}
+	})
+	SetSpanSuccess(span)
+	return nil
+}
+
 func (r *priceRepository) DeleteBulk(ctx context.Context, ids []string) error {
 	r.log.Debug(ctx, "bulk deleting prices",
 		"count", len(ids),
@@ -698,6 +729,9 @@ func (o PriceQueryOptions) applyEntityQueryOptions(ctx context.Context, f *types
 		query = query.Where(price.EntityIDIn(f.EntityIDs...))
 	}
 
+	if len(f.ParentPriceIDs) > 0 {
+		query = query.Where(price.ParentPriceIDIn(f.ParentPriceIDs...))
+	}
 	if f.ParentPriceID != nil {
 		query = query.Where(price.ParentPriceID(*f.ParentPriceID))
 	}

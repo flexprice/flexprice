@@ -57,6 +57,9 @@ type Repository interface {
 	SumEntryLines(ctx context.Context, f *EntrySumFilter) ([]*EntryLineSum, error)
 	// UpdatePreviewLines sets the direction and amount of a preview entry's lines, matched by ID; any other entry fails.
 	UpdatePreviewLines(ctx context.Context, entryID string, lines []*domainJournal.Line) error
+	// SetLineProduct sets only the product on lines that name one of the invoice lines, in any entry of the invoices
+	// and credit notes in sourceIDs, finalized ones included. Contract lines (with a POB) are left alone.
+	SetLineProduct(ctx context.Context, sourceIDs, invoiceLineItemIDs []string, productID string) error
 	// SoftDeleteNonFinalized soft-deletes the given entries and their lines; fails if any entry is finalized.
 	SoftDeleteNonFinalized(ctx context.Context, ids []string) error
 	// MarkFinalized transitions all published draft entries in periodID to finalized.

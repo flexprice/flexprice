@@ -542,6 +542,7 @@ func (s *temporalService) ExecuteWorkflowWithDelay(ctx context.Context, workflow
 var exclusiveWorkflowIDKeys = map[types.TemporalWorkflowType]string{
 	types.TemporalPriceSyncV2Workflow:         "price_sync_plan",
 	types.TemporalAddonPriceSyncWorkflow:      "price_sync_addon",
+	types.TemporalProductMoveWorkflow:         "product_move",
 	types.TemporalBillingEntityEnableWorkflow: "billing_entity_enable",
 
 	types.TemporalProcessSubscriptionBillingWorkflow: "process_subscription_billing",
@@ -686,6 +687,10 @@ func (s *temporalService) extractWorkflowContextID(workflowType types.TemporalWo
 		if input, ok := params.(models.AddonPriceSyncWorkflowInput); ok {
 			return input.AddonID
 		}
+	case types.TemporalProductMoveWorkflow:
+		if input, ok := params.(models.ProductMoveWorkflowInput); ok {
+			return input.ChangedItemID
+		}
 	case types.TemporalRecalculateInvoiceWorkflow:
 		// Extract invoice ID from RecalculateInvoiceWorkflowInput
 		if input, ok := params.(invoiceModels.RecalculateInvoiceWorkflowInput); ok {
@@ -765,6 +770,8 @@ func (s *temporalService) buildWorkflowInput(ctx context.Context, workflowType t
 		return s.buildPriceSyncInput(ctx, tenantID, environmentID, userID, params)
 	case types.TemporalAddonPriceSyncWorkflow:
 		return s.buildAddonPriceSyncInput(ctx, tenantID, environmentID, userID, params)
+	case types.TemporalProductMoveWorkflow:
+		return s.buildProductMoveInput(ctx, tenantID, environmentID, userID, params)
 	case types.TemporalQuickBooksPriceSyncWorkflow:
 		return s.buildQuickBooksPriceSyncInput(ctx, tenantID, environmentID, userID, params)
 	case types.TemporalTaskProcessingWorkflow:
@@ -959,6 +966,22 @@ func (s *temporalService) buildAddonPriceSyncInput(_ context.Context, tenantID, 
 		EnvironmentID: environmentID,
 		UserID:        userID,
 	}
+	if err := input.Validate(); err != nil {
+		return nil, err
+	}
+	return input, nil
+}
+
+func (s *temporalService) buildProductMoveInput(_ context.Context, tenantID, environmentID, userID string, params interface{}) (interface{}, error) {
+	input, ok := params.(models.ProductMoveWorkflowInput)
+	if !ok {
+		return nil, errors.NewError("invalid input for product move workflow").
+			WithHint("Provide a ProductMoveWorkflowInput struct").
+			Mark(errors.ErrValidation)
+	}
+	input.TenantID = tenantID
+	input.EnvironmentID = environmentID
+	input.UserID = userID
 	if err := input.Validate(); err != nil {
 		return nil, err
 	}

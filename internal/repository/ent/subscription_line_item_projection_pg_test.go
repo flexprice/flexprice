@@ -318,6 +318,20 @@ func (p *planPricingFixture) rateOwners(t *testing.T, ctx context.Context) {
 		ids, err = p.sr.ListIDsForARRScope(ctx, types.ARRComputeScopePrice, p.newID, "", 10)
 		require.NoError(t, err)
 		require.Equal(t, []string{p.latest}, ids)
+
+		productID := types.GenerateUUIDWithPrefix("prod")
+		for _, tc := range []struct {
+			priceID string
+			want    []string
+		}{
+			{p.newID, []string{p.latest}},
+			{p.old, []string{p.manual, p.latest}},
+		} {
+			p.exec(t, ctx, `UPDATE prices SET product_id = $1 WHERE id = $2`, productID, tc.priceID)
+			ids, err = p.sr.ListIDsForARRScope(ctx, types.ARRComputeScopeProduct, productID, "", 10)
+			require.NoError(t, err)
+			require.ElementsMatch(t, tc.want, ids)
+		}
 	})
 
 	t.Run("ARR excludes uncommitted usage from a Latest subscription", func(t *testing.T) {

@@ -70,8 +70,23 @@ func TestContractProductFilter(t *testing.T) {
 			id("pob")+string(rune('a'+i)), o.tenant, o.env, o.status, id(o.contract), o.product)
 	}
 
+	for i, l := range []struct{ contract, lineStatus, assocStatus string }{
+		{"two_obligations", "published", "published"},
+		{"ended", "deleted", "published"},
+		{"second_product", "published", "deleted"},
+	} {
+		subscriptionID := id("s_" + l.contract)
+		exec(`INSERT INTO contract_associations (id, tenant_id, environment_id, status, created_at, updated_at, contract_id, entity_type, entity_id)
+		      VALUES ($1, $2, $3, $6, now(), now(), $4, 'subscription', $5)`, id("assoc")+string(rune('a'+i)), tenantID, envID, id(l.contract), subscriptionID, l.assocStatus)
+		exec(`INSERT INTO subscriptions (id, tenant_id, environment_id, created_at, updated_at, customer_id, plan_id, currency, billing_anchor, start_date,
+		        current_period_start, current_period_end, billing_cadence, billing_period)
+		      VALUES ($1, $2, $3, now(), now(), 'cust_1', 'plan_1', 'usd', now(), now(), now(), now(), 'RECURRING', 'MONTHLY')`, subscriptionID, tenantID, envID)
+		exec(`INSERT INTO subscription_line_items (id, tenant_id, environment_id, status, created_at, updated_at, subscription_id, customer_id, price_id, quantity, currency, billing_period)
+		      VALUES ($1, $2, $3, $4, now(), now(), $5, 'cust_1', $6, 1, 'usd', 'MONTHLY')`, id("sli")+string(rune('a'+i)), tenantID, envID, l.lineStatus, subscriptionID, id("p_"+l.contract))
+	}
+
 	t.Cleanup(func() {
-		for _, table := range []string{"contracts", "performance_obligations"} {
+		for _, table := range []string{"contracts", "performance_obligations", "contract_associations", "subscription_line_items", "subscriptions"} {
 			_, _ = db.ExecContext(ctx, `DELETE FROM `+table+` WHERE environment_id IN ($1, $2) OR tenant_id = $3`, envID, otherEnv, otherTenant)
 		}
 	})
@@ -108,4 +123,8 @@ func TestContractProductFilter(t *testing.T) {
 			require.Equal(t, tc.byProduct, grouped)
 		})
 	}
+
+	priceIDs, err := repo.ListPriceIDs(ctx)
+	require.NoError(t, err)
+	require.Equal(t, []string{id("p_two_obligations")}, priceIDs)
 }

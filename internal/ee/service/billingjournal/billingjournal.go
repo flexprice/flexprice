@@ -131,7 +131,12 @@ func (s *billingJournalService) PostInvoice(ctx context.Context, inv *invoice.In
 		if err := s.lock(ctx, contractID, inv.ID); err != nil {
 			return err
 		}
-		return s.postInvoice(ctx, inv, loc, contractID)
+		// The caller read the invoice before the lock; its lines can have changed product since.
+		current, err := s.invoiceRepo.Get(ctx, inv.ID)
+		if err != nil {
+			return err
+		}
+		return s.postInvoice(ctx, current, loc, contractID)
 	})
 }
 

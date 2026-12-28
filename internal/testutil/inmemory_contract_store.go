@@ -19,7 +19,9 @@ type InMemoryContractStore struct {
 	associations *InMemoryStore[*contract.Association]
 	// pobs resolves the product filter; NewInMemoryPOBStore sets it.
 	pobs *InMemoryPOBStore
-	mu   sync.Mutex
+	// LineItems resolves ListPriceIDs; tests that use it set it.
+	LineItems *InMemorySubscriptionLineItemStore
+	mu        sync.Mutex
 }
 
 func NewInMemoryContractStore() *InMemoryContractStore {
@@ -36,6 +38,25 @@ func associationKey(entityType types.RevRecEntityType, entityID string) string {
 func (s *InMemoryContractStore) hasContract(ctx context.Context, subscriptionID string) bool {
 	a, err := s.associations.Get(ctx, associationKey(types.RevRecEntityTypeSubscription, subscriptionID))
 	return err == nil && a.Status() == types.StatusPublished
+}
+
+func (s *InMemoryContractStore) ListPriceIDs(ctx context.Context) ([]string, error) {
+	if s.LineItems == nil {
+		return nil, nil
+	}
+	filter := types.NewNoLimitSubscriptionLineItemFilter()
+	filter.QueryFilter.Status = lo.ToPtr(types.StatusPublished)
+	lines, err := s.LineItems.InMemoryStore.List(ctx, filter, lineItemFilterFn, nil)
+	if err != nil {
+		return nil, err
+	}
+	var priceIDs []string
+	for _, line := range lines {
+		if s.hasContract(ctx, line.SubscriptionID) {
+			priceIDs = append(priceIDs, line.PriceID)
+		}
+	}
+	return lo.Uniq(priceIDs), nil
 }
 
 func (s *InMemoryContractStore) Create(ctx context.Context, c *contract.Contract) error {

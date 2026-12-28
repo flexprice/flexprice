@@ -1015,7 +1015,7 @@ func TestDraftingIsLoggedOnce(t *testing.T) {
 	f.svc.contracts = logged
 
 	id := extractedContract(t, ctx, f)
-	_, err := f.svc.SaveReviewStep(ctx, id, stepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_name": "Northwind MSA"}})
+	_, err := f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_name": "Northwind MSA"}})
 	require.NoError(t, err)
 	require.Equal(t, []activity.Action{activity.ContractDrafted}, logged.actions)
 }
