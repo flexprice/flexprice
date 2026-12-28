@@ -561,10 +561,13 @@ func (s *EventServiceSuite) TestGetUsageByMeter_Expression() {
 			wantEvents: 2,
 		},
 		{
-			name:        "per hour",
-			meter:       meter.Meter{Aggregation: sumTokens, FilterExpression: peak},
+			name: "maximum per hour has no total, as for raw events",
+			meter: meter.Meter{
+				Aggregation:      meter.Aggregation{Type: types.AggregationMax, Field: "tokens"},
+				FilterExpression: peak,
+			},
 			windowSize:  types.WindowSizeHour,
-			want:        7,
+			want:        0,
 			wantEvents:  2,
 			wantBuckets: []int64{3, 4},
 		},
