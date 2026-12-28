@@ -9,6 +9,7 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
+	"github.com/flexprice/flexprice/internal/types"
 	"github.com/gin-gonic/gin"
 )
 
@@ -160,16 +161,39 @@ func (h *ContractHandler) GetContractReview(c *gin.Context) {
 	c.JSON(http.StatusOK, resp)
 }
 
+// @Summary Get contract validations
+// @ID getContractValidations
+// @Description Use to list what still stops an uploaded contract from being created from its saved review, for every stage at once. Empty when it can be created, and once it is.
+// @Tags Contracts
+// @Produce json
+// @Security ApiKeyAuth
+// @x-scope "read"
+// @Param id path string true "Contract ID"
+// @Success 200 {object} dto.ContractValidationsResponse
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 404 {object} ierr.ErrorResponse "Resource not found"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /contracts/{id}/validations [get]
+func (h *ContractHandler) GetContractValidations(c *gin.Context) {
+	resp, err := h.ingest.GetReviewValidations(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+
+	c.JSON(http.StatusOK, resp)
+}
+
 // @Summary Save contract review step
 // @ID saveContractReviewStep
-// @Description Use to save one review step (overview, customer, charges, promises or terms) of an uploaded contract: edited term values, confirmed terms, on the customer step the customer decision, on the charges step added and removed charges, and on the promises step the performance obligations.
+// @Description Use to save one review step (overview, products, invoicing or revenue) of an uploaded contract: edited term values, confirmed terms, on overview the customer decision, on products the product decisions and added and removed charges, and on revenue the performance obligations. The older steps customer, charges, promises and terms still work. Refused once the contract is created.
 // @Tags Contracts
 // @Accept json
 // @Produce json
 // @Security ApiKeyAuth
 // @x-scope "write"
 // @Param id path string true "Contract ID"
-// @Param step path string true "Review step" Enums(overview, customer, charges, promises, terms)
+// @Param step path string true "Review step" Enums(overview, products, invoicing, revenue, customer, charges, promises, terms)
 // @Param request body dto.SaveContractReviewRequest true "Step edits"
 // @Success 200 {object} dto.ContractReviewResponse
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request"
@@ -185,7 +209,7 @@ func (h *ContractHandler) SaveContractReviewStep(c *gin.Context) {
 		return
 	}
 
-	resp, err := h.ingest.SaveReviewStep(c.Request.Context(), c.Param("id"), c.Param("step"), &req)
+	resp, err := h.ingest.SaveReviewStep(c.Request.Context(), c.Param("id"), types.ContractReviewStep(c.Param("step")), &req)
 	if err != nil {
 		c.Error(err)
 		return
