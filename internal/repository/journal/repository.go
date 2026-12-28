@@ -17,6 +17,7 @@ type LineSum struct {
 	CustomerID  *string                // set only when grouped by it
 	ContractID  *string
 	POBID       *string
+	ProductID   *string
 	Net         decimal.Decimal // credit − debit
 }
 

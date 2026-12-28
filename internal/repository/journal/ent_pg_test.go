@@ -197,6 +197,7 @@ func TestSumLines(t *testing.T) {
 			WithDirection(direction).
 			WithAmount(decimal.NewFromInt(amount)).
 			WithPOBID(pobID).
+			WithProductID(strings.Replace(pobID, "pob_", "prod_", 1)).
 			Build()
 	}
 	debit := func(account types.LedgerAccountKey, amount int64, pobID string) *domainJournal.Line {
@@ -301,6 +302,17 @@ func TestSumLines(t *testing.T) {
 			},
 		},
 		{
+			name: "grouped by product, filtered to one",
+			filter: febDeferred(func(f *SumFilter) {
+				f.GroupBy = []types.RevenueReportGroupBy{types.RevenueReportGroupByProduct}
+				f.ProductIDs = []string{"prod_annual"}
+			}),
+			want: []string{
+				"opening|deferred_revenue||||prod_annual|1100",
+				"2026-02|deferred_revenue|revenue_offset|||prod_annual|-100",
+			},
+		},
+		{
 			name:   "filtered by customer",
 			filter: febDeferred(func(f *SumFilter) { f.CustomerIDs = []string{"cust_beta"} }),
 			want: []string{
@@ -370,12 +382,12 @@ func TestSumLines(t *testing.T) {
 	}
 }
 
-// sumRow renders a LineSum as period|account|event|customer|contract|pob|net.
+// sumRow renders a LineSum as period|account|event|customer|contract|pob or product|net.
 func sumRow(s *LineSum) string {
 	period := lo.TernaryF(s.PeriodStart == nil, func() string { return "opening" }, func() string { return s.PeriodStart.Format("2006-01") })
 	return strings.Join([]string{
 		period, string(s.Account), string(s.EventType),
-		lo.FromPtr(s.CustomerID), lo.FromPtr(s.ContractID), lo.FromPtr(s.POBID), s.Net.String(),
+		lo.FromPtr(s.CustomerID), lo.FromPtr(s.ContractID), lo.FromPtr(lo.CoalesceOrEmpty(s.POBID, s.ProductID)), s.Net.String(),
 	}, "|")
 }
 

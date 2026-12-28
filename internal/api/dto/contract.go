@@ -21,11 +21,13 @@ type ContractResponse struct {
 	// Name is the contract's name: the reviewer's, else "Customer · Contract type · Start month".
 	Name string `json:"name,omitempty"`
 	// DocumentTitle is the title printed on the contract's main document, as read.
-	DocumentTitle    string                         `json:"document_title,omitempty"`
-	Currency         string                         `json:"currency"`
-	TermStart        *time.Time                     `json:"term_start,omitempty"`
-	TermEnd          *time.Time                     `json:"term_end,omitempty"`
-	ContractValue    *decimal.Decimal               `json:"contract_value,omitempty" swaggertype:"string"`
+	DocumentTitle string           `json:"document_title,omitempty"`
+	Currency      string           `json:"currency"`
+	TermStart     *time.Time       `json:"term_start,omitempty"`
+	TermEnd       *time.Time       `json:"term_end,omitempty"`
+	ContractValue *decimal.Decimal `json:"contract_value,omitempty" swaggertype:"string"`
+	// ProductValues is how the contract value splits across its products, by product ID. Set only by a search with product_ids.
+	ProductValues    map[string]decimal.Decimal     `json:"product_values,omitempty" swaggertype:"object,string"`
 	EndedAt          *time.Time                     `json:"ended_at,omitempty"`
 	ContractStatus   types.ContractStatus           `json:"contract_status"`
 	Status           types.Status                   `json:"status"`

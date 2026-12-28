@@ -38,6 +38,10 @@ func (s *InMemoryPriceStore) filterFn(ctx context.Context, p *price.Price, filte
 		return false
 	}
 
+	if f.ExcludeCostsheets && p.EntityType == types.PRICE_ENTITY_TYPE_COSTSHEET {
+		return false
+	}
+
 	if p.EntityType != types.PRICE_ENTITY_TYPE_SUBSCRIPTION {
 		return true
 	}
@@ -212,7 +216,8 @@ func (s *InMemoryPriceStore) List(ctx context.Context, filter *types.PriceFilter
 
 func (s *InMemoryPriceStore) CountBy(ctx context.Context, filter *types.PriceFilter, column string) (map[string]int, error) {
 	matching, err := s.InMemoryStore.List(ctx, nil, func(ctx context.Context, p *price.Price, _ interface{}) bool {
-		return s.filterFn(ctx, p, filter)
+		// Like the ent repository, a filter without a status counts published prices.
+		return s.filterFn(ctx, p, filter) && (filter.Status != nil || p.Status == types.StatusPublished)
 	}, nil)
 	if err != nil {
 		return nil, err
@@ -226,6 +231,8 @@ func (s *InMemoryPriceStore) CountBy(ctx context.Context, filter *types.PriceFil
 			value = p.ProductID
 		case "parent_price_id":
 			value = p.ParentPriceID
+		case "meter_id":
+			value = p.MeterID
 		default:
 			return nil, ierr.NewErrorf("unsupported column '%s' in the in-memory price count", column).
 				Mark(ierr.ErrValidation)

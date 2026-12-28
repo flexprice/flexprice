@@ -18,6 +18,7 @@ import (
 	revrecsvc "github.com/flexprice/flexprice/internal/ee/service/revrec"
 	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
 	journalRepo "github.com/flexprice/flexprice/internal/repository/journal"
+	productRepo "github.com/flexprice/flexprice/internal/repository/product"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
 )
@@ -39,6 +40,7 @@ type revenueReportService struct {
 	subRepo            subscription.Repository
 	invoiceRepo        invoice.Repository
 	invoiceService     service.InvoiceService
+	productRepo        productRepo.Repository
 }
 
 func NewRevenueReportService(
@@ -48,6 +50,7 @@ func NewRevenueReportService(
 	subRepo subscription.Repository,
 	invoiceRepo invoice.Repository,
 	invoiceService service.InvoiceService,
+	productRepo productRepo.Repository,
 ) RevenueReportService {
 	return &revenueReportService{
 		journalRepo:        journalRepo,
@@ -56,6 +59,7 @@ func NewRevenueReportService(
 		subRepo:            subRepo,
 		invoiceRepo:        invoiceRepo,
 		invoiceService:     invoiceService,
+		productRepo:        productRepo,
 	}
 }
 
@@ -65,6 +69,7 @@ type groupKey struct {
 	customerID string
 	contractID string
 	pobID      string
+	productID  string
 }
 
 const (
@@ -127,7 +132,7 @@ func (s *revenueReportService) GetRollforward(ctx context.Context, req *dto.Roll
 	return resp, nil
 }
 
-// rollforwardRows returns every group's rows for the filter's months, ordered by customer, contract, POB and account.
+// rollforwardRows returns every group's rows for the filter's months, ordered by customer, contract, POB, product and account.
 func (s *revenueReportService) rollforwardRows(ctx context.Context, f *journalRepo.SumFilter) ([]*dto.RollforwardRow, error) {
 	// e.g. [{opening, deferred, acme, 1100}, {Feb, deferred, revenue_offset, acme, −100}, {Feb, deferred, invoice_finalized, beta, 100}, ...]
 	sums, err := s.journalRepo.SumLines(ctx, f)
@@ -142,6 +147,7 @@ func (s *revenueReportService) rollforwardRows(ctx context.Context, f *journalRe
 			customerID: lo.FromPtr(sum.CustomerID),
 			contractID: lo.FromPtr(sum.ContractID),
 			pobID:      lo.FromPtr(sum.POBID),
+			productID:  lo.FromPtr(sum.ProductID),
 		}
 	})
 	keys := lo.Keys(byGroup)
@@ -155,6 +161,9 @@ func (s *revenueReportService) rollforwardRows(ctx context.Context, f *journalRe
 		}
 		if a.pobID != b.pobID {
 			return a.pobID < b.pobID
+		}
+		if a.productID != b.productID {
+			return a.productID < b.productID
 		}
 		return a.account < b.account
 	})
@@ -204,6 +213,7 @@ func rollGroup(key groupKey, sums []*journalRepo.LineSum, start, end time.Time) 
 			CustomerID: lo.EmptyableToPtr(key.customerID),
 			ContractID: lo.EmptyableToPtr(key.contractID),
 			POBID:      lo.EmptyableToPtr(key.pobID),
+			ProductID:  lo.EmptyableToPtr(key.productID),
 			Opening:    opening,
 			Movements:  movements,
 			Closing:    closing,
@@ -266,7 +276,7 @@ func movementCategory(eventType types.JournalEventType, account types.LedgerAcco
 	}
 }
 
-// cellKey is one waterfall cell: the group (customer, contract or POB; "" when the line has none) and a YYYY-MM month.
+// cellKey is one waterfall cell: the group (customer, contract, POB or product; "" when the line has none) and a YYYY-MM month.
 type cellKey struct {
 	group  string
 	period string
@@ -316,11 +326,23 @@ func (s *revenueReportService) GetWaterfall(ctx context.Context, req *dto.Waterf
 
 	rows := waterfallRows(groupBy, periods, actual, pending, scheduled, balances, detailsThrough)
 	limit := lo.Ternary(req.Limit > 0, req.Limit, defaultLimit)
+	items := lo.Subset(rows, req.Offset, uint(limit))
+	if groupBy == types.RevenueReportGroupByProduct {
+		productIDs := lo.Compact(lo.Map(items, func(row *dto.WaterfallRow, _ int) string { return lo.FromPtr(row.ProductID) }))
+		names, err := service.ProductNames(ctx, s.productRepo, productIDs)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range items {
+			row.ProductName = lo.EmptyableToPtr(names[lo.FromPtr(row.ProductID)])
+		}
+	}
+
 	return &dto.WaterfallResponse{
 		Currency:   currency,
 		Currencies: currencies,
 		Totals:     waterfallTotals(periods, rows, detailsThrough),
-		Items:      lo.Subset(rows, req.Offset, uint(limit)),
+		Items:      items,
 		Pagination: lo.ToPtr(types.NewPaginationResponse(len(rows), limit, req.Offset)),
 	}, nil
 }
@@ -337,6 +359,7 @@ func (s *revenueReportService) postedRevenue(ctx context.Context, req *dto.Water
 		CustomerIDs:     req.CustomerIDs,
 		ContractIDs:     req.ContractIDs,
 		POBIDs:          req.POBIDs,
+		ProductIDs:      req.ProductIDs,
 		SubscriptionIDs: req.SubscriptionIDs,
 		GroupBy:         []types.RevenueReportGroupBy{groupBy},
 		ExcludeOpening:  true,
@@ -347,7 +370,7 @@ func (s *revenueReportService) postedRevenue(ctx context.Context, req *dto.Water
 
 	revenue := map[cellKey]decimal.Decimal{}
 	for _, sum := range sums {
-		key := cellKey{group: groupValue(groupBy, sum.CustomerID, sum.ContractID, sum.POBID), period: sum.PeriodStart.Format(periodLayout)}
+		key := cellKey{group: groupValue(groupBy, sum.CustomerID, sum.ContractID, sum.POBID, sum.ProductID), period: sum.PeriodStart.Format(periodLayout)}
 		revenue[key] = revenue[key].Add(sum.Net)
 	}
 	return revenue, nil
@@ -386,7 +409,7 @@ func (s *revenueReportService) forecastRevenue(ctx context.Context, req *dto.Wat
 	if err != nil {
 		return nil, nil, err
 	}
-	scheduled = revenueByCell(endEntries, groupBy, periods, req.POBIDs)
+	scheduled = revenueByCell(endEntries, groupBy, periods, req.POBIDs, req.ProductIDs)
 	for key, amount := range pending {
 		scheduled[key] = scheduled[key].Sub(amount)
 	}
@@ -412,6 +435,7 @@ func (s *revenueReportService) monthEndBalances(ctx context.Context, req *dto.Wa
 		CustomerIDs:     req.CustomerIDs,
 		ContractIDs:     req.ContractIDs,
 		POBIDs:          req.POBIDs,
+		ProductIDs:      req.ProductIDs,
 		SubscriptionIDs: req.SubscriptionIDs,
 		GroupBy:         []types.RevenueReportGroupBy{groupBy},
 	})
@@ -421,7 +445,7 @@ func (s *revenueReportService) monthEndBalances(ctx context.Context, req *dto.Wa
 
 	balances := map[cellKey]balance{}
 	for _, row := range rows {
-		key := cellKey{group: groupValue(groupBy, row.CustomerID, row.ContractID, row.POBID), period: row.Period}
+		key := cellKey{group: groupValue(groupBy, row.CustomerID, row.ContractID, row.POBID, row.ProductID), period: row.Period}
 		b := balances[key]
 		if row.Account == types.LedgerAccountDeferredRevenue {
 			b.deferred = row.Closing
@@ -433,9 +457,9 @@ func (s *revenueReportService) monthEndBalances(ctx context.Context, req *dto.Wa
 	return balances, detailsEnd.Format(periodLayout), nil
 }
 
-// revenueByCell sums the revenue lines of earned entries per cell, for months in range and the POB filter.
+// revenueByCell sums the revenue lines of earned entries per cell, for months in range and the POB and product filters.
 // e.g. a Mar 14 revenue_earned entry crediting revenue 45.16 for acme → {acme, 2026-03}: 45.16
-func revenueByCell(entries []*domainJournal.Entry, groupBy types.RevenueReportGroupBy, periods []string, pobIDs []string) map[cellKey]decimal.Decimal {
+func revenueByCell(entries []*domainJournal.Entry, groupBy types.RevenueReportGroupBy, periods, pobIDs, productIDs []string) map[cellKey]decimal.Decimal {
 	revenue := map[cellKey]decimal.Decimal{}
 	for _, e := range entries {
 		period := e.BusinessDate().Format(periodLayout)
@@ -446,7 +470,10 @@ func revenueByCell(entries []*domainJournal.Entry, groupBy types.RevenueReportGr
 			if l.Account() != types.LedgerAccountRevenue || (len(pobIDs) > 0 && !lo.Contains(pobIDs, l.POBID())) {
 				continue
 			}
-			key := cellKey{group: groupValue(groupBy, lo.ToPtr(e.CustomerID()), lo.EmptyableToPtr(e.ContractID()), lo.EmptyableToPtr(l.POBID())), period: period}
+			if len(productIDs) > 0 && !lo.Contains(productIDs, l.ProductID()) {
+				continue
+			}
+			key := cellKey{group: groupValue(groupBy, lo.ToPtr(e.CustomerID()), lo.EmptyableToPtr(e.ContractID()), lo.EmptyableToPtr(l.POBID()), lo.EmptyableToPtr(l.ProductID())), period: period}
 			revenue[key] = revenue[key].Add(l.Net())
 		}
 	}
@@ -454,12 +481,14 @@ func revenueByCell(entries []*domainJournal.Entry, groupBy types.RevenueReportGr
 }
 
 // groupValue picks the grouped key of a line sum; empty when the line has none.
-func groupValue(groupBy types.RevenueReportGroupBy, customerID, contractID, pobID *string) string {
+func groupValue(groupBy types.RevenueReportGroupBy, customerID, contractID, pobID, productID *string) string {
 	switch groupBy {
 	case types.RevenueReportGroupByContract:
 		return lo.FromPtr(contractID)
 	case types.RevenueReportGroupByPOB:
 		return lo.FromPtr(pobID)
+	case types.RevenueReportGroupByProduct:
+		return lo.FromPtr(productID)
 	default:
 		return lo.FromPtr(customerID)
 	}
@@ -482,6 +511,8 @@ func waterfallRows(groupBy types.RevenueReportGroupBy, periods []string, actual,
 			row.ContractID = groupPtr
 		case types.RevenueReportGroupByPOB:
 			row.POBID = groupPtr
+		case types.RevenueReportGroupByProduct:
+			row.ProductID = groupPtr
 		default:
 			row.CustomerID = groupPtr
 		}
