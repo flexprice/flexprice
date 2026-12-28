@@ -59,7 +59,6 @@ type Result struct {
 	Doubts        []string       `json:"doubts"`
 	CustomerMatch *CustomerMatch `json:"customer_match,omitempty"`
 	Derived       *Derived       `json:"derived,omitempty"`
-	ToCheck       *ToCheck       `json:"to_check,omitempty"`
 }
 
 type Document struct {
@@ -159,15 +158,15 @@ type Credit struct {
 }
 
 type CustomerMatch struct {
-	Status     string           `json:"status"`
-	CustomerID string           `json:"customer_id,omitempty"`
-	Name       string           `json:"name,omitempty"`
-	Confidence int              `json:"confidence,omitempty"`
-	MatchedOn  []string         `json:"matched_on,omitempty"`
-	Reason     string           `json:"reason,omitempty"`
-	Candidates []MatchCandidate `json:"candidates,omitempty"`
-	Model      string           `json:"model,omitempty"`
-	Steps      int              `json:"steps,omitempty"`
+	Status     types.ContractCustomerMatchStatus `json:"status"`
+	CustomerID string                            `json:"customer_id,omitempty"`
+	Name       string                            `json:"name,omitempty"`
+	Confidence int                               `json:"confidence,omitempty"`
+	MatchedOn  []string                          `json:"matched_on,omitempty"`
+	Reason     string                            `json:"reason,omitempty"`
+	Candidates []MatchCandidate                  `json:"candidates,omitempty"`
+	Model      string                            `json:"model,omitempty"`
+	Steps      int                               `json:"steps,omitempty"`
 }
 
 type MatchCandidate struct {
@@ -192,13 +191,4 @@ type InvoiceSchedule struct {
 	// TotalAmount is what the charge bills over the whole term, rounded to the currency.
 	TotalAmount string   `json:"total_amount"`
 	Dates       []string `json:"dates"`
-}
-
-type ToCheck struct {
-	Total    int `json:"total"`
-	Overview int `json:"overview"`
-	Customer int `json:"customer"`
-	Charges  int `json:"charges"`
-	Promises int `json:"promises"`
-	Terms    int `json:"terms"`
 }

@@ -81,7 +81,7 @@ func lineOffProduct(ctx context.Context, line *invoice.InvoiceLineItem, filter *
 	return line.PriceID != nil && lo.Contains(filter.PriceIDs, *line.PriceID)
 }
 
-func (s *InMemoryInvoiceLineItemStore) ListInvoicesOffProduct(ctx context.Context, filter *types.InvoiceLineItemFilter, productID string) ([]string, error) {
+func (s *InMemoryInvoiceLineItemStore) ListInvoicesNotOnProduct(ctx context.Context, filter *types.InvoiceLineItemFilter, productID string) ([]string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	var invoiceIDs []string

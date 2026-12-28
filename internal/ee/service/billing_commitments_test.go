@@ -21,6 +21,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// usageLines returns the commitment lines at usage value, with true-ups, before any billing terms cover them.
+func (l *commitmentLoader) usageLines(ctx context.Context) ([]dto.CreateInvoiceLineItemRequest, error) {
+	stacks, allocs, err := l.Stacks(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return l.render(ctx, stacks, allocs), nil
+}
+
 // usageLinesWithTotal returns the loader's usage lines and their total.
 func usageLinesWithTotal(ctx context.Context, l *commitmentLoader) ([]dto.CreateInvoiceLineItemRequest, decimal.Decimal, error) {
 	lines, err := l.usageLines(ctx)

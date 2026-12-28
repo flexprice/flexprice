@@ -76,7 +76,7 @@ func TestResponseSchema_Shape(t *testing.T) {
 	for _, k := range []string{"documents", "contract_type", "customer", "term", "billing", "charges", "credits", "doubts"} {
 		require.Contains(t, props, k)
 	}
-	for _, k := range []string{"commitments", "service_levels", "customer_match", "derived", "to_check"} {
+	for _, k := range []string{"commitments", "service_levels", "customer_match", "derived"} {
 		require.NotContains(t, props, k)
 	}
 	charge := props["charges"].(map[string]any)["items"].(map[string]any)
@@ -138,7 +138,10 @@ func TestSanitize_PaymentTerms(t *testing.T) {
 	}{
 		{name: "canonical kept", in: "30 NET", want: "30 NET"},
 		{name: "lowercase uppercased", in: "30 net", want: "30 NET"},
-		{name: "named type cleared", in: "DUE_ON_RECEIPT", want: ""},
+		{name: "due on receipt kept", in: "due_on_receipt", want: "DUE_ON_RECEIPT"},
+		{name: "end of month kept", in: "END_OF_MONTH", want: "END_OF_MONTH"},
+		{name: "end of next month kept", in: "END_OF_NEXT_MONTH", want: "END_OF_NEXT_MONTH"},
+		{name: "zero days cleared", in: "0 NET", want: ""},
 		{name: "free text cleared", in: "QUARTERLY PAYMENTS; NET 30", want: ""},
 		{name: "out of range cleared", in: "400 NET", want: ""},
 	}

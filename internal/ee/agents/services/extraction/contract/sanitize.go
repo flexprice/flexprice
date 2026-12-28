@@ -84,10 +84,10 @@ func (s *ContractExtractionService) eachTerm(r *extraction.Result, visit termVis
 
 func (s *ContractExtractionService) sanitize(r *extraction.Result) {
 	s.eachTerm(r, func(_ string, t *extraction.Term, allowed []string) { s.sanitizeTerm(t, allowed) })
-	// Only net-days payment terms are extracted, in the form the subscription takes, e.g. "30 NET".
+	// Payment terms are kept only in a form the subscription takes, e.g. "30 NET" or DUE_ON_RECEIPT.
 	if pt := &r.Billing.PaymentTerms; pt.Value != "" {
 		pt.Value = strings.ToUpper(pt.Value)
-		if termsType, _ := types.PaymentTerms(pt.Value).Parts(); termsType == nil || *termsType != types.PaymentTermsTypeDays {
+		if termsType, _ := types.PaymentTerms(pt.Value).Parts(); termsType == nil {
 			s.rejectValue(pt)
 			pt.Confidence, pt.Page, pt.Quote, pt.Boxes = 0, 0, "", nil
 		}

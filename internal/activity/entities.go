@@ -117,6 +117,12 @@ func Registrations() *Registry {
 			Snapshot: snapshotOf(billingterm.InstalmentFromEnt),
 			Label:    []string{"invoice_label"},
 		},
+		Registration{
+			EntityType: types.SystemEntityTypeContract, EntName: "Contract",
+			Snapshot:   snapshotOf(contractSnapshotFromEnt),
+			Actions:    []Action{ContractArchived, ContractCancelled, ContractEnded, ContractActivated, ContractDrafted},
+			SkipUpdate: isDraftContract,
+		},
 	)
 	if err != nil {
 		panic(err)

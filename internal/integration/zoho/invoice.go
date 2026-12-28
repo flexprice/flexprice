@@ -602,7 +602,7 @@ func (s *InvoiceService) buildLineItems(ctx context.Context, flexInvoice *invoic
 
 	priceToItemID := map[string]string{}
 	if len(inputs) > 0 {
-		mapped, err := s.itemSyncSvc.EnsureItemsMapped(ctx, inputs, taxRes)
+		mapped, err := s.itemSyncSvc.EnsureItemsMapped(ctx, inputs)
 		if err != nil {
 			s.logger.Error(ctx, "failed to ensure Zoho item mappings, sending line items without item_id",
 				"invoice_id", flexInvoice.ID,

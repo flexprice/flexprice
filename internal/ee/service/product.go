@@ -245,12 +245,12 @@ func (s *productService) setReferenceCounts(ctx context.Context, items []*dto.Pr
 	return nil
 }
 
-func (s *productService) UpdateProduct(ctx context.Context, id string, req dto.UpdateProductRequest) (*dto.ProductResponse, error) {
+func (s *productService) UpdateProduct(ctx context.Context, req dto.UpdateProductRequest) (*dto.ProductResponse, error) {
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
 
-	existing, err := s.ProductRepo.GetByID(ctx, id)
+	existing, err := s.ProductRepo.GetByID(ctx, req.ProductID)
 	if err != nil {
 		return nil, err
 	}
@@ -318,9 +318,9 @@ func (s *productService) ValidateProduct(ctx context.Context, productID string) 
 	return nil
 }
 
-func (s *productService) AssignProduct(ctx context.Context, productID string, req dto.ProductItemsRequest) (*dto.ProductItemsResponse, error) {
+func (s *productService) AssignProduct(ctx context.Context, req dto.ProductItemsRequest) (*dto.ProductItemsResponse, error) {
 	in := models.ProductMoveWorkflowInput{
-		ProductID:     productID,
+		ProductID:     req.ProductID,
 		FeatureIDs:    lo.Uniq(req.FeatureIDs),
 		PriceIDs:      lo.Uniq(req.PriceIDs),
 		CommitmentIDs: lo.Uniq(req.CommitmentIDs),
@@ -342,10 +342,10 @@ func (s *productService) AssignProduct(ctx context.Context, productID string, re
 			WithReportableDetails(map[string]any{"item_ids": assigned}).
 			Mark(ierr.ErrValidation)
 	}
-	return s.startProductMove(ctx, in)
+	return s.setProduct(ctx, in)
 }
 
-func (s *productService) ChangeProduct(ctx context.Context, productID string, req dto.ProductItemsRequest) (*dto.ProductItemsResponse, error) {
+func (s *productService) ChangeProduct(ctx context.Context, req dto.ProductItemsRequest) (*dto.ProductItemsResponse, error) {
 	itemIDs := slices.Concat(req.FeatureIDs, req.PriceIDs, req.CommitmentIDs)
 	if len(itemIDs) != 1 {
 		return nil, ierr.NewError("change product takes one item").
@@ -354,7 +354,8 @@ func (s *productService) ChangeProduct(ctx context.Context, productID string, re
 	}
 
 	in := models.ProductMoveWorkflowInput{
-		ProductID:     productID,
+		ProductID:     req.ProductID,
+		ChangedItemID: itemIDs[0],
 		FeatureIDs:    req.FeatureIDs,
 		PriceIDs:      req.PriceIDs,
 		CommitmentIDs: req.CommitmentIDs,
@@ -364,14 +365,14 @@ func (s *productService) ChangeProduct(ctx context.Context, productID string, re
 		return nil, err
 	}
 
-	in.FromProductID = products[itemIDs[0]]
+	in.FromProductID = products[in.ChangedItemID]
 	if in.FromProductID == "" {
 		return nil, ierr.NewError("item has no product to change").
 			WithHint("This item has no product yet. Use assign product instead.").
-			WithReportableDetails(map[string]any{"item_id": itemIDs[0]}).
+			WithReportableDetails(map[string]any{"item_id": in.ChangedItemID}).
 			Mark(ierr.ErrValidation)
 	}
-	return s.startProductMove(ctx, in)
+	return s.setProduct(ctx, in)
 }
 
 // itemProducts returns the current product of each item, "" for an item with none.
@@ -511,6 +512,7 @@ func (s *productService) versionsAndOverrides(ctx context.Context, priceIDs []st
 // itemsInContract returns the items that would move a charge a contract uses. A contract's revenue finds its performance
 // obligation by the product of the price, so that product can't change.
 func (s *productService) itemsInContract(ctx context.Context, in models.ProductMoveWorkflowInput) ([]string, error) {
+	ctx = types.WithForceWriter(ctx)
 	contractPriceIDs, err := s.ContractRepo.ListPriceIDs(ctx)
 	if err != nil {
 		return nil, err
@@ -545,7 +547,7 @@ func (s *productService) itemsInContract(ctx context.Context, in models.ProductM
 	return itemIDs, nil
 }
 
-func (s *productService) startProductMove(ctx context.Context, in models.ProductMoveWorkflowInput) (*dto.ProductItemsResponse, error) {
+func (s *productService) setProduct(ctx context.Context, in models.ProductMoveWorkflowInput) (*dto.ProductItemsResponse, error) {
 	if err := s.ValidateProduct(ctx, in.ProductID); err != nil {
 		return nil, err
 	}
@@ -655,7 +657,7 @@ func (s *productService) MoveProduct(ctx context.Context, in models.ProductMoveW
 
 // moveInvoices moves the past invoice lines of the filter's one price or commitment, a batch of invoices at a time.
 func (s *productService) moveInvoices(ctx context.Context, filter types.InvoiceLineItemFilter, productID string) error {
-	invoiceIDs, err := s.InvoiceLineItemRepo.ListInvoicesOffProduct(ctx, &filter, productID)
+	invoiceIDs, err := s.InvoiceLineItemRepo.ListInvoicesNotOnProduct(ctx, &filter, productID)
 	if err != nil {
 		return err
 	}
