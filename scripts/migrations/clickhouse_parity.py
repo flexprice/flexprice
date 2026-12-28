@@ -96,7 +96,8 @@ def apply_item(t, item):
 def load(path, dbmate):
     tables = {}
     for f in sorted(glob.glob(os.path.join(path, "*.sql"))):
-        body = strip_comments(up_section(open(f).read(), dbmate))
+        with open(f) as source:
+            body = strip_comments(up_section(source.read(), dbmate))
         for stmt in body.split(";"):
             stmt = stmt.strip()
             if not stmt:
@@ -159,4 +160,5 @@ def main():
     print("clickhouse parity: %d tables identical across %d sets" % (len(base), len(sets)))
 
 
-main()
+if __name__ == "__main__":
+    main()

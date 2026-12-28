@@ -1309,209 +1309,6 @@
         "x-codegen-request-body-name": "request"
       }
     },
-    "/analytics/rollup-config": {
-      "get": {
-        "tags": [
-          "Analytics"
-        ],
-        "summary": "Get the environment's usage rollup configuration",
-        "description": "Property mappings are immutable. Restoring an archived configuration requires the original mapping.",
-        "operationId": "getAnalyticsRollupConfig",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/usageanalytics.RollupConfig"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "ApiKeyAuth": []
-          }
-        ]
-      },
-      "post": {
-        "tags": [
-          "Analytics"
-        ],
-        "summary": "Create the environment's usage rollup configuration",
-        "description": "Saves the mapping and ingestion cutover. Reads stay on canonical usage until a manually started backfill passes verification. Restoring requires the original mapping.",
-        "operationId": "createAnalyticsRollupConfig",
-        "requestBody": {
-          "description": "Configuration",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateAnalyticsRollupConfig"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Created",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/usageanalytics.RollupConfig"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "ApiKeyAuth": []
-          }
-        ],
-        "x-codegen-request-body-name": "request"
-      },
-      "delete": {
-        "tags": [
-          "Analytics"
-        ],
-        "summary": "Delete the environment's usage rollup configuration",
-        "description": "Property mappings are immutable. Restoring an archived configuration requires the original mapping.",
-        "operationId": "deleteAnalyticsRollupConfig",
-        "responses": {
-          "204": {
-            "description": "No Content",
-            "content": {}
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "ApiKeyAuth": []
-          }
-        ]
-      }
-    },
     "/analytics/views": {
       "get": {
         "tags": [
@@ -30015,20 +29812,6 @@
           }
         }
       },
-      "CreateAnalyticsRollupConfig": {
-        "required": [
-          "property_slots"
-        ],
-        "type": "object",
-        "properties": {
-          "property_slots": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "string"
-            }
-          }
-        }
-      },
       "CreateBillingEntityRequest": {
         "required": [
           "invoice_number_prefix",
@@ -46006,13 +45789,11 @@
           }
         },
         "enum": [
-          "604800000000000",
           "3600000000000",
           "604800000000000",
           "7200000000000"
         ],
         "x-enum-varnames": [
-          "CollectionsPaidWindow",
           "EntitlementGrantMinDuration",
           "CollectionsPaidWindow",
           "ExportWorkflowTimeout"
@@ -52948,52 +52729,6 @@
           "WorkflowTriggerTypeManual"
         ],
         "x-speakeasy-name-override": "WorkflowTriggerType"
-      },
-      "usageanalytics.RollupConfig": {
-        "type": "object",
-        "properties": {
-          "backfill_complete": {
-            "type": "boolean"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "created_by": {
-            "type": "string"
-          },
-          "environment_id": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "live_ingestion_from": {
-            "type": "string"
-          },
-          "property_slots": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "string"
-            }
-          },
-          "status": {
-            "$ref": "#/components/schemas/types.Status"
-          },
-          "tenant_id": {
-            "type": "string"
-          },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updated_by": {
-            "type": "string"
-          },
-          "version": {
-            "type": "integer"
-          }
-        }
       },
       "webhookDto.AlertWebhookPayload": {
         "type": "object",
