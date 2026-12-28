@@ -80,12 +80,19 @@ const (
 
 // Price
 const (
-	PriceTerminated Action = "price.terminated"
+	PriceTerminated     Action = "price.terminated"
+	PriceProductChanged Action = "price.product_changed"
 )
 
 // Feature
 const (
-	FeatureArchived Action = "feature.archived"
+	FeatureArchived       Action = "feature.archived"
+	FeatureProductChanged Action = "feature.product_changed"
+)
+
+// Product
+const (
+	ProductArchived Action = "product.archived"
 )
 
 // Contract

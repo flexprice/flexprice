@@ -487,8 +487,9 @@ type SAMLConfig struct {
 func (c SAMLConfig) Validate() error { return nil }
 
 // RevenueRecognitionConfig gates every revenue recognition write per environment.
+// Enabled is a pointer so a setting that holds only the method still follows feature_configs.revrec.enabled.
 type RevenueRecognitionConfig struct {
-	Enabled            bool                     `json:"enabled"`
+	Enabled            *bool                    `json:"enabled,omitempty"`
 	AmortizationMethod types.AmortizationMethod `json:"amortization_method,omitempty"`
 }
 

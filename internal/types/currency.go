@@ -265,3 +265,43 @@ func RoundToCurrencyPrecision(amount decimal.Decimal, currency string) decimal.D
 	precision := GetCurrencyPrecision(currency)
 	return amount.Round(precision)
 }
+
+// FormatMoney is "$1,297.92": the currency's symbol, or its code and a space when it has none.
+func FormatMoney(amount decimal.Decimal, currency string) string {
+	sign := ""
+	if amount.IsNegative() {
+		sign = "-"
+	}
+	symbol := GetCurrencySymbol(currency)
+	if currency != "" && strings.EqualFold(symbol, currency) {
+		symbol += " "
+	}
+	return sign + symbol + GroupDigits(amount.Abs().StringFixed(GetCurrencyPrecision(currency)))
+}
+
+// FormatMoneyShort is FormatMoney without a zero fraction: $37,000 rather than $37,000.00.
+func FormatMoneyShort(amount decimal.Decimal, currency string) string {
+	text := FormatMoney(amount, currency)
+	if amount.Equal(amount.Truncate(0)) {
+		if i := strings.LastIndex(text, "."); i >= 0 {
+			text = text[:i]
+		}
+	}
+	return text
+}
+
+// GroupDigits formats 1234567.5 as 1,234,567.5.
+func GroupDigits(n string) string {
+	whole, frac, hasFrac := strings.Cut(n, ".")
+	var b strings.Builder
+	for i, r := range whole {
+		if i > 0 && (len(whole)-i)%3 == 0 {
+			b.WriteByte(',')
+		}
+		b.WriteRune(r)
+	}
+	if hasFrac {
+		b.WriteString("." + frac)
+	}
+	return b.String()
+}

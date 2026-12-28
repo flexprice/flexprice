@@ -57,10 +57,6 @@ type PriceService interface {
 	// and returns detailed information about the calculation
 	CalculateCostWithBreakup(ctx context.Context, price *price.Price, quantity decimal.Decimal, round bool) dto.CostBreakup
 
-	// CalculateCostSheetPrice calculates the cost for a given price and quantity
-	// specifically for costsheet calculations
-	CalculateCostSheetPrice(ctx context.Context, price *price.Price, quantity decimal.Decimal) decimal.Decimal
-
 	GetByLookupKey(ctx context.Context, lookupKey string) (*dto.PriceResponse, error)
 }
 
@@ -300,8 +296,10 @@ func (s *priceService) preparePriceForCreation(ctx context.Context, req *dto.Cre
 		return nil, err
 	}
 
-	if err := s.validateProduct(ctx, p.ProductID); err != nil {
-		return nil, err
+	if p.ProductID != "" {
+		if err := NewProductService(s.ServiceParams).ValidateProduct(ctx, p.ProductID); err != nil {
+			return nil, err
+		}
 	}
 
 	// Validate meter for USAGE prices: must be set and must exist
@@ -319,6 +317,16 @@ func (s *priceService) preparePriceForCreation(ctx context.Context, req *dto.Cre
 			return nil, err
 		}
 
+		// Only a price with no parent takes its feature's product; a version or an override keeps its parent's, or none.
+		if p.ProductID == "" && p.ParentPriceID == "" {
+			features, err := s.FeatureRepo.GetFeaturesByMeterIDs(ctx, []string{p.MeterID})
+			if err != nil {
+				return nil, err
+			}
+			if len(features) > 0 {
+				p.ProductID = features[0].ProductID
+			}
+		}
 	}
 
 	// Apply price unit conversion if price type is CUSTOM
@@ -1017,9 +1025,22 @@ func (s *priceService) GetPrices(ctx context.Context, filter *types.PriceFilter)
 		}
 	}
 
+	var overridesByRoot map[string]int
+	if filter.GetExpand().Has(types.ExpandOverrideCount) {
+		overridesByRoot, err = s.overrideCounts(ctx, prices)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	// Build response with expanded fields
 	for i, p := range prices {
 		response.Items[i] = &dto.PriceResponse{Price: p}
+
+		count := overridesByRoot[p.GetRootPriceID()]
+		if count > 0 && p.EntityType != types.PRICE_ENTITY_TYPE_SUBSCRIPTION {
+			response.Items[i].OverrideCount = lo.ToPtr(count)
+		}
 
 		// Add meter if requested and available
 		if filter.GetExpand().Has(types.ExpandMeters) && p.MeterID != "" {
@@ -1067,6 +1088,26 @@ func (s *priceService) GetPrices(ctx context.Context, filter *types.PriceFilter)
 	return response, nil
 }
 
+// overrideCounts returns the number of subscription overrides of the plan and add-on prices, by root price ID. A
+// subscription-only price that was edited also has a child on a subscription; that child is not an override.
+func (s *priceService) overrideCounts(ctx context.Context, prices []*price.Price) (map[string]int, error) {
+	var rootIDs []string
+	for _, p := range prices {
+		if p.EntityType == types.PRICE_ENTITY_TYPE_PLAN || p.EntityType == types.PRICE_ENTITY_TYPE_ADDON {
+			// An override's parent is the first version of the price, whichever version it was made from.
+			rootIDs = append(rootIDs, p.GetRootPriceID())
+		}
+	}
+	if len(rootIDs) == 0 {
+		return nil, nil
+	}
+
+	overrides := types.NewNoLimitPriceFilter()
+	overrides.EntityType = lo.ToPtr(types.PRICE_ENTITY_TYPE_SUBSCRIPTION)
+	overrides.ParentPriceIDs = lo.Uniq(rootIDs)
+	return s.PriceRepo.CountBy(ctx, overrides, "parent_price_id")
+}
+
 func (s *priceService) UpdatePrice(ctx context.Context, id string, req dto.UpdatePriceRequest) (*dto.PriceResponse, error) {
 	// Validate the request
 	if err := req.Validate(); err != nil {
@@ -1086,14 +1127,14 @@ func (s *priceService) UpdatePrice(ctx context.Context, id string, req dto.Updat
 	if req.ProductID != "" && req.ProductID != existingPrice.ProductID {
 		if existingPrice.ProductID != "" {
 			return nil, ierr.NewError("product_id cannot be changed").
-				WithHint("A price's product can be set once and never changed").
+				WithHint("This price already has a product. Use change product instead.").
 				WithReportableDetails(map[string]interface{}{
 					"price_id":   id,
 					"product_id": existingPrice.ProductID,
 				}).
 				Mark(ierr.ErrValidation)
 		}
-		if err := s.validateProduct(ctx, req.ProductID); err != nil {
+		if err := NewProductService(s.ServiceParams).ValidateProduct(ctx, req.ProductID); err != nil {
 			return nil, err
 		}
 		existingPrice.ProductID = req.ProductID
@@ -1742,15 +1783,6 @@ func (s *priceService) calculateTieredCostWithBreakup(ctx context.Context, price
 	return result
 }
 
-// CalculateCostSheetPrice calculates the cost for a given price and quantity
-// specifically for costsheet calculations. This is similar to CalculateCost
-// but may have specific rules for costsheet pricing.
-func (s *priceService) CalculateCostSheetPrice(ctx context.Context, price *price.Price, quantity decimal.Decimal) decimal.Decimal {
-	// For now, we'll use the same calculation as CalculateCost
-	// In the future, we can add costsheet-specific pricing rules here
-	return s.CalculateCost(ctx, price, quantity)
-}
-
 // validateBucketSizeAgainstMeter enforces the two bucketing rules that need the
 // meter: the aggregation must be windowable, and the meter must not already
 // carry a bucket size. The second is what keeps precedence from becoming a
@@ -1789,26 +1821,6 @@ func (s *priceService) validateBucketSizeAgainstMeter(ctx context.Context, req *
 	}
 
 	return s.validateBucketedPriceAgainstEntitlements(ctx, m, req.BucketSize, req.BillingModel)
-}
-
-// validateProduct checks that a price's product exists and is published.
-func (s *priceService) validateProduct(ctx context.Context, productID string) error {
-	if productID == "" {
-		return nil
-	}
-	p, err := s.ProductRepo.GetByID(ctx, productID)
-	if err != nil {
-		return err
-	}
-	if p.Status() != types.StatusPublished {
-		return ierr.NewError("product is not published").
-			WithHint("A price can only reference a published product").
-			WithReportableDetails(map[string]interface{}{
-				"product_id": productID,
-			}).
-			Mark(ierr.ErrValidation)
-	}
-	return nil
 }
 
 // validateGroup validates that a group exists and is of type "price"

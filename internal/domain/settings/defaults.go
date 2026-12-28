@@ -142,7 +142,7 @@ func rawDefaults() map[types.SettingKey]map[string]interface{} {
 		// Empty, so the zero value decides: no external engine, and tax is calculated
 		// natively exactly as it is for a tenant that has never held this setting.
 		types.SettingKeyTaxConfig:                {},
-		types.SettingKeyRevenueRecognitionConfig: {"enabled": false},
+		types.SettingKeyRevenueRecognitionConfig: {},
 		types.SettingKeyBillingEntityConfig:      {"mode": string(types.BillingEntityModeOff)},
 		types.SettingKeyEmailNotificationConfig: {
 			"enabled":            false,

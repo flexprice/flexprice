@@ -106,6 +106,10 @@ func refundFilterFn(ctx context.Context, r *refund.Refund, filter interface{}) b
 		return true
 	}
 
+	if f.UpdatedAtGTE != nil && r.UpdatedAt.Before(*f.UpdatedAtGTE) {
+		return false
+	}
+
 	// Check tenant ID
 	if tenantID, ok := ctx.Value(types.CtxTenantID).(string); ok {
 		if r.TenantID != tenantID {

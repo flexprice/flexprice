@@ -48,7 +48,7 @@ func (i *ARRComputeInput) Validate() error {
 	}
 	if i.Scope.RequiresScopeID() && i.ScopeID == "" {
 		return ierr.NewError("scope_id is required").
-			WithHint("Scope ID is required for customer, plan, addon, and price scopes").
+			WithHint("Scope ID is required for customer, plan, addon, price, and product scopes").
 			Mark(ierr.ErrValidation)
 	}
 	if i.Scope == types.ARRComputeScopeReplay {
