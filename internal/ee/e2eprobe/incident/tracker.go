@@ -251,6 +251,24 @@ func meetsThresholds(st *BindingState, p Policy, now time.Time) bool {
 	return st.Consecutive >= p.AfterFailures && now.Sub(st.FailingSince) >= p.AfterDuration
 }
 
+// ConfirmIn is how soon a failing binding should run again so that its
+// thresholds are met after after_duration rather than after its own, possibly
+// hourly, schedule. Zero leaves it to the schedule: nothing is failing, enough
+// failures are in already, or an open incident covers it.
+func (t *Tracker) ConfirmIn(k Key) time.Duration {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	st := t.state.Bindings[k.String()]
+	if st == nil || st.Consecutive == 0 || st.Incident != nil || t.state.Infra != nil {
+		return 0
+	}
+	p := t.policy(k)
+	if st.Consecutive >= p.AfterFailures {
+		return 0
+	}
+	return p.AfterDuration / time.Duration(p.AfterFailures-1)
+}
+
 func infraFailing(st *BindingState) bool {
 	return st.Consecutive > 0 && st.Last.Status == e2eprobe.StatusFail && st.Last.Infra
 }
@@ -269,10 +287,11 @@ func (t *Tracker) evaluateInfra(now time.Time, out []delivery) []delivery {
 	}
 	sort.Strings(affected)
 	synthetic := BindingState{Key: infraKey}
-	summary := fmt.Sprintf("%d bindings saw infrastructure errors in the last %s: %s", len(affected), t.rollup.Window, strings.Join(affected, ", "))
+	summary := fmt.Sprintf("%d bindings hit API errors, timeouts or slow calls in the last %s: %s", len(affected), humanDuration(t.rollup.Window), strings.Join(affected, ", "))
+	verdict := e2eprobe.Mismatch("", t.infraLines(affected), nil)
 	switch {
 	case t.state.Infra == nil && len(affected) >= t.rollup.MinBindings:
-		inc := Incident{ID: incidentID(infraKey, now), Key: infraKey, Kind: KindInfra, OpenedAt: now, Summary: summary, Runs: len(affected)}
+		inc := Incident{ID: incidentID(infraKey, now), Key: infraKey, Kind: KindInfra, OpenedAt: now, Summary: summary, Runs: len(affected), Verdict: verdict}
 		t.state.Infra = &inc
 		return append(out, delivery{kind: deliverOpened, inc: inc, st: synthetic})
 	case t.state.Infra != nil && len(affected) < t.rollup.MinBindings:
@@ -281,12 +300,24 @@ func (t *Tracker) evaluateInfra(now time.Time, out []delivery) []delivery {
 		return append(out, delivery{kind: deliverResolved, inc: inc, st: synthetic, closedAt: now})
 	case t.state.Infra != nil:
 		t.state.Infra.Runs = len(affected)
-		t.state.Infra.Summary = summary
+		t.state.Infra.Summary, t.state.Infra.Verdict = summary, verdict
 		if t.state.Infra.LastNotified.IsZero() {
 			return append(out, delivery{kind: deliverOpened, inc: *t.state.Infra, st: synthetic})
 		}
 	}
 	return out
+}
+
+// infraLines says what each affected binding last hit, so the page tells a slow
+// database from an API that is down.
+func (t *Tracker) infraLines(affected []string) []string {
+	var lines []string
+	for _, key := range affected {
+		if st := t.state.Bindings[key]; st != nil && infraFailing(st) {
+			lines = append(lines, key+": "+st.Last.Summary())
+		}
+	}
+	return lines
 }
 
 // reminderDue reports an announced incident whose renotify window has passed.

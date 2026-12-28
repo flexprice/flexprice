@@ -36,7 +36,7 @@ The probe listens on `E2EPROBE_LISTENER_PORT` (default 8765):
 | `GET /` | built-in dashboard: health cards, open incidents, every binding's last result, 24h pass rate and recent-run sparkline |
 | `POST /webhook` | inbox for the tenant's outbound webhooks |
 | `GET /status` | live view as JSON: every binding's last result and next run, open incidents, inbox and ledger stats |
-| `GET /history` | recent runs per binding as JSON (two days at a 10-minute cadence), the data behind the dashboard |
+| `GET /history` | recent runs per binding as JSON (two days at a 10-minute cadence, a day for anything more frequent), the data behind the dashboard |
 | `GET /healthz` | liveness |
 | `GET /bundle` | support bundle: build version, rendered suite and its hash, live status, tracker state with the recent runs and the ids each failure touched, last 500 log lines |
 | `GET /inbox/stats` | webhook counts by type |
@@ -113,7 +113,7 @@ payer persona and shows `external_id` adopting the previous probe's
 customers. In short:
 
 ```yaml
-defaults:   tick, concurrency, alert {after_failures, after_duration, renotify_every, skip_after}, load.max_events_per_day, janitor.max_age, digest.every
+defaults:   tick, concurrency, alert {after_failures, after_duration, renotify_every, skip_after, slow_call}, load.max_events_per_day, janitor.max_age, digest.every
 tenant:     connections (providers preflight expects), settings (JSON subsets preflight expects), webhooks.silence_after
 personas:   name, external_id (adopt an existing customer), traits, events (profile), wallet, commitment, payment
 scenarios:  name, every, enabled, personas (explicit list), alert (override), families, per_run, assert_known_issues
@@ -147,7 +147,8 @@ skip on a gap with that reason instead of failing.
 
 Default personas: `baseline-a`, `baseline-b`, `taxed` (tax + multi_cadence),
 `couponed`, `committed`, `wallet-a`, `wallet-rollup` (wallet + usage_rollup),
-`alert-canary`, `entitled`, `granted`, `bucketed`; each is a fresh customer named `e2eprobe-<name>`. The example suite
+`pulse` (the same traits, kept for the pulse scenarios), `alert-canary`,
+`entitled`, `granted`, `bucketed`; each is a fresh customer named `e2eprobe-<name>`. The example suite
 adds `payer-stripe` and shows `external_id` adopting the previous probe's
 customers, which keeps their invoice history feeding the invariants.
 
@@ -161,7 +162,7 @@ the hour-bucketed ones; `bucketed` is 6 events on the 15MIN, HOUR and DAY meters
 Default budget: profile batches from seven standard personas and one bucketed
 persona come to about 28k events a day; the flows that drive their own usage
 (wallet-debit, the previews, enforcement, grants) add about 37k, so the default
-suite sends about 65k a day against a 100k cap, versus about 430k for the
+suite sends about 66k a day against a 100k cap, versus about 430k for the
 previous random driver. Every flow declares its ingest at registration
 (`ingests(n)`), `describe` prints the split and `validate` refuses a suite over
 its cap.
@@ -176,6 +177,9 @@ aggregate each meter must show for any window. A window with a missing batch
 | --- | --- | --- | --- | --- |
 | provision | maintenance | tenant | world provisioning | Postgres |
 | preflight | preflight | tenant | expected connections, settings, fixtures; persona gaps as attributes | connections, settings |
+| pulse | pulse (1m) | pulse | a subscription read and the real-time wallet balance each answer within 2s, and the balance is computed, not the cache fallback | subscription, wallet balance |
+| pulse-write | pulse (5m) | pulse | a one-field customer update commits and is readable within 30s | customer |
+| event-freshness | pulse (5m) | pulse | one event shows up as usage within 2m; `visible_after` records how long it took | `events/analytics`, one minute |
 | ingest | probe (every tick) | events | one bulk batch per tick | ingest |
 | usage | probe | events | exact totals for every meter over the last full hour | `events/analytics` |
 | analytics-hourly | probe | events | every hourly window over the last three closed hours equals the oracle for each unbucketed meter | `events/analytics` with `window_size=HOUR` |
@@ -201,9 +205,24 @@ client). The one ClickHouse read is `/events/analytics`, served from
 
 Every run reports pass, fail or skip. A binding (scenario × persona) opens an
 incident when it has failed `after_failures` times in a row **and** for
-`after_duration`. Infrastructure errors (5xx, timeouts) never page per binding;
-three or more bindings seeing them within 15 minutes open one region-level
-incident. A result a scenario marks as a setup need (a connection, a tenant
+`after_duration`. A failing binding re-runs early until it has
+`after_failures`, spaced so that an hourly scenario meets both in 20 minutes
+rather than two hours. Bindings on the tick keep the tick.
+
+A run whose answers are right but slow fails too: one API call over `slow_call`
+(5s by default) is what a customer would have waited for. Slow calls count as
+infrastructure errors, with 5xx, timeouts and refused connections. Three or more
+bindings seeing any of them within 15 minutes open one region-level incident
+that says what each one hit; a binding failing on its own pages by its own
+thresholds.
+
+The pulse scenarios are there to notice an outage while it is young. They run
+every one to five minutes outside the concurrency limit, so scenarios hung on a
+struggling API cannot hold them up, and page after 90 seconds to 6 minutes of
+failures. Everything else on an interval gets its own phase after its first run,
+so the hourly scenarios spread over the hour instead of sharing one minute.
+
+A result a scenario marks as a setup need (a connection, a tenant
 setting the probe may not write, webhooks that never reach the probe) opens a
 setup incident on first sight, and a binding that skips for `skip_after` a
 coverage incident; neither pages. They are an operator's to-do, not an alert,
@@ -232,7 +251,7 @@ line; the numbers and ids behind it; and the tenant and environment last.
 | Message | When |
 | --- | --- |
 | `:rotating_light: FAILING · usage · taxed · staging-mumbai` | the product answered wrong past the thresholds; needs engineering |
-| `:fire: API ERRORS · staging-mumbai` | the region-level rollup: the API is erroring or unreachable |
+| `:fire: API ERRORS · staging-mumbai` | the region-level rollup: the API is erroring, slow or unreachable, with what each binding hit |
 | `:white_check_mark: RECOVERED · usage · taxed · staging-mumbai · after 1h35m` | the next pass of a binding that paged |
 | `:clipboard: STARTED · staging-mumbai · 2026-12-08 04:10 UTC` | once every binding has run after a start: totals, setup needs with their fix, and how many bindings skip per scenario (reasons are on the dashboard) |
 | `:clipboard: DIGEST · staging-mumbai · 2026-12-09 04:10 UTC` | every `digest.every` after the startup report: the same, plus open incidents by severity |

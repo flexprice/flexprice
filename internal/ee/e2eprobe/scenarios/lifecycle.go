@@ -8,6 +8,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe"
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe/inbox"
+	"github.com/flexprice/flexprice/internal/ee/e2eprobe/ledger"
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe/scenario"
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe/world"
 	"github.com/flexprice/go-sdk/v2/models/types"
@@ -57,27 +58,39 @@ func (p pollWindow) until(ctx context.Context, attempt func() error) error {
 	}
 }
 
-// awaitCloneUsage polls analytics for the clone's meter until it reports at
-// least want units and returns what it saw. Analytics is the one ClickHouse
-// read the probe makes: served from meter_usage, bounded here to the clone's
-// own day, and the same store the invoice preview bills from.
+// awaitCloneUsage polls the clone's own day until the meter reports at least
+// want units and returns what it saw.
 func awaitCloneUsage(ctx context.Context, sc *scenario.Context, p pollWindow, eph *world.Ephemeral, meterKey string, want decimal.Decimal) (decimal.Decimal, error) {
-	featureID := sc.World().Fixtures().FeatureID(meterKey)
-	ext := eph.ExternalID()
+	end := sc.Now().UTC().Add(time.Minute)
+	read := usageRead{externalID: eph.ExternalID(), subscriptionID: eph.SubscriptionID(), meter: meterKey, window: ledger.Window{Start: end.Add(-24 * time.Hour), End: end}}
+	return read.await(ctx, sc, p, want)
+}
+
+// usageRead is one meter's usage for one customer over one window. Analytics is
+// the one ClickHouse read the probe makes: served from meter_usage, the same
+// store the invoice preview bills from.
+type usageRead struct {
+	externalID     string
+	subscriptionID string
+	meter          string
+	window         ledger.Window
+}
+
+// await polls until the meter reports at least want units and returns what it saw.
+func (u usageRead) await(ctx context.Context, sc *scenario.Context, p pollWindow, want decimal.Decimal) (decimal.Decimal, error) {
+	featureID := sc.World().Fixtures().FeatureID(u.meter)
 	var seen decimal.Decimal
 	err := p.until(ctx, func() error {
-		end := sc.Now().UTC().Add(time.Minute)
-		start := end.Add(-24 * time.Hour)
 		resp, err := sc.Client().Events().GetUsageAnalytics(ctx, types.GetUsageAnalyticsRequest{
-			ExternalCustomerID: &ext,
+			ExternalCustomerID: &u.externalID,
 			FeatureIds:         []string{featureID},
-			StartTime:          &start,
-			EndTime:            &end,
+			StartTime:          &u.window.Start,
+			EndTime:            &u.window.End,
 		})
 		if err != nil {
 			return err
 		}
-		seen = usageByFeature(resp.GetGetUsageAnalyticsResponse().GetItems(), eph.SubscriptionID())[featureID]
+		seen = usageByFeature(resp.GetGetUsageAnalyticsResponse().GetItems(), u.subscriptionID)[featureID]
 		if seen.LessThan(want) {
 			return fmt.Errorf("usage %s has not reached %s units", seen, want)
 		}

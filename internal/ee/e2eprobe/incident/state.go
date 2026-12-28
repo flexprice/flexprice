@@ -53,8 +53,12 @@ type Incident struct {
 	Announced bool `json:"announced,omitempty"`
 }
 
-// recentRuns bounds the per-binding history: two days of a 10-minute cadence.
-const recentRuns = 288
+// recentRuns bounds the per-binding history: two days of a 10-minute cadence. A
+// binding on a shorter interval keeps recentFor, so its day is whole.
+const (
+	recentRuns = 288
+	recentFor  = 24 * time.Hour
+)
 
 // Run is one recorded run, the unit of the history behind /history and the
 // dashboard; reasons are clipped so the state file stays small.
@@ -97,8 +101,12 @@ func (st *BindingState) remember(at time.Time, r e2eprobe.Result) {
 		run.Attrs = clipAttrs(r.Attrs)
 	}
 	st.Recent = append(st.Recent, run)
-	if len(st.Recent) > recentRuns {
-		st.Recent = append([]Run(nil), st.Recent[len(st.Recent)-recentRuns:]...)
+	drop := 0
+	for len(st.Recent)-drop > recentRuns && at.Sub(st.Recent[drop].At) > recentFor {
+		drop++
+	}
+	if drop > 0 {
+		st.Recent = append([]Run(nil), st.Recent[drop:]...)
 	}
 }
 
@@ -151,7 +159,7 @@ func (s *State) clone() State {
 		out.Bindings[k] = &cp
 	}
 	if s.Infra != nil {
-		inc := *s.Infra
+		inc := s.Infra.clone()
 		out.Infra = &inc
 	}
 	out.PendingResolved = make([]Resolution, len(s.PendingResolved))

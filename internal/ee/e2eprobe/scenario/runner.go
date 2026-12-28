@@ -20,6 +20,7 @@ import (
 // Options tune the runner; zero values take the defaults below.
 type Options struct {
 	Concurrency int
+	// Jitter spreads the first runs after boot.
 	Jitter      time.Duration
 	Heartbeat   time.Duration
 	DigestEvery time.Duration
@@ -143,39 +144,81 @@ func startDelay(key string, jitter time.Duration) time.Duration {
 	return time.Duration(h.Sum64() % uint64(jitter))
 }
 
+// secondRunIn is the gap between a binding's first and second run. Every first
+// run lands within the boot jitter, so without a phase of its own each hourly
+// binding would run in the same minute and leave the rest of the hour unwatched.
+// A binding on the tick keeps the tick.
+func (r *Runner) secondRunIn(b suite.Binding, every time.Duration) time.Duration {
+	if b.Every <= 0 {
+		return every
+	}
+	return every/2 + startDelay(bindingKey(b).String(), every)
+}
+
 func (r *Runner) loop(ctx context.Context, it *item) {
-	if delay := startDelay(bindingKey(it.binding).String(), r.opts.Jitter); delay > 0 {
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(delay):
-		}
+	if !waitFor(ctx, startDelay(bindingKey(it.binding).String(), r.opts.Jitter)) {
+		return
 	}
 	every := r.every(it.binding)
 	if every <= 0 {
 		every = time.Minute
 	}
-	t := time.NewTicker(every)
-	defer t.Stop()
-	r.scheduleNext(it, every)
+	due := time.Now().Add(r.secondRunIn(it.binding, every))
+	r.scheduleNext(it, time.Until(due))
 	r.execute(ctx, it)
 	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-			r.scheduleNext(it, every)
-			r.execute(ctx, it)
+		wait := time.Until(due)
+		confirm := r.confirmIn(it.binding)
+		confirming := confirm > 0 && confirm < wait
+		if confirming {
+			wait = confirm
+			r.scheduleNext(it, wait)
 		}
+		if !waitFor(ctx, wait) {
+			return
+		}
+		if !confirming {
+			due = nextDue(due, every, time.Now())
+		}
+		r.scheduleNext(it, time.Until(due))
+		r.execute(ctx, it)
 	}
 }
 
-// scheduleNext records when the ticker fires next; the ticker starts before
-// the first run, so this holds from the first interval on.
-func (r *Runner) scheduleNext(it *item, every time.Duration) {
+// confirmIn is how soon to re-run a failing binding. One on the tick sends that
+// tick's batch once; running it again would skip and read as no longer failing.
+func (r *Runner) confirmIn(b suite.Binding) time.Duration {
+	if b.Every <= 0 {
+		return 0
+	}
+	return r.tracker.ConfirmIn(bindingKey(b))
+}
+
+// nextDue is the slot after due. Slots a long run overlapped are dropped but
+// for the latest, which runs at once, so a binding keeps its phase.
+func nextDue(due time.Time, every time.Duration, now time.Time) time.Time {
+	due = due.Add(every)
+	if late := now.Sub(due); late > every {
+		due = due.Add(late.Truncate(every))
+	}
+	return due
+}
+
+// waitFor sleeps for d and reports whether ctx is still live.
+func waitFor(ctx context.Context, d time.Duration) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(d):
+		return true
+	}
+}
+
+// scheduleNext records when the binding runs next.
+func (r *Runner) scheduleNext(it *item, in time.Duration) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.status[bindingKey(it.binding).String()].NextRun = r.deps.now().Add(every)
+	r.status[bindingKey(it.binding).String()].NextRun = r.deps.now().Add(in)
 }
 
 // housekeeping drives the tracker clock, the heartbeat log, the startup
@@ -259,19 +302,22 @@ func (r *Runner) execute(ctx context.Context, it *item) e2eprobe.Result {
 		return e2eprobe.Skip("in_flight", "previous run of this binding is still in progress")
 	}
 	defer it.running.Store(false)
-	select {
-	case r.sem <- struct{}{}:
-	case <-ctx.Done():
-		return e2eprobe.Skip("shutdown", "runner stopping")
-	}
-	defer func() { <-r.sem }()
-
 	b := it.binding
+	if b.Kind != e2eprobe.KindPulse {
+		select {
+		case r.sem <- struct{}{}:
+		case <-ctx.Done():
+			return e2eprobe.Skip("shutdown", "runner stopping")
+		}
+		defer func() { <-r.sem }()
+	}
+
 	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, r.opts.RunTimeout)
 	defer cancel()
+	ctx, slow := e2eprobe.WithSlowCalls(ctx, r.deps.Suite.AlertPolicy(b.Scenario).SlowCall.Duration)
 	start := time.Now()
-	res := r.run(ctx, it)
+	res := slow.Judge(r.run(ctx, it))
 	res.Duration = time.Since(start)
 	if parent.Err() != nil && res.Status != e2eprobe.StatusPass {
 		// A run cut short by shutdown is not evidence either way.

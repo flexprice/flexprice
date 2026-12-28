@@ -287,6 +287,69 @@ func TestTracker_InfraRollupOpensAtThreeBindings(t *testing.T) {
 	}
 }
 
+func TestTracker_InfraRollupSaysWhatEachBindingHit(t *testing.T) {
+	tr, rec, _ := newTestTracker(t, FileStore(""))
+	ctx := context.Background()
+	down := e2eprobe.Fail("wallet_balance", sdkerrors.NewAPIError("down", 503, "balance served from cache", nil), nil)
+	slow := e2eprobe.Mismatch("slow_call", []string{"POST /v1/customers took 21.4s (limit 5s)"}, nil)
+	slow.Infra = true
+	tr.Observe(ctx, Key{Scenario: "pulse", Persona: "pulse"}, down)
+	tr.Observe(ctx, Key{Scenario: "lifecycle", Persona: "baseline-a"}, slow)
+	tr.Observe(ctx, Key{Scenario: "low-balance-alert", Persona: "alert-canary"}, down)
+	tr.Tick(ctx)
+	if len(rec.opened) != 1 || rec.opened[0].Kind != KindInfra {
+		t.Fatalf("opened = %+v", rec.opened)
+	}
+	message := FormatOpened(rec.opened[0], BindingState{}, testIdentity)
+	for _, want := range []string{
+		"• 3 bindings hit API errors, timeouts or slow calls in the last 15m: ",
+		"\n• lifecycle · baseline-a: slow_call: POST /v1/customers took 21.4s (limit 5s)",
+		"\n• pulse · pulse: wallet_balance: 503 balance served from cache",
+	} {
+		if !strings.Contains(message, want) {
+			t.Errorf("the page lacks %q:\n%s", want, message)
+		}
+	}
+}
+
+func TestTracker_ConfirmIn(t *testing.T) {
+	infra := e2eprobe.Fail("get", sdkerrors.NewAPIError("down", 503, "", nil), nil)
+	setup := e2eprobe.SetupNeeded("wiring", []string{"no webhook route"}, nil)
+	cases := []struct {
+		name  string
+		runs  []e2eprobe.Result
+		wider bool // two more bindings fail on infrastructure, so the rollup opens
+		want  time.Duration
+	}{
+		{"nothing observed", nil, false, 0},
+		{"passing", []e2eprobe.Result{e2eprobe.Pass()}, false, 0},
+		{"first failure re-runs in half the 20m gate", []e2eprobe.Result{fail("assert")}, false, 10 * time.Minute},
+		{"an infrastructure failure is confirmed too", []e2eprobe.Result{infra}, false, 10 * time.Minute},
+		{"second failure needs one more", []e2eprobe.Result{fail("assert"), fail("assert")}, false, 10 * time.Minute},
+		{"enough failures wait for the schedule", []e2eprobe.Result{fail("assert"), fail("assert"), fail("assert")}, false, 0},
+		{"a pass ends the confirmation", []e2eprobe.Result{fail("assert"), e2eprobe.Pass()}, false, 0},
+		{"an open incident needs no confirming", []e2eprobe.Result{setup}, false, 0},
+		{"the rollup already covers it", []e2eprobe.Result{infra}, true, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tr, _, _ := newTestTracker(t, FileStore(""))
+			ctx := context.Background()
+			for _, r := range tc.runs {
+				tr.Observe(ctx, usageTaxed, r)
+			}
+			if tc.wider {
+				tr.Observe(ctx, Key{Scenario: "lifecycle"}, infra)
+				tr.Observe(ctx, Key{Scenario: "cancel"}, infra)
+				tr.Tick(ctx)
+			}
+			if got := tr.ConfirmIn(usageTaxed); got != tc.want {
+				t.Errorf("ConfirmIn = %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestTracker_CoverageIncidentAfterSkipAfter(t *testing.T) {
 	tr, rec, clock := newTestTracker(t, FileStore(""))
 	ctx := context.Background()
@@ -618,6 +681,18 @@ func TestTracker_KeepsRecentRunsBounded(t *testing.T) {
 	}
 	if last[0].Attrs != nil {
 		t.Fatalf("a passing run keeps no attributes, got %+v", last[0].Attrs)
+	}
+}
+
+func TestTracker_KeepsAWholeDayOfAOneMinuteBinding(t *testing.T) {
+	tr, _, clock := newTestTracker(t, FileStore(""))
+	for range 30 * 60 {
+		clock.Advance(time.Minute)
+		tr.Observe(context.Background(), usageTaxed, e2eprobe.Pass())
+	}
+	recent := tr.Snapshot().Bindings[usageTaxed.String()].Recent
+	if span := clock.Now().Sub(recent[0].At); span != recentFor {
+		t.Fatalf("the dashboard's 24h pass rate needs a day of runs, got %s in %d runs", span, len(recent))
 	}
 }
 
