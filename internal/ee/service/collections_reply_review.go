@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"reflect"
 	"strings"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
@@ -48,6 +49,9 @@ func (s *reminderService) TriageReply(ctx context.Context, invoiceID string, req
 		return err
 	})
 	if err != nil {
+		if req.SendReply && ierr.IsVersionConflict(err) {
+			return s.retryTriageSend(ctx, invoiceID, req, err)
+		}
 		return nil, err
 	}
 	resp := &dto.TriageReplyResponse{Suggestion: dto.NewSuggestionResponse(reviewed), Promises: dto.NewPromiseResponses(created)}
@@ -57,6 +61,36 @@ func (s *reminderService) TriageReply(ctx context.Context, invoiceID string, req
 		}
 	}
 	return resp, nil
+}
+
+// retryTriageSend resends the reply of a decision already saved when its send failed. Guard (retry-same-decision):
+// only the same operator repeating the same decision may resend; anything else keeps conflict. The send is keyed by
+// the suggestion id, so a reply that did go out is replayed, not sent twice.
+func (s *reminderService) retryTriageSend(ctx context.Context, invoiceID string, req *dto.TriageReplyRequest, conflict error) (*dto.TriageReplyResponse, error) {
+	sug, err := s.SuggestionRepo.Get(ctx, req.SuggestionID)
+	if err != nil {
+		return nil, err
+	}
+	if sug.EntityID != invoiceID || !sameDecision(ctx, sug, req) {
+		return nil, conflict
+	}
+	resp := &dto.TriageReplyResponse{Suggestion: dto.NewSuggestionResponse(sug), Promises: dto.NewPromiseResponses(nil)}
+	if resp.ReplyEmailLogID, err = s.sendTriageReply(ctx, invoiceID, sug, req); err != nil {
+		return nil, err
+	}
+	return resp, nil
+}
+
+// sameDecision reports whether req, by the current operator, is the decision already saved on sug.
+func sameDecision(ctx context.Context, sug *suggestion.StoredSuggestion, req *dto.TriageReplyRequest) bool {
+	if sug.ReviewStatus != req.Decision.ReviewStatus() || lo.FromPtr(sug.ReviewedBy) != types.GetUserID(ctx) {
+		return false
+	}
+	want := reviewedPayload(sug, req)
+	if want == nil || sug.OverridePayload == nil {
+		return want == nil && sug.OverridePayload == nil
+	}
+	return reflect.DeepEqual(*want, *sug.OverridePayload)
 }
 
 // pendingReading locks the invoice's reply reading id and refuses one already settled.
@@ -116,7 +150,7 @@ func (s *reminderService) sendTriageReply(ctx context.Context, invoiceID string,
 	sent, err := s.ReplyToThread(ctx, invoiceID, threadID, sug.ID, &dto.SendEmailThreadReplyRequest{BodyText: sug.EffectivePayload().DraftReply.Body})
 	if err != nil {
 		return nil, ierr.WithError(err).
-			WithHint("The decision was saved, but the reply was not sent. Send it from the conversation.").
+			WithHint("The decision was saved, but the reply was not sent. Retry the same decision or send it from the conversation.").
 			Error() // keeps the send failure's own mark
 	}
 	return &sent.ID, nil

@@ -85,6 +85,40 @@ func TestTriageReply_SettlesAReadingOnce(t *testing.T) {
 	}
 }
 
+// A reply whose send failed after its decision was saved can be retried: the same operator repeating the same
+// decision reaches the send again instead of 409, while a different decision or operator still conflicts.
+func TestTriageReply_FailedSendCanBeRetriedWithTheSameDecision(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	ctx = types.SetUserID(ctx, "user_a")
+	p := f.params(f.reminders)
+	p.Config.Email.Nylas.WebhookSecret = "" // every send is refused, after the decision is saved
+	svc := &reminderService{ServiceParams: p}
+	x := f.reading(ctx, t, "a1", promiseOn(dayFromNow(3)))
+	edited := "Thanks, we have noted the date."
+	req := dto.TriageReplyRequest{SuggestionID: x.ID, Decision: types.ReplyTriageAccept, EditedDraftBody: &edited, SendReply: true}
+
+	_, err := svc.TriageReply(ctx, "a1", &req)
+	require.True(t, ierr.IsInvalidOperation(err), "the send fails: %v", err)
+	saved, err := f.readings.Get(ctx, x.ID)
+	require.NoError(t, err)
+	require.Equal(t, types.SuggestionStatusAccepted, saved.ReviewStatus, "the decision is kept")
+
+	retry := req
+	_, err = svc.TriageReply(ctx, "a1", &retry)
+	require.True(t, ierr.IsInvalidOperation(err), "the retry reaches the send again, not 409: %v", err)
+	again, err := f.readings.Get(ctx, x.ID)
+	require.NoError(t, err)
+	require.Equal(t, saved.ReviewedAt, again.ReviewedAt, "the retry rewrites nothing")
+
+	other := "A different reply."
+	changed := req
+	changed.EditedDraftBody = &other
+	_, err = svc.TriageReply(ctx, "a1", &changed)
+	requireKind(t, err, ierr.ErrVersionConflict)
+	_, err = svc.TriageReply(types.SetUserID(ctx, "user_b"), "a1", &retry)
+	requireKind(t, err, ierr.ErrVersionConflict)
+}
+
 // A reading belongs to its invoice: settling it through another invoice finds nothing.
 func TestTriageReply_ReadingOfAnotherInvoiceIsNotFound(t *testing.T) {
 	f, ctx := emailFixture(t, emailsOn)
