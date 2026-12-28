@@ -177,8 +177,9 @@ func newWebhookFixture(t *testing.T, provider types.SecretProvider, aws awsmarke
 		rec: &usagerecord.UsageRecord{
 			ID: "ur_1", SubscriptionID: "subs_1", CustomerID: "cust_1", PlanID: "plan_1",
 			Amount: decimal.NewFromFloat(12.34), Currency: "usd",
-			PeriodStart: time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC),
-			PeriodEnd:   time.Date(2026, 12, 15, 6, 0, 0, 0, time.UTC),
+			PeriodStart:        time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC),
+			PeriodEnd:          time.Date(2026, 12, 15, 6, 0, 0, 0, time.UTC),
+			ReportingTimestamp: time.Date(2026, 12, 15, 6, 0, 0, 0, time.UTC),
 		},
 	}
 }
@@ -781,7 +782,7 @@ func TestFlushActivity_UnreportedBillableRecordsOnFailure(t *testing.T) {
 			for _, rec := range []*usagerecord.UsageRecord{
 				{ID: "ur_paid", SubscriptionID: "subs_1", CustomerID: "cust_1", PlanID: "plan_1", Amount: decimal.NewFromFloat(10.00), Currency: "usd", PeriodStart: backlog1End.Add(-3 * time.Hour), PeriodEnd: backlog1End},
 				{ID: "ur_zero", SubscriptionID: "subs_1", CustomerID: "cust_1", PlanID: "plan_1", Amount: decimal.Zero, Currency: "usd", PeriodStart: backlog2End.Add(-3 * time.Hour), PeriodEnd: backlog2End},
-				{ID: "ur_final", SubscriptionID: "subs_1", CustomerID: "cust_1", PlanID: "plan_1", Amount: decimal.NewFromFloat(5.00), Currency: "usd", PeriodStart: backlog2End, PeriodEnd: cancelAt, Synced: tt.finalAlreadySynced},
+				{ID: "ur_final", SubscriptionID: "subs_1", CustomerID: "cust_1", PlanID: "plan_1", Amount: decimal.NewFromFloat(5.00), Currency: "usd", PeriodStart: backlog2End, PeriodEnd: cancelAt, ReportingTimestamp: cancelAt.Add(-reportTimestampSafetyMargin), Synced: tt.finalAlreadySynced},
 			} {
 				rec.EnvironmentID = "env_mkt"
 				rec.BaseModel = types.GetDefaultBaseModel(f.ctx)

@@ -52,6 +52,8 @@ type UsageRecord struct {
 	PeriodStart time.Time `json:"period_start,omitempty"`
 	// PeriodEnd holds the value of the "period_end" field.
 	PeriodEnd time.Time `json:"period_end,omitempty"`
+	// ReportingTimestamp holds the value of the "reporting_timestamp" field.
+	ReportingTimestamp time.Time `json:"reporting_timestamp,omitempty"`
 	// Synced holds the value of the "synced" field.
 	Synced bool `json:"synced,omitempty"`
 	// Syncs holds the value of the "syncs" field.
@@ -72,7 +74,7 @@ func (*UsageRecord) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullBool)
 		case usagerecord.FieldID, usagerecord.FieldTenantID, usagerecord.FieldStatus, usagerecord.FieldCreatedBy, usagerecord.FieldUpdatedBy, usagerecord.FieldEnvironmentID, usagerecord.FieldCustomerID, usagerecord.FieldCustomerExternalID, usagerecord.FieldSubscriptionID, usagerecord.FieldPlanID, usagerecord.FieldCurrency:
 			values[i] = new(sql.NullString)
-		case usagerecord.FieldCreatedAt, usagerecord.FieldUpdatedAt, usagerecord.FieldPeriodStart, usagerecord.FieldPeriodEnd:
+		case usagerecord.FieldCreatedAt, usagerecord.FieldUpdatedAt, usagerecord.FieldPeriodStart, usagerecord.FieldPeriodEnd, usagerecord.FieldReportingTimestamp:
 			values[i] = new(sql.NullTime)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -191,6 +193,12 @@ func (_m *UsageRecord) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.PeriodEnd = value.Time
 			}
+		case usagerecord.FieldReportingTimestamp:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field reporting_timestamp", values[i])
+			} else if value.Valid {
+				_m.ReportingTimestamp = value.Time
+			}
 		case usagerecord.FieldSynced:
 			if value, ok := values[i].(*sql.NullBool); !ok {
 				return fmt.Errorf("unexpected type %T for field synced", values[i])
@@ -288,6 +296,9 @@ func (_m *UsageRecord) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("period_end=")
 	builder.WriteString(_m.PeriodEnd.Format(time.ANSIC))
+	builder.WriteString(", ")
+	builder.WriteString("reporting_timestamp=")
+	builder.WriteString(_m.ReportingTimestamp.Format(time.ANSIC))
 	builder.WriteString(", ")
 	builder.WriteString("synced=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Synced))
