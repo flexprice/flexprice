@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/domain/feature"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
@@ -34,6 +35,7 @@ func (s *ProductServiceSuite) SetupTest() {
 	params := ServiceParams{
 		ProductRepo:  testutil.NewInMemoryProductStore(),
 		PriceRepo:    s.priceRepo,
+		FeatureRepo:  testutil.NewInMemoryFeatureStore(),
 		SettingsRepo: testutil.NewInMemorySettingsStore(),
 		Logger:       log,
 		DB:           testutil.NewMockPostgresClient(log),
@@ -93,19 +95,36 @@ func (s *ProductServiceSuite) TestUpdateKeepsLookupKey() {
 
 func (s *ProductServiceSuite) TestDelete() {
 	tests := []struct {
-		name         string
-		withPrice    bool
-		wantErr      bool
-		wantArchived bool
+		name          string
+		withPrice     bool
+		featureStatus types.Status
+		featureEnv    string
+		wantErr       bool
 	}{
-		{name: "archives an unused product", wantArchived: true},
+		{name: "archives an unused product"},
 		{name: "blocked while a published price references it", withPrice: true, wantErr: true},
+		{name: "blocked while a published feature has it", featureStatus: types.StatusPublished, wantErr: true},
+		{name: "an archived feature does not block", featureStatus: types.StatusArchived},
+		{name: "a deleted feature does not block", featureStatus: types.StatusDeleted},
+		{name: "a feature in another environment does not block", featureStatus: types.StatusPublished, featureEnv: "env_other"},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
 			created := s.createProduct(tt.name)
 			if tt.withPrice {
 				s.createPrice(created.ID)
+			}
+			if tt.featureStatus != "" {
+				f := &feature.Feature{
+					ID:            types.GenerateUUIDWithPrefix(types.UUID_PREFIX_FEATURE),
+					Name:          tt.name,
+					Type:          types.FeatureTypeBoolean,
+					ProductID:     created.ID,
+					EnvironmentID: lo.CoalesceOrEmpty(tt.featureEnv, types.GetEnvironmentID(s.ctx)),
+					BaseModel:     types.GetDefaultBaseModel(s.ctx),
+				}
+				f.Status = tt.featureStatus
+				s.Require().NoError(s.priceService.FeatureRepo.Create(s.ctx, f))
 			}
 
 			err := s.productService.DeleteProduct(s.ctx, created.ID)
@@ -126,24 +145,33 @@ func (s *ProductServiceSuite) TestDelete() {
 	}
 }
 
-func (s *ProductServiceSuite) TestPriceProductValidation() {
+func (s *ProductServiceSuite) TestValidateProduct() {
 	published := s.createProduct("published")
 	archived := s.createProduct("archived")
 	s.Require().NoError(s.productService.DeleteProduct(s.ctx, archived.ID))
+	otherEnvCtx := context.WithValue(s.ctx, types.CtxEnvironmentID, "env_other")
+	otherEnv, err := s.productService.CreateProduct(otherEnvCtx, dto.CreateProductRequest{Name: "Other", LookupKey: "other_env"})
+	s.Require().NoError(err)
 
 	tests := []struct {
 		name      string
 		productID string
-		check     func(error) bool
+		wantErr   bool
 	}{
-		{name: "empty is allowed", productID: "", check: func(err error) bool { return err == nil }},
-		{name: "published product", productID: published.ID, check: func(err error) bool { return err == nil }},
-		{name: "unknown product", productID: "product_missing", check: ierr.IsNotFound},
-		{name: "archived product", productID: archived.ID, check: ierr.IsValidation},
+		{name: "published product", productID: published.ID},
+		{name: "unknown product", productID: "product_missing", wantErr: true},
+		{name: "archived product", productID: archived.ID, wantErr: true},
+		{name: "product of another environment", productID: otherEnv.ID, wantErr: true},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
-			s.True(tt.check(s.priceService.validateProduct(s.ctx, tt.productID)))
+			err := s.productService.ValidateProduct(s.ctx, tt.productID)
+			if !tt.wantErr {
+				s.NoError(err)
+				return
+			}
+			s.True(ierr.IsValidation(err), "every failure is a 400, never the repository's 404")
+			s.Contains(err.Error(), "product not found")
 		})
 	}
 }

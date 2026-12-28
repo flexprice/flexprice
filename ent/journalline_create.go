@@ -152,6 +152,34 @@ func (_c *JournalLineCreate) SetNillablePobID(v *string) *JournalLineCreate {
 	return _c
 }
 
+// SetProductID sets the "product_id" field.
+func (_c *JournalLineCreate) SetProductID(v string) *JournalLineCreate {
+	_c.mutation.SetProductID(v)
+	return _c
+}
+
+// SetNillableProductID sets the "product_id" field if the given value is not nil.
+func (_c *JournalLineCreate) SetNillableProductID(v *string) *JournalLineCreate {
+	if v != nil {
+		_c.SetProductID(*v)
+	}
+	return _c
+}
+
+// SetInvoiceLineItemID sets the "invoice_line_item_id" field.
+func (_c *JournalLineCreate) SetInvoiceLineItemID(v string) *JournalLineCreate {
+	_c.mutation.SetInvoiceLineItemID(v)
+	return _c
+}
+
+// SetNillableInvoiceLineItemID sets the "invoice_line_item_id" field if the given value is not nil.
+func (_c *JournalLineCreate) SetNillableInvoiceLineItemID(v *string) *JournalLineCreate {
+	if v != nil {
+		_c.SetInvoiceLineItemID(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *JournalLineCreate) SetID(v string) *JournalLineCreate {
 	_c.mutation.SetID(v)
@@ -341,6 +369,14 @@ func (_c *JournalLineCreate) createSpec() (*JournalLine, *sqlgraph.CreateSpec) {
 		_spec.SetField(journalline.FieldPobID, field.TypeString, value)
 		_node.PobID = &value
 	}
+	if value, ok := _c.mutation.ProductID(); ok {
+		_spec.SetField(journalline.FieldProductID, field.TypeString, value)
+		_node.ProductID = &value
+	}
+	if value, ok := _c.mutation.InvoiceLineItemID(); ok {
+		_spec.SetField(journalline.FieldInvoiceLineItemID, field.TypeString, value)
+		_node.InvoiceLineItemID = &value
+	}
 	return _node, _spec
 }
 
@@ -459,6 +495,24 @@ func (u *JournalLineUpsert) UpdateAmount() *JournalLineUpsert {
 	return u
 }
 
+// SetProductID sets the "product_id" field.
+func (u *JournalLineUpsert) SetProductID(v string) *JournalLineUpsert {
+	u.Set(journalline.FieldProductID, v)
+	return u
+}
+
+// UpdateProductID sets the "product_id" field to the value that was provided on create.
+func (u *JournalLineUpsert) UpdateProductID() *JournalLineUpsert {
+	u.SetExcluded(journalline.FieldProductID)
+	return u
+}
+
+// ClearProductID clears the value of the "product_id" field.
+func (u *JournalLineUpsert) ClearProductID() *JournalLineUpsert {
+	u.SetNull(journalline.FieldProductID)
+	return u
+}
+
 // UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
 // Using this option is equivalent to using:
 //
@@ -496,6 +550,9 @@ func (u *JournalLineUpsertOne) UpdateNewValues() *JournalLineUpsertOne {
 		}
 		if _, exists := u.create.mutation.PobID(); exists {
 			s.SetIgnore(journalline.FieldPobID)
+		}
+		if _, exists := u.create.mutation.InvoiceLineItemID(); exists {
+			s.SetIgnore(journalline.FieldInvoiceLineItemID)
 		}
 	}))
 	return u
@@ -602,6 +659,27 @@ func (u *JournalLineUpsertOne) SetAmount(v decimal.Decimal) *JournalLineUpsertOn
 func (u *JournalLineUpsertOne) UpdateAmount() *JournalLineUpsertOne {
 	return u.Update(func(s *JournalLineUpsert) {
 		s.UpdateAmount()
+	})
+}
+
+// SetProductID sets the "product_id" field.
+func (u *JournalLineUpsertOne) SetProductID(v string) *JournalLineUpsertOne {
+	return u.Update(func(s *JournalLineUpsert) {
+		s.SetProductID(v)
+	})
+}
+
+// UpdateProductID sets the "product_id" field to the value that was provided on create.
+func (u *JournalLineUpsertOne) UpdateProductID() *JournalLineUpsertOne {
+	return u.Update(func(s *JournalLineUpsert) {
+		s.UpdateProductID()
+	})
+}
+
+// ClearProductID clears the value of the "product_id" field.
+func (u *JournalLineUpsertOne) ClearProductID() *JournalLineUpsertOne {
+	return u.Update(func(s *JournalLineUpsert) {
+		s.ClearProductID()
 	})
 }
 
@@ -809,6 +887,9 @@ func (u *JournalLineUpsertBulk) UpdateNewValues() *JournalLineUpsertBulk {
 			if _, exists := b.mutation.PobID(); exists {
 				s.SetIgnore(journalline.FieldPobID)
 			}
+			if _, exists := b.mutation.InvoiceLineItemID(); exists {
+				s.SetIgnore(journalline.FieldInvoiceLineItemID)
+			}
 		}
 	}))
 	return u
@@ -915,6 +996,27 @@ func (u *JournalLineUpsertBulk) SetAmount(v decimal.Decimal) *JournalLineUpsertB
 func (u *JournalLineUpsertBulk) UpdateAmount() *JournalLineUpsertBulk {
 	return u.Update(func(s *JournalLineUpsert) {
 		s.UpdateAmount()
+	})
+}
+
+// SetProductID sets the "product_id" field.
+func (u *JournalLineUpsertBulk) SetProductID(v string) *JournalLineUpsertBulk {
+	return u.Update(func(s *JournalLineUpsert) {
+		s.SetProductID(v)
+	})
+}
+
+// UpdateProductID sets the "product_id" field to the value that was provided on create.
+func (u *JournalLineUpsertBulk) UpdateProductID() *JournalLineUpsertBulk {
+	return u.Update(func(s *JournalLineUpsert) {
+		s.UpdateProductID()
+	})
+}
+
+// ClearProductID clears the value of the "product_id" field.
+func (u *JournalLineUpsertBulk) ClearProductID() *JournalLineUpsertBulk {
+	return u.Update(func(s *JournalLineUpsert) {
+		s.ClearProductID()
 	})
 }
 

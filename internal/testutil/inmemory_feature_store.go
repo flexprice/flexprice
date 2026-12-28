@@ -64,6 +64,10 @@ func featureFilterFn(ctx context.Context, f *feature.Feature, filter interface{}
 		}
 	}
 
+	if len(filter_.ProductIDs) > 0 && !lo.Contains(filter_.ProductIDs, f.ProductID) {
+		return false
+	}
+
 	// Filter by feature IDs
 	if len(filter_.FeatureIDs) > 0 {
 		if !lo.Contains(filter_.FeatureIDs, f.ID) {

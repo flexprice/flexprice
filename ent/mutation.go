@@ -52800,6 +52800,7 @@ type FeatureMutation struct {
 	reporting_unit_conversion_rate *decimal.Decimal
 	alert_settings                 *types.AlertSettings
 	group_id                       *string
+	product_id                     *string
 	clearedFields                  map[string]struct{}
 	done                           bool
 	oldValue                       func(context.Context) (*Feature, error)
@@ -53799,6 +53800,55 @@ func (m *FeatureMutation) ResetGroupID() {
 	delete(m.clearedFields, feature.FieldGroupID)
 }
 
+// SetProductID sets the "product_id" field.
+func (m *FeatureMutation) SetProductID(s string) {
+	m.product_id = &s
+}
+
+// ProductID returns the value of the "product_id" field in the mutation.
+func (m *FeatureMutation) ProductID() (r string, exists bool) {
+	v := m.product_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldProductID returns the old "product_id" field's value of the Feature entity.
+// If the Feature object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *FeatureMutation) OldProductID(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldProductID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldProductID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldProductID: %w", err)
+	}
+	return oldValue.ProductID, nil
+}
+
+// ClearProductID clears the value of the "product_id" field.
+func (m *FeatureMutation) ClearProductID() {
+	m.product_id = nil
+	m.clearedFields[feature.FieldProductID] = struct{}{}
+}
+
+// ProductIDCleared returns if the "product_id" field was cleared in this mutation.
+func (m *FeatureMutation) ProductIDCleared() bool {
+	_, ok := m.clearedFields[feature.FieldProductID]
+	return ok
+}
+
+// ResetProductID resets all changes to the "product_id" field.
+func (m *FeatureMutation) ResetProductID() {
+	m.product_id = nil
+	delete(m.clearedFields, feature.FieldProductID)
+}
+
 // Where appends a list predicates to the FeatureMutation builder.
 func (m *FeatureMutation) Where(ps ...predicate.Feature) {
 	m.predicates = append(m.predicates, ps...)
@@ -53833,7 +53883,7 @@ func (m *FeatureMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *FeatureMutation) Fields() []string {
-	fields := make([]string, 0, 20)
+	fields := make([]string, 0, 21)
 	if m.tenant_id != nil {
 		fields = append(fields, feature.FieldTenantID)
 	}
@@ -53894,6 +53944,9 @@ func (m *FeatureMutation) Fields() []string {
 	if m.group_id != nil {
 		fields = append(fields, feature.FieldGroupID)
 	}
+	if m.product_id != nil {
+		fields = append(fields, feature.FieldProductID)
+	}
 	return fields
 }
 
@@ -53942,6 +53995,8 @@ func (m *FeatureMutation) Field(name string) (ent.Value, bool) {
 		return m.AlertSettings()
 	case feature.FieldGroupID:
 		return m.GroupID()
+	case feature.FieldProductID:
+		return m.ProductID()
 	}
 	return nil, false
 }
@@ -53991,6 +54046,8 @@ func (m *FeatureMutation) OldField(ctx context.Context, name string) (ent.Value,
 		return m.OldAlertSettings(ctx)
 	case feature.FieldGroupID:
 		return m.OldGroupID(ctx)
+	case feature.FieldProductID:
+		return m.OldProductID(ctx)
 	}
 	return nil, fmt.Errorf("unknown Feature field %s", name)
 }
@@ -54140,6 +54197,13 @@ func (m *FeatureMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetGroupID(v)
 		return nil
+	case feature.FieldProductID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetProductID(v)
+		return nil
 	}
 	return fmt.Errorf("unknown Feature field %s", name)
 }
@@ -54209,6 +54273,9 @@ func (m *FeatureMutation) ClearedFields() []string {
 	if m.FieldCleared(feature.FieldGroupID) {
 		fields = append(fields, feature.FieldGroupID)
 	}
+	if m.FieldCleared(feature.FieldProductID) {
+		fields = append(fields, feature.FieldProductID)
+	}
 	return fields
 }
 
@@ -54261,6 +54328,9 @@ func (m *FeatureMutation) ClearField(name string) error {
 		return nil
 	case feature.FieldGroupID:
 		m.ClearGroupID()
+		return nil
+	case feature.FieldProductID:
+		m.ClearProductID()
 		return nil
 	}
 	return fmt.Errorf("unknown Feature nullable field %s", name)
@@ -54329,6 +54399,9 @@ func (m *FeatureMutation) ResetField(name string) error {
 		return nil
 	case feature.FieldGroupID:
 		m.ResetGroupID()
+		return nil
+	case feature.FieldProductID:
+		m.ResetProductID()
 		return nil
 	}
 	return fmt.Errorf("unknown Feature field %s", name)
@@ -61223,6 +61296,7 @@ type InvoiceLineItemMutation struct {
 	subscription_line_item_id     *string
 	commitment_id                 *string
 	billing_instalment_id         *string
+	product_id                    *string
 	adjusted_entitlement_quantity *decimal.Decimal
 	parent_line_item_id           *string
 	custom_currency               **types.CustomCurrencyLineItem
@@ -62891,6 +62965,55 @@ func (m *InvoiceLineItemMutation) ResetBillingInstalmentID() {
 	delete(m.clearedFields, invoicelineitem.FieldBillingInstalmentID)
 }
 
+// SetProductID sets the "product_id" field.
+func (m *InvoiceLineItemMutation) SetProductID(s string) {
+	m.product_id = &s
+}
+
+// ProductID returns the value of the "product_id" field in the mutation.
+func (m *InvoiceLineItemMutation) ProductID() (r string, exists bool) {
+	v := m.product_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldProductID returns the old "product_id" field's value of the InvoiceLineItem entity.
+// If the InvoiceLineItem object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *InvoiceLineItemMutation) OldProductID(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldProductID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldProductID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldProductID: %w", err)
+	}
+	return oldValue.ProductID, nil
+}
+
+// ClearProductID clears the value of the "product_id" field.
+func (m *InvoiceLineItemMutation) ClearProductID() {
+	m.product_id = nil
+	m.clearedFields[invoicelineitem.FieldProductID] = struct{}{}
+}
+
+// ProductIDCleared returns if the "product_id" field was cleared in this mutation.
+func (m *InvoiceLineItemMutation) ProductIDCleared() bool {
+	_, ok := m.clearedFields[invoicelineitem.FieldProductID]
+	return ok
+}
+
+// ResetProductID resets all changes to the "product_id" field.
+func (m *InvoiceLineItemMutation) ResetProductID() {
+	m.product_id = nil
+	delete(m.clearedFields, invoicelineitem.FieldProductID)
+}
+
 // SetAdjustedEntitlementQuantity sets the "adjusted_entitlement_quantity" field.
 func (m *InvoiceLineItemMutation) SetAdjustedEntitlementQuantity(d decimal.Decimal) {
 	m.adjusted_entitlement_quantity = &d
@@ -63202,7 +63325,7 @@ func (m *InvoiceLineItemMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *InvoiceLineItemMutation) Fields() []string {
-	fields := make([]string, 0, 38)
+	fields := make([]string, 0, 39)
 	if m.tenant_id != nil {
 		fields = append(fields, invoicelineitem.FieldTenantID)
 	}
@@ -63305,6 +63428,9 @@ func (m *InvoiceLineItemMutation) Fields() []string {
 	if m.billing_instalment_id != nil {
 		fields = append(fields, invoicelineitem.FieldBillingInstalmentID)
 	}
+	if m.product_id != nil {
+		fields = append(fields, invoicelineitem.FieldProductID)
+	}
 	if m.adjusted_entitlement_quantity != nil {
 		fields = append(fields, invoicelineitem.FieldAdjustedEntitlementQuantity)
 	}
@@ -63393,6 +63519,8 @@ func (m *InvoiceLineItemMutation) Field(name string) (ent.Value, bool) {
 		return m.CommitmentID()
 	case invoicelineitem.FieldBillingInstalmentID:
 		return m.BillingInstalmentID()
+	case invoicelineitem.FieldProductID:
+		return m.ProductID()
 	case invoicelineitem.FieldAdjustedEntitlementQuantity:
 		return m.AdjustedEntitlementQuantity()
 	case invoicelineitem.FieldParentLineItemID:
@@ -63478,6 +63606,8 @@ func (m *InvoiceLineItemMutation) OldField(ctx context.Context, name string) (en
 		return m.OldCommitmentID(ctx)
 	case invoicelineitem.FieldBillingInstalmentID:
 		return m.OldBillingInstalmentID(ctx)
+	case invoicelineitem.FieldProductID:
+		return m.OldProductID(ctx)
 	case invoicelineitem.FieldAdjustedEntitlementQuantity:
 		return m.OldAdjustedEntitlementQuantity(ctx)
 	case invoicelineitem.FieldParentLineItemID:
@@ -63733,6 +63863,13 @@ func (m *InvoiceLineItemMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetBillingInstalmentID(v)
 		return nil
+	case invoicelineitem.FieldProductID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetProductID(v)
+		return nil
 	case invoicelineitem.FieldAdjustedEntitlementQuantity:
 		v, ok := value.(decimal.Decimal)
 		if !ok {
@@ -63866,6 +64003,9 @@ func (m *InvoiceLineItemMutation) ClearedFields() []string {
 	if m.FieldCleared(invoicelineitem.FieldBillingInstalmentID) {
 		fields = append(fields, invoicelineitem.FieldBillingInstalmentID)
 	}
+	if m.FieldCleared(invoicelineitem.FieldProductID) {
+		fields = append(fields, invoicelineitem.FieldProductID)
+	}
 	if m.FieldCleared(invoicelineitem.FieldAdjustedEntitlementQuantity) {
 		fields = append(fields, invoicelineitem.FieldAdjustedEntitlementQuantity)
 	}
@@ -63966,6 +64106,9 @@ func (m *InvoiceLineItemMutation) ClearField(name string) error {
 		return nil
 	case invoicelineitem.FieldBillingInstalmentID:
 		m.ClearBillingInstalmentID()
+		return nil
+	case invoicelineitem.FieldProductID:
+		m.ClearProductID()
 		return nil
 	case invoicelineitem.FieldAdjustedEntitlementQuantity:
 		m.ClearAdjustedEntitlementQuantity()
@@ -64088,6 +64231,9 @@ func (m *InvoiceLineItemMutation) ResetField(name string) error {
 		return nil
 	case invoicelineitem.FieldBillingInstalmentID:
 		m.ResetBillingInstalmentID()
+		return nil
+	case invoicelineitem.FieldProductID:
+		m.ResetProductID()
 		return nil
 	case invoicelineitem.FieldAdjustedEntitlementQuantity:
 		m.ResetAdjustedEntitlementQuantity()
@@ -67509,25 +67655,27 @@ func (m *JournalEntryMutation) ResetEdge(name string) error {
 // JournalLineMutation represents an operation that mutates the JournalLine nodes in the graph.
 type JournalLineMutation struct {
 	config
-	op               Op
-	typ              string
-	id               *string
-	tenant_id        *string
-	status           *string
-	created_at       *time.Time
-	updated_at       *time.Time
-	created_by       *string
-	updated_by       *string
-	environment_id   *string
-	journal_entry_id *string
-	account          *string
-	direction        *string
-	amount           *decimal.Decimal
-	pob_id           *string
-	clearedFields    map[string]struct{}
-	done             bool
-	oldValue         func(context.Context) (*JournalLine, error)
-	predicates       []predicate.JournalLine
+	op                   Op
+	typ                  string
+	id                   *string
+	tenant_id            *string
+	status               *string
+	created_at           *time.Time
+	updated_at           *time.Time
+	created_by           *string
+	updated_by           *string
+	environment_id       *string
+	journal_entry_id     *string
+	account              *string
+	direction            *string
+	amount               *decimal.Decimal
+	pob_id               *string
+	product_id           *string
+	invoice_line_item_id *string
+	clearedFields        map[string]struct{}
+	done                 bool
+	oldValue             func(context.Context) (*JournalLine, error)
+	predicates           []predicate.JournalLine
 }
 
 var _ ent.Mutation = (*JournalLineMutation)(nil)
@@ -68118,6 +68266,104 @@ func (m *JournalLineMutation) ResetPobID() {
 	delete(m.clearedFields, journalline.FieldPobID)
 }
 
+// SetProductID sets the "product_id" field.
+func (m *JournalLineMutation) SetProductID(s string) {
+	m.product_id = &s
+}
+
+// ProductID returns the value of the "product_id" field in the mutation.
+func (m *JournalLineMutation) ProductID() (r string, exists bool) {
+	v := m.product_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldProductID returns the old "product_id" field's value of the JournalLine entity.
+// If the JournalLine object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *JournalLineMutation) OldProductID(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldProductID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldProductID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldProductID: %w", err)
+	}
+	return oldValue.ProductID, nil
+}
+
+// ClearProductID clears the value of the "product_id" field.
+func (m *JournalLineMutation) ClearProductID() {
+	m.product_id = nil
+	m.clearedFields[journalline.FieldProductID] = struct{}{}
+}
+
+// ProductIDCleared returns if the "product_id" field was cleared in this mutation.
+func (m *JournalLineMutation) ProductIDCleared() bool {
+	_, ok := m.clearedFields[journalline.FieldProductID]
+	return ok
+}
+
+// ResetProductID resets all changes to the "product_id" field.
+func (m *JournalLineMutation) ResetProductID() {
+	m.product_id = nil
+	delete(m.clearedFields, journalline.FieldProductID)
+}
+
+// SetInvoiceLineItemID sets the "invoice_line_item_id" field.
+func (m *JournalLineMutation) SetInvoiceLineItemID(s string) {
+	m.invoice_line_item_id = &s
+}
+
+// InvoiceLineItemID returns the value of the "invoice_line_item_id" field in the mutation.
+func (m *JournalLineMutation) InvoiceLineItemID() (r string, exists bool) {
+	v := m.invoice_line_item_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldInvoiceLineItemID returns the old "invoice_line_item_id" field's value of the JournalLine entity.
+// If the JournalLine object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *JournalLineMutation) OldInvoiceLineItemID(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldInvoiceLineItemID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldInvoiceLineItemID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldInvoiceLineItemID: %w", err)
+	}
+	return oldValue.InvoiceLineItemID, nil
+}
+
+// ClearInvoiceLineItemID clears the value of the "invoice_line_item_id" field.
+func (m *JournalLineMutation) ClearInvoiceLineItemID() {
+	m.invoice_line_item_id = nil
+	m.clearedFields[journalline.FieldInvoiceLineItemID] = struct{}{}
+}
+
+// InvoiceLineItemIDCleared returns if the "invoice_line_item_id" field was cleared in this mutation.
+func (m *JournalLineMutation) InvoiceLineItemIDCleared() bool {
+	_, ok := m.clearedFields[journalline.FieldInvoiceLineItemID]
+	return ok
+}
+
+// ResetInvoiceLineItemID resets all changes to the "invoice_line_item_id" field.
+func (m *JournalLineMutation) ResetInvoiceLineItemID() {
+	m.invoice_line_item_id = nil
+	delete(m.clearedFields, journalline.FieldInvoiceLineItemID)
+}
+
 // Where appends a list predicates to the JournalLineMutation builder.
 func (m *JournalLineMutation) Where(ps ...predicate.JournalLine) {
 	m.predicates = append(m.predicates, ps...)
@@ -68152,7 +68398,7 @@ func (m *JournalLineMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *JournalLineMutation) Fields() []string {
-	fields := make([]string, 0, 12)
+	fields := make([]string, 0, 14)
 	if m.tenant_id != nil {
 		fields = append(fields, journalline.FieldTenantID)
 	}
@@ -68189,6 +68435,12 @@ func (m *JournalLineMutation) Fields() []string {
 	if m.pob_id != nil {
 		fields = append(fields, journalline.FieldPobID)
 	}
+	if m.product_id != nil {
+		fields = append(fields, journalline.FieldProductID)
+	}
+	if m.invoice_line_item_id != nil {
+		fields = append(fields, journalline.FieldInvoiceLineItemID)
+	}
 	return fields
 }
 
@@ -68221,6 +68473,10 @@ func (m *JournalLineMutation) Field(name string) (ent.Value, bool) {
 		return m.Amount()
 	case journalline.FieldPobID:
 		return m.PobID()
+	case journalline.FieldProductID:
+		return m.ProductID()
+	case journalline.FieldInvoiceLineItemID:
+		return m.InvoiceLineItemID()
 	}
 	return nil, false
 }
@@ -68254,6 +68510,10 @@ func (m *JournalLineMutation) OldField(ctx context.Context, name string) (ent.Va
 		return m.OldAmount(ctx)
 	case journalline.FieldPobID:
 		return m.OldPobID(ctx)
+	case journalline.FieldProductID:
+		return m.OldProductID(ctx)
+	case journalline.FieldInvoiceLineItemID:
+		return m.OldInvoiceLineItemID(ctx)
 	}
 	return nil, fmt.Errorf("unknown JournalLine field %s", name)
 }
@@ -68347,6 +68607,20 @@ func (m *JournalLineMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetPobID(v)
 		return nil
+	case journalline.FieldProductID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetProductID(v)
+		return nil
+	case journalline.FieldInvoiceLineItemID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetInvoiceLineItemID(v)
+		return nil
 	}
 	return fmt.Errorf("unknown JournalLine field %s", name)
 }
@@ -68389,6 +68663,12 @@ func (m *JournalLineMutation) ClearedFields() []string {
 	if m.FieldCleared(journalline.FieldPobID) {
 		fields = append(fields, journalline.FieldPobID)
 	}
+	if m.FieldCleared(journalline.FieldProductID) {
+		fields = append(fields, journalline.FieldProductID)
+	}
+	if m.FieldCleared(journalline.FieldInvoiceLineItemID) {
+		fields = append(fields, journalline.FieldInvoiceLineItemID)
+	}
 	return fields
 }
 
@@ -68414,6 +68694,12 @@ func (m *JournalLineMutation) ClearField(name string) error {
 		return nil
 	case journalline.FieldPobID:
 		m.ClearPobID()
+		return nil
+	case journalline.FieldProductID:
+		m.ClearProductID()
+		return nil
+	case journalline.FieldInvoiceLineItemID:
+		m.ClearInvoiceLineItemID()
 		return nil
 	}
 	return fmt.Errorf("unknown JournalLine nullable field %s", name)
@@ -68458,6 +68744,12 @@ func (m *JournalLineMutation) ResetField(name string) error {
 		return nil
 	case journalline.FieldPobID:
 		m.ResetPobID()
+		return nil
+	case journalline.FieldProductID:
+		m.ResetProductID()
+		return nil
+	case journalline.FieldInvoiceLineItemID:
+		m.ResetInvoiceLineItemID()
 		return nil
 	}
 	return fmt.Errorf("unknown JournalLine field %s", name)

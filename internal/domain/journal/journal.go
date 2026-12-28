@@ -218,6 +218,9 @@ type Line struct {
 	direction types.JournalDirection
 	amount    decimal.Decimal
 	pobID     string
+	productID string
+	// invoiceLineItemID is set on revenue and deferred revenue lines of an invoice line outside any POB.
+	invoiceLineItemID string
 }
 
 func (l *Line) ID() string {
@@ -254,6 +257,20 @@ func (l *Line) POBID() string {
 		return ""
 	}
 	return l.pobID
+}
+
+func (l *Line) ProductID() string {
+	if l == nil {
+		return ""
+	}
+	return l.productID
+}
+
+func (l *Line) InvoiceLineItemID() string {
+	if l == nil {
+		return ""
+	}
+	return l.invoiceLineItemID
 }
 
 // Net is the line's amount signed credit-positive.
@@ -304,16 +321,28 @@ func (b *LineBuilder) WithPOBID(pobID string) *LineBuilder {
 	return b
 }
 
+func (b *LineBuilder) WithProductID(productID string) *LineBuilder {
+	b.line.productID = productID
+	return b
+}
+
+func (b *LineBuilder) WithInvoiceLineItemID(invoiceLineItemID string) *LineBuilder {
+	b.line.invoiceLineItemID = invoiceLineItemID
+	return b
+}
+
 func (b *LineBuilder) Build() *Line {
 	l := b.line
 	return &l
 }
 
-// Posting is a signed amount on an account, with its POB: positive credits, negative debits.
+// Posting is a signed amount on an account, with its POB, product and invoice line: positive credits, negative debits.
 type Posting struct {
-	Account types.LedgerAccountKey
-	Amount  decimal.Decimal
-	POBID   string
+	Account           types.LedgerAccountKey
+	Amount            decimal.Decimal
+	POBID             string
+	ProductID         string
+	InvoiceLineItemID string
 }
 
 // LinesFrom turns postings into lines, dropping zeros.
@@ -328,7 +357,15 @@ func LinesFrom(postings []Posting) []*Line {
 		if p.Amount.IsPositive() {
 			direction = types.JournalDirectionCredit
 		}
-		lines = append(lines, NewLineBuilder(nil).WithAccount(p.Account).WithDirection(direction).WithAmount(p.Amount.Abs()).WithPOBID(p.POBID).Build())
+		line := NewLineBuilder(nil).
+			WithAccount(p.Account).
+			WithDirection(direction).
+			WithAmount(p.Amount.Abs()).
+			WithPOBID(p.POBID).
+			WithProductID(p.ProductID).
+			WithInvoiceLineItemID(p.InvoiceLineItemID).
+			Build()
+		lines = append(lines, line)
 	}
 	return lines
 }
@@ -337,7 +374,8 @@ func LinesFrom(postings []Posting) []*Line {
 func Reversed(postings []Posting) []Posting {
 	out := make([]Posting, len(postings))
 	for i, p := range postings {
-		out[i] = Posting{Account: p.Account, Amount: p.Amount.Neg(), POBID: p.POBID}
+		p.Amount = p.Amount.Neg()
+		out[i] = p
 	}
 	return out
 }

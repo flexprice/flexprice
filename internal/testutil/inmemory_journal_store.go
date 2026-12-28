@@ -103,12 +103,12 @@ func (s *InMemoryJournalStore) SumEntryLines(ctx context.Context, f *journalRepo
 			if (len(f.POBIDs) > 0 && !lo.Contains(f.POBIDs, l.POBID())) || (len(f.Accounts) > 0 && !lo.Contains(f.Accounts, l.Account())) {
 				continue
 			}
-			key := string(l.Account()) + ":" + l.POBID()
+			key := string(l.Account()) + ":" + l.POBID() + ":" + l.ProductID() + ":" + l.InvoiceLineItemID()
 			sum, ok := byKey[key]
 			if !ok {
 				sum = &journalRepo.EntryLineSum{EntryID: e.ID(), EventType: e.EventType(), EntryStatus: e.EntryStatus(),
 					SourceEntityType: e.SourceEntityType(), SourceEntityID: e.SourceEntityID(), BusinessDate: e.BusinessDate(),
-					Account: l.Account(), POBID: l.POBID()}
+					Account: l.Account(), POBID: l.POBID(), ProductID: l.ProductID(), InvoiceLineItemID: l.InvoiceLineItemID()}
 				byKey[key] = sum
 				sums = append(sums, sum)
 			}

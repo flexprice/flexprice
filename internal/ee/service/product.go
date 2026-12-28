@@ -97,7 +97,7 @@ func (s *productService) UpdateProduct(ctx context.Context, id string, req dto.U
 	return dto.NewProductResponse(updated), nil
 }
 
-// DeleteProduct archives a product that no published price references.
+// DeleteProduct archives a product that no published price or feature references.
 func (s *productService) DeleteProduct(ctx context.Context, id string) error {
 	if _, err := s.ProductRepo.GetByID(ctx, id); err != nil {
 		return err
@@ -120,5 +120,37 @@ func (s *productService) DeleteProduct(ctx context.Context, id string) error {
 			Mark(ierr.ErrValidation)
 	}
 
+	featureFilter := types.NewNoLimitFeatureFilter()
+	featureFilter.ProductIDs = []string{id}
+	featureFilter.Status = lo.ToPtr(types.StatusPublished)
+	featureCount, err := s.FeatureRepo.Count(ctx, featureFilter)
+	if err != nil {
+		return err
+	}
+	if featureCount > 0 {
+		return ierr.NewError("product is referenced by features").
+			WithHint("Delete every feature that references this product before deleting it").
+			WithReportableDetails(map[string]interface{}{
+				"product_id":    id,
+				"feature_count": featureCount,
+			}).
+			Mark(ierr.ErrValidation)
+	}
+
 	return s.ProductRepo.Delete(ctx, id)
+}
+
+// ValidateProduct reads an unknown, archived or other-environment product as not found.
+func (s *productService) ValidateProduct(ctx context.Context, productID string) error {
+	p, err := s.ProductRepo.GetByID(ctx, productID)
+	if err != nil && !ierr.IsNotFound(err) {
+		return err
+	}
+	if p == nil || p.Status() != types.StatusPublished {
+		return ierr.NewError("product not found").
+			WithHint("Product not found").
+			WithReportableDetails(map[string]any{"product_id": productID}).
+			Mark(ierr.ErrValidation)
+	}
+	return nil
 }

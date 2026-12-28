@@ -96,6 +96,7 @@ func copyInvoice(inv *invoice.Invoice) *invoice.Invoice {
 			SubscriptionLineItemID:      item.SubscriptionLineItemID,
 			CommitmentID:                item.CommitmentID,
 			BillingInstalmentID:         item.BillingInstalmentID,
+			ProductID:                   item.ProductID,
 			ParentLineItemID:            item.ParentLineItemID,
 			EnvironmentID:               item.EnvironmentID,
 			BaseModel:                   item.BaseModel,

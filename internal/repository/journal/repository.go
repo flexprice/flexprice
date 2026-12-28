@@ -20,18 +20,20 @@ type LineSum struct {
 	Net         decimal.Decimal // credit − debit
 }
 
-// EntryLineSum is the net of one entry's lines on one account and POB.
+// EntryLineSum is the net of one entry's lines on one account, POB, product and invoice line.
 type EntryLineSum struct {
-	EntryID          string
-	EventType        types.JournalEventType
-	EntryStatus      types.JournalEntryStatus
-	SourceEntityType types.RevRecEntityType
-	SourceEntityID   string
-	BusinessDate     time.Time
-	Account          types.LedgerAccountKey
-	POBID            string
-	Net              decimal.Decimal // credit − debit
-	Debit            decimal.Decimal // the debit lines alone
+	EntryID           string
+	EventType         types.JournalEventType
+	EntryStatus       types.JournalEntryStatus
+	SourceEntityType  types.RevRecEntityType
+	SourceEntityID    string
+	BusinessDate      time.Time
+	Account           types.LedgerAccountKey
+	POBID             string
+	ProductID         string
+	InvoiceLineItemID string
+	Net               decimal.Decimal // credit − debit
+	Debit             decimal.Decimal // the debit lines alone
 }
 
 // Repository persists immutable journal entries and their lines.

@@ -300,8 +300,10 @@ func (s *priceService) preparePriceForCreation(ctx context.Context, req *dto.Cre
 		return nil, err
 	}
 
-	if err := s.validateProduct(ctx, p.ProductID); err != nil {
-		return nil, err
+	if p.ProductID != "" {
+		if err := NewProductService(s.ServiceParams).ValidateProduct(ctx, p.ProductID); err != nil {
+			return nil, err
+		}
 	}
 
 	// Validate meter for USAGE prices: must be set and must exist
@@ -319,6 +321,16 @@ func (s *priceService) preparePriceForCreation(ctx context.Context, req *dto.Cre
 			return nil, err
 		}
 
+		// Only a price with no parent takes its feature's product; a version or an override keeps its parent's, or none.
+		if p.ProductID == "" && p.ParentPriceID == "" {
+			features, err := s.FeatureRepo.GetFeaturesByMeterIDs(ctx, []string{p.MeterID})
+			if err != nil {
+				return nil, err
+			}
+			if len(features) > 0 {
+				p.ProductID = features[0].ProductID
+			}
+		}
 	}
 
 	// Apply price unit conversion if price type is CUSTOM
@@ -1093,7 +1105,7 @@ func (s *priceService) UpdatePrice(ctx context.Context, id string, req dto.Updat
 				}).
 				Mark(ierr.ErrValidation)
 		}
-		if err := s.validateProduct(ctx, req.ProductID); err != nil {
+		if err := NewProductService(s.ServiceParams).ValidateProduct(ctx, req.ProductID); err != nil {
 			return nil, err
 		}
 		existingPrice.ProductID = req.ProductID
@@ -1789,26 +1801,6 @@ func (s *priceService) validateBucketSizeAgainstMeter(ctx context.Context, req *
 	}
 
 	return s.validateBucketedPriceAgainstEntitlements(ctx, m, req.BucketSize, req.BillingModel)
-}
-
-// validateProduct checks that a price's product exists and is published.
-func (s *priceService) validateProduct(ctx context.Context, productID string) error {
-	if productID == "" {
-		return nil
-	}
-	p, err := s.ProductRepo.GetByID(ctx, productID)
-	if err != nil {
-		return err
-	}
-	if p.Status() != types.StatusPublished {
-		return ierr.NewError("product is not published").
-			WithHint("A price can only reference a published product").
-			WithReportableDetails(map[string]interface{}{
-				"product_id": productID,
-			}).
-			Mark(ierr.ErrValidation)
-	}
-	return nil
 }
 
 // validateGroup validates that a group exists and is of type "price"

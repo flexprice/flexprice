@@ -79,6 +79,9 @@ func (r *featureRepository) Create(ctx context.Context, f *domainFeature.Feature
 	if f.GroupID != "" {
 		createQuery = createQuery.SetGroupID(f.GroupID)
 	}
+	if f.ProductID != "" {
+		createQuery = createQuery.SetProductID(f.ProductID)
+	}
 
 	if f.ReportingUnit != nil && f.ReportingUnit.ConversionRate != nil {
 		ru := f.ReportingUnit
@@ -651,6 +654,10 @@ func (o FeatureQueryOptions) applyEntityQueryOptions(ctx context.Context, f *typ
 	// Apply meter IDs filter if specified
 	if len(f.MeterIDs) > 0 {
 		query = query.Where(feature.MeterIDIn(f.MeterIDs...))
+	}
+
+	if len(f.ProductIDs) > 0 {
+		query = query.Where(feature.ProductIDIn(f.ProductIDs...))
 	}
 
 	// Apply key filter if specified

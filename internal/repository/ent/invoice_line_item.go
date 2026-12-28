@@ -84,6 +84,7 @@ func (r *invoiceLineItemRepository) Create(ctx context.Context, item *domaininvo
 		SetNillableSubscriptionLineItemID(item.SubscriptionLineItemID).
 		SetNillableCommitmentID(item.CommitmentID).
 		SetNillableBillingInstalmentID(item.BillingInstalmentID).
+		SetNillableProductID(item.ProductID).
 		SetNillableAdjustedEntitlementQuantity(item.AdjustedEntitlementQuantity).
 		SetNillableParentLineItemID(item.ParentLineItemID).
 		SetPrepaidCreditsApplied(item.PrepaidCreditsApplied).
@@ -178,6 +179,7 @@ func (r *invoiceLineItemRepository) CreateBulk(ctx context.Context, items []*dom
 				SetNillableSubscriptionLineItemID(item.SubscriptionLineItemID).
 				SetNillableCommitmentID(item.CommitmentID).
 				SetNillableBillingInstalmentID(item.BillingInstalmentID).
+				SetNillableProductID(item.ProductID).
 				SetNillableAdjustedEntitlementQuantity(item.AdjustedEntitlementQuantity).
 				SetNillableParentLineItemID(item.ParentLineItemID).
 				SetPrepaidCreditsApplied(item.PrepaidCreditsApplied).
@@ -288,6 +290,7 @@ func (r *invoiceLineItemRepository) Update(ctx context.Context, item *domaininvo
 		SetMetadata(item.Metadata).
 		SetCommitmentInfo(item.CommitmentInfo).
 		SetCustomCurrency(item.CustomCurrency).
+		SetNillableProductID(item.ProductID).
 		SetStatus(string(item.Status)).
 		SetUpdatedAt(clock.Now()).
 		SetUpdatedBy(types.GetUserID(ctx))

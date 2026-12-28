@@ -289,6 +289,7 @@ func (r *invoiceRepository) CreateWithLineItems(ctx context.Context, inv *domain
 					SetNillableSubscriptionLineItemID(item.SubscriptionLineItemID).
 					SetNillableCommitmentID(item.CommitmentID).
 					SetNillableBillingInstalmentID(item.BillingInstalmentID).
+					SetNillableProductID(item.ProductID).
 					SetNillableParentLineItemID(item.ParentLineItemID).
 					SetCurrency(item.Currency).
 					SetNillablePeriodStart(item.PeriodStart).
@@ -387,6 +388,7 @@ func (r *invoiceRepository) AddLineItems(ctx context.Context, invoiceID string, 
 				SetNillableSubscriptionLineItemID(item.SubscriptionLineItemID).
 				SetNillableCommitmentID(item.CommitmentID).
 				SetNillableBillingInstalmentID(item.BillingInstalmentID).
+				SetNillableProductID(item.ProductID).
 				SetNillableParentLineItemID(item.ParentLineItemID).
 				SetNillablePeriodStart(item.PeriodStart).
 				SetNillablePeriodEnd(item.PeriodEnd).
