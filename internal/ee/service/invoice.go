@@ -2650,7 +2650,7 @@ func (s *invoiceService) UpdatePaymentStatus(ctx context.Context, id string, sta
 		if err := s.InvoiceRepo.Update(txCtx, inv); err != nil {
 			return err
 		}
-		return closeSettledInvoiceThreads(txCtx, s.ServiceParams, inv)
+		return s.collections().CloseSettledInvoiceThreads(txCtx, inv)
 	})
 	if err != nil {
 		return err
@@ -2787,7 +2787,7 @@ func (s *invoiceService) ReconcilePaymentStatus(ctx context.Context, req dto.Rec
 		if err := s.InvoiceRepo.Update(txCtx, inv); err != nil {
 			return err
 		}
-		return closeSettledInvoiceThreads(txCtx, s.ServiceParams, inv)
+		return s.collections().CloseSettledInvoiceThreads(txCtx, inv)
 	})
 	if err != nil {
 		return err

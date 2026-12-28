@@ -1,4 +1,4 @@
-package service
+package collections
 
 import (
 	"context"
@@ -13,6 +13,7 @@ import (
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/postgres"
 	entrepo "github.com/flexprice/flexprice/internal/repository/ent"
@@ -59,7 +60,7 @@ func realPostgres(t *testing.T) (*sql.DB, postgres.IClient, *logger.Logger) {
 // after it, still stops the reminder: its recorded time is taken once the lock is held, not when the transaction began.
 func TestCustomerReplyRecordedAfterTheApprovalStopsTheReminder(t *testing.T) {
 	raw, db, log := realPostgres(t)
-	p := ServiceParams{DB: db, Logger: log, EmailThreadRepo: entrepo.NewEmailThreadRepository(db, log), EmailLogRepo: entrepo.NewEmailLogRepository(db, log)}
+	p := service.ServiceParams{DB: db, Logger: log, EmailThreadRepo: entrepo.NewEmailThreadRepository(db, log), EmailLogRepo: entrepo.NewEmailLogRepository(db, log)}
 	tenantID := types.GenerateUUIDWithPrefix("tenant")
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), "env_lockwait")
 	threadID, invoiceID := types.GenerateUUIDWithPrefix("thr"), types.GenerateUUIDWithPrefix("inv")
@@ -106,7 +107,7 @@ func TestCustomerReplyRecordedAfterTheApprovalStopsTheReminder(t *testing.T) {
 // the settlement (here, until its lock timeout), and once the payment commits it records the thread closed.
 func TestThreadRecordedDuringASettlementWaitsForIt(t *testing.T) {
 	raw, db, log := realPostgres(t)
-	p := ServiceParams{DB: db, Logger: log, EmailThreadRepo: entrepo.NewEmailThreadRepository(db, log), InvoiceRepo: entrepo.NewInvoiceRepository(db, log)}
+	p := service.ServiceParams{DB: db, Logger: log, EmailThreadRepo: entrepo.NewEmailThreadRepository(db, log), InvoiceRepo: entrepo.NewInvoiceRepository(db, log)}
 	tenantID, envID := types.GenerateUUIDWithPrefix("tenant"), "env_settle"
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), envID)
 	invoiceID := types.GenerateUUIDWithPrefix("inv")
@@ -163,7 +164,7 @@ func TestThreadRecordedDuringASettlementWaitsForIt(t *testing.T) {
 // are unique across email_logs, so a copy in another tenant's thread is ignored without touching the first.
 func TestCustomerMessageIsStoredOncePerThread(t *testing.T) {
 	raw, db, log := realPostgres(t)
-	p := ServiceParams{EmailLogRepo: entrepo.NewEmailLogRepository(db, log)}
+	p := service.ServiceParams{EmailLogRepo: entrepo.NewEmailLogRepository(db, log)}
 	providerMessageID := types.GenerateUUIDWithPrefix("msg")
 	record := func(tenantID string) (string, bool, bool) {
 		ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), "env_unique")

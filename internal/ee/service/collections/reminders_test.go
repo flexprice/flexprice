@@ -1,4 +1,4 @@
-package service
+package collections
 
 import (
 	"context"
@@ -11,20 +11,17 @@ import (
 	"time"
 
 	"github.com/cockroachdb/errors"
-	"github.com/samber/lo"
-	"github.com/shopspring/decimal"
-	"github.com/stretchr/testify/require"
-
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/config"
-	"github.com/flexprice/flexprice/internal/domain/collections"
+	collectionsdomain "github.com/flexprice/flexprice/internal/domain/collections"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	pdfdomain "github.com/flexprice/flexprice/internal/domain/pdf"
 	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/tenant"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
@@ -33,6 +30,9 @@ import (
 	"github.com/flexprice/flexprice/internal/storage/storagetypes"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
+	"github.com/stretchr/testify/require"
 )
 
 const day = 24 * time.Hour
@@ -162,17 +162,17 @@ func (f *reminderFixture) setCollections(t *testing.T, ctx context.Context, enab
 	}))
 }
 
-func (f *reminderFixture) serviceWith(repo collections.InvoiceReminderRepository) ReminderService {
+func (f *reminderFixture) serviceWith(repo collectionsdomain.InvoiceReminderRepository) ReminderService {
 	return NewReminderService(f.params(repo))
 }
 
-func (f *reminderFixture) params(repo collections.InvoiceReminderRepository) ServiceParams {
+func (f *reminderFixture) params(repo collectionsdomain.InvoiceReminderRepository) service.ServiceParams {
 	log := logger.NewNoopLogger()
 	enc, err := security.NewEncryptionService(&config.Configuration{Secrets: config.SecretsConfig{EncryptionKey: "reminder-test-key"}}, log)
 	if err != nil {
 		panic(err)
 	}
-	return ServiceParams{
+	return WithHooks(service.ServiceParams{
 		EncryptionService: enc,
 		Logger:            log, DB: testutil.NewMockPostgresClient(log), CustomerRepo: f.customers, TenantRepo: f.tenants, InvoiceRepo: f.invoices,
 		InvoiceReminderRepo: repo, CollectionsRepo: f.board, SettingsRepo: f.settings, EmailLogRepo: &countingEmailLogs{Repository: f.logs, calls: &f.lists}, EmailThreadRepo: f.threads, EmailProvider: f.sent,
@@ -184,7 +184,7 @@ func (f *reminderFixture) params(repo collections.InvoiceReminderRepository) Ser
 			Email:         config.EmailConfig{Enabled: f.emailOn, Provider: string(types.EmailProviderLocal), SenderLocalPart: "billing", SenderDomain: "mail.test"},
 			HostedInvoice: config.HostedInvoiceConfig{BaseURL: f.hostedURL},
 		},
-	}
+	})
 }
 
 func (f *reminderFixture) customer(t *testing.T, ctx context.Context, id, name, email string) {
@@ -466,7 +466,7 @@ func TestReminder_ApproveKeepsEditsAndRewritesAnUneditedHeldReminder(t *testing.
 
 	_, err = f.svc.UpdateReminder(ctx, "plain", setStatus(types.ReminderStatusHeld, "wait"))
 	require.NoError(t, err)
-	var stored *collections.InvoiceReminder
+	var stored *collectionsdomain.InvoiceReminder
 	for _, r := range f.reminders.All(ctx) {
 		if r.InvoiceID == "plain" {
 			stored = r
@@ -474,7 +474,7 @@ func TestReminder_ApproveKeepsEditsAndRewritesAnUneditedHeldReminder(t *testing.
 	}
 	require.NotNil(t, stored)
 	stale := *stored
-	stale.Metadata = collections.NewInvoiceReminderBuilder(&stale).WithOriginal(stale.Tone, stale.Subject, "snapshot taken long ago").Build().Metadata
+	stale.Metadata = collectionsdomain.NewInvoiceReminderBuilder(&stale).WithOriginal(stale.Tone, stale.Subject, "snapshot taken long ago").Build().Metadata
 	stale.Body = "snapshot taken long ago"
 	require.NoError(t, f.reminders.Update(ctx, &stale, stored))
 
@@ -495,7 +495,7 @@ func TestReminder_ApproveRefreshesAnUneditedHeldReminderEvenWhenTheRequestRepeat
 	stored := f.reminders.All(ctx)[0]
 	stale := *stored
 	stale.Body = "snapshot taken long ago"
-	stale.Metadata = collections.NewInvoiceReminderBuilder(&stale).WithOriginal(stale.Tone, stale.Subject, "snapshot taken long ago").Build().Metadata
+	stale.Metadata = collectionsdomain.NewInvoiceReminderBuilder(&stale).WithOriginal(stale.Tone, stale.Subject, "snapshot taken long ago").Build().Metadata
 	require.NoError(t, f.reminders.Update(ctx, &stale, stored))
 
 	approve := setStatus(types.ReminderStatusApproved, "")
@@ -539,7 +539,7 @@ func TestReminder_FirstActionConflictAndStaleUpdateAre409(t *testing.T) {
 
 // racingReminderRepo runs a competing change once, right before the first write it receives.
 type racingReminderRepo struct {
-	collections.InvoiceReminderRepository
+	collectionsdomain.InvoiceReminderRepository
 	race func()
 }
 
@@ -550,17 +550,17 @@ func (r *racingReminderRepo) before() {
 	}
 }
 
-func (r *racingReminderRepo) Create(ctx context.Context, d *collections.InvoiceReminder) error {
+func (r *racingReminderRepo) Create(ctx context.Context, d *collectionsdomain.InvoiceReminder) error {
 	r.before()
 	return r.InvoiceReminderRepository.Create(ctx, d)
 }
 
-func (r *racingReminderRepo) CreateMany(ctx context.Context, d []*collections.InvoiceReminder) error {
+func (r *racingReminderRepo) CreateMany(ctx context.Context, d []*collectionsdomain.InvoiceReminder) error {
 	r.before()
 	return r.InvoiceReminderRepository.CreateMany(ctx, d)
 }
 
-func (r *racingReminderRepo) Update(ctx context.Context, d, previous *collections.InvoiceReminder) error {
+func (r *racingReminderRepo) Update(ctx context.Context, d, previous *collectionsdomain.InvoiceReminder) error {
 	r.before()
 	return r.InvoiceReminderRepository.Update(ctx, d, previous)
 }

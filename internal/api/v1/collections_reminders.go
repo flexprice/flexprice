@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
-	"github.com/flexprice/flexprice/internal/ee/service"
+	"github.com/flexprice/flexprice/internal/ee/service/collections"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/rest/middleware"
@@ -12,11 +12,11 @@ import (
 )
 
 type ReminderHandler struct {
-	service service.ReminderService
+	service collections.ReminderService
 	log     *logger.Logger
 }
 
-func NewReminderHandler(service service.ReminderService, log *logger.Logger) *ReminderHandler {
+func NewReminderHandler(service collections.ReminderService, log *logger.Logger) *ReminderHandler {
 	return &ReminderHandler{service: service, log: log}
 }
 

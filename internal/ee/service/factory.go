@@ -239,6 +239,10 @@ type ServiceParams struct {
 
 	// Gates analytics exports; nil denies.
 	RBAC *rbac.RBACService
+
+	// Collections is dunning collections, for billing and the email engine. Injected in main to avoid an import
+	// cycle; read it through collections().
+	Collections CollectionsHooks
 }
 
 // Common service params

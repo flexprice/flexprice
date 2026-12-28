@@ -1,4 +1,4 @@
-package service
+package collections
 
 import (
 	"context"
@@ -10,6 +10,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
 	"github.com/flexprice/flexprice/internal/email/nylas"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -30,7 +31,7 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 		return replayed, err
 	}
 	// Checked after the replay, so retrying a reply that already went out still returns it.
-	if err := requireCustomerEmailsEnabled(ctx, s.ServiceParams); err != nil {
+	if err := service.RequireCustomerEmailsEnabled(ctx, s.ServiceParams); err != nil {
 		return nil, err
 	}
 	// As for reminders: without the webhook secret the customer's answer to this reply could not be received.
@@ -53,11 +54,11 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 	if thread.connectionID == "" {
 		return nil, ierr.NewError("thread mailbox is unavailable").WithHint("Reconnect the mailbox used by this conversation").Mark(ierr.ErrInvalidOperation)
 	}
-	conn, grantID, err := nylasGrant(ctx, s.ServiceParams, thread.connectionID)
+	conn, grantID, err := service.NylasGrant(ctx, s.ServiceParams, thread.connectionID)
 	if err != nil {
 		return nil, err
 	}
-	client, err := nylasClient(s.ServiceParams)
+	client, err := service.RequireNylasClient(s.ServiceParams)
 	if err != nil {
 		return nil, err
 	}
@@ -294,7 +295,7 @@ func (s *reminderService) sendThreadReply(ctx context.Context, client *nylas.Cli
 	var sendErr error
 	sent := false
 	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		live, err := mailboxHoldsGrant(txCtx, s.ServiceParams, connectionID, s.EncryptionService.Hash(grantID), false)
+		live, err := service.MailboxHoldsGrant(txCtx, s.ServiceParams, connectionID, s.EncryptionService.Hash(grantID), false)
 		if err != nil {
 			return err
 		}

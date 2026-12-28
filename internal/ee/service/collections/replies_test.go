@@ -1,4 +1,4 @@
-package service
+package collections
 
 import (
 	"context"
@@ -6,10 +6,11 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
-	"github.com/flexprice/flexprice/internal/domain/collections"
+	collectionsdomain "github.com/flexprice/flexprice/internal/domain/collections"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -18,7 +19,7 @@ import (
 )
 
 type repliesFixture struct {
-	p       ServiceParams
+	p       service.ServiceParams
 	threads *testutil.InMemoryEmailThreadStore
 	logs    *testutil.InMemoryEmailLogStore
 	conns   *testutil.InMemoryConnectionStore
@@ -32,7 +33,7 @@ func newRepliesFixture(t *testing.T) *repliesFixture {
 		threads: testutil.NewInMemoryEmailThreadStore(nil), logs: testutil.NewInMemoryEmailLogStore(),
 		conns: testutil.NewInMemoryConnectionStore(), base: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC),
 	}
-	f.p = ServiceParams{Logger: log, DB: testutil.NewMockPostgresClient(log), EmailThreadRepo: f.threads, EmailLogRepo: f.logs, ConnectionRepo: f.conns}
+	f.p = service.ServiceParams{Logger: log, DB: testutil.NewMockPostgresClient(log), EmailThreadRepo: f.threads, EmailLogRepo: f.logs, ConnectionRepo: f.conns}
 	return f
 }
 
@@ -161,7 +162,7 @@ func TestAttachReplies_CountsEachInvoicesCustomerReplies(t *testing.T) {
 	f.thread(other, t, "t_iso", "inv2", "", true, lo.ToPtr(f.at(1)))
 	f.message(other, t, "t_iso", "inv2", "ap@acme.test", f.at(5), f.at(5))
 
-	rows := []collections.InvoiceWithReminder{{InvoiceID: "inv1"}, {InvoiceID: "inv2"}, {InvoiceID: "inv3"}}
+	rows := []collectionsdomain.InvoiceWithReminder{{InvoiceID: "inv1"}, {InvoiceID: "inv2"}, {InvoiceID: "inv3"}}
 	require.NoError(t, attachReplies(ctx, f.p, rows))
 	require.Equal(t, 2, rows[0].ReplyCount)
 	require.Equal(t, f.at(7), lo.FromPtr(rows[0].LastReplyAt))

@@ -1,4 +1,4 @@
-package service
+package collections
 
 import (
 	"context"
@@ -7,9 +7,9 @@ import (
 
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/connection"
-	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/security"
@@ -17,6 +17,7 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
 	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
 )
 
@@ -36,20 +37,20 @@ func TestDefaultNylasSender_NeverUsesAnotherEntitysMailbox(t *testing.T) {
 		require.NoError(t, repo.Create(ctx, c))
 	}
 	mailbox("conn_entity_b", "be_b")
-	p := ServiceParams{ConnectionRepo: repo, Config: &config.Configuration{}}
+	p := service.ServiceParams{ConnectionRepo: repo, Config: &config.Configuration{}}
 	p.Config.Email.Nylas.APIKey = "key"
 	p.Config.Email.Nylas.WebhookSecret = "whsec"
 
-	got, err := defaultNylasSender(types.SetBillingEntityID(ctx, "be_a"), p)
+	got, err := service.DefaultNylasSender(types.SetBillingEntityID(ctx, "be_a"), p)
 	require.NoError(t, err)
 	require.Nil(t, got, "entity A's invoice must not go from entity B's mailbox")
 
 	mailbox("conn_shared", "")
-	got, err = defaultNylasSender(types.SetBillingEntityID(ctx, "be_a"), p)
+	got, err = service.DefaultNylasSender(types.SetBillingEntityID(ctx, "be_a"), p)
 	require.NoError(t, err)
 	require.Equal(t, "conn_shared", got.ID, "an environment-wide mailbox serves every entity")
 
-	got, err = defaultNylasSender(types.SetBillingEntityID(ctx, "be_b"), p)
+	got, err = service.DefaultNylasSender(types.SetBillingEntityID(ctx, "be_b"), p)
 	require.NoError(t, err)
 	require.Equal(t, "conn_entity_b", got.ID, "an entity's own mailbox wins")
 }
@@ -72,11 +73,11 @@ func TestDefaultNylasSender_UsesTheFirstConnectedMailbox(t *testing.T) {
 	mailbox("conn_first", "connected", start.Add(time.Minute))
 	mailbox("conn_expired", "reauth_required", start)
 	mailbox("conn_removing", string(types.MailboxStatusDisconnected), start)
-	p := ServiceParams{ConnectionRepo: repo, Config: &config.Configuration{}}
+	p := service.ServiceParams{ConnectionRepo: repo, Config: &config.Configuration{}}
 	p.Config.Email.Nylas.APIKey = "key"
 	p.Config.Email.Nylas.WebhookSecret = "whsec"
 
-	got, err := defaultNylasSender(ctx, p)
+	got, err := service.DefaultNylasSender(ctx, p)
 	require.NoError(t, err)
 	require.Equal(t, "conn_first", got.ID, "the earliest connected mailbox that can send, whatever the list order")
 }
@@ -90,27 +91,12 @@ func TestDefaultNylasSender_NeedsAWebhookSecretToReceiveReplies(t *testing.T) {
 		Metadata:            map[string]interface{}{types.MailboxMetaSenderStatus: string(types.MailboxStatusConnected)},
 		BaseModel:           types.GetDefaultBaseModel(ctx),
 	}))
-	p := ServiceParams{ConnectionRepo: repo, Config: &config.Configuration{}}
+	p := service.ServiceParams{ConnectionRepo: repo, Config: &config.Configuration{}}
 	p.Config.Email.Nylas.APIKey = "key"
 
-	got, err := defaultNylasSender(ctx, p)
+	got, err := service.DefaultNylasSender(ctx, p)
 	require.NoError(t, err)
 	require.Nil(t, got, "without a webhook secret, reminders stay on the shared sender")
-}
-
-func TestMailboxUsable_NeedsAWebhookSecretToReceiveReplies(t *testing.T) {
-	ctx := reminderCtxFor("tenant_a", "env_a")
-	p := ServiceParams{ConnectionRepo: testutil.NewInMemoryConnectionStore(), Config: &config.Configuration{},
-		DB: testutil.NewMockPostgresClient(logger.NewNoopLogger())}
-	p.Config.Email.Nylas.APIKey = "key"
-	s := &emailNotificationService{ServiceParams: p}
-	e := &emaillog.EmailLog{ConnectionID: lo.ToPtr("conn_gone")}
-
-	err := s.mailboxUsable(ctx, e)
-	require.True(t, ierr.IsInvalidOperation(err), "a queued mailbox email moves to the shared sender: %v", err)
-
-	p.Config.Email.Nylas.WebhookSecret = "secret"
-	require.True(t, ierr.IsNotFound(s.mailboxUsable(ctx, e)), "with the secret, the mailbox itself is checked next")
 }
 
 // A replayed send or webhook finds the thread recorded first, which keeps the provider thread id; a thread first
@@ -133,7 +119,7 @@ func TestRecordInvoiceThread_ReusesTheProviderThread(t *testing.T) {
 				EnvironmentID: "env_a", BaseModel: types.GetDefaultBaseModel(ctx),
 			}))
 			threads := testutil.NewInMemoryEmailThreadStore(testutil.NewInMemoryEmailLogStore())
-			p := ServiceParams{InvoiceRepo: invoices, EmailThreadRepo: threads}
+			p := service.ServiceParams{InvoiceRepo: invoices, EmailThreadRepo: threads}
 
 			record := func() string {
 				id, err := recordInvoiceThread(ctx, p, &emailthread.EmailThread{
@@ -186,7 +172,7 @@ func TestMarkGrantDisconnected_TriesEveryMailboxOfTheGrant(t *testing.T) {
 			BaseModel: types.GetDefaultBaseModel(ctx),
 		}))
 	}
-	svc := &reminderService{ServiceParams: ServiceParams{
+	svc := &reminderService{ServiceParams: service.ServiceParams{
 		Logger: log, DB: testutil.NewMockPostgresClient(log), EncryptionService: enc,
 		ConnectionRepo: &failsFirstGrantLock{Repository: conns},
 	}}
@@ -216,7 +202,7 @@ func TestMarkGrantDisconnected_LeavesAMailboxBeingRemoved(t *testing.T) {
 			BaseModel: types.GetDefaultBaseModel(ctx),
 		}))
 	}
-	svc := &reminderService{ServiceParams: ServiceParams{
+	svc := &reminderService{ServiceParams: service.ServiceParams{
 		Logger: log, DB: testutil.NewMockPostgresClient(log), EncryptionService: enc, ConnectionRepo: conns,
 	}}
 
@@ -250,12 +236,60 @@ func TestNylasGrant_ReadsTheReconnectedMailboxPastAStaleCopy(t *testing.T) {
 	expired.Metadata = lo.Assign(map[string]interface{}{}, conn.Metadata, map[string]interface{}{types.MailboxMetaSenderStatus: string(types.MailboxStatusReauthRequired)})
 	s.ConnectionRepo = &staleConnectionReads{InMemoryConnectionStore: repo, stale: map[string]*connection.Connection{conn.ID: &expired}}
 
-	_, grantID, err := nylasGrant(ctx, s.ServiceParams, conn.ID)
+	_, grantID, err := service.NylasGrant(ctx, s.ServiceParams, conn.ID)
 	require.NoError(t, err, "the primary shows the mailbox connected again")
 	require.Equal(t, "grant-new", grantID)
 
 	// Expired on the primary too: still reported lost.
 	require.NoError(t, repo.Update(ctx, &expired))
-	_, _, err = nylasGrant(ctx, s.ServiceParams, conn.ID)
+	_, _, err = service.NylasGrant(ctx, s.ServiceParams, conn.ID)
 	require.True(t, ierr.IsInvalidOperation(err), "got %v", err)
+}
+
+// Settling an invoice closes its dunning threads; one still owing keeps them open, even with a payment reported as
+// succeeded, and another invoice's thread is never touched. Billing hands every paid invoice over
+// (TestPaymentHandsTheUpdatedInvoiceToCollections).
+func TestCloseSettledInvoiceThreads(t *testing.T) {
+	tests := []struct {
+		name       string
+		payment    types.PaymentStatus
+		remaining  int64
+		wantClosed bool
+	}{
+		{name: "paid in full closes the thread", payment: types.PaymentStatusSucceeded, wantClosed: true},
+		{name: "overpaid closes the thread", payment: types.PaymentStatusOverpaid, wantClosed: true},
+		{name: "succeeded with money owed keeps the thread open", payment: types.PaymentStatusSucceeded, remaining: 5},
+		{name: "partial payment keeps the thread open", payment: types.PaymentStatusPending, remaining: 5},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := reminderCtxFor("tenant_a", "env_a")
+			p := service.ServiceParams{EmailThreadRepo: testutil.NewInMemoryEmailThreadStore(testutil.NewInMemoryEmailLogStore())}
+			thread := func(invoiceID string) string {
+				id, err := upsertProviderThread(ctx, p, &emailthread.EmailThread{
+					ID: types.GenerateUUIDWithPrefix(types.UUIDPrefixEmailThread), EntityType: types.SystemEntityTypeInvoice, EntityID: invoiceID,
+					ConnectionID: lo.ToPtr("conn_1"), Provider: types.EmailProviderNylas, ProviderThreadID: "pthread-" + invoiceID,
+					ThreadStatus: types.EmailThreadStatusOpen, LastMessageAt: lo.ToPtr(time.Now().UTC()),
+				})
+				require.NoError(t, err)
+				return id
+			}
+			paid, other := thread("inv_paid"), thread("inv_other")
+			status := func(id string) types.EmailThreadStatus {
+				got, err := p.EmailThreadRepo.Get(ctx, id)
+				require.NoError(t, err)
+				return got.ThreadStatus
+			}
+
+			require.NoError(t, WithHooks(p).Collections.CloseSettledInvoiceThreads(ctx, &invoice.Invoice{
+				ID: "inv_paid", PaymentStatus: tt.payment, AmountRemaining: decimal.NewFromInt(tt.remaining),
+			}))
+			want := types.EmailThreadStatusOpen
+			if tt.wantClosed {
+				want = types.EmailThreadStatusClosed
+			}
+			require.Equal(t, want, status(paid))
+			require.Equal(t, types.EmailThreadStatusOpen, status(other), "another invoice's thread stays open")
+		})
+	}
 }

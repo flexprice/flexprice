@@ -1,4 +1,4 @@
-package service
+package collections
 
 import (
 	"context"
@@ -6,6 +6,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/samber/lo"
 )
 
@@ -42,7 +43,7 @@ func threadResponse(t *emailthread.EmailThread) *dto.EmailThreadResponse {
 // thread shows apart.
 func messageResponse(m *emaillog.EmailLog) *dto.EmailMessageResponse {
 	return &dto.EmailMessageResponse{
-		ID: m.ID, Direction: string(m.Direction), FromAddress: bareAddress(m.FromAddress), FromName: lo.FromPtr(m.FromName),
+		ID: m.ID, Direction: string(m.Direction), FromAddress: service.BareAddress(m.FromAddress), FromName: lo.FromPtr(m.FromName),
 		ToAddresses: m.ToAddresses, Subject: m.Subject, BodyText: lo.FromPtr(m.BodyText), SentAt: m.SentAt, Attachments: m.Attachments,
 	}
 }

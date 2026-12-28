@@ -286,9 +286,9 @@ func (s *emailNotificationService) ListEmails(ctx context.Context, filter *types
 	return &resp, nil
 }
 
-// requireCustomerEmailsEnabled refuses any customer email while the deployment or the environment has them off.
+// RequireCustomerEmailsEnabled refuses any customer email while the deployment or the environment has them off.
 // Every send honours it, including replies sent straight from a connected mailbox.
-func requireCustomerEmailsEnabled(ctx context.Context, p ServiceParams) error {
+func RequireCustomerEmailsEnabled(ctx context.Context, p ServiceParams) error {
 	if !p.Config.Email.IsProviderConfigured() {
 		return ierr.NewError("customer emails are disabled").
 			WithHint("Emails to customers are not enabled in this deployment").
@@ -310,7 +310,7 @@ func requireCustomerEmailsEnabled(ctx context.Context, p ServiceParams) error {
 // An automatic email that cannot be sent is recorded as skipped, with the reason; one with no
 // Reply-To is not recorded at all and returns a nil email.
 func (s *emailNotificationService) queue(ctx context.Context, out outgoingEmail) (*emaillog.EmailLog, error) {
-	if err := requireCustomerEmailsEnabled(ctx, s.ServiceParams); err != nil {
+	if err := RequireCustomerEmailsEnabled(ctx, s.ServiceParams); err != nil {
 		return nil, err
 	}
 

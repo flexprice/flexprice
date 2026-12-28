@@ -1,4 +1,4 @@
-package service
+package collections
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/email/nylas"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
@@ -82,7 +83,7 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 		return err
 	}
 	ctx = types.SetEnvironmentID(types.SetTenantID(ctx, match.TenantID), match.EnvironmentID)
-	client, err := nylasClient(s.ServiceParams)
+	client, err := service.RequireNylasClient(s.ServiceParams)
 	if err != nil {
 		return err
 	}
@@ -139,7 +140,7 @@ func (s *reminderService) storeNylasMessage(ctx context.Context, row *emaillog.E
 	threadID, providerMessageID, sentAt := lo.FromPtr(row.EmailThreadID), lo.FromPtr(row.ProviderMessageID), lo.FromPtr(row.SentAt)
 	outbound := row.Direction == types.EmailDirectionOutbound
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		live, err := mailboxHoldsGrant(txCtx, s.ServiceParams, lo.FromPtr(row.ConnectionID), s.EncryptionService.Hash(grantID), false)
+		live, err := service.MailboxHoldsGrant(txCtx, s.ServiceParams, lo.FromPtr(row.ConnectionID), s.EncryptionService.Hash(grantID), false)
 		if err != nil {
 			return err
 		}
@@ -325,7 +326,7 @@ func (s *reminderService) markGrantDisconnected(ctx context.Context, grantID str
 // notification named. The row is locked and the grant re-checked first, so a reconnect that installed a new grant
 // meanwhile is neither undone nor marked disconnected.
 func (s *reminderService) markConnectionDisconnected(ctx context.Context, id, grantHash string) error {
-	held, err := mailboxHoldsGrant(ctx, s.ServiceParams, id, grantHash, true)
+	held, err := service.MailboxHoldsGrant(ctx, s.ServiceParams, id, grantHash, true)
 	if err != nil || !held {
 		return err
 	}
@@ -334,10 +335,10 @@ func (s *reminderService) markConnectionDisconnected(ctx context.Context, id, gr
 		return err
 	}
 	// A mailbox being removed stays marked so; reauthorizing it is not offered.
-	if mailboxStatus(conn) == types.MailboxStatusDisconnected {
+	if service.MailboxStatusOf(conn) == types.MailboxStatusDisconnected {
 		return nil
 	}
-	if err := patchMailboxMetadata(ctx, s.ServiceParams, conn, map[string]interface{}{types.MailboxMetaSenderStatus: string(types.MailboxStatusReauthRequired)}, nil); err != nil {
+	if err := service.PatchMailboxMetadata(ctx, s.ServiceParams, conn, map[string]interface{}{types.MailboxMetaSenderStatus: string(types.MailboxStatusReauthRequired)}, nil); err != nil {
 		return err
 	}
 	s.Logger.Info(ctx, "mailbox grant disconnected", "connection_id", id)
@@ -349,7 +350,7 @@ const consoleReplyWindow = 10 * time.Minute
 
 // consoleAnswerHeld reports whether an outbound echo leaves the reply state alone: a console reply is still
 // sending, or one that may have been sent answered a message the customer has written after since.
-func consoleAnswerHeld(ctx context.Context, p ServiceParams, threadID, mailbox string) (bool, error) {
+func consoleAnswerHeld(ctx context.Context, p service.ServiceParams, threadID, mailbox string) (bool, error) {
 	// A console reply is in flight while queued within the window.
 	inFlight, err := recentConsoleReplies(ctx, p, threadID, consoleReplyWindow, types.EmailDeliveryStatusQueued)
 	if err != nil || len(inFlight) > 0 {
@@ -373,7 +374,7 @@ func consoleAnswerHeld(ctx context.Context, p ServiceParams, threadID, mailbox s
 // settleAnswerHeldForConsoleReply releases a mailbox answer held by console replies, then recomputes the reply state:
 // the thread's newest message but recorded console replies, when outbound and recorded (or filed in Sent) after the
 // first console reply of the chain, each queued within the window of the one before, was queued. A holder decides.
-func settleAnswerHeldForConsoleReply(ctx context.Context, p ServiceParams, threadID, mailbox string, queuedAt time.Time) error {
+func settleAnswerHeldForConsoleReply(ctx context.Context, p service.ServiceParams, threadID, mailbox string, queuedAt time.Time) error {
 	return p.DB.WithTx(ctx, func(txCtx context.Context) error {
 		if err := lockThreadInvoice(txCtx, p, threadID); err != nil {
 			return err
@@ -393,7 +394,7 @@ func settleAnswerHeldForConsoleReply(ctx context.Context, p ServiceParams, threa
 
 // releaseAnswerHeldForConsoleReply releases the thread's newest message but recorded console replies when it is a
 // mailbox answer recorded once the chain of console replies ending at queuedAt began.
-func releaseAnswerHeldForConsoleReply(ctx context.Context, p ServiceParams, threadID, mailbox string, queuedAt time.Time) error {
+func releaseAnswerHeldForConsoleReply(ctx context.Context, p service.ServiceParams, threadID, mailbox string, queuedAt time.Time) error {
 	latest, err := latestUnrecordedMessage(ctx, p, threadID, mailbox, queuedAt, consoleReplyWindow)
 	if err != nil {
 		return err

@@ -1,4 +1,4 @@
-package service
+package collections
 
 import (
 	"context"
@@ -8,8 +8,9 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
-	"github.com/flexprice/flexprice/internal/domain/collections"
+	collectionsdomain "github.com/flexprice/flexprice/internal/domain/collections"
 	"github.com/flexprice/flexprice/internal/domain/customer"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -28,10 +29,10 @@ type CollectionsService interface {
 }
 
 type collectionsService struct {
-	ServiceParams
+	service.ServiceParams
 }
 
-func NewCollectionsService(params ServiceParams) CollectionsService {
+func NewCollectionsService(params service.ServiceParams) CollectionsService {
 	return &collectionsService{ServiceParams: params}
 }
 
@@ -49,8 +50,8 @@ var boardColumns = []boardColumnMeta{
 	{types.CollectionsColumnPaidThisWeek, "Paid this week", "Matched to a payment in the last 7 days"},
 }
 
-func boardQuery(asOf time.Time, req *dto.CollectionsBoardRequest) collections.Query {
-	return collections.Query{
+func boardQuery(asOf time.Time, req *dto.CollectionsBoardRequest) collectionsdomain.Query {
+	return collectionsdomain.Query{
 		AsOf:     asOf,
 		Text:     req.Q,
 		Currency: normalizedCurrency(req.Currency),
@@ -59,8 +60,8 @@ func boardQuery(asOf time.Time, req *dto.CollectionsBoardRequest) collections.Qu
 }
 
 // requireCollectionsEnabled refuses Collections requests in an environment where it is not turned on.
-func requireCollectionsEnabled(ctx context.Context, params ServiceParams) error {
-	enabled, err := NewSettingsService(params).IsFeatureEnabled(ctx, types.FeatureFlagDunning)
+func requireCollectionsEnabled(ctx context.Context, params service.ServiceParams) error {
+	enabled, err := service.NewSettingsService(params).IsFeatureEnabled(ctx, types.FeatureFlagDunning)
 	if err != nil {
 		return err
 	}
@@ -91,7 +92,7 @@ func (s *collectionsService) GetBoard(ctx context.Context, req *dto.CollectionsB
 		return nil, err
 	}
 
-	var invoices []collections.InvoiceWithReminder
+	var invoices []collectionsdomain.InvoiceWithReminder
 	for _, column := range board.Columns {
 		invoices = append(invoices, column.Rows...)
 	}
@@ -146,7 +147,7 @@ func (s *collectionsService) GetColumn(ctx context.Context, key string, req *dto
 		return nil, err
 	}
 
-	filter := collections.InvoiceFilter{
+	filter := collectionsdomain.InvoiceFilter{
 		Column:        column,
 		Statuses:      types.ColumnStatuses(column),
 		AwaitingReply: types.ColumnAwaitingReply(column),
@@ -195,7 +196,7 @@ func parsePageAsOf(raw *time.Time, now time.Time) (time.Time, error) {
 	return asOf.UTC(), nil
 }
 
-func customerIDs(invoices []collections.InvoiceWithReminder) []string {
+func customerIDs(invoices []collectionsdomain.InvoiceWithReminder) []string {
 	seen := map[string]bool{}
 	ids := []string{}
 
@@ -211,7 +212,7 @@ func customerIDs(invoices []collections.InvoiceWithReminder) []string {
 	return ids
 }
 
-func cardsOf(column types.CollectionsColumnKey, asOf time.Time, invoices []collections.InvoiceWithReminder, customers map[string]*customer.Customer) []dto.CollectionsItem {
+func cardsOf(column types.CollectionsColumnKey, asOf time.Time, invoices []collectionsdomain.InvoiceWithReminder, customers map[string]*customer.Customer) []dto.CollectionsItem {
 	cards := make([]dto.CollectionsItem, 0, len(invoices))
 
 	for _, row := range invoices {
@@ -221,7 +222,7 @@ func cardsOf(column types.CollectionsColumnKey, asOf time.Time, invoices []colle
 	return cards
 }
 
-func cardOf(column types.CollectionsColumnKey, asOf time.Time, r collections.InvoiceWithReminder, c *customer.Customer) dto.CollectionsItem {
+func cardOf(column types.CollectionsColumnKey, asOf time.Time, r collectionsdomain.InvoiceWithReminder, c *customer.Customer) dto.CollectionsItem {
 	card := dto.CollectionsItem{
 		InvoiceID:     r.InvoiceID,
 		InvoiceNumber: r.InvoiceNumber,
@@ -261,7 +262,7 @@ func cardOf(column types.CollectionsColumnKey, asOf time.Time, r collections.Inv
 	return card
 }
 
-func dtoTotals(totals []collections.CurrencyTotal) []dto.CollectionsCurrencyTotal {
+func dtoTotals(totals []collectionsdomain.CurrencyTotal) []dto.CollectionsCurrencyTotal {
 	out := make([]dto.CollectionsCurrencyTotal, 0, len(totals))
 
 	for _, total := range totals {

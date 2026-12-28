@@ -16,6 +16,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/ee/service"
+	"github.com/flexprice/flexprice/internal/ee/service/collections"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/integration"
 	chargebeewebhook "github.com/flexprice/flexprice/internal/integration/chargebee/webhook"
@@ -55,7 +56,7 @@ type WebhookHandler struct {
 	billingEntityService            service.BillingEntityService
 	emailNotificationService        service.EmailNotificationService
 	webhookPublisher                publisher.WebhookPublisher
-	reminderService                 service.ReminderService
+	reminderService                 collections.ReminderService
 }
 
 // NewWebhookHandler creates a new webhook handler
@@ -77,7 +78,7 @@ func NewWebhookHandler(
 	billingEntityService service.BillingEntityService,
 	emailNotificationService service.EmailNotificationService,
 	webhookPublisher publisher.WebhookPublisher,
-	reminderService service.ReminderService,
+	reminderService collections.ReminderService,
 ) *WebhookHandler {
 	return &WebhookHandler{
 		config:                          cfg,

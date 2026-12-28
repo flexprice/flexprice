@@ -22,7 +22,7 @@ func TestAttachPDFFrom_OversizedPDF(t *testing.T) {
 		require.Equal(t, "https://fake/t/inv.pdf", view.PDFURL)
 		require.Empty(t, composed.attachments)
 		require.False(t, view.PDFAttached)
-		require.Equal(t, emailPDFTooLarge, composed.metadata[emailMetaPDF])
+		require.Equal(t, EmailPDFTooLarge, composed.metadata[EmailMetaPDF])
 	})
 
 	t.Run("relies on the hosted invoice page when there is one", func(t *testing.T) {

@@ -1,13 +1,14 @@
-package service
+package collections
 
 import (
 	"context"
 	"strings"
 	"time"
 
-	"github.com/flexprice/flexprice/internal/domain/collections"
+	collectionsdomain "github.com/flexprice/flexprice/internal/domain/collections"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
 	"github.com/samber/lo"
@@ -18,7 +19,7 @@ import (
 // unconfirmed copy of the mailbox's own message is stored inbound.
 
 // listInvoiceThreadRows returns the live threads of the invoices, without their messages.
-func listInvoiceThreadRows(ctx context.Context, p ServiceParams, invoiceIDs []string) ([]*emailthread.EmailThread, error) {
+func listInvoiceThreadRows(ctx context.Context, p service.ServiceParams, invoiceIDs []string) ([]*emailthread.EmailThread, error) {
 	if len(invoiceIDs) == 0 {
 		return []*emailthread.EmailThread{}, nil
 	}
@@ -29,7 +30,7 @@ func listInvoiceThreadRows(ctx context.Context, p ServiceParams, invoiceIDs []st
 
 // threadMailboxes maps each thread id to the address of its mailbox connection, removed or not: copies of a removed
 // mailbox's own messages are still not the customer's. A thread without one is absent.
-func threadMailboxes(ctx context.Context, p ServiceParams, threads []*emailthread.EmailThread) (map[string]string, error) {
+func threadMailboxes(ctx context.Context, p service.ServiceParams, threads []*emailthread.EmailThread) (map[string]string, error) {
 	connIDs := lo.Uniq(lo.FilterMap(threads, func(t *emailthread.EmailThread, _ int) (string, bool) {
 		return lo.FromPtr(t.ConnectionID), lo.FromPtr(t.ConnectionID) != ""
 	}))
@@ -57,7 +58,7 @@ func threadMailboxes(ctx context.Context, p ServiceParams, threads []*emailthrea
 }
 
 // listCustomerReplies returns the customer replies in the threads.
-func listCustomerReplies(ctx context.Context, p ServiceParams, threads []*emailthread.EmailThread) ([]*emaillog.EmailLog, error) {
+func listCustomerReplies(ctx context.Context, p service.ServiceParams, threads []*emailthread.EmailThread) ([]*emaillog.EmailLog, error) {
 	if len(threads) == 0 {
 		return []*emaillog.EmailLog{}, nil
 	}
@@ -101,7 +102,7 @@ func newestExchangeAwaits(threads []*emailthread.EmailThread) bool {
 // counts by when Flexprice recorded it, not its sender's timestamp: one written before since but received after it
 // was still unseen. Inside a transaction it first takes the invoice's conversation lock, so a reply being recorded
 // waits for the transaction; each read after it is a fresh statement that sees a reply committed meanwhile.
-func awaitingReplySince(ctx context.Context, p ServiceParams, invoiceID string, since time.Time) (bool, error) {
+func awaitingReplySince(ctx context.Context, p service.ServiceParams, invoiceID string, since time.Time) (bool, error) {
 	if p.DB.TxFromContext(ctx) != nil {
 		if err := lockInvoiceConversation(ctx, p, invoiceID); err != nil {
 			return false, err
@@ -120,8 +121,8 @@ func awaitingReplySince(ctx context.Context, p ServiceParams, invoiceID string, 
 }
 
 // attachReplies sets each row's customer reply count and latest reply time from its invoice's threads.
-func attachReplies(ctx context.Context, p ServiceParams, rows []collections.InvoiceWithReminder) error {
-	threads, err := listInvoiceThreadRows(ctx, p, lo.Map(rows, func(r collections.InvoiceWithReminder, _ int) string { return r.InvoiceID }))
+func attachReplies(ctx context.Context, p service.ServiceParams, rows []collectionsdomain.InvoiceWithReminder) error {
+	threads, err := listInvoiceThreadRows(ctx, p, lo.Map(rows, func(r collectionsdomain.InvoiceWithReminder, _ int) string { return r.InvoiceID }))
 	if err != nil {
 		return err
 	}

@@ -1,14 +1,14 @@
-package service
+package collections
 
 import (
 	"context"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
-	"github.com/flexprice/flexprice/internal/email/nylas"
-
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
+	"github.com/flexprice/flexprice/internal/ee/service"
+	"github.com/flexprice/flexprice/internal/email/nylas"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -73,11 +73,11 @@ func (s *reminderService) reconcileMailboxThread(ctx context.Context, logID stri
 		return nil
 	}
 	connID := lo.FromPtr(e.ConnectionID)
-	_, grantID, err := nylasGrant(ctx, s.ServiceParams, connID)
+	_, grantID, err := service.NylasGrant(ctx, s.ServiceParams, connID)
 	if err != nil {
 		return err
 	}
-	client, err := nylasClient(s.ServiceParams)
+	client, err := service.RequireNylasClient(s.ServiceParams)
 	if err != nil {
 		return err
 	}
@@ -182,11 +182,11 @@ func (s *reminderService) recordSentThread(ctx context.Context, logID, grantID s
 		}
 		// The log is the thread's first message. As recordMailboxSend places it: a reminder shows the text that was
 		// approved, not its rendered layout.
-		if err := supersedeMailboxCopy(txCtx, s.ServiceParams, threadID, lo.FromPtr(cur.ProviderMessageID), bareAddress(cur.FromAddress)); err != nil {
+		if err := supersedeMailboxCopy(txCtx, s.ServiceParams, threadID, lo.FromPtr(cur.ProviderMessageID), service.BareAddress(cur.FromAddress)); err != nil {
 			return err
 		}
 		sentText, _ := nylas.SplitQuoted(nylas.HTMLToText(sent.Body))
-		bodyText := lo.CoalesceOrEmpty(lo.FromPtr(cur.BodyText), cur.Metadata[emailMetaReminderBody], sentText)
+		bodyText := lo.CoalesceOrEmpty(lo.FromPtr(cur.BodyText), cur.Metadata[service.EmailMetaReminderBody], sentText)
 		fromName := lo.FromPtr(cur.FromName)
 		if fromName == "" && len(sent.From) > 0 {
 			fromName = sent.From[0].Name
@@ -196,14 +196,14 @@ func (s *reminderService) recordSentThread(ctx context.Context, logID, grantID s
 			return err
 		}
 		// A copy superseded above may have counted as the merchant's answer; the email replacing it never does.
-		return recomputeReplyState(txCtx, s.ServiceParams, threadID, bareAddress(cur.FromAddress))
+		return recomputeReplyState(txCtx, s.ServiceParams, threadID, service.BareAddress(cur.FromAddress))
 	})
 }
 
 // mailboxStillHolds refuses once the mailbox no longer holds the grant its thread is being read with; in a
 // transaction it holds the mailbox's shared lock, so the mailbox cannot change before the transaction commits.
 func (s *reminderService) mailboxStillHolds(ctx context.Context, connID, grantID string) error {
-	live, err := mailboxHoldsGrant(ctx, s.ServiceParams, connID, s.EncryptionService.Hash(grantID), false)
+	live, err := service.MailboxHoldsGrant(ctx, s.ServiceParams, connID, s.EncryptionService.Hash(grantID), false)
 	if err != nil {
 		return err
 	}

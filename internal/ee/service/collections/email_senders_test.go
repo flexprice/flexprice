@@ -1,4 +1,4 @@
-package service
+package collections
 
 import (
 	"context"
@@ -11,6 +11,7 @@ import (
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/connection"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/email/nylas"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
@@ -26,7 +27,7 @@ func oauthTestService() *emailSenderService {
 	cfg.Email.Nylas.ClientSecret = "client-secret"
 	cfg.Email.Nylas.RedirectURL = "https://console.test/integrations"
 	cfg.CustomerPortal.URL = "https://portal.test/customer-portal"
-	return &emailSenderService{ServiceParams: ServiceParams{Config: cfg}}
+	return &emailSenderService{ServiceParams: service.ServiceParams{Config: cfg}}
 }
 
 func oauthState(t *testing.T, s *emailSenderService, userID string) string {
@@ -166,7 +167,7 @@ func emailSenderStoreTestService(t *testing.T) (*emailSenderService, *testutil.I
 	encSvc, err := security.NewEncryptionService(cfg, log)
 	require.NoError(t, err)
 	repo := testutil.NewInMemoryConnectionStore()
-	return &emailSenderService{ServiceParams: ServiceParams{
+	return &emailSenderService{ServiceParams: service.ServiceParams{
 		Logger: log, Config: cfg, ConnectionRepo: repo, EncryptionService: encSvc, DB: testutil.NewMockPostgresClient(log),
 	}}, repo
 }
@@ -392,7 +393,7 @@ func TestDeleteConnection_RemovesAMailboxAndRevokesItsGrant(t *testing.T) {
 	ctx := context.WithValue(testutil.SetupContext(), types.CtxRoles, []string{types.RoleSuperAdmin.String()})
 	mailbox := storedMailbox(ctx, t, s, repo, "ar@flex.test", "grant-1", nil)
 
-	require.NoError(t, (&connectionService{ServiceParams: s.ServiceParams}).DeleteConnection(ctx, mailbox.ID))
+	require.NoError(t, service.NewConnectionService(WithHooks(s.ServiceParams), s.EncryptionService).DeleteConnection(ctx, mailbox.ID))
 	require.Equal(t, 1, *revokes)
 	_, err := repo.Get(ctx, mailbox.ID)
 	require.True(t, ierr.IsNotFound(err))

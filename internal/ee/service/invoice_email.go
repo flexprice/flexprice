@@ -31,14 +31,14 @@ const (
 
 // Metadata keys on an invoice email's log.
 const (
-	emailMetaPDF = "pdf"
+	EmailMetaPDF = "pdf"
 
-	emailPDFAttached     = "attached"
-	emailPDFInvoiceLink  = "invoice_link"
-	emailPDFProviderLink = "billing_provider_link"
-	emailPDFTooLarge     = "too_large"
-	emailPDFDisabled     = "disabled"
-	emailPDFUnavailable  = "unavailable"
+	EmailPDFAttached     = "attached"
+	EmailPDFInvoiceLink  = "invoice_link"
+	EmailPDFProviderLink = "billing_provider_link"
+	EmailPDFTooLarge     = "too_large"
+	EmailPDFDisabled     = "disabled"
+	EmailPDFUnavailable  = "unavailable"
 )
 
 func (s *emailNotificationService) composeInvoiceEmail(ctx context.Context, e *emaillog.EmailLog, allowMissingAttachments, linkPDF bool) (*composedEmail, error) {
@@ -88,7 +88,7 @@ func (s *emailNotificationService) attachInvoiceFile(ctx context.Context, e *ema
 		return err
 	}
 	if !cfg.AttachInvoicePDF {
-		composed.metadata[emailMetaPDF] = emailPDFDisabled
+		composed.metadata[EmailMetaPDF] = EmailPDFDisabled
 		return nil
 	}
 	maxBytes := maxEmailAttachmentBytes
@@ -107,7 +107,7 @@ func (s *emailNotificationService) attachInvoiceFile(ctx context.Context, e *ema
 				Mark(ierr.ErrServiceUnavailable)
 		}
 		s.Logger.Info(ctx, "sending invoice email without its pdf", "email_log_id", e.ID, "invoice_id", inv.ID, "reason", err.Error())
-		composed.metadata[emailMetaPDF] = emailPDFUnavailable
+		composed.metadata[EmailMetaPDF] = EmailPDFUnavailable
 	}
 	return nil
 }
@@ -135,10 +135,10 @@ func attachPDFFrom(ctx context.Context, src *invoicePDFSource, inv *invoice.Invo
 	switch {
 	case lo.FromPtr(inv.InvoicePDFURL) != "":
 		view.PDFURL = src.url
-		composed.metadata[emailMetaPDF] = emailPDFInvoiceLink
+		composed.metadata[EmailMetaPDF] = EmailPDFInvoiceLink
 		return nil
 	case src.url != "":
-		composed.metadata[emailMetaPDF] = emailPDFProviderLink
+		composed.metadata[EmailMetaPDF] = EmailPDFProviderLink
 		return nil
 	}
 
@@ -149,7 +149,7 @@ func attachPDFFrom(ctx context.Context, src *invoicePDFSource, inv *invoice.Invo
 		}
 	}
 	if len(data) > maxBytes {
-		composed.metadata[emailMetaPDF] = emailPDFTooLarge
+		composed.metadata[EmailMetaPDF] = EmailPDFTooLarge
 		if view.ViewURL == "" && src.store != nil {
 			// Without a hosted invoice page the email would carry no document at all, so link the stored PDF.
 			if view.PDFURL, err = src.store.PresignGet(ctx, src.key, src.presignExpiry); err != nil {
@@ -159,7 +159,7 @@ func attachPDFFrom(ctx context.Context, src *invoicePDFSource, inv *invoice.Invo
 		return nil
 	}
 	composed.attachments = []email.Attachment{{Filename: view.Number + ".pdf", Content: data}}
-	composed.metadata[emailMetaPDF] = emailPDFAttached
+	composed.metadata[EmailMetaPDF] = EmailPDFAttached
 	view.PDFAttached = true
 	return nil
 }

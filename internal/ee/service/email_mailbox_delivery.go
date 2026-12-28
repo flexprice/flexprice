@@ -68,7 +68,7 @@ func (s *emailNotificationService) deliverFromMailbox(ctx context.Context, e *em
 		s.Logger.Info(ctx, "email sent from connected mailbox", "email_log_id", e.ID, "connection_id", conn.ID)
 		if send.resumed {
 			// Read at once; the mark saved with the sent status has the dispatcher retry until it succeeds.
-			if err := (&reminderService{ServiceParams: s.ServiceParams}).reconcileMailboxThread(ctx, e.ID); err != nil {
+			if err := s.collections().ReconcileMailboxThread(ctx, e.ID); err != nil {
 				s.Logger.Error(ctx, "could not read the thread of a resumed mailbox send yet", "error", err, "email_log_id", e.ID)
 			}
 		}
@@ -95,12 +95,12 @@ func (s *emailNotificationService) sendFromMailboxLocked(ctx context.Context, id
 	}
 	// The current key must have a committed first-use time before it is sent. One rotated by another worker's 429
 	// after this attempt stamped the old key has none yet, so this attempt waits for the next dispatch to stamp it.
-	if mailboxBackingOff(cur) || cur.Metadata[emailMetaKeyFirstUsed] == "" {
+	if mailboxBackingOff(cur) || cur.Metadata[EmailMetaKeyFirstUsed] == "" {
 		a.backingOff = true
 		return nil
 	}
 	// Nylas remembers a key per grant: a reconnected mailbox has a new grant that would send the email again.
-	if stamped := cur.Metadata[emailMetaKeyGrant]; stamped != "" && stamped != s.EncryptionService.Hash(grantID) {
+	if stamped := cur.Metadata[EmailMetaKeyGrant]; stamped != "" && stamped != s.EncryptionService.Hash(grantID) {
 		a.stopped = ierr.NewError("mailbox send may have gone out").
 			WithHint("The mailbox was reconnected after an attempt that may have sent this email, so it was not sent again").
 			Mark(ierr.ErrInvalidOperation)
@@ -112,9 +112,9 @@ func (s *emailNotificationService) sendFromMailboxLocked(ctx context.Context, id
 			Mark(ierr.ErrInvalidOperation)
 		return nil
 	}
-	// Archiving the mailbox waits for its shared lock (lockMailbox), so a send that starts after an archive or
+	// Archiving the mailbox waits for its shared lock (LockMailbox), so a send that starts after an archive or
 	// reconnect is deferred; the next dispatch fails it or uses the new grant.
-	live, err := mailboxHoldsGrant(ctx, s.ServiceParams, send.conn.ID, s.EncryptionService.Hash(grantID), false)
+	live, err := MailboxHoldsGrant(ctx, s.ServiceParams, send.conn.ID, s.EncryptionService.Hash(grantID), false)
 	if err != nil {
 		return err
 	}
@@ -142,7 +142,7 @@ func sameMailbox(e *emaillog.EmailLog, connectionID string) bool {
 
 // mailboxSendKey is the log id, numbered after each 429 because Nylas caches the rejection against the old key.
 func mailboxSendKey(e *emaillog.EmailLog) string {
-	if n := e.Metadata[emailMetaSendAttempt]; n != "" {
+	if n := e.Metadata[EmailMetaSendAttempt]; n != "" {
 		return e.ID + "-" + n
 	}
 	return e.ID
@@ -183,13 +183,16 @@ func (s *emailNotificationService) recordMailboxSend(ctx context.Context, cur *e
 		if threadID, err = s.openMailboxThread(ctx, cur, send, res, sentAt); err != nil {
 			return err
 		}
+	}
+	// No thread without collections wired: the log is only marked sent.
+	if threadID != "" {
 		// Its copy from the mailbox may have been recorded first, when the send joined a thread already recorded.
-		if err := supersedeMailboxCopy(ctx, s.ServiceParams, threadID, res.ProviderMessageID, bareAddress(cur.FromAddress)); err != nil {
+		if err := s.collections().SupersedeMailboxCopy(ctx, threadID, res.ProviderMessageID, BareAddress(cur.FromAddress)); err != nil {
 			return err
 		}
 		attachments := lo.Map(send.composed.attachments, func(a email.Attachment, _ int) string { return a.Filename })
 		// The thread shows what the person wrote, not the layout around it.
-		bodyText := lo.CoalesceOrEmpty(cur.Metadata[emailMetaReminderBody], send.composed.content.Text)
+		bodyText := lo.CoalesceOrEmpty(cur.Metadata[EmailMetaReminderBody], send.composed.content.Text)
 		b = b.WithThreadMessage(threadID, utils.MapString(send.conn.Metadata, "display_name"), bodyText, attachments)
 		if send.resumed && res.ProviderThreadID != "" {
 			// Saved with the sent status: replies may already be in the thread, and are read from the mailbox until
@@ -201,15 +204,12 @@ func (s *emailNotificationService) recordMailboxSend(ctx context.Context, cur *e
 		return err
 	}
 	// A copy superseded above may have counted as the merchant's answer; the email replacing it never does.
-	return recomputeReplyState(ctx, s.ServiceParams, threadID, bareAddress(cur.FromAddress))
+	return s.collections().RecomputeReplyState(ctx, threadID, BareAddress(cur.FromAddress))
 }
 
 // openMailboxThread records the dunning thread a mailbox email started, or moves on the one it was sent into.
 func (s *emailNotificationService) openMailboxThread(ctx context.Context, e *emaillog.EmailLog, send *mailboxSend, res emailtypes.SendResult, sentAt time.Time) (string, error) {
-	if err := lockInvoiceConversation(ctx, s.ServiceParams, e.EntityID); err != nil {
-		return "", err
-	}
-	return recordInvoiceThread(ctx, s.ServiceParams, &emailthread.EmailThread{
+	return s.collections().OpenMailboxThread(ctx, &emailthread.EmailThread{
 		ID:               types.GenerateUUIDWithPrefix(types.UUIDPrefixEmailThread),
 		EntityType:       types.SystemEntityTypeInvoice,
 		EntityID:         e.EntityID,
@@ -275,13 +275,13 @@ func (s *emailNotificationService) noteMailboxKeyUse(ctx context.Context, id, co
 		mayHaveSent = mailboxMayHaveSent(cur)
 		// Not while waiting out a rate limit: the key's window starts with its first real send.
 		if cur.DeliveryStatus != types.EmailDeliveryStatusQueued || !sameMailbox(cur, connectionID) ||
-			cur.Metadata[emailMetaKeyFirstUsed] != "" || mailboxBackingOff(cur) {
+			cur.Metadata[EmailMetaKeyFirstUsed] != "" || mailboxBackingOff(cur) {
 			return nil
 		}
 		next := *cur
 		next.Metadata = lo.Assign(types.Metadata{}, cur.Metadata, types.Metadata{
-			emailMetaKeyFirstUsed: clock.Now().UTC().Format(time.RFC3339),
-			emailMetaKeyGrant:     s.EncryptionService.Hash(grantID),
+			EmailMetaKeyFirstUsed: clock.Now().UTC().Format(time.RFC3339),
+			EmailMetaKeyGrant:     s.EncryptionService.Hash(grantID),
 		})
 		return &next
 	})
@@ -290,7 +290,7 @@ func (s *emailNotificationService) noteMailboxKeyUse(ctx context.Context, id, co
 
 // mailboxKeyExpired reports an email whose current key was first sent longer ago than Nylas deduplicates.
 func mailboxKeyExpired(e *emaillog.EmailLog) bool {
-	at, err := time.Parse(time.RFC3339, e.Metadata[emailMetaKeyFirstUsed])
+	at, err := time.Parse(time.RFC3339, e.Metadata[EmailMetaKeyFirstUsed])
 	return err == nil && clock.Now().Sub(at) > mailboxKeyWindow
 }
 
@@ -302,12 +302,12 @@ func mailboxFailureMarks(cur *emaillog.EmailLog, sendErr error) (types.Metadata,
 	if !nylas.IsRateLimited(sendErr) {
 		return types.Metadata{}, nil
 	}
-	prev, _ := strconv.Atoi(cur.Metadata[emailMetaSendAttempt])
+	prev, _ := strconv.Atoi(cur.Metadata[EmailMetaSendAttempt])
 	retryAt := clock.Now().Add(mailboxRetryDelay(sendErr, prev+1))
 	return types.Metadata{
-		emailMetaSendAttempt:  strconv.Itoa(prev + 1),
-		emailMetaKeyFirstUsed: "", // the next attempt uses a new key
-		emailMetaKeyGrant:     "",
+		EmailMetaSendAttempt:  strconv.Itoa(prev + 1),
+		EmailMetaKeyFirstUsed: "", // the next attempt uses a new key
+		EmailMetaKeyGrant:     "",
 	}, &retryAt
 }
 
@@ -354,7 +354,7 @@ func (s *emailNotificationService) queuedForDispatch(ctx context.Context, limit 
 		return nil, err
 	}
 	usable := lo.FilterMap(mailboxes, func(c *connection.Connection, _ int) (string, bool) {
-		return c.ID, mailboxSendable(c)
+		return c.ID, MailboxSendable(c)
 	})
 	now := clock.Now()
 	stranded, err := s.EmailLogRepo.List(ctx, &types.EmailLogFilter{
@@ -393,7 +393,7 @@ func (s *emailNotificationService) failIfMailboxUnusable(ctx context.Context, e 
 // and one that never recorded an outcome, as when the process stopped mid-send. Such an email stays on the mailbox,
 // where a retry under the same key cannot send it twice.
 func mailboxMayHaveSent(e *emaillog.EmailLog) bool {
-	return e.Metadata[emailMetaKeyFirstUsed] != ""
+	return e.Metadata[EmailMetaKeyFirstUsed] != ""
 }
 
 // mailboxUsable reports why the queued mailbox cannot send, before any provider call.
@@ -416,19 +416,19 @@ func (s *emailNotificationService) usableMailbox(ctx context.Context, e *emaillo
 			WithHint("Set the Nylas webhook secret so replies to mailbox emails reach their conversations").
 			Mark(ierr.ErrInvalidOperation)
 	}
-	conn, grantID, err := nylasGrant(ctx, s.ServiceParams, connectionID)
+	conn, grantID, err := NylasGrant(ctx, s.ServiceParams, connectionID)
 	if err != nil {
 		return nil, "", nil, err
 	}
-	client, err := nylasClient(s.ServiceParams)
+	client, err := RequireNylasClient(s.ServiceParams)
 	if err != nil {
 		return nil, "", nil, err
 	}
 	return conn, grantID, client, nil
 }
 
-// bareAddress is the address of "Name <email>", or s unchanged when it does not parse.
-func bareAddress(s string) string {
+// BareAddress is the address of "Name <email>", or s unchanged when it does not parse.
+func BareAddress(s string) string {
 	if a, err := mail.ParseAddress(s); err == nil {
 		return a.Address
 	}

@@ -32,6 +32,7 @@ import (
 	adminsvc "github.com/flexprice/flexprice/internal/ee/service/admin"
 	banktransactionsvc "github.com/flexprice/flexprice/internal/ee/service/banktransaction"
 	billingsvc "github.com/flexprice/flexprice/internal/ee/service/billing"
+	"github.com/flexprice/flexprice/internal/ee/service/collections"
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
 	journalsvc "github.com/flexprice/flexprice/internal/ee/service/journal"
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
@@ -346,11 +347,11 @@ func main() {
 			service.NewInvoiceService,
 			service.NewFeatureService,
 			service.NewActivityService,
-			service.NewCollectionsService,
+			collections.NewCollectionsService,
 			service.NewARRService,
 			service.NewAccountingEventsConsumer,
-			service.NewReminderService,
-			service.NewEmailSenderService,
+			collections.NewReminderService,
+			collections.NewEmailSenderService,
 			service.NewEntitlementService,
 			service.NewEntitlementGrantService,
 			service.NewPaymentService,
@@ -473,9 +474,9 @@ func provideHandlers(
 	temporalService temporalservice.TemporalService,
 	featureService service.FeatureService,
 	activityService service.ActivityService,
-	collectionsService service.CollectionsService,
-	reminderService service.ReminderService,
-	emailSenderService service.EmailSenderService,
+	collectionsService collections.CollectionsService,
+	reminderService collections.ReminderService,
+	emailSenderService collections.EmailSenderService,
 	entitlementService service.EntitlementService,
 	paymentService service.PaymentService,
 	paymentProcessorService service.PaymentProcessorService,
@@ -1108,12 +1109,13 @@ func serviceParamsProviders() fx.Option {
 }
 
 // enrichServiceParams returns the ServiceParams the rest of the app consumes: the base params plus
-// the revenue-facts service the invoice hooks call and the self-billing hook.
+// the revenue-facts service the invoice hooks call, the self-billing hook and the collections hooks.
 func enrichServiceParams(base service.ServiceParams, revenueFacts interfaces.RevenueService, selfBilling selfbilling.Service, rbacService *rbac.RBACService) service.ServiceParams {
 	base.RevenueFacts = revenueFacts
 	base.SelfBilling = selfBilling
 	base.RBAC = rbacService
-	return base
+	// Last, so the collections hooks run with every other dependency in place.
+	return collections.WithHooks(base)
 }
 
 func provideBillingEntityScope(s service.BillingEntityService) interfaces.BillingEntityScope {

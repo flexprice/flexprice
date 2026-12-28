@@ -12,7 +12,6 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/commitment"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/customer"
-	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	"github.com/flexprice/flexprice/internal/domain/entityintegrationmapping"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/flexprice/flexprice/internal/domain/feature"
@@ -71,6 +70,7 @@ func (r *recordingConnectionRepo) GetByProvider(ctx context.Context, provider ty
 type InvoiceServiceSuite struct {
 	testutil.BaseServiceTestSuite
 	service     InvoiceService
+	collections *settledInvoices
 	eventRepo   *testutil.InMemoryEventStore
 	invoiceRepo *testutil.InMemoryInvoiceStore
 	testData    struct {
@@ -121,6 +121,7 @@ func (s *InvoiceServiceSuite) TearDownTest() {
 func (s *InvoiceServiceSuite) setupService() {
 	s.eventRepo = s.GetStores().EventRepo.(*testutil.InMemoryEventStore)
 	s.invoiceRepo = s.GetStores().InvoiceRepo.(*testutil.InMemoryInvoiceStore)
+	s.collections = &settledInvoices{}
 
 	s.service = NewInvoiceService(ServiceParams{
 		Logger:                       s.GetLogger(),
@@ -171,7 +172,22 @@ func (s *InvoiceServiceSuite) setupService() {
 		CheckoutSessionRepo:          s.GetStores().CheckoutSessionRepo,
 		RefundRepo:                   s.GetStores().RefundRepo,
 		WalletBalanceAlertPubSub:     types.WalletBalanceAlertPubSub{PubSub: testutil.NewInMemoryPubSub()},
+		Collections:                  s.collections,
 	})
+}
+
+// settledInvoices records each invoice billing hands to collections to close its dunning threads, as it was then.
+type settledInvoices struct {
+	noCollections
+	seen map[string]invoice.Invoice
+}
+
+func (c *settledInvoices) CloseSettledInvoiceThreads(_ context.Context, inv *invoice.Invoice) error {
+	if c.seen == nil {
+		c.seen = map[string]invoice.Invoice{}
+	}
+	c.seen[inv.ID] = *inv
+	return nil
 }
 
 func (s *InvoiceServiceSuite) setupTestData() {
@@ -1492,33 +1508,34 @@ func (s *InvoiceServiceSuite) TestUpdatePaymentStatus() {
 	}
 }
 
-// Settling an invoice closes its dunning threads in the same write; a partial payment keeps them open, and another
-// invoice's thread is never touched.
-func (s *InvoiceServiceSuite) TestSettlingPaymentClosesOnlyThatInvoicesThreads() {
+// Every payment hands the invoice, as updated, to collections to close its dunning threads once settled (collections
+// decides; see its TestCloseSettledInvoiceThreads): a partial payment hands it over still owing, and another invoice
+// is never handed over.
+func (s *InvoiceServiceSuite) TestPaymentHandsTheUpdatedInvoiceToCollections() {
 	full, part := decimal.NewFromInt(15), decimal.NewFromInt(5)
 	tests := []struct {
-		name       string
-		pay        func(ctx context.Context, invoiceID string) error
-		wantClosed bool
+		name        string
+		pay         func(ctx context.Context, invoiceID string) error
+		wantSettled bool
 	}{
 		{
-			name: "manual mark paid closes the thread",
+			name: "manual mark paid is handed over settled",
 			pay: func(ctx context.Context, invoiceID string) error {
 				return s.service.UpdatePaymentStatus(ctx, invoiceID, types.PaymentStatusSucceeded, &full)
 			},
-			wantClosed: true,
+			wantSettled: true,
 		},
 		{
-			name: "gateway payment of the balance closes the thread",
+			name: "gateway payment of the balance is handed over settled",
 			pay: func(ctx context.Context, invoiceID string) error {
 				return s.service.ReconcilePaymentStatus(ctx, dto.ReconcilePaymentStatusRequest{
 					InvoiceID: invoiceID, PaymentStatus: types.PaymentStatusSucceeded, Amount: &full,
 				})
 			},
-			wantClosed: true,
+			wantSettled: true,
 		},
 		{
-			name: "partial gateway payment keeps the thread open",
+			name: "partial gateway payment is handed over still owing",
 			pay: func(ctx context.Context, invoiceID string) error {
 				return s.service.ReconcilePaymentStatus(ctx, dto.ReconcilePaymentStatusRequest{
 					InvoiceID: invoiceID, PaymentStatus: types.PaymentStatusPending, Amount: &part,
@@ -1526,7 +1543,7 @@ func (s *InvoiceServiceSuite) TestSettlingPaymentClosesOnlyThatInvoicesThreads()
 			},
 		},
 		{
-			name: "partial payment reported as succeeded keeps the thread open while money is owed",
+			name: "partial payment reported as succeeded is handed over still owing",
 			pay: func(ctx context.Context, invoiceID string) error {
 				return s.service.ReconcilePaymentStatus(ctx, dto.ReconcilePaymentStatusRequest{
 					InvoiceID: invoiceID, PaymentStatus: types.PaymentStatusSucceeded, Amount: &part,
@@ -1537,22 +1554,21 @@ func (s *InvoiceServiceSuite) TestSettlingPaymentClosesOnlyThatInvoicesThreads()
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
 			ctx := s.GetContext()
-			paid, other := s.owedInvoiceWithThread(ctx), s.owedInvoiceWithThread(ctx)
+			paid, other := s.owedInvoice(ctx), s.owedInvoice(ctx)
 
 			s.Require().NoError(tt.pay(ctx, paid))
 
-			want := types.EmailThreadStatusOpen
-			if tt.wantClosed {
-				want = types.EmailThreadStatusClosed
-			}
-			s.Equal(want, s.threadStatus(ctx, paid))
-			s.Equal(types.EmailThreadStatusOpen, s.threadStatus(ctx, other), "another invoice's thread stays open")
+			got, ok := s.collections.seen[paid]
+			s.Require().True(ok, "the paid invoice is handed to collections")
+			s.Equal(tt.wantSettled, got.PaymentStatus.SettlesInvoice() && !got.AmountRemaining.IsPositive(),
+				"handed over as updated: status %s, remaining %s", got.PaymentStatus, got.AmountRemaining)
+			s.NotContains(s.collections.seen, other, "another invoice is not handed over")
 		})
 	}
 }
 
-// owedInvoiceWithThread creates a finalized invoice owing 15 with one open dunning thread and returns its id.
-func (s *InvoiceServiceSuite) owedInvoiceWithThread(ctx context.Context) string {
+// owedInvoice creates a finalized invoice owing 15 and returns its id.
+func (s *InvoiceServiceSuite) owedInvoice(ctx context.Context) string {
 	inv := &invoice.Invoice{
 		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE), CustomerID: s.testData.customer.ID,
 		InvoiceType: types.InvoiceTypeOneOff, InvoiceStatus: types.InvoiceStatusFinalized, PaymentStatus: types.PaymentStatusPending,
@@ -1560,20 +1576,7 @@ func (s *InvoiceServiceSuite) owedInvoiceWithThread(ctx context.Context) string 
 		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
 	}
 	s.Require().NoError(s.invoiceRepo.Create(ctx, inv))
-	_, err := upsertProviderThread(ctx, ServiceParams{EmailThreadRepo: s.GetStores().EmailThreadRepo}, &emailthread.EmailThread{
-		ID: types.GenerateUUIDWithPrefix(types.UUIDPrefixEmailThread), EntityType: types.SystemEntityTypeInvoice, EntityID: inv.ID,
-		ConnectionID: lo.ToPtr("conn_1"), Provider: types.EmailProviderNylas, ProviderThreadID: "pthread-" + inv.ID,
-		ThreadStatus: types.EmailThreadStatusOpen, LastMessageAt: lo.ToPtr(time.Now().UTC()),
-	})
-	s.Require().NoError(err)
 	return inv.ID
-}
-
-func (s *InvoiceServiceSuite) threadStatus(ctx context.Context, invoiceID string) types.EmailThreadStatus {
-	threads, err := listInvoiceThreads(ctx, ServiceParams{EmailThreadRepo: s.GetStores().EmailThreadRepo, EmailLogRepo: s.GetStores().EmailLogRepo}, invoiceID)
-	s.Require().NoError(err)
-	s.Require().Len(threads, 1)
-	return threads[0].thread.ThreadStatus
 }
 
 func (s *InvoiceServiceSuite) TestUpdatePaymentStatusWithPayments() {

@@ -1,4 +1,4 @@
-package service
+package collections
 
 import (
 	"context"
@@ -7,14 +7,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/samber/lo"
-	"github.com/stretchr/testify/require"
-
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	entrepo "github.com/flexprice/flexprice/internal/repository/ent"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
+	"github.com/stretchr/testify/require"
 )
 
 // conversationFixture is a tenant's mailbox in a real database, with the conversation composed from the thread and
@@ -22,7 +22,7 @@ import (
 type conversationFixture struct {
 	ctx, other context.Context
 	raw        *sql.DB
-	p          ServiceParams
+	p          service.ServiceParams
 	tenantID   string
 	connID     string
 }
@@ -32,7 +32,7 @@ func newConversationFixture(t *testing.T) *conversationFixture {
 	raw, db, log := realPostgres(t)
 	f := &conversationFixture{
 		raw: raw, tenantID: types.GenerateUUIDWithPrefix("tenant"), connID: types.GenerateUUIDWithPrefix("conn"),
-		p: ServiceParams{DB: db, Logger: log, EmailLogRepo: entrepo.NewEmailLogRepository(db, log), EmailThreadRepo: entrepo.NewEmailThreadRepository(db, log)},
+		p: service.ServiceParams{DB: db, Logger: log, EmailLogRepo: entrepo.NewEmailLogRepository(db, log), EmailThreadRepo: entrepo.NewEmailThreadRepository(db, log)},
 	}
 	f.ctx = types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), "env_thread")
 	f.other = types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), "env_thread_other")

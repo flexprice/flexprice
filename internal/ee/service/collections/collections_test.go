@@ -1,4 +1,4 @@
-package service
+package collections
 
 import (
 	"context"
@@ -7,16 +7,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/samber/lo"
-	"github.com/shopspring/decimal"
-	"github.com/stretchr/testify/require"
-
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
-	"github.com/flexprice/flexprice/internal/domain/collections"
+	collectionsdomain "github.com/flexprice/flexprice/internal/domain/collections"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
+	"github.com/stretchr/testify/require"
 )
 
 // boardFixture is the reminder fixture with a board service reading the same in-memory stores.
@@ -57,7 +56,7 @@ func (f *reminderFixture) dueAt(t *testing.T, ctx context.Context, id string, am
 // approvedAt stores an approved reminder for the invoice, approved at the given time.
 func (f *reminderFixture) approvedAt(t *testing.T, ctx context.Context, invoiceID string, at time.Time) {
 	t.Helper()
-	r := collections.NewInvoiceReminderBuilder(&collections.InvoiceReminder{
+	r := collectionsdomain.NewInvoiceReminderBuilder(&collectionsdomain.InvoiceReminder{
 		ID: types.GenerateUUIDWithPrefix("irem"), InvoiceID: invoiceID, BaseModel: types.GetDefaultBaseModel(ctx),
 	}).WithText(types.ReminderToneFriendly, "subject", "body").WithStatus(types.ReminderStatusApproved, "", &at).Build()
 	require.NoError(t, f.reminders.Create(ctx, r))

@@ -1,4 +1,4 @@
-package service
+package collections
 
 import (
 	"context"

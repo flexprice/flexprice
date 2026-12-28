@@ -1,4 +1,4 @@
-package service
+package collections
 
 import (
 	"fmt"
@@ -6,10 +6,9 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/shopspring/decimal"
-
 	"github.com/flexprice/flexprice/internal/email/render"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/shopspring/decimal"
 )
 
 const (

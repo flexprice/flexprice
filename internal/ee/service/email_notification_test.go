@@ -241,9 +241,9 @@ func TestMailboxFailureMarks(t *testing.T) {
 	_, rateLimited := client.Send(context.Background(), "g", email.OutboundEmail{To: []string{"a@b.c"}, Text: "x"}, "")
 	require.True(t, nylas.IsRateLimited(rateLimited))
 
-	cur := &emaillog.EmailLog{Metadata: types.Metadata{emailMetaSendAttempt: "2", emailMetaKeyFirstUsed: time.Now().UTC().Format(time.RFC3339)}}
+	cur := &emaillog.EmailLog{Metadata: types.Metadata{EmailMetaSendAttempt: "2", EmailMetaKeyFirstUsed: time.Now().UTC().Format(time.RFC3339)}}
 	marks, retryAt := mailboxFailureMarks(cur, rateLimited)
-	assert.Equal(t, "3", marks[emailMetaSendAttempt], "a 429 sent nothing: the next attempt gets a new key")
+	assert.Equal(t, "3", marks[EmailMetaSendAttempt], "a 429 sent nothing: the next attempt gets a new key")
 	require.NotNil(t, retryAt)
 	assert.WithinDuration(t, time.Now().Add(2*time.Hour), *retryAt, time.Minute, "Nylas's full Retry-After, not capped")
 	after429 := &emaillog.EmailLog{Metadata: lo.Assign(types.Metadata{}, cur.Metadata, marks)}
@@ -258,11 +258,11 @@ func TestMailboxFailureMarks(t *testing.T) {
 
 func TestMailboxKeyExpired(t *testing.T) {
 	at := func(d time.Duration) *emaillog.EmailLog {
-		return &emaillog.EmailLog{Metadata: types.Metadata{emailMetaKeyFirstUsed: time.Now().Add(-d).UTC().Format(time.RFC3339)}}
+		return &emaillog.EmailLog{Metadata: types.Metadata{EmailMetaKeyFirstUsed: time.Now().Add(-d).UTC().Format(time.RFC3339)}}
 	}
 	assert.False(t, mailboxKeyExpired(at(10*time.Minute)), "Nylas still deduplicates the key")
 	assert.True(t, mailboxKeyExpired(at(55*time.Minute)), "too close to Nylas forgetting the key")
-	assert.False(t, mailboxKeyExpired(&emaillog.EmailLog{Metadata: types.Metadata{emailMetaKeyFirstUsed: ""}}), "a new key after a 429")
+	assert.False(t, mailboxKeyExpired(&emaillog.EmailLog{Metadata: types.Metadata{EmailMetaKeyFirstUsed: ""}}), "a new key after a 429")
 }
 
 // directionLogs stores an outbound reminder and an inbound customer message of one invoice, both queued with an
@@ -321,4 +321,21 @@ func TestDispatcherIgnoresInboundEmails(t *testing.T) {
 	envs, err := logs.ListEnvironmentsWithQueuedEmails(ctx)
 	require.NoError(t, err)
 	require.Len(t, envs, 1)
+}
+
+// Console replies share the email idempotency key space with invoice emails, whose keys clients choose: a reply is
+// never replayed as an invoice email (the collections side is TestEmailIdempotencyKeysAreNotSharedAcrossEmailKinds).
+func TestInvoiceEmailReplayIgnoresAConsoleReplyUnderTheKey(t *testing.T) {
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_key"), "env_key")
+	logs := testutil.NewInMemoryEmailLogStore()
+	key := "client-key"
+	require.NoError(t, logs.Create(ctx, &emaillog.EmailLog{
+		ID: "elog_reply", EnvironmentID: "env_key", EntityType: types.SystemEntityTypeInvoice, EntityID: "inv_1",
+		TemplateKey: types.EmailTemplateDunningReply, Provider: types.EmailProviderNylas, DeliveryStatus: types.EmailDeliveryStatusSent,
+		IdempotencyKey: &key, Metadata: types.Metadata{}, BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+	svc := &emailNotificationService{ServiceParams: ServiceParams{EmailLogRepo: logs}}
+
+	_, err := svc.findInvoiceEmailReplay(ctx, "inv_1", &key)
+	require.True(t, ierr.IsValidation(err), "a reply is not replayed as an invoice email: %v", err)
 }

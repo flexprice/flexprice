@@ -1,11 +1,11 @@
-package service
+package collections
 
 import (
 	"context"
 	"testing"
 	"time"
 
-	"github.com/flexprice/flexprice/internal/domain/collections"
+	collectionsdomain "github.com/flexprice/flexprice/internal/domain/collections"
 	entrepo "github.com/flexprice/flexprice/internal/repository/ent"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -45,13 +45,13 @@ func TestRepliedInvoiceLeavesItsStatusTab(t *testing.T) {
 	}
 
 	repo := entrepo.NewCollectionsRepository(db, log)
-	q := collections.Query{AsOf: now}
+	q := collectionsdomain.Query{AsOf: now}
 	list := func(replied bool) []string {
-		rows, _, err := repo.ListInvoicesWithReminders(ctx, q, collections.InvoiceFilter{
+		rows, _, err := repo.ListInvoicesWithReminders(ctx, q, collectionsdomain.InvoiceFilter{
 			Column: types.CollectionsColumnOverdue, Statuses: []types.ReminderStatus{types.ReminderStatusApproved}, AwaitingReply: &replied,
 		}, 0, 50)
 		require.NoError(t, err)
-		return lo.Map(rows, func(r collections.InvoiceWithReminder, _ int) string { return r.InvoiceID })
+		return lo.Map(rows, func(r collectionsdomain.InvoiceWithReminder, _ int) string { return r.InvoiceID })
 	}
 	require.ElementsMatch(t, []string{"inv_quiet", "inv_answered"}, list(false), "an answered reply goes back to its status tab")
 	require.ElementsMatch(t, []string{"inv_replied"}, list(true))
@@ -94,7 +94,7 @@ func TestBoardRowSumsRepliesAcrossThreads(t *testing.T) {
 	}
 
 	repo := entrepo.NewCollectionsRepository(db, log)
-	rows, _, err := repo.ListInvoicesWithReminders(ctx, collections.Query{AsOf: now}, collections.InvoiceFilter{
+	rows, _, err := repo.ListInvoicesWithReminders(ctx, collectionsdomain.Query{AsOf: now}, collectionsdomain.InvoiceFilter{
 		Column: types.CollectionsColumnOverdue, AwaitingReply: lo.ToPtr(true),
 	}, 0, 50)
 	require.NoError(t, err)
@@ -102,7 +102,7 @@ func TestBoardRowSumsRepliesAcrossThreads(t *testing.T) {
 	require.Equal(t, 3, rows[0].ReplyCount)
 	require.NotNil(t, rows[0].LastReplyAt)
 	require.True(t, rows[0].LastReplyAt.Equal(now.Add(-time.Hour)), "the latest reply of either thread")
-	rows, _, err = repo.ListInvoicesWithReminders(ctx, collections.Query{AsOf: now}, collections.InvoiceFilter{Column: types.CollectionsColumnOverdue}, 0, 50)
+	rows, _, err = repo.ListInvoicesWithReminders(ctx, collectionsdomain.Query{AsOf: now}, collectionsdomain.InvoiceFilter{Column: types.CollectionsColumnOverdue}, 0, 50)
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	require.Equal(t, 3, rows[0].ReplyCount, "the status tabs read the same counts")
@@ -142,7 +142,7 @@ func TestTiedThreadsKeepTheirOrderWhenOneIsTouched(t *testing.T) {
 	_, err = raw.Exec(`UPDATE email_threads SET updated_at = now() + interval '1 minute' WHERE id = 'thr_tie_a' AND tenant_id = $1`, tenantID)
 	require.NoError(t, err)
 
-	summary, err := entrepo.NewCollectionsRepository(db, log).SummarizeReminders(ctx, collections.Query{AsOf: now})
+	summary, err := entrepo.NewCollectionsRepository(db, log).SummarizeReminders(ctx, collectionsdomain.Query{AsOf: now})
 	require.NoError(t, err)
 	require.Equal(t, 0, summary.Replies, "still answered")
 	require.Equal(t, 1, summary.RepliesAnswered, "one invoice, counted once")

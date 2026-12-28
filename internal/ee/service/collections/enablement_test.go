@@ -1,16 +1,16 @@
-package service
+package collections
 
 import (
 	"testing"
 
 	"github.com/cockroachdb/errors"
-	"github.com/stretchr/testify/require"
-
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/settings"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/stretchr/testify/require"
 )
 
 const collectionsNeedEmailsHint = "Turn on emails before Collections, and turn off Collections before emails."
@@ -23,7 +23,7 @@ func TestCollectionsConfig_DefaultsToOff(t *testing.T) {
 	ctx := reminderCtxFor("tenant_a", "env_a")
 	f := newReminderFixture(t, ctx)
 	f.settings.Clear()
-	got, err := GetSetting[settings.CollectionsConfig](NewSettingsService(f.params(f.reminders)).(*settingsService), ctx, types.SettingKeyCollectionsConfig)
+	got, err := service.GetSettingFor[settings.CollectionsConfig](ctx, f.params(f.reminders), types.SettingKeyCollectionsConfig)
 	require.NoError(t, err)
 	require.False(t, got.Enabled)
 }
@@ -31,7 +31,7 @@ func TestCollectionsConfig_DefaultsToOff(t *testing.T) {
 func TestCollectionsConfig_IsKeptInStepWithEmails(t *testing.T) {
 	ctx := reminderCtxFor("tenant_a", "env_a")
 	f := newReminderFixture(t, ctx)
-	svc := NewSettingsService(f.params(f.reminders))
+	svc := service.NewSettingsService(f.params(f.reminders))
 	value := func(enabled bool) *dto.UpdateSettingRequest {
 		return &dto.UpdateSettingRequest{Value: map[string]interface{}{"enabled": enabled}}
 	}
