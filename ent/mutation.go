@@ -42095,7 +42095,6 @@ type EmailLogMutation struct {
 	next_attempt_at                *time.Time
 	pending_provider_thread_id     *string
 	pending_provider_thread_cursor *string
-	send_uncertain                 *bool
 	clearedFields                  map[string]struct{}
 	done                           bool
 	oldValue                       func(context.Context) (*EmailLog, error)
@@ -43760,42 +43759,6 @@ func (m *EmailLogMutation) ResetPendingProviderThreadCursor() {
 	delete(m.clearedFields, emaillog.FieldPendingProviderThreadCursor)
 }
 
-// SetSendUncertain sets the "send_uncertain" field.
-func (m *EmailLogMutation) SetSendUncertain(b bool) {
-	m.send_uncertain = &b
-}
-
-// SendUncertain returns the value of the "send_uncertain" field in the mutation.
-func (m *EmailLogMutation) SendUncertain() (r bool, exists bool) {
-	v := m.send_uncertain
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldSendUncertain returns the old "send_uncertain" field's value of the EmailLog entity.
-// If the EmailLog object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *EmailLogMutation) OldSendUncertain(ctx context.Context) (v bool, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldSendUncertain is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldSendUncertain requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldSendUncertain: %w", err)
-	}
-	return oldValue.SendUncertain, nil
-}
-
-// ResetSendUncertain resets all changes to the "send_uncertain" field.
-func (m *EmailLogMutation) ResetSendUncertain() {
-	m.send_uncertain = nil
-}
-
 // Where appends a list predicates to the EmailLogMutation builder.
 func (m *EmailLogMutation) Where(ps ...predicate.EmailLog) {
 	m.predicates = append(m.predicates, ps...)
@@ -43830,7 +43793,7 @@ func (m *EmailLogMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *EmailLogMutation) Fields() []string {
-	fields := make([]string, 0, 36)
+	fields := make([]string, 0, 35)
 	if m.tenant_id != nil {
 		fields = append(fields, emaillog.FieldTenantID)
 	}
@@ -43936,9 +43899,6 @@ func (m *EmailLogMutation) Fields() []string {
 	if m.pending_provider_thread_cursor != nil {
 		fields = append(fields, emaillog.FieldPendingProviderThreadCursor)
 	}
-	if m.send_uncertain != nil {
-		fields = append(fields, emaillog.FieldSendUncertain)
-	}
 	return fields
 }
 
@@ -44017,8 +43977,6 @@ func (m *EmailLogMutation) Field(name string) (ent.Value, bool) {
 		return m.PendingProviderThreadID()
 	case emaillog.FieldPendingProviderThreadCursor:
 		return m.PendingProviderThreadCursor()
-	case emaillog.FieldSendUncertain:
-		return m.SendUncertain()
 	}
 	return nil, false
 }
@@ -44098,8 +44056,6 @@ func (m *EmailLogMutation) OldField(ctx context.Context, name string) (ent.Value
 		return m.OldPendingProviderThreadID(ctx)
 	case emaillog.FieldPendingProviderThreadCursor:
 		return m.OldPendingProviderThreadCursor(ctx)
-	case emaillog.FieldSendUncertain:
-		return m.OldSendUncertain(ctx)
 	}
 	return nil, fmt.Errorf("unknown EmailLog field %s", name)
 }
@@ -44353,13 +44309,6 @@ func (m *EmailLogMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetPendingProviderThreadCursor(v)
-		return nil
-	case emaillog.FieldSendUncertain:
-		v, ok := value.(bool)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetSendUncertain(v)
 		return nil
 	}
 	return fmt.Errorf("unknown EmailLog field %s", name)
@@ -44631,9 +44580,6 @@ func (m *EmailLogMutation) ResetField(name string) error {
 		return nil
 	case emaillog.FieldPendingProviderThreadCursor:
 		m.ResetPendingProviderThreadCursor()
-		return nil
-	case emaillog.FieldSendUncertain:
-		m.ResetSendUncertain()
 		return nil
 	}
 	return fmt.Errorf("unknown EmailLog field %s", name)

@@ -1475,7 +1475,6 @@ var (
 		{Name: "next_attempt_at", Type: field.TypeTime, Nullable: true, SchemaType: map[string]string{"postgres": "timestamptz"}},
 		{Name: "pending_provider_thread_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(255)"}},
 		{Name: "pending_provider_thread_cursor", Type: field.TypeString, Nullable: true, Size: 2147483647},
-		{Name: "send_uncertain", Type: field.TypeBool, Default: false},
 	}
 	// EmailLogsTable holds the schema information for the "email_logs" table.
 	EmailLogsTable = &schema.Table{

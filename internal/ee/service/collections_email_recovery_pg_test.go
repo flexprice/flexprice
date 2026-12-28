@@ -1075,9 +1075,9 @@ func TestQueuedConsoleReplyIsNotListedForDispatch(t *testing.T) {
 	reminderID := f.emailLog(t, types.EmailDeliveryStatusQueued, nil)
 	replyID := types.GenerateUUIDWithPrefix("elog")
 	_, err := f.raw.Exec(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,
-		from_address, reply_to, to_addresses, subject, provider, delivery_status, email_thread_id, metadata, send_uncertain, created_at, updated_at)
+		from_address, reply_to, to_addresses, subject, provider, delivery_status, email_thread_id, metadata, created_at, updated_at)
 		VALUES ($1, $2, $3, 'invoice', 'inv_recover', 'cust_1', 'dunning_reply', 'manual', 'ar@flex.test', 'ar@flex.test',
-		'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', 'thr_1', '{}'::jsonb, true, now(), now())`,
+		'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', 'thr_1', '{}'::jsonb, now(), now())`,
 		replyID, f.tenantID, recoveryEnv)
 	require.NoError(t, err)
 
@@ -1097,13 +1097,23 @@ type staleGrantMatch struct {
 	oldHash, newHash string
 }
 
+// List returns the thread lookup's mailboxes (listed by id, outside a transaction) as they were read before the
+// reconnect committed newHash: still holding oldHash.
 func (r staleGrantMatch) List(ctx context.Context, filter *types.ConnectionFilter) ([]*connection.Connection, error) {
-	if filter != nil && filter.GrantHash == r.oldHash {
-		cp := *filter
-		cp.GrantHash = r.newHash
-		filter = &cp
+	conns, err := r.Repository.List(ctx, filter)
+	if err != nil || filter == nil || len(filter.ConnectionIDs) == 0 || !filter.AcrossTenants {
+		return conns, err
 	}
-	return r.Repository.List(ctx, filter)
+	out := make([]*connection.Connection, 0, len(conns))
+	for _, c := range conns {
+		if c.Metadata["grant_hash"] == r.newHash {
+			cp := *c
+			cp.Metadata = lo.Assign(map[string]interface{}{}, c.Metadata, map[string]interface{}{"grant_hash": r.oldHash})
+			c = &cp
+		}
+		out = append(out, c)
+	}
+	return out, nil
 }
 
 // staleConnections returns the connection as it was read before a reconnect committed a new grant.
@@ -1200,8 +1210,8 @@ func TestEchoOfAPossiblySentConsoleReplyRecordsTheAnswer(t *testing.T) {
 			require.Equal(t, tc.customerWroteAgain, replied(), "answered unless the customer wrote after the answered message")
 			got, err := f.svc.EmailLogRepo.Get(sctx, log.ID)
 			require.NoError(t, err)
-			require.Equal(t, types.EmailDeliveryStatusQueued, got.DeliveryStatus, "not failed: it may be out")
-			require.True(t, got.SendUncertain)
+			require.Equal(t, types.EmailDeliveryStatusFailed, got.DeliveryStatus)
+			require.True(t, replyMayHaveSent(got), "its reason says it may be out: %v", lo.FromPtr(got.StatusReason))
 		})
 	}
 }
@@ -1536,11 +1546,14 @@ func TestStalledConsoleReplyReleasesTheAnswerItHeld(t *testing.T) {
 			require.Equal(t, customerWroteAgain || tc.anotherReplySending, replied(),
 				"the held answer applies unless the customer wrote after the answered message or another reply still holds it")
 			var status string
-			var uncertain bool
-			require.NoError(t, f.raw.QueryRow(`SELECT delivery_status, send_uncertain FROM email_logs WHERE id = $1`, logID).
-				Scan(&status, &uncertain))
-			require.Equal(t, "queued", status, "not failed: it may be out")
-			require.True(t, uncertain, "so a retry says to check the conversation")
+			var reason sql.NullString
+			require.NoError(t, f.raw.QueryRow(`SELECT delivery_status, status_reason FROM email_logs WHERE id = $1`, logID).
+				Scan(&status, &reason))
+			require.Equal(t, "failed", status, "taken over once, so it is not listed again")
+			require.True(t, replyMayHaveSent(&emaillog.EmailLog{StatusReason: &reason.String}), "so a retry says to check the conversation: %v", reason.String)
+			again, err := f.svc.stalledConsoleReplies(ctx)
+			require.NoError(t, err)
+			require.NotContains(t, lo.Map(again, func(e *emaillog.EmailLog, _ int) string { return e.ID }), logID)
 		})
 	}
 }

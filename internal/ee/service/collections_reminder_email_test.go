@@ -815,8 +815,8 @@ func TestReplyToThread_SendsAreBoundedPerProcess(t *testing.T) {
 	replySendSlots <- struct{}{} // so cleanup frees exactly the slots this test took
 }
 
-// A reply Nylas may have accepted is not offered for sending again: a retry with the same key of its uncertain log
-// says to check the conversation. A rejection or rate limit sent nothing.
+// A reply Nylas may have accepted is failed with a reason that says so: a retry with the same key says to check the
+// conversation. A rejection or rate limit sent nothing, and its retry is told to send a new reply.
 func TestReplyToThread_ReplyThatMayHaveGoneOutIsNotOfferedAgain(t *testing.T) {
 	f, ctx := emailFixture(t, emailsOn)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -837,9 +837,10 @@ func TestReplyToThread_ReplyThatMayHaveGoneOutIsNotOfferedAgain(t *testing.T) {
 	log := &emaillog.EmailLog{
 		ID: "elog_reply", EnvironmentID: types.GetEnvironmentID(ctx), EntityType: types.SystemEntityTypeInvoice, EntityID: "inv_1",
 		TemplateKey: types.EmailTemplateDunningReply, Provider: types.EmailProviderNylas, DeliveryStatus: types.EmailDeliveryStatusQueued,
-		IdempotencyKey: &key, SendUncertain: true, EmailThreadID: lo.ToPtr("thr_1"),
+		IdempotencyKey: &key, EmailThreadID: lo.ToPtr("thr_1"),
 		BaseModel: types.GetDefaultBaseModel(ctx),
 	}
+	log = failReplyMaybeSent(log, sendErr.Error())
 	require.NoError(t, f.logs.Create(ctx, log)) // as abandonThreadReply leaves it (TestEchoOfAPossiblySentConsoleReplyRecordsTheAnswer)
 
 	// A concurrent request with the same key, refused at the log's unique key, is answered as a retry.
@@ -853,6 +854,14 @@ func TestReplyToThread_ReplyThatMayHaveGoneOutIsNotOfferedAgain(t *testing.T) {
 	_, err = svc.replayThreadReply(ctx, "inv_1", key)
 	require.ErrorContains(t, err, "reply already attempted")
 	require.Contains(t, errors.FlattenHints(err), "may already have been sent")
+
+	rejectedKey := "reply:thr_1:def"
+	rejected := emaillog.NewEmailLogBuilder(log).WithDeliveryStatus(types.EmailDeliveryStatusFailed).WithStatusReason("rejected").Build()
+	rejected.ID, rejected.IdempotencyKey = "elog_reply_rejected", &rejectedKey
+	require.NoError(t, f.logs.Create(ctx, rejected))
+	_, err = svc.replayThreadReply(ctx, "inv_1", rejectedKey)
+	require.ErrorContains(t, err, "reply already attempted")
+	require.Contains(t, errors.FlattenHints(err), "did not go through", "a definite failure is not reported as maybe sent")
 
 	require.False(t, replySendUncertain(ierr.NewError("rejected").Mark(ierr.ErrValidation)), "a 4xx sent nothing")
 }

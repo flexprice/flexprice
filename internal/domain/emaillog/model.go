@@ -51,8 +51,6 @@ type EmailLog struct {
 	// PendingProviderThreadCursor the page of it to read next.
 	PendingProviderThreadID     *string `json:"pending_provider_thread_id,omitempty"`
 	PendingProviderThreadCursor *string `json:"pending_provider_thread_cursor,omitempty"`
-	// SendUncertain marks a queued email an earlier attempt may have sent.
-	SendUncertain bool `json:"send_uncertain,omitempty"`
 	types.BaseModel
 }
 
@@ -93,7 +91,6 @@ func FromEnt(e *ent.EmailLog) *EmailLog {
 
 		PendingProviderThreadID:     e.PendingProviderThreadID,
 		PendingProviderThreadCursor: e.PendingProviderThreadCursor,
-		SendUncertain:               e.SendUncertain,
 		BaseModel: types.BaseModel{
 			TenantID:  e.TenantID,
 			Status:    types.Status(e.Status),

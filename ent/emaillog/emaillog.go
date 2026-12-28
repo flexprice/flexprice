@@ -84,8 +84,6 @@ const (
 	FieldPendingProviderThreadID = "pending_provider_thread_id"
 	// FieldPendingProviderThreadCursor holds the string denoting the pending_provider_thread_cursor field in the database.
 	FieldPendingProviderThreadCursor = "pending_provider_thread_cursor"
-	// FieldSendUncertain holds the string denoting the send_uncertain field in the database.
-	FieldSendUncertain = "send_uncertain"
 	// Table holds the table name of the emaillog in the database.
 	Table = "email_logs"
 )
@@ -128,7 +126,6 @@ var Columns = []string{
 	FieldNextAttemptAt,
 	FieldPendingProviderThreadID,
 	FieldPendingProviderThreadCursor,
-	FieldSendUncertain,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -178,8 +175,6 @@ var (
 	DefaultMetadata types.Metadata
 	// DefaultDirection holds the default value on creation for the "direction" field.
 	DefaultDirection types.EmailDirection
-	// DefaultSendUncertain holds the default value on creation for the "send_uncertain" field.
-	DefaultSendUncertain bool
 )
 
 // OrderOption defines the ordering options for the EmailLog queries.
@@ -348,9 +343,4 @@ func ByPendingProviderThreadID(opts ...sql.OrderTermOption) OrderOption {
 // ByPendingProviderThreadCursor orders the results by the pending_provider_thread_cursor field.
 func ByPendingProviderThreadCursor(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldPendingProviderThreadCursor, opts...).ToFunc()
-}
-
-// BySendUncertain orders the results by the send_uncertain field.
-func BySendUncertain(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldSendUncertain, opts...).ToFunc()
 }

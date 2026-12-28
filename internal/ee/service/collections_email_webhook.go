@@ -348,19 +348,26 @@ func (s *reminderService) markConnectionDisconnected(ctx context.Context, id, gr
 const consoleReplyWindow = 10 * time.Minute
 
 // consoleAnswerHeld reports whether an outbound echo leaves the reply state alone: a console reply is still
-// sending, or one that ended uncertain answered a message the customer has written after since.
+// sending, or one that may have been sent answered a message the customer has written after since.
 func consoleAnswerHeld(ctx context.Context, p ServiceParams, threadID, mailbox string) (bool, error) {
-	// A console reply is in flight while queued within the window; one whose send ended uncertain is not, as its echo
-	// is the only confirmation it will get.
-	inFlight, err := queuedConsoleReplies(ctx, p, threadID, consoleReplyWindow, false)
+	// A console reply is in flight while queued within the window.
+	inFlight, err := recentConsoleReplies(ctx, p, threadID, consoleReplyWindow, types.EmailDeliveryStatusQueued)
 	if err != nil || len(inFlight) > 0 {
 		return len(inFlight) > 0, err
 	}
-	uncertain, err := queuedConsoleReplies(ctx, p, threadID, consoleReplyWindow, true)
-	if err != nil || len(uncertain) == 0 {
+
+	// A failed one that may have been sent is not in flight: its echo is the only confirmation it will get.
+	failed, err := recentConsoleReplies(ctx, p, threadID, consoleReplyWindow, types.EmailDeliveryStatusFailed)
+	if err != nil {
 		return false, err
 	}
-	return inboundSince(ctx, p, threadID, lo.FromPtr(uncertain[0].AnsweredEmailLogID), mailbox)
+
+	unconfirmed, ok := lo.Find(failed, replyMayHaveSent)
+	if !ok {
+		return false, nil
+	}
+
+	return inboundSince(ctx, p, threadID, lo.FromPtr(unconfirmed.AnsweredEmailLogID), mailbox)
 }
 
 // settleAnswerHeldForConsoleReply releases a mailbox answer held by console replies, then recomputes the reply state:

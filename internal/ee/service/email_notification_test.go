@@ -241,17 +241,19 @@ func TestMailboxFailureMarks(t *testing.T) {
 	_, rateLimited := client.Send(context.Background(), "g", email.OutboundEmail{To: []string{"a@b.c"}, Text: "x"}, "")
 	require.True(t, nylas.IsRateLimited(rateLimited))
 
-	cur := &emaillog.EmailLog{Metadata: types.Metadata{emailMetaSendAttempt: "2"}}
-	marks, retryAt, uncertain := mailboxFailureMarks(cur, rateLimited)
+	cur := &emaillog.EmailLog{Metadata: types.Metadata{emailMetaSendAttempt: "2", emailMetaKeyFirstUsed: time.Now().UTC().Format(time.RFC3339)}}
+	marks, retryAt := mailboxFailureMarks(cur, rateLimited)
 	assert.Equal(t, "3", marks[emailMetaSendAttempt], "a 429 sent nothing: the next attempt gets a new key")
 	require.NotNil(t, retryAt)
 	assert.WithinDuration(t, time.Now().Add(2*time.Hour), *retryAt, time.Minute, "Nylas's full Retry-After, not capped")
-	assert.False(t, uncertain)
+	after429 := &emaillog.EmailLog{Metadata: lo.Assign(types.Metadata{}, cur.Metadata, marks)}
+	assert.False(t, mailboxMayHaveSent(after429), "a 429 clears the key stamp")
 
-	marks, retryAt, uncertain = mailboxFailureMarks(cur, errors.New("connection reset"))
-	assert.True(t, uncertain, "any other failure may have sent the email")
-	assert.Empty(t, marks[emailMetaSendAttempt])
+	marks, retryAt = mailboxFailureMarks(cur, errors.New("connection reset"))
+	assert.Empty(t, marks)
 	assert.Nil(t, retryAt, "the email is retried under the same key, without a wait")
+	afterReset := &emaillog.EmailLog{Metadata: lo.Assign(types.Metadata{}, cur.Metadata, marks)}
+	assert.True(t, mailboxMayHaveSent(afterReset), "any other failure keeps the stamp: the email may have gone")
 }
 
 func TestMailboxKeyExpired(t *testing.T) {

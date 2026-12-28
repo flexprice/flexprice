@@ -394,9 +394,9 @@ func latestUnrecordedMessage(ctx context.Context, p ServiceParams, threadID, mai
 	return &latestMessage{id: m.ID, direction: m.Direction, afterChain: !recorded.Before(start)}, nil
 }
 
-// queuedConsoleReplies returns the invoice thread's console replies queued within window, latest first, marked
-// uncertain or not as uncertain says.
-func queuedConsoleReplies(ctx context.Context, p ServiceParams, threadID string, window time.Duration, uncertain bool) ([]*emaillog.EmailLog, error) {
+// recentConsoleReplies returns the invoice thread's console replies created within window with the given delivery
+// status, latest first.
+func recentConsoleReplies(ctx context.Context, p ServiceParams, threadID string, window time.Duration, status types.EmailDeliveryStatus) ([]*emaillog.EmailLog, error) {
 	t, err := p.EmailThreadRepo.Get(ctx, threadID)
 	if ierr.IsNotFound(err) || (err == nil && t.EntityType != types.SystemEntityTypeInvoice) {
 		return nil, nil
@@ -408,8 +408,7 @@ func queuedConsoleReplies(ctx context.Context, p ServiceParams, threadID string,
 	filter.AnyStatus = false
 	filter.EntityType, filter.EntityIDs = types.SystemEntityTypeInvoice, []string{t.EntityID}
 	filter.TemplateKeys = []types.EmailTemplateKey{types.EmailTemplateDunningReply}
-	filter.DeliveryStatuses = []types.EmailDeliveryStatus{types.EmailDeliveryStatusQueued}
-	filter.SendUncertain = lo.ToPtr(uncertain)
+	filter.DeliveryStatuses = []types.EmailDeliveryStatus{status}
 	filter.TimeRangeFilter = &types.TimeRangeFilter{StartTime: lo.ToPtr(clock.Now().Add(-window))}
 	return p.EmailLogRepo.List(ctx, filter)
 }

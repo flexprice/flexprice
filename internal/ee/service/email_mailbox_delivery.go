@@ -124,9 +124,8 @@ func (s *emailNotificationService) sendFromMailboxLocked(ctx context.Context, id
 	send.email.IdempotencyKey = mailboxSendKey(cur)
 	if a.res, a.sendErr = client.Send(ctx, grantID, send.email, ""); a.sendErr != nil {
 		next := *cur
-		marks, retryAt, uncertain := mailboxFailureMarks(cur, a.sendErr)
+		marks, retryAt := mailboxFailureMarks(cur, a.sendErr)
 		next.Metadata = lo.Assign(types.Metadata{}, cur.Metadata, marks)
-		next.SendUncertain = cur.SendUncertain || uncertain
 		if retryAt != nil {
 			next.NextAttemptAt = retryAt
 		}
@@ -296,12 +295,12 @@ func mailboxKeyExpired(e *emaillog.EmailLog) bool {
 }
 
 // mailboxFailureMarks records what a failed send means for the next attempt. A 429 sent nothing: the next attempt
-// gets a new key, after the wait Nylas asked for. Any other failure may have reached Nylas, so the email is marked as
-// possibly sent: it is only ever retried under the same key.
-// It returns the metadata to merge, after a 429 when the next attempt may run, and whether the email may have gone.
-func mailboxFailureMarks(cur *emaillog.EmailLog, sendErr error) (types.Metadata, *time.Time, bool) {
+// gets a new key, after the wait Nylas asked for. Any other failure may have reached Nylas, so the key stamp is kept:
+// the email is only ever retried under the same key.
+// It returns the metadata to merge and, after a 429, when the next attempt may run.
+func mailboxFailureMarks(cur *emaillog.EmailLog, sendErr error) (types.Metadata, *time.Time) {
 	if !nylas.IsRateLimited(sendErr) {
-		return types.Metadata{}, nil, true
+		return types.Metadata{}, nil
 	}
 	prev, _ := strconv.Atoi(cur.Metadata[emailMetaSendAttempt])
 	retryAt := clock.Now().Add(mailboxRetryDelay(sendErr, prev+1))
@@ -309,7 +308,7 @@ func mailboxFailureMarks(cur *emaillog.EmailLog, sendErr error) (types.Metadata,
 		emailMetaSendAttempt:  strconv.Itoa(prev + 1),
 		emailMetaKeyFirstUsed: "", // the next attempt uses a new key
 		emailMetaKeyGrant:     "",
-	}, &retryAt, false
+	}, &retryAt
 }
 
 // Without a Retry-After, a rate-limited mailbox send waits 30s, doubling per attempt up to 30 minutes.
@@ -389,11 +388,12 @@ func (s *emailNotificationService) failIfMailboxUnusable(ctx context.Context, e 
 	return nil
 }
 
-// mailboxMayHaveSent reports an email an earlier mailbox attempt may have sent: one whose send failed without a clear
-// rejection, or whose key was stamped for a send that never recorded an outcome, as when the process stopped mid-send.
-// Such an email stays on the mailbox, where a retry under the same key cannot send it twice.
+// mailboxMayHaveSent reports an email an earlier mailbox attempt may have sent: its key is stamped, committed before
+// each send and cleared only after a 429, which sends nothing. That covers a send that failed without a clear rejection
+// and one that never recorded an outcome, as when the process stopped mid-send. Such an email stays on the mailbox,
+// where a retry under the same key cannot send it twice.
 func mailboxMayHaveSent(e *emaillog.EmailLog) bool {
-	return e.SendUncertain || e.Metadata[emailMetaKeyFirstUsed] != ""
+	return e.Metadata[emailMetaKeyFirstUsed] != ""
 }
 
 // mailboxUsable reports why the queued mailbox cannot send, before any provider call.

@@ -82,8 +82,7 @@ func (r *emailLogRepository) Create(ctx context.Context, e *domainEmailLog.Email
 		SetNillableAnsweredEmailLogID(e.AnsweredEmailLogID).
 		SetNillableNextAttemptAt(e.NextAttemptAt).
 		SetNillablePendingProviderThreadID(e.PendingProviderThreadID).
-		SetNillablePendingProviderThreadCursor(e.PendingProviderThreadCursor).
-		SetSendUncertain(e.SendUncertain)
+		SetNillablePendingProviderThreadCursor(e.PendingProviderThreadCursor)
 	if e.Attachments != nil {
 		create = create.SetAttachments(e.Attachments)
 	}
@@ -213,7 +212,6 @@ func (r *emailLogRepository) Update(ctx context.Context, e *domainEmailLog.Email
 		).
 		SetDeliveryStatus(e.DeliveryStatus).
 		SetMetadata(e.Metadata).
-		SetSendUncertain(e.SendUncertain).
 		SetUpdatedAt(clock.Now()).
 		SetUpdatedBy(types.GetUserID(ctx))
 	if e.Status != "" {
@@ -487,9 +485,6 @@ func (o EmailLogQueryOptions) applyConversationOptions(f *types.EmailLogFilter, 
 	}
 	if len(f.PendingProviderThreadIDs) > 0 {
 		query = query.Where(emaillog.PendingProviderThreadIDIn(f.PendingProviderThreadIDs...))
-	}
-	if f.SendUncertain != nil {
-		query = query.Where(emaillog.SendUncertain(*f.SendUncertain))
 	}
 	if f.RetryWaitingAt != nil {
 		query = query.Where(emaillog.NextAttemptAtGT(*f.RetryWaitingAt))

@@ -30887,10 +30887,6 @@ const docTemplate = `{
                 "reply_to": {
                     "type": "string"
                 },
-                "send_uncertain": {
-                    "description": "SendUncertain marks a queued email an earlier attempt may have sent.",
-                    "type": "boolean"
-                },
                 "sent_at": {
                     "type": "string"
                 },
@@ -44523,9 +44519,9 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
+                7200000000000,
                 604800000000000,
-                3600000000000,
-                7200000000000
+                3600000000000
             ],
             "properties": {
                 "unit": {
@@ -44536,9 +44532,9 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
+                "ExportWorkflowTimeout",
                 "CollectionsPaidWindow",
-                "EntitlementGrantMinDuration",
-                "ExportWorkflowTimeout"
+                "EntitlementGrantMinDuration"
             ]
         },
         "types.DurationUnit": {

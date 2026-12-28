@@ -1545,10 +1545,6 @@ func init() {
 	emaillogDescDirection := emaillogFields[19].Descriptor()
 	// emaillog.DefaultDirection holds the default value on creation for the direction field.
 	emaillog.DefaultDirection = types.EmailDirection(emaillogDescDirection.Default.(string))
-	// emaillogDescSendUncertain is the schema descriptor for send_uncertain field.
-	emaillogDescSendUncertain := emaillogFields[29].Descriptor()
-	// emaillog.DefaultSendUncertain holds the default value on creation for the send_uncertain field.
-	emaillog.DefaultSendUncertain = emaillogDescSendUncertain.Default.(bool)
 	emailthreadMixin := schema.EmailThread{}.Mixin()
 	emailthreadMixinFields0 := emailthreadMixin[0].Fields()
 	_ = emailthreadMixinFields0

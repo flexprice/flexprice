@@ -169,7 +169,7 @@ func (s *reminderService) replayThreadReply(ctx context.Context, invoiceID, key 
 	}
 	if existing.DeliveryStatus != types.EmailDeliveryStatusSent || existing.SentAt == nil {
 		hint := "This reply was already attempted and did not go through. Send it again as a new reply."
-		if existing.DeliveryStatus == types.EmailDeliveryStatusQueued {
+		if existing.DeliveryStatus == types.EmailDeliveryStatusQueued || replyMayHaveSent(existing) {
 			hint = "This reply may already have been sent. Check the conversation before sending it again."
 		}
 		return nil, ierr.NewError("reply already attempted").WithHint(hint).Mark(ierr.ErrVersionConflict)
@@ -231,18 +231,34 @@ func validateThreadReply(threadID, idempotencyKey string, req *dto.SendEmailThre
 	return bodyText, "reply:" + threadID + ":" + hex.EncodeToString(sum[:16]), nil
 }
 
-// abandonThreadReply records a console reply that did not go through. One Nylas may have accepted stays queued and
-// marked uncertain, so it is not offered for sending again; a definite failure is marked failed. Either way a mailbox
-// answer recorded while it was queued, which waited on it, applies in the same transaction, so if that fails the log
-// stays queued and the dispatcher's stalled reply sweep settles it.
+// replyMayHaveSentReason starts the status reason of a failed console reply that Nylas may still have sent.
+const replyMayHaveSentReason = "the reply may have been sent"
+
+// replyMayHaveSent reports a failed console reply that Nylas may still have sent.
+func replyMayHaveSent(l *emaillog.EmailLog) bool {
+	return strings.HasPrefix(lo.FromPtr(l.StatusReason), replyMayHaveSentReason)
+}
+
+// failReplyMaybeSent marks a console reply failed with a reason saying it may have been sent, cause explaining why.
+func failReplyMaybeSent(log *emaillog.EmailLog, cause string) *emaillog.EmailLog {
+	return emaillog.NewEmailLogBuilder(log).
+		WithDeliveryStatus(types.EmailDeliveryStatusFailed).
+		WithStatusReason(replyMayHaveSentReason + ": " + cause).
+		Build()
+}
+
+// abandonThreadReply records a console reply that did not go through as failed. One Nylas may have accepted says so
+// in its reason, so a retry is told to check the conversation first. Either way a mailbox answer recorded while it
+// was queued, which waited on it, applies in the same transaction, so if that fails the log stays queued and the
+// dispatcher's stalled reply sweep settles it.
 func (s *reminderService) abandonThreadReply(ctx context.Context, log *emaillog.EmailLog, threadID string, reached bool, sendErr error) {
 	ctx = context.WithoutCancel(ctx) // the send often failed because the request was cancelled; these writes must land
 	uncertain := reached && replySendUncertain(sendErr)
 	next := emaillog.NewEmailLogBuilder(log).WithDeliveryStatus(types.EmailDeliveryStatusFailed).WithStatusReason(sendErr.Error()).Build()
 	if uncertain {
-		next = emaillog.NewEmailLogBuilder(log).Build()
-		next.SendUncertain = true
+		next = failReplyMaybeSent(log, sendErr.Error())
 	}
+
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		if err := lockThreadInvoice(txCtx, s.ServiceParams, threadID); err != nil {
 			return err

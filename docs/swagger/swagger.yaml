@@ -6027,10 +6027,6 @@ definitions:
         type: string
       reply_to:
         type: string
-      send_uncertain:
-        description: SendUncertain marks a queued email an earlier attempt may have
-          sent.
-        type: boolean
       sent_at:
         type: string
       status:
@@ -15807,9 +15803,9 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
+    - 7200000000000
     - 604800000000000
     - 3600000000000
-    - 7200000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -15817,9 +15813,9 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
+    - ExportWorkflowTimeout
     - CollectionsPaidWindow
     - EntitlementGrantMinDuration
-    - ExportWorkflowTimeout
   types.DurationUnit:
     enum:
     - second

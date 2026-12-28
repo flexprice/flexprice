@@ -253,7 +253,7 @@ func unrecordedSends(logs []*emaillog.EmailLog) []unrecordedSend {
 }
 
 // settleStalledConsoleReplies takes over console replies whose request stopped mid-send and is past the console
-// reply window. Each is marked as possibly sent, so it is not offered for sending again, and a mailbox answer held
+// reply window. Each is marked failed with a reason saying it may have been sent, and a mailbox answer held
 // for it applies: past the window, outbound messages count as the merchant's own answers.
 // It reads only the database, so it runs without Nylas: a reply stopped before the key was removed still settles.
 func (s *reminderService) settleStalledConsoleReplies(ctx context.Context) {
@@ -271,7 +271,7 @@ func (s *reminderService) settleStalledConsoleReplies(ctx context.Context) {
 }
 
 // stalledConsoleReplies lists, across tenants (EmailLogFilter.AcrossTenants), console replies still queued past the
-// console reply window and not marked uncertain, oldest first. Each follow-up runs scoped to the reply's own tenant
+// console reply window, oldest first. Taking one over fails it, so it is listed once. Each follow-up runs scoped to the reply's own tenant
 // and environment.
 func (s *reminderService) stalledConsoleReplies(ctx context.Context) ([]*emaillog.EmailLog, error) {
 	return s.EmailLogRepo.List(types.WithForceWriter(ctx), &types.EmailLogFilter{
@@ -280,14 +280,13 @@ func (s *reminderService) stalledConsoleReplies(ctx context.Context) ([]*emaillo
 		AcrossTenants:   true, AllDirections: true,
 		TemplateKeys:     []types.EmailTemplateKey{types.EmailTemplateDunningReply},
 		DeliveryStatuses: []types.EmailDeliveryStatus{types.EmailDeliveryStatusQueued},
-		SendUncertain:    lo.ToPtr(false),
 	})
 }
 
-// takeOverStalledReply marks a console reply still queued as possibly sent and applies the answer held for it,
-// unless its request finished it meanwhile, another reply still holds that answer, or the customer wrote after the
-// message it answered. Both commit together
-// under the invoice's lock, taken before the log's row as recording a reply does, so a failure leaves it to retry.
+// takeOverStalledReply marks a console reply still queued failed, as possibly sent, and applies the answer held for
+// it, unless its request finished it meanwhile, another reply still holds that answer, or the customer wrote after the
+// message it answered. Both commit together under the invoice's lock, taken before the log's row as recording a reply
+// does, so a failure leaves it to retry.
 func (s *reminderService) takeOverStalledReply(ctx context.Context, logID string) error {
 	log, err := s.EmailLogRepo.Get(ctx, logID)
 	if err != nil {
@@ -301,12 +300,12 @@ func (s *reminderService) takeOverStalledReply(ctx context.Context, logID string
 			}
 		}
 		cur, err := s.EmailLogRepo.GetForUpdate(txCtx, logID)
-		if err != nil || cur.DeliveryStatus != types.EmailDeliveryStatusQueued || cur.SendUncertain {
+		if err != nil || cur.DeliveryStatus != types.EmailDeliveryStatusQueued {
 			return err
 		}
-		next := *cur
-		next.SendUncertain = true
-		if err := s.EmailLogRepo.Update(txCtx, &next); err != nil || threadID == "" {
+
+		next := failReplyMaybeSent(cur, "its request stopped before recording the outcome")
+		if err := s.EmailLogRepo.Update(txCtx, next); err != nil || threadID == "" {
 			return err
 		}
 		newer, err := inboundSince(txCtx, s.ServiceParams, threadID, lo.FromPtr(cur.AnsweredEmailLogID), cur.FromAddress)

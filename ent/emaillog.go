@@ -89,9 +89,7 @@ type EmailLog struct {
 	PendingProviderThreadID *string `json:"pending_provider_thread_id,omitempty"`
 	// PendingProviderThreadCursor holds the value of the "pending_provider_thread_cursor" field.
 	PendingProviderThreadCursor *string `json:"pending_provider_thread_cursor,omitempty"`
-	// SendUncertain holds the value of the "send_uncertain" field.
-	SendUncertain bool `json:"send_uncertain,omitempty"`
-	selectValues  sql.SelectValues
+	selectValues                sql.SelectValues
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -101,8 +99,6 @@ func (*EmailLog) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case emaillog.FieldToAddresses, emaillog.FieldCcAddresses, emaillog.FieldAttachments:
 			values[i] = new([]byte)
-		case emaillog.FieldSendUncertain:
-			values[i] = new(sql.NullBool)
 		case emaillog.FieldID, emaillog.FieldTenantID, emaillog.FieldStatus, emaillog.FieldCreatedBy, emaillog.FieldUpdatedBy, emaillog.FieldEnvironmentID, emaillog.FieldEntityType, emaillog.FieldEntityID, emaillog.FieldCustomerID, emaillog.FieldTemplateKey, emaillog.FieldTrigger, emaillog.FieldFromAddress, emaillog.FieldReplyTo, emaillog.FieldSubject, emaillog.FieldProvider, emaillog.FieldProviderMessageID, emaillog.FieldDeliveryStatus, emaillog.FieldStatusReason, emaillog.FieldIdempotencyKey, emaillog.FieldDirection, emaillog.FieldEmailThreadID, emaillog.FieldConnectionID, emaillog.FieldFromName, emaillog.FieldBodyText, emaillog.FieldAnsweredEmailLogID, emaillog.FieldPendingProviderThreadID, emaillog.FieldPendingProviderThreadCursor:
 			values[i] = new(sql.NullString)
 		case emaillog.FieldCreatedAt, emaillog.FieldUpdatedAt, emaillog.FieldSentAt, emaillog.FieldDeliveredAt, emaillog.FieldNextAttemptAt:
@@ -359,12 +355,6 @@ func (_m *EmailLog) assignValues(columns []string, values []any) error {
 				_m.PendingProviderThreadCursor = new(string)
 				*_m.PendingProviderThreadCursor = value.String
 			}
-		case emaillog.FieldSendUncertain:
-			if value, ok := values[i].(*sql.NullBool); !ok {
-				return fmt.Errorf("unexpected type %T for field send_uncertain", values[i])
-			} else if value.Valid {
-				_m.SendUncertain = value.Bool
-			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -531,9 +521,6 @@ func (_m *EmailLog) String() string {
 		builder.WriteString("pending_provider_thread_cursor=")
 		builder.WriteString(*v)
 	}
-	builder.WriteString(", ")
-	builder.WriteString("send_uncertain=")
-	builder.WriteString(fmt.Sprintf("%v", _m.SendUncertain))
 	builder.WriteByte(')')
 	return builder.String()
 }
