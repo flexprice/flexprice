@@ -117,8 +117,8 @@ plus every enabled binding's `EventsPerRun` at its interval, and refuses a suite
 above `defaults.load.max_events_per_day` (100k by default; the default suite is
 about 66k). Keep new reads to one call per persona per run where you can;
 `describe` prints the split between profiles and flows. A failing binding re-runs
-early to confirm, at most `after_failures - 1` extra runs per episode, which the
-budget does not count.
+early to confirm, at most `after_failures - 1` extra runs per episode (one when
+`after_failures` is 1), which the budget does not count.
 
 A pulse runs up to 1,440 times a day, so it gets the cheapest read that proves
 the path works, cuts each call at `pulseCallTimeout`, and binds only to the

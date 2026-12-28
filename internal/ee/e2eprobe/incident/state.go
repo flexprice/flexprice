@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -94,7 +95,7 @@ type BindingState struct {
 func (st *BindingState) remember(at time.Time, r e2eprobe.Result) {
 	reason := r.Reason
 	if len(reason) > 200 {
-		reason = reason[:200]
+		reason = strings.ToValidUTF8(reason[:200], "")
 	}
 	run := Run{At: at, Status: r.Status, Step: r.Step, Reason: reason, Infra: r.Infra, Setup: r.Setup, Duration: r.Duration, Mismatches: len(r.Mismatches)}
 	if r.Status != e2eprobe.StatusPass {
