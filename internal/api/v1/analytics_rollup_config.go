@@ -37,7 +37,7 @@ func (h *AnalyticsRollupConfigHandler) Create(c *gin.Context) {
 		c.Error(ierr.WithError(err).WithHint("Check rollup configuration").Mark(ierr.ErrValidation))
 		return
 	}
-	res, err := h.svc.Create(c.Request.Context(), req)
+	res, err := h.svc.Create(c.Request.Context(), req.PropertySlots)
 	if err != nil {
 		c.Error(err)
 		return

@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/usageanalytics"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -14,7 +13,7 @@ import (
 )
 
 type AnalyticsRollupConfigService interface {
-	Create(context.Context, dto.CreateAnalyticsRollupConfig) (*usageanalytics.RollupConfig, error)
+	Create(context.Context, map[string]string) (*usageanalytics.RollupConfig, error)
 	Get(context.Context) (*usageanalytics.RollupConfig, error)
 	Delete(context.Context) error
 }
@@ -68,11 +67,11 @@ func (s *analyticsRollupConfigService) Get(ctx context.Context) (*usageanalytics
 	return c, nil
 }
 
-func (s *analyticsRollupConfigService) Create(ctx context.Context, req dto.CreateAnalyticsRollupConfig) (*usageanalytics.RollupConfig, error) {
+func (s *analyticsRollupConfigService) Create(ctx context.Context, slots map[string]string) (*usageanalytics.RollupConfig, error) {
 	if err := validateRollupScope(ctx); err != nil {
 		return nil, err
 	}
-	if err := validateRollupSlots(req.PropertySlots); err != nil {
+	if err := validateRollupSlots(slots); err != nil {
 		return nil, err
 	}
 	prev, err := s.repo.Lookup(ctx)
@@ -82,7 +81,7 @@ func (s *analyticsRollupConfigService) Create(ctx context.Context, req dto.Creat
 	cutover := nextRollupCutover()
 	if prev != nil {
 		// A config created before cutovers existed needs its first activation.
-		if prev.Status == types.StatusPublished && !prev.BackfillComplete && maps.Equal(prev.PropertySlots, req.PropertySlots) {
+		if prev.Status == types.StatusPublished && !prev.BackfillComplete && maps.Equal(prev.PropertySlots, slots) {
 			if prev.LiveIngestionFrom == nil || prev.LiveIngestionFrom.IsZero() {
 				prev.LiveIngestionFrom = &cutover
 				return s.saveLifecycle(ctx, prev)
@@ -92,7 +91,7 @@ func (s *analyticsRollupConfigService) Create(ctx context.Context, req dto.Creat
 		if prev.Status != types.StatusArchived {
 			return nil, ierr.NewError("rollup configuration already exists").Mark(ierr.ErrAlreadyExists)
 		}
-		if !maps.Equal(prev.PropertySlots, req.PropertySlots) {
+		if !maps.Equal(prev.PropertySlots, slots) {
 			return nil, ierr.Validationf("restoring a rollup configuration requires the original property slots")
 		}
 		prev.Status = types.StatusPublished
@@ -102,7 +101,7 @@ func (s *analyticsRollupConfigService) Create(ctx context.Context, req dto.Creat
 	return s.repo.Create(ctx, &usageanalytics.RollupConfig{
 		ID: types.GenerateUUIDWithPrefix(types.UUIDPrefixAnalyticsRollupConfig), EnvironmentID: types.GetEnvironmentID(ctx),
 		BaseModel: types.GetDefaultBaseModel(ctx), Version: 1,
-		LiveIngestionFrom: &cutover, PropertySlots: maps.Clone(req.PropertySlots),
+		LiveIngestionFrom: &cutover, PropertySlots: maps.Clone(slots),
 	})
 }
 
