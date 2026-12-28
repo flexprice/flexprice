@@ -34,9 +34,11 @@ func TestDefaultNylasSender_NeverUsesAnotherEntitysMailbox(t *testing.T) {
 		if owner != "" {
 			c.BillingEntityID = lo.ToPtr(owner)
 		}
+
 		require.NoError(t, repo.Create(ctx, c))
 	}
 	mailbox("conn_entity_b", "be_b")
+
 	p := service.ServiceParams{ConnectionRepo: repo, Config: &config.Configuration{}}
 	p.Config.Email.Nylas.APIKey = "key"
 	p.Config.Email.Nylas.WebhookSecret = "whsec"
@@ -46,6 +48,7 @@ func TestDefaultNylasSender_NeverUsesAnotherEntitysMailbox(t *testing.T) {
 	require.Nil(t, got, "entity A's invoice must not go from entity B's mailbox")
 
 	mailbox("conn_shared", "")
+
 	got, err = service.DefaultNylasSender(types.SetBillingEntityID(ctx, "be_a"), p)
 	require.NoError(t, err)
 	require.Equal(t, "conn_shared", got.ID, "an environment-wide mailbox serves every entity")
@@ -73,6 +76,7 @@ func TestDefaultNylasSender_UsesTheFirstConnectedMailbox(t *testing.T) {
 	mailbox("conn_first", "connected", start.Add(time.Minute))
 	mailbox("conn_expired", "reauth_required", start)
 	mailbox("conn_removing", string(types.MailboxStatusDisconnected), start)
+
 	p := service.ServiceParams{ConnectionRepo: repo, Config: &config.Configuration{}}
 	p.Config.Email.Nylas.APIKey = "key"
 	p.Config.Email.Nylas.WebhookSecret = "whsec"
@@ -118,6 +122,7 @@ func TestRecordInvoiceThread_ReusesTheProviderThread(t *testing.T) {
 				ID: "inv_1", InvoiceStatus: types.InvoiceStatusFinalized, PaymentStatus: tt.payment,
 				EnvironmentID: "env_a", BaseModel: types.GetDefaultBaseModel(ctx),
 			}))
+
 			threads := testutil.NewInMemoryEmailThreadStore(testutil.NewInMemoryEmailLogStore())
 			p := service.ServiceParams{InvoiceRepo: invoices, EmailThreadRepo: threads}
 
@@ -127,6 +132,7 @@ func TestRecordInvoiceThread_ReusesTheProviderThread(t *testing.T) {
 					EntityID: "inv_1", ConnectionID: lo.ToPtr("conn_1"), Provider: types.EmailProviderNylas, ProviderThreadID: "pthread-1",
 				})
 				require.NoError(t, err)
+
 				return id
 			}
 			threadID := record()
@@ -154,6 +160,7 @@ func (r *failsFirstGrantLock) GetForUpdate(ctx context.Context, id string) (*con
 		r.failed = true
 		return nil, ierr.NewError("connection lost").Mark(ierr.ErrDatabase)
 	}
+
 	return r.Repository.GetForUpdate(ctx, id)
 }
 
@@ -163,7 +170,9 @@ func TestMarkGrantDisconnected_TriesEveryMailboxOfTheGrant(t *testing.T) {
 	log := logger.NewNoopLogger()
 	enc, err := security.NewEncryptionService(&config.Configuration{Secrets: config.SecretsConfig{EncryptionKey: "grant-test-key"}}, log)
 	require.NoError(t, err)
+
 	conns := testutil.NewInMemoryConnectionStore()
+
 	for _, env := range []string{"env_a", "env_b"} {
 		ctx := reminderCtxFor("tenant_a", env)
 		require.NoError(t, conns.Create(ctx, &connection.Connection{
@@ -172,6 +181,7 @@ func TestMarkGrantDisconnected_TriesEveryMailboxOfTheGrant(t *testing.T) {
 			BaseModel: types.GetDefaultBaseModel(ctx),
 		}))
 	}
+
 	svc := &reminderService{ServiceParams: service.ServiceParams{
 		Logger: log, DB: testutil.NewMockPostgresClient(log), EncryptionService: enc,
 		ConnectionRepo: &failsFirstGrantLock{Repository: conns},
@@ -180,11 +190,14 @@ func TestMarkGrantDisconnected_TriesEveryMailboxOfTheGrant(t *testing.T) {
 	require.Error(t, svc.markGrantDisconnected(context.Background(), "grant-expired"))
 
 	statuses := []string{}
+
 	for _, env := range []string{"env_a", "env_b"} {
 		c, err := conns.Get(reminderCtxFor("tenant_a", env), "conn_"+env)
 		require.NoError(t, err)
+
 		statuses = append(statuses, utils.MapString(c.Metadata, types.MailboxMetaSenderStatus))
 	}
+
 	require.ElementsMatch(t, []string{"connected", "reauth_required"}, statuses, "the mailbox after the failed one is still marked")
 }
 
@@ -193,7 +206,9 @@ func TestMarkGrantDisconnected_LeavesAMailboxBeingRemoved(t *testing.T) {
 	log := logger.NewNoopLogger()
 	enc, err := security.NewEncryptionService(&config.Configuration{Secrets: config.SecretsConfig{EncryptionKey: "grant-test-key"}}, log)
 	require.NoError(t, err)
+
 	conns := testutil.NewInMemoryConnectionStore()
+
 	ctx := reminderCtxFor("tenant_a", "env_a")
 	for id, status := range map[string]string{"conn_live": "connected", "conn_removing": string(types.MailboxStatusDisconnected)} {
 		require.NoError(t, conns.Create(ctx, &connection.Connection{
@@ -202,6 +217,7 @@ func TestMarkGrantDisconnected_LeavesAMailboxBeingRemoved(t *testing.T) {
 			BaseModel: types.GetDefaultBaseModel(ctx),
 		}))
 	}
+
 	svc := &reminderService{ServiceParams: service.ServiceParams{
 		Logger: log, DB: testutil.NewMockPostgresClient(log), EncryptionService: enc, ConnectionRepo: conns,
 	}}
@@ -225,6 +241,7 @@ func (r *staleConnectionReads) Get(ctx context.Context, id string) (*connection.
 	if c, ok := r.stale[id]; ok {
 		return c, nil
 	}
+
 	return r.InMemoryConnectionStore.Get(ctx, id)
 }
 
@@ -272,22 +289,26 @@ func TestCloseSettledInvoiceThreads(t *testing.T) {
 					ThreadStatus: types.EmailThreadStatusOpen, LastMessageAt: lo.ToPtr(time.Now().UTC()),
 				})
 				require.NoError(t, err)
+
 				return id
 			}
 			paid, other := thread("inv_paid"), thread("inv_other")
 			status := func(id string) types.EmailThreadStatus {
 				got, err := p.EmailThreadRepo.Get(ctx, id)
 				require.NoError(t, err)
+
 				return got.ThreadStatus
 			}
 
 			require.NoError(t, WithHooks(p).Collections.CloseSettledInvoiceThreads(ctx, &invoice.Invoice{
 				ID: "inv_paid", PaymentStatus: tt.payment, AmountRemaining: decimal.NewFromInt(tt.remaining),
 			}))
+
 			want := types.EmailThreadStatusOpen
 			if tt.wantClosed {
 				want = types.EmailThreadStatusClosed
 			}
+
 			require.Equal(t, want, status(paid))
 			require.Equal(t, types.EmailThreadStatusOpen, status(other), "another invoice's thread stays open")
 		})

@@ -26,6 +26,7 @@ func lockInvoiceConversation(ctx context.Context, p service.ServiceParams, invoi
 	if err := p.DB.LockWithWait(ctx, postgres.LockRequest{Key: collectionsdomain.ConversationLockKey(ctx, invoiceID)}); err != nil {
 		return ierr.WithError(err).WithHint("Failed to lock the invoice's email conversation").Mark(ierr.ErrDatabase)
 	}
+
 	return nil
 }
 
@@ -36,6 +37,7 @@ func lockThreadInvoice(ctx context.Context, p service.ServiceParams, threadID st
 	if err != nil {
 		return err
 	}
+
 	return lockInvoiceConversation(ctx, p, invoiceID)
 }
 
@@ -48,10 +50,12 @@ func recordInvoiceThread(ctx context.Context, p service.ServiceParams, t *emailt
 	if err != nil {
 		return "", err
 	}
+
 	t.ThreadStatus = types.EmailThreadStatusOpen
 	if invoiceSettled(inv) {
 		t.ThreadStatus = types.EmailThreadStatusClosed
 	}
+
 	return upsertProviderThread(ctx, p, t)
 }
 
@@ -62,6 +66,7 @@ func closeSettledInvoiceThreads(ctx context.Context, p service.ServiceParams, in
 	if !invoiceSettled(inv) {
 		return nil
 	}
+
 	return closeEntityThreads(ctx, p, types.SystemEntityTypeInvoice, inv.ID)
 }
 

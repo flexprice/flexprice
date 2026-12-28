@@ -23,6 +23,7 @@ func listInvoiceThreadRows(ctx context.Context, p service.ServiceParams, invoice
 	if len(invoiceIDs) == 0 {
 		return []*emailthread.EmailThread{}, nil
 	}
+
 	return p.EmailThreadRepo.List(ctx, &types.EmailThreadFilter{
 		QueryFilter: types.NewNoLimitQueryFilter(), EntityType: types.SystemEntityTypeInvoice, EntityIDs: invoiceIDs,
 	})
@@ -34,26 +35,32 @@ func threadMailboxes(ctx context.Context, p service.ServiceParams, threads []*em
 	connIDs := lo.Uniq(lo.FilterMap(threads, func(t *emailthread.EmailThread, _ int) (string, bool) {
 		return lo.FromPtr(t.ConnectionID), lo.FromPtr(t.ConnectionID) != ""
 	}))
+
 	out := map[string]string{}
 	if len(connIDs) == 0 {
 		return out, nil
 	}
+
 	filter := types.NewNoLimitConnectionFilter()
 	filter.ConnectionIDs = connIDs
 	filter.AnyStatus = true
+
 	conns, err := p.ConnectionRepo.List(ctx, filter)
 	if err != nil {
 		return nil, err
 	}
+
 	addresses := map[string]string{}
 	for _, c := range conns {
 		addresses[c.ID] = utils.MapString(c.Metadata, "email_address")
 	}
+
 	for _, t := range threads {
 		if address := addresses[lo.FromPtr(t.ConnectionID)]; address != "" {
 			out[t.ID] = address
 		}
 	}
+
 	return out, nil
 }
 
@@ -62,39 +69,48 @@ func listCustomerReplies(ctx context.Context, p service.ServiceParams, threads [
 	if len(threads) == 0 {
 		return []*emaillog.EmailLog{}, nil
 	}
+
 	mailboxes, err := threadMailboxes(ctx, p, threads)
 	if err != nil {
 		return nil, err
 	}
+
 	filter := threadLogFilter(lo.Map(threads, func(t *emailthread.EmailThread, _ int) string { return t.ID })...)
 	filter.AllDirections, filter.AnyStatus, filter.Direction = false, false, types.EmailDirectionInbound
+
 	logs, err := p.EmailLogRepo.List(ctx, filter)
 	if err != nil {
 		return nil, err
 	}
+
 	replies := make([]*emaillog.EmailLog, 0, len(logs))
 	for _, e := range logs {
 		mailbox, ok := mailboxes[lo.FromPtr(e.EmailThreadID)]
 		if ok && strings.EqualFold(e.FromAddress, mailbox) {
 			continue
 		}
+
 		replies = append(replies, e)
 	}
+
 	return replies, nil
 }
 
 // newestExchangeAwaits reports whether the thread with the newest exchange, ties broken by id, awaits a reply.
 func newestExchangeAwaits(threads []*emailthread.EmailThread) bool {
 	var newest *emailthread.EmailThread
+
 	for _, t := range threads {
 		if t.LastExchangeAt == nil {
 			continue
 		}
+
 		if newest == nil || t.LastExchangeAt.After(*newest.LastExchangeAt) ||
 			(t.LastExchangeAt.Equal(*newest.LastExchangeAt) && t.ID > newest.ID) {
 			newest = t
 		}
 	}
+
 	return newest != nil && newest.AwaitingReply
 }
 
@@ -108,15 +124,19 @@ func awaitingReplySince(ctx context.Context, p service.ServiceParams, invoiceID 
 			return false, err
 		}
 	}
+
 	ctx = types.WithForceWriter(ctx)
+
 	threads, err := listInvoiceThreadRows(ctx, p, []string{invoiceID})
 	if err != nil || !newestExchangeAwaits(threads) {
 		return false, err
 	}
+
 	replies, err := listCustomerReplies(ctx, p, threads)
 	if err != nil {
 		return false, err
 	}
+
 	return lo.ContainsBy(replies, func(e *emaillog.EmailLog) bool { return e.CreatedAt.After(since) }), nil
 }
 
@@ -126,21 +146,27 @@ func attachReplies(ctx context.Context, p service.ServiceParams, rows []collecti
 	if err != nil {
 		return err
 	}
+
 	replies, err := listCustomerReplies(ctx, p, threads)
 	if err != nil {
 		return err
 	}
+
 	invoiceOf := lo.SliceToMap(threads, func(t *emailthread.EmailThread) (string, string) { return t.ID, t.EntityID })
 	counts, latest := map[string]int{}, map[string]*time.Time{}
+
 	for _, e := range replies {
 		invoiceID := invoiceOf[lo.FromPtr(e.EmailThreadID)]
+
 		counts[invoiceID]++
 		if e.SentAt != nil && (latest[invoiceID] == nil || e.SentAt.After(*latest[invoiceID])) {
 			latest[invoiceID] = e.SentAt
 		}
 	}
+
 	for i := range rows {
 		rows[i].ReplyCount, rows[i].LastReplyAt = counts[rows[i].InvoiceID], latest[rows[i].InvoiceID]
 	}
+
 	return nil
 }

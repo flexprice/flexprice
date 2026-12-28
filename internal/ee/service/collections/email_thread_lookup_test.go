@@ -20,6 +20,7 @@ func threadLookupFixture(t *testing.T) (*reminderService, map[string]string) {
 	f := newReminderFixture(t, reminderCtxFor("tenant_a", "env_a"))
 	svc := &reminderService{ServiceParams: f.params(nil)}
 	threadOf := map[string]string{}
+
 	for _, m := range []struct{ tenant, env, conn, grant, thread string }{
 		{"tenant_a", "env_a", "conn_a", "grant-a", "thread_a"},
 		{"tenant_b", "env_b", "conn_b", "grant-b", "thread_b"},
@@ -37,6 +38,7 @@ func threadLookupFixture(t *testing.T) (*reminderService, map[string]string) {
 		}))
 		threadOf[m.grant] = m.thread
 	}
+
 	return svc, threadOf
 }
 
@@ -71,13 +73,16 @@ func (r *listCounting) List(ctx context.Context, filter *types.ConnectionFilter)
 	if r.beforeList != nil {
 		r.beforeList(r.lists)
 	}
+
 	return r.Repository.List(ctx, filter)
 }
 
 func noGrantThreadWait(t *testing.T) {
 	t.Helper()
+
 	wait := grantThreadRetryWait
 	grantThreadRetryWait = 0
+
 	t.Cleanup(func() { grantThreadRetryWait = wait })
 }
 
@@ -104,8 +109,10 @@ func TestFindGrantThread_FindsTheThreadOnItsRetry(t *testing.T) {
 		if n != 2 {
 			return
 		}
+
 		conn, err := conns.Repository.Get(ctx, "conn_a")
 		require.NoError(t, err)
+
 		conn.Metadata["grant_hash"] = svc.EncryptionService.Hash("grant-new")
 		require.NoError(t, conns.Repository.Update(ctx, conn))
 	}

@@ -4,8 +4,6 @@ import (
 	"context"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
-	"github.com/flexprice/flexprice/internal/domain/emaillog"
-	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/samber/lo"
 )
@@ -22,28 +20,21 @@ func (s *reminderService) ListThreads(ctx context.Context, invoiceID string) (*d
 
 	resp := &dto.EmailThreadsResponse{Threads: make([]*dto.EmailThreadResponse, 0, len(threads))}
 	for _, t := range threads {
-		thread := threadResponse(t.thread)
-		for _, m := range t.messages {
-			thread.Messages = append(thread.Messages, messageResponse(m))
+		thread := &dto.EmailThreadResponse{
+			ID: t.thread.ID, Provider: string(t.thread.Provider), Status: string(t.thread.ThreadStatus),
+			Subject: lo.FromPtr(t.thread.Subject), LastMessageAt: t.thread.LastMessageAt,
+			Messages: make([]*dto.EmailMessageResponse, 0, len(t.messages)),
 		}
+		// A sent email's From may carry a display name, which the thread shows apart.
+		for _, m := range t.messages {
+			thread.Messages = append(thread.Messages, &dto.EmailMessageResponse{
+				ID: m.ID, Direction: string(m.Direction), FromAddress: service.BareAddress(m.FromAddress), FromName: lo.FromPtr(m.FromName),
+				ToAddresses: m.ToAddresses, Subject: m.Subject, BodyText: lo.FromPtr(m.BodyText), SentAt: m.SentAt, Attachments: m.Attachments,
+			})
+		}
+
 		resp.Threads = append(resp.Threads, thread)
 	}
+
 	return resp, nil
-}
-
-// threadResponse builds a thread without its messages.
-func threadResponse(t *emailthread.EmailThread) *dto.EmailThreadResponse {
-	return &dto.EmailThreadResponse{
-		ID: t.ID, Provider: string(t.Provider), Status: string(t.ThreadStatus), Subject: lo.FromPtr(t.Subject), LastMessageAt: t.LastMessageAt,
-		Messages: []*dto.EmailMessageResponse{},
-	}
-}
-
-// messageResponse shows a thread message by its email log; a sent email's From may carry a display name, which the
-// thread shows apart.
-func messageResponse(m *emaillog.EmailLog) *dto.EmailMessageResponse {
-	return &dto.EmailMessageResponse{
-		ID: m.ID, Direction: string(m.Direction), FromAddress: service.BareAddress(m.FromAddress), FromName: lo.FromPtr(m.FromName),
-		ToAddresses: m.ToAddresses, Subject: m.Subject, BodyText: lo.FromPtr(m.BodyText), SentAt: m.SentAt, Attachments: m.Attachments,
-	}
 }

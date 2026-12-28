@@ -39,6 +39,7 @@ func grantHolders(ctx context.Context, p service.ServiceParams, grantHash string
 	if err != nil {
 		return nil, err
 	}
+
 	return lo.KeyBy(conns, func(c *connection.Connection) string { return c.ID }), nil
 }
 
@@ -48,6 +49,7 @@ func (m grantMailboxes) holder(connectionID, tenantID, environmentID string) *co
 	if c == nil || c.TenantID != tenantID || c.EnvironmentID != environmentID {
 		return nil
 	}
+
 	return c
 }
 
@@ -56,6 +58,7 @@ func grantThreads(ctx context.Context, p service.ServiceParams, mailboxes grantM
 	if len(mailboxes) == 0 {
 		return nil, nil
 	}
+
 	threads, err := p.EmailThreadRepo.List(types.WithForceWriter(ctx), &types.EmailThreadFilter{
 		QueryFilter: types.NewNoLimitQueryFilter(), AcrossTenants: true, ConnectionIDs: lo.Keys(mailboxes),
 		Provider: types.EmailProviderNylas, ProviderThreadIDs: []string{providerThreadID},
@@ -63,16 +66,8 @@ func grantThreads(ctx context.Context, p service.ServiceParams, mailboxes grantM
 	if err != nil {
 		return nil, err
 	}
-	return matchGrantThreads(threads, mailboxes), nil
-}
 
-// providerThreads returns the live Nylas threads, in any tenant, recorded for the provider thread. A provider thread
-// id is unique only within one mailbox, so the caller keeps a thread only when its mailbox holds the webhook's grant.
-func providerThreads(ctx context.Context, p service.ServiceParams, providerThreadID string) ([]*emailthread.EmailThread, error) {
-	return p.EmailThreadRepo.List(types.WithForceWriter(ctx), &types.EmailThreadFilter{
-		QueryFilter: types.NewNoLimitQueryFilter(), AcrossTenants: true,
-		Provider: types.EmailProviderNylas, ProviderThreadIDs: []string{providerThreadID},
-	})
+	return matchGrantThreads(threads, mailboxes), nil
 }
 
 // grantThreadMailboxes loads the published Nylas mailboxes the threads name, by id, and keeps those holding the grant
@@ -84,26 +79,31 @@ func grantThreadMailboxes(ctx context.Context, p service.ServiceParams, threads 
 	if len(ids) == 0 {
 		return nil, nil
 	}
+
 	conns, err := p.ConnectionRepo.List(types.WithForceWriter(ctx), &types.ConnectionFilter{
 		ProviderType: types.SecretProviderNylas, ConnectionIDs: ids, AcrossTenants: true,
 	})
 	if err != nil {
 		return nil, err
 	}
+
 	held := lo.Filter(conns, func(c *connection.Connection, _ int) bool {
 		return utils.MapString(c.Metadata, "grant_hash") == grantHash
 	})
+
 	return lo.KeyBy(held, func(c *connection.Connection) string { return c.ID }), nil
 }
 
 // matchGrantThreads keeps up to two threads whose mailbox is one of mailboxes, in the mailbox's tenant and environment.
 func matchGrantThreads(threads []*emailthread.EmailThread, mailboxes grantMailboxes) []*grantThreadMatch {
 	var matches []*grantThreadMatch
+
 	for _, t := range threads {
 		c := mailboxes.holder(lo.FromPtr(t.ConnectionID), t.TenantID, t.EnvironmentID)
 		if c == nil {
 			continue
 		}
+
 		matches = append(matches, &grantThreadMatch{
 			ThreadID: t.ID, TenantID: t.TenantID, EnvironmentID: t.EnvironmentID, EntityType: t.EntityType, EntityID: t.EntityID,
 			ConnectionID: c.ID, MailboxAddress: utils.MapString(c.Metadata, "email_address"),
@@ -112,6 +112,7 @@ func matchGrantThreads(threads []*emailthread.EmailThread, mailboxes grantMailbo
 			break
 		}
 	}
+
 	return matches
 }
 
@@ -120,12 +121,15 @@ func grantEmails(ctx context.Context, p service.ServiceParams, mailboxes grantMa
 	if len(mailboxes) == 0 {
 		return nil, nil
 	}
+
 	filter.AcrossTenants, filter.AllDirections = true, true
 	filter.ConnectionIDs, filter.Provider = lo.Keys(mailboxes), types.EmailProviderNylas
+
 	logs, err := p.EmailLogRepo.List(types.WithForceWriter(ctx), filter)
 	if err != nil {
 		return nil, err
 	}
+
 	return lo.Filter(logs, func(l *emaillog.EmailLog, _ int) bool {
 		return mailboxes.holder(lo.FromPtr(l.ConnectionID), l.TenantID, l.EnvironmentID) != nil
 	}), nil
@@ -156,20 +160,26 @@ func readUnmatchedGrantThread(ctx context.Context, p service.ServiceParams, gran
 	if err != nil {
 		return nil, err
 	}
+
 	state := &unmatchedGrantThread{
 		sendActive: lo.SomeBy(queued, func(l *emaillog.EmailLog) bool { return l.Metadata[service.EmailMetaKeyFirstUsed] != "" }),
 	}
+
 	marked, err := grantEmails(ctx, p, mailboxes, &types.EmailLogFilter{
 		QueryFilter: &types.QueryFilter{Limit: lo.ToPtr(2)}, PendingProviderThreadIDs: []string{providerThreadID},
 	})
 	if err != nil {
 		return nil, err
 	}
+
 	state.marked = marked
+
 	threads, err := grantThreads(ctx, p, mailboxes, providerThreadID)
 	if err != nil {
 		return nil, err
 	}
+
 	state.threadVisible = len(threads) > 0
+
 	return state, nil
 }

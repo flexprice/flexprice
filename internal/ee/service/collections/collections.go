@@ -251,10 +251,12 @@ func cardOf(column types.CollectionsColumnKey, asOf time.Time, r collectionsdoma
 		days := types.CalendarDaysBetween(*r.DueDate, asOf)
 		card.DaysOverdue = &days
 		card.ReminderStatus = reminderStatusOf(r)
+
 		card.ReminderTone = shownTone(r, days)
 		if r.Reminder != nil {
 			card.ReminderStatusReason = r.Reminder.StatusReason
 		}
+
 		card.ReplyCount = r.ReplyCount
 		card.LastReplyAt = r.LastReplyAt
 	}

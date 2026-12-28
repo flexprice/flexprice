@@ -58,9 +58,11 @@ func LockMailbox(ctx context.Context, p ServiceParams, id string, exclusive bool
 	if exclusive {
 		lock = p.DB.LockWithWait
 	}
+
 	if err := lock(ctx, postgres.LockRequest{Key: mailboxLockKey(id), Timeout: lo.ToPtr(NylasGrantLockWait)}); err != nil {
 		return ierr.WithError(err).WithHint("The mailbox is being updated; try again").Mark(ierr.ErrServiceUnavailable)
 	}
+
 	return nil
 }
 
@@ -68,13 +70,16 @@ func LockMailbox(ctx context.Context, p ServiceParams, id string, exclusive bool
 func CurrentConnection(ctx context.Context, p ServiceParams, id string) (*connection.Connection, error) {
 	filter := types.NewNoLimitConnectionFilter()
 	filter.ConnectionIDs, filter.AnyStatus = []string{id}, true
+
 	conns, err := p.ConnectionRepo.List(ctx, filter)
 	if err != nil {
 		return nil, err
 	}
+
 	if len(conns) == 0 {
 		return nil, ierr.NewError("connection not found").WithHintf("Connection with ID %s was not found", id).Mark(ierr.ErrNotFound)
 	}
+
 	return conns[0], nil
 }
 
@@ -83,21 +88,25 @@ func CurrentConnection(ctx context.Context, p ServiceParams, id string) (*connec
 // not hold it. Outside a transaction it only checks.
 func MailboxHoldsGrant(ctx context.Context, p ServiceParams, id, grantHash string, forUpdate bool) (bool, error) {
 	var conn *connection.Connection
+
 	err := p.DB.WithTx(ctx, func(txCtx context.Context) error {
 		if err := LockMailbox(txCtx, p, id, forUpdate); err != nil {
 			return err
 		}
+
 		var err error
 		if forUpdate {
 			conn, err = p.ConnectionRepo.GetForUpdate(txCtx, id)
 		} else {
 			conn, err = CurrentConnection(txCtx, p, id)
 		}
+
 		return err
 	})
 	if ierr.IsNotFound(err) {
 		return false, nil
 	}
+
 	if err != nil {
 		return false, err
 	}
@@ -113,6 +122,7 @@ func PatchMailboxMetadata(ctx context.Context, p ServiceParams, conn *connection
 		if err := LockMailbox(txCtx, p, conn.ID, true); err != nil {
 			return err
 		}
+
 		cur, err := p.ConnectionRepo.GetForUpdate(txCtx, conn.ID)
 		if err != nil {
 			return err
@@ -126,6 +136,7 @@ func PatchMailboxMetadata(ctx context.Context, p ServiceParams, conn *connection
 		if secret != nil {
 			cur.EncryptedSecretData = *secret
 		}
+
 		cur.UpdatedAt, cur.UpdatedBy = clock.Now(), types.GetUserID(txCtx)
 
 		if err := p.ConnectionRepo.Update(txCtx, cur); err != nil {
@@ -133,6 +144,7 @@ func PatchMailboxMetadata(ctx context.Context, p ServiceParams, conn *connection
 		}
 
 		conn.Metadata, conn.EncryptedSecretData = cur.Metadata, cur.EncryptedSecretData
+
 		return nil
 	})
 }
@@ -145,6 +157,7 @@ func DefaultNylasSender(ctx context.Context, p ServiceParams) (*connection.Conne
 	if p.Config.Email.Nylas.APIKey == "" || p.Config.Email.Nylas.WebhookSecret == "" {
 		return nil, nil
 	}
+
 	connections, err := p.ConnectionRepo.ListAllPublished(ctx)
 	if err != nil {
 		return nil, err
@@ -157,10 +170,14 @@ func DefaultNylasSender(ctx context.Context, p ServiceParams) (*connection.Conne
 		if !mailboxes[i].CreatedAt.Equal(mailboxes[j].CreatedAt) {
 			return mailboxes[i].CreatedAt.Before(mailboxes[j].CreatedAt)
 		}
+
 		return mailboxes[i].ID < mailboxes[j].ID
 	})
+
 	entityID := types.GetBillingEntityID(ctx)
+
 	var shared *connection.Connection
+
 	for _, conn := range mailboxes {
 		switch owner := lo.FromPtr(conn.BillingEntityID); {
 		case owner == "":
@@ -171,6 +188,7 @@ func DefaultNylasSender(ctx context.Context, p ServiceParams) (*connection.Conne
 			return conn, nil
 		}
 	}
+
 	return shared, nil
 }
 
@@ -183,14 +201,18 @@ func nylasMailboxUsable(conn *connection.Connection) bool {
 // primaryConnection reads a published connection from the primary, past the cache, in a short transaction of its own.
 func primaryConnection(ctx context.Context, p ServiceParams, connectionID string) (*connection.Connection, error) {
 	var conn *connection.Connection
+
 	err := p.DB.WithTx(ctx, func(txCtx context.Context) error {
 		var err error
+
 		conn, err = CurrentConnection(txCtx, p, connectionID)
+
 		return err
 	})
 	if err == nil && conn.Status != types.StatusPublished {
 		return nil, ierr.NewError("connection not found").WithHintf("Connection with ID %s was not found", connectionID).Mark(ierr.ErrNotFound)
 	}
+
 	return conn, err
 }
 
@@ -206,17 +228,21 @@ func NylasGrant(ctx context.Context, p ServiceParams, connectionID string) (*con
 	if ierr.IsNotFound(err) || (err == nil && !nylasMailboxUsable(conn)) {
 		conn, err = primaryConnection(ctx, p, connectionID)
 	}
+
 	if err != nil {
 		return nil, "", err
 	}
+
 	if !nylasMailboxUsable(conn) {
 		return nil, "", ierr.NewError("mailbox is not connected").
 			WithHint("Reconnect the mailbox this email is sent from").
 			Mark(ierr.ErrInvalidOperation)
 	}
+
 	grantID, err := p.EncryptionService.Decrypt(conn.EncryptedSecretData.Nylas.GrantID)
 	if err != nil {
 		return nil, "", ierr.WithError(err).WithHint("Could not read the mailbox grant").Mark(ierr.ErrInternal)
 	}
+
 	return conn, grantID, nil
 }

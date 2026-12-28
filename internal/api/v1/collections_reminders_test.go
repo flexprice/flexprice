@@ -15,10 +15,13 @@ import (
 // A reply body over the route's cap is cut off while it is read, before the service sees it.
 func TestReplyToReminderThread_RejectsAnOversizedBody(t *testing.T) {
 	gin.SetMode(gin.TestMode)
+
 	var bindErr error
+
 	r := gin.New()
 	r.POST("/reply", middleware.BodyLimitMiddleware(middleware.MaxEmailReplyBodyBytes), func(c *gin.Context) {
 		(&ReminderHandler{}).ReplyToReminderThread(c)
+
 		if len(c.Errors) > 0 {
 			bindErr = c.Errors.Last().Err
 		}

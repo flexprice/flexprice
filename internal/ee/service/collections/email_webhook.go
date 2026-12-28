@@ -44,6 +44,7 @@ func (s *reminderService) HandleNylasWebhook(ctx context.Context, body []byte, h
 			WithHint("The webhook signature does not match the configured secret").
 			Mark(ierr.ErrPermissionDenied)
 	}
+
 	var event nylasWebhook
 	if err := json.Unmarshal(body, &event); err != nil {
 		return ierr.WithError(err).WithHint("Invalid Nylas webhook payload").Mark(ierr.ErrValidation)
@@ -55,8 +56,10 @@ func (s *reminderService) HandleNylasWebhook(ctx context.Context, body []byte, h
 		if err := json.Unmarshal(event.Data.Object, &msg); err != nil {
 			return ierr.WithError(err).WithHint("Invalid Nylas message payload").Mark(ierr.ErrValidation)
 		}
+
 		updated := event.Type == nylasMessageUpdated || event.Type == nylasMessageUpdatedTruncated
 		truncated := event.Type == nylasMessageCreatedTruncated || event.Type == nylasMessageUpdatedTruncated
+
 		return s.recordNylasMessage(ctx, &msg, truncated, updated)
 	case nylasGrantExpired, nylasGrantDeleted:
 		var grant struct {
@@ -65,8 +68,10 @@ func (s *reminderService) HandleNylasWebhook(ctx context.Context, body []byte, h
 		if err := json.Unmarshal(event.Data.Object, &grant); err != nil {
 			return ierr.WithError(err).WithHint("Invalid Nylas grant payload").Mark(ierr.ErrValidation)
 		}
+
 		return s.markGrantDisconnected(ctx, grant.GrantID)
 	}
+
 	return nil
 }
 
@@ -76,40 +81,49 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 	if msg.ID == "" || msg.GrantID == "" || msg.ThreadID == "" {
 		return nil
 	}
+
 	match, err := s.findGrantThread(ctx, msg.GrantID, msg.ThreadID)
 	if errors.Is(err, errThreadNotHeld) {
 		// Nylas would redeliver an error for days, and the grant's mailbox will not come to hold the thread.
 		s.Logger.Info(ctx, "nylas message thread is not held by its grant after a retry, ignoring", "provider_thread_id", msg.ThreadID)
 		return nil
 	}
+
 	if err == nil && match == nil {
 		match, err = s.matchUnrecordedSend(ctx, msg.GrantID, msg.ThreadID)
 	}
+
 	if err != nil || match == nil {
 		return err
 	}
+
 	ctx = types.SetEnvironmentID(types.SetTenantID(ctx, match.TenantID), match.EnvironmentID)
+
 	client, err := service.RequireNylasClient(s.ServiceParams)
 	if err != nil {
 		return err
 	}
+
 	if updated && !claimsMailbox(msg, match.MailboxAddress) {
 		// A send-as alias's message is the merchant's only once filed in Sent.
 		if sent, err := client.IsSent(ctx, msg); err != nil || !sent {
 			return err
 		}
 	}
+
 	grantID := msg.GrantID
 	if truncated || msg.Body == "" {
 		if msg, err = client.GetMessage(ctx, grantID, msg.ID); err != nil {
 			return err
 		}
 	}
+
 	inv, err := s.InvoiceRepo.Get(ctx, match.EntityID)
 	if ierr.IsNotFound(err) {
 		s.Logger.Info(ctx, "dunning thread's invoice is gone, ignoring its message", "thread_id", match.ThreadID)
 		return nil
 	}
+
 	if err != nil {
 		return err
 	}
@@ -122,19 +136,24 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 	if err != nil {
 		return err
 	}
+
 	if sent {
 		asMailboxMessage(row, match.MailboxAddress)
 	}
+
 	if !sent && claimsMailbox(msg, match.MailboxAddress) {
 		s.Logger.Info(ctx, "message claims the mailbox as sender but is not in its Sent folder", "thread_id", match.ThreadID)
 	}
+
 	recorded, err := s.storeNylasMessage(ctx, row, grantID, match.MailboxAddress)
 	if err != nil {
 		return err
 	}
+
 	if recorded {
 		s.Logger.Info(ctx, "dunning email recorded", "thread_id", match.ThreadID, "direction", row.Direction)
 	}
+
 	return nil
 }
 
@@ -150,42 +169,52 @@ func (s *reminderService) storeNylasMessage(ctx context.Context, row *emaillog.E
 		if err != nil {
 			return err
 		}
+
 		if !live {
 			s.Logger.Info(txCtx, "mailbox no longer holds the message's grant, ignoring it", "thread_id", threadID)
 			return nil
 		}
+
 		if err := lockThreadInvoice(txCtx, s.ServiceParams, threadID); err != nil {
 			return err
 		}
+
 		id, isNew, err := recordThreadMessage(txCtx, s.ServiceParams, row)
 		if err != nil {
 			return err
 		}
+
 		recorded = isNew
 		if isNew {
 			if err := touchThread(txCtx, s.ServiceParams, threadID, sentAt); err != nil {
 				return err
 			}
 		}
+
 		if id == "" {
 			s.Logger.Info(txCtx, "provider message is already stored outside this thread, ignoring", "thread_id", threadID)
 			return nil
 		}
+
 		if !recorded && outbound {
 			// Seen before, outside Sent; now filed there, it is the merchant's answer after all.
 			sentID, err := markMessageSent(txCtx, s.ServiceParams, threadID, providerMessageID, mailbox)
 			if err != nil {
 				return err
 			}
+
 			if sentID != "" {
 				id, recorded = sentID, true
 			}
 		}
+
 		if !recorded {
 			return nil
 		}
+
 		return s.applyMessageReplyState(txCtx, row, id, mailbox)
 	})
+
 	return recorded, err
 }
 
@@ -200,12 +229,14 @@ func (s *reminderService) applyMessageReplyState(ctx context.Context, row *email
 		if err != nil {
 			return err
 		}
+
 		if held {
 			if err := setAnswerHeld(ctx, s.ServiceParams, threadID, id, true); err != nil {
 				return err
 			}
 		}
 	}
+
 	return recomputeReplyState(ctx, s.ServiceParams, threadID, mailbox)
 }
 
@@ -220,6 +251,7 @@ func nylasMessageRow(match *grantThreadMatch, customerID string, msg *nylas.Mess
 	if len(msg.ReplyTo) > 0 && strings.TrimSpace(msg.ReplyTo[0].Email) != "" {
 		replyTo = strings.ToLower(strings.TrimSpace(msg.ReplyTo[0].Email))
 	}
+
 	to := make([]string, 0, len(msg.To))
 	for _, a := range msg.To {
 		to = append(to, strings.ToLower(a.Email))
@@ -232,6 +264,7 @@ func nylasMessageRow(match *grantThreadMatch, customerID string, msg *nylas.Mess
 	}
 	// The quoted history is dropped so the thread shows only what the sender wrote.
 	reply, _ := nylas.SplitQuoted(nylas.HTMLToText(msg.Body))
+
 	return &emaillog.EmailLog{
 		ID:                types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_LOG),
 		EntityType:        match.EntityType,
@@ -282,13 +315,16 @@ func (s *reminderService) findGrantThread(ctx context.Context, grantID, provider
 	if !errors.Is(err, errThreadNotHeld) {
 		return match, err
 	}
+
 	timer := time.NewTimer(grantThreadRetryWait)
 	defer timer.Stop()
+
 	select {
 	case <-ctx.Done():
 		return nil, ierr.WithError(ctx.Err()).WithHint("The message was not recorded").Mark(ierr.ErrServiceUnavailable)
 	case <-timer.C:
 	}
+
 	return s.findNylasThread(ctx, grantID, providerThreadID)
 }
 
@@ -296,14 +332,20 @@ func (s *reminderService) findGrantThread(ctx context.Context, grantID, provider
 // of one. The provider thread id is unique only within one mailbox, so every thread recorded for it is checked and
 // only one whose mailbox holds the grant (compared by hash) is the message's; errThreadNotHeld when none does.
 func (s *reminderService) findNylasThread(ctx context.Context, grantID, providerThreadID string) (*grantThreadMatch, error) {
-	threads, err := providerThreads(ctx, s.ServiceParams, providerThreadID)
+	// Live Nylas threads in any tenant: the provider thread id alone does not say whose thread it is.
+	threads, err := s.EmailThreadRepo.List(types.WithForceWriter(ctx), &types.EmailThreadFilter{
+		QueryFilter: types.NewNoLimitQueryFilter(), AcrossTenants: true,
+		Provider: types.EmailProviderNylas, ProviderThreadIDs: []string{providerThreadID},
+	})
 	if err != nil || len(threads) == 0 {
 		return nil, err
 	}
+
 	mailboxes, err := grantThreadMailboxes(ctx, s.ServiceParams, threads, s.EncryptionService.Hash(grantID))
 	if err != nil {
 		return nil, err
 	}
+
 	matches := matchGrantThreads(threads, mailboxes)
 	if len(matches) == 0 {
 		return nil, ierr.WithError(errThreadNotHeld).
@@ -317,6 +359,7 @@ func (s *reminderService) findNylasThread(ctx context.Context, grantID, provider
 		s.Logger.Info(ctx, "nylas message matches threads in several environments, ignoring", "provider_thread_id", providerThreadID)
 		return nil, nil
 	}
+
 	return matches[0], nil
 }
 
@@ -327,25 +370,33 @@ func (s *reminderService) markGrantDisconnected(ctx context.Context, grantID str
 	if grantID == "" {
 		return nil
 	}
+
 	grantHash := s.EncryptionService.Hash(grantID)
+
 	holders, err := grantHolders(ctx, s.ServiceParams, grantHash)
 	if err != nil {
 		return err
 	}
+
 	var firstErr error
+
 	for _, h := range holders {
 		envCtx := types.SetEnvironmentID(types.SetTenantID(ctx, h.TenantID), h.EnvironmentID)
+
 		err := s.DB.WithTx(envCtx, func(txCtx context.Context) error {
 			return s.markConnectionDisconnected(txCtx, h.ID, grantHash)
 		})
 		if err == nil {
 			continue
 		}
+
 		s.Logger.Error(envCtx, "could not mark a mailbox of an expired grant disconnected", "error", err, "connection_id", h.ID)
+
 		if firstErr == nil {
 			firstErr = err
 		}
 	}
+
 	return firstErr
 }
 
@@ -357,6 +408,7 @@ func (s *reminderService) markConnectionDisconnected(ctx context.Context, id, gr
 	if err != nil || !held {
 		return err
 	}
+
 	conn, err := s.ConnectionRepo.Get(ctx, id)
 	if err != nil {
 		return err
@@ -365,10 +417,13 @@ func (s *reminderService) markConnectionDisconnected(ctx context.Context, id, gr
 	if service.MailboxStatusOf(conn) == types.MailboxStatusDisconnected {
 		return nil
 	}
+
 	if err := service.PatchMailboxMetadata(ctx, s.ServiceParams, conn, map[string]interface{}{types.MailboxMetaSenderStatus: string(types.MailboxStatusReauthRequired)}, nil); err != nil {
 		return err
 	}
+
 	s.Logger.Info(ctx, "mailbox grant disconnected", "connection_id", id)
+
 	return nil
 }
 
@@ -406,15 +461,18 @@ func settleAnswerHeldForConsoleReply(ctx context.Context, p service.ServiceParam
 		if err := lockThreadInvoice(txCtx, p, threadID); err != nil {
 			return err
 		}
+
 		held, err := consoleAnswerHeld(txCtx, p, threadID, mailbox)
 		if err != nil {
 			return err
 		}
+
 		if !held {
 			if err := releaseAnswerHeldForConsoleReply(txCtx, p, threadID, mailbox, queuedAt); err != nil {
 				return err
 			}
 		}
+
 		return recomputeReplyState(txCtx, p, threadID, mailbox)
 	})
 }
@@ -426,8 +484,10 @@ func releaseAnswerHeldForConsoleReply(ctx context.Context, p service.ServicePara
 	if err != nil {
 		return err
 	}
+
 	if latest == nil || latest.direction != types.EmailDirectionOutbound || !latest.afterChain {
 		return nil
 	}
+
 	return setAnswerHeld(ctx, p, threadID, latest.id, false)
 }

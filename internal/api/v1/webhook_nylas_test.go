@@ -13,12 +13,14 @@ import (
 // Nylas verifies the webhook URL by its challenge, which is echoed as sent; anything else is refused.
 func TestVerifyNylasWebhookEchoesOnlyAChallenge(t *testing.T) {
 	gin.SetMode(gin.TestMode)
+
 	h := &WebhookHandler{}
 	verify := func(query string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)
 		c.Request = httptest.NewRequest(http.MethodGet, "/v1/webhooks/email/nylas"+query, nil)
 		h.VerifyNylasWebhook(c)
+
 		return w
 	}
 	w := verify("?challenge=abc123")

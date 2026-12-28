@@ -28,31 +28,40 @@ import (
 // service's own FLEXPRICE_POSTGRES_* settings never points these writes at that database.
 func realPostgres(t *testing.T) (*sql.DB, postgres.IClient, *logger.Logger) {
 	t.Helper()
+
 	optedIn := false
 	env := func(k, def string) string {
 		if v := os.Getenv(k); v != "" {
 			optedIn = true
 			return v
 		}
+
 		return def
 	}
 	dsn := "host=" + env("FLEXPRICE_TEST_POSTGRES_HOST", "localhost") + " port=" + env("FLEXPRICE_TEST_POSTGRES_PORT", "55432") +
 		" user=" + env("FLEXPRICE_TEST_POSTGRES_USER", "flexprice") + " password=" + env("FLEXPRICE_TEST_POSTGRES_PASSWORD", "flexprice123") +
 		" dbname=" + env("FLEXPRICE_TEST_POSTGRES_DBNAME", "flexprice") + " sslmode=" + env("FLEXPRICE_TEST_POSTGRES_SSLMODE", "disable")
+
 	if !optedIn {
 		t.Skip("skipping: set FLEXPRICE_TEST_POSTGRES_* to run against a real Postgres test database")
 	}
+
 	db, err := sql.Open("postgres", dsn)
 	require.NoError(t, err)
+
 	client := ent.NewClient(ent.Driver(entsql.OpenDB(dialect.Postgres, db)))
+
 	t.Cleanup(func() { _ = client.Close() })
 	require.NoError(t, db.Ping(), "the named test database is unreachable")
+
 	var one sql.NullString
 	if err := db.QueryRow(`SELECT email_thread_id FROM email_logs LIMIT 1`).Scan(&one); err != nil && err != sql.ErrNoRows {
 		require.NoError(t, err, "the named test database has no dunning email tables")
 	}
+
 	log, err := logger.NewLogger(&config.Configuration{Logging: config.LoggingConfig{Level: types.LogLevelInfo}})
 	require.NoError(t, err)
+
 	return db, postgres.NewClient(&postgres.EntClients{Writer: client, Reader: client}, log, nil), log
 }
 
@@ -75,6 +84,7 @@ func TestCustomerReplyRecordedAfterTheApprovalStopsTheReminder(t *testing.T) {
 	})
 
 	var approvedAt time.Time
+
 	require.NoError(t, db.WithTx(ctx, func(txCtx context.Context) error {
 		if _, err := db.Writer(txCtx).ExecContext(txCtx, `SELECT 1`); err != nil { // the reply's transaction has begun
 			return err
@@ -83,19 +93,24 @@ func TestCustomerReplyRecordedAfterTheApprovalStopsTheReminder(t *testing.T) {
 		if err := raw.QueryRow(`SELECT clock_timestamp()`).Scan(&approvedAt); err != nil {
 			return err
 		}
+
 		if err := lockThreadInvoice(txCtx, p, threadID); err != nil {
 			return err
 		}
+
 		if _, _, err := recordThreadMessage(txCtx, p, customerMessage(txCtx, threadID, invoiceID, "msg-"+threadID, approvedAt)); err != nil {
 			return err
 		}
+
 		if err := touchThread(txCtx, p, threadID, approvedAt); err != nil {
 			return err
 		}
+
 		return recomputeReplyState(txCtx, p, threadID, "ar@flex.test")
 	}))
 
 	var replied bool
+
 	require.NoError(t, db.WithTx(ctx, func(txCtx context.Context) error {
 		replied, err = awaitingReplySince(txCtx, p, invoiceID, approvedAt)
 		return err
@@ -117,6 +132,7 @@ func TestThreadRecordedDuringASettlementWaitsForIt(t *testing.T) {
 		VALUES ($1, $2, $3, 'published', now(), now(), 'cust_1', 'ONE_OFF', 'usd', 100, 0, 100, 100, 100, 0, 0, 0, 0, 0, 'FINALIZED', 'PENDING')`,
 		invoiceID, tenantID, envID)
 	require.NoError(t, err)
+
 	connID := types.GenerateUUIDWithPrefix("conn")
 	_, err = raw.Exec(`INSERT INTO connections (id, tenant_id, environment_id, name, provider_type, metadata, created_at, updated_at)
 		VALUES ($1, $2, $3, 'AR mailbox', 'nylas', '{}', now(), now())`, connID, tenantID, envID)
@@ -127,6 +143,7 @@ func TestThreadRecordedDuringASettlementWaitsForIt(t *testing.T) {
 			require.NoError(t, err)
 		}
 	})
+
 	record := func(lockTimeout string) error {
 		return db.WithTx(ctx, func(txCtx context.Context) error {
 			if err := lockInvoiceConversation(txCtx, p, invoiceID); err != nil {
@@ -136,10 +153,12 @@ func TestThreadRecordedDuringASettlementWaitsForIt(t *testing.T) {
 			if _, err := db.Writer(txCtx).ExecContext(txCtx, `SET LOCAL lock_timeout = '`+lockTimeout+`'`); err != nil {
 				return err
 			}
+
 			_, err := recordInvoiceThread(txCtx, p, &emailthread.EmailThread{
 				ID: types.GenerateUUIDWithPrefix(types.UUIDPrefixEmailThread), EntityType: types.SystemEntityTypeInvoice,
 				EntityID: invoiceID, ConnectionID: &connID, Provider: types.EmailProviderNylas, ProviderThreadID: "pthread-" + invoiceID,
 			})
+
 			return err
 		})
 	}
@@ -148,6 +167,7 @@ func TestThreadRecordedDuringASettlementWaitsForIt(t *testing.T) {
 	settlement, err := raw.Begin()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = settlement.Rollback() }) // runs before the deletes, which would wait on its lock
+
 	_, err = settlement.Exec(`UPDATE invoices SET payment_status = 'SUCCEEDED', amount_remaining = 0, amount_paid = 100
 		WHERE id = $1 AND tenant_id = $2`, invoiceID, tenantID)
 	require.NoError(t, err)
@@ -155,6 +175,7 @@ func TestThreadRecordedDuringASettlementWaitsForIt(t *testing.T) {
 	require.NoError(t, settlement.Commit())
 
 	require.NoError(t, record("5s"))
+
 	var status string
 	require.NoError(t, raw.QueryRow(`SELECT thread_status FROM email_threads WHERE tenant_id = $1 AND entity_id = $2`, tenantID, invoiceID).Scan(&status))
 	require.Equal(t, string(types.EmailThreadStatusClosed), status)
@@ -178,18 +199,21 @@ func TestCustomerMessageIsStoredOncePerThread(t *testing.T) {
 				require.NoError(t, err)
 			}
 		})
+
 		sentAt := time.Now()
 		id, first, err := recordThreadMessage(ctx, p, customerMessage(ctx, threadID, "inv_1", providerMessageID, sentAt))
 		require.NoError(t, err)
 		againID, again, err := recordThreadMessage(ctx, p, customerMessage(ctx, threadID, "inv_1", providerMessageID, sentAt))
 		require.NoError(t, err)
 		require.Equal(t, id, againID, "the second delivery resolves to the stored row")
+
 		return id, first, again
 	}
 	id, first, again := record(types.GenerateUUIDWithPrefix("tenant"))
 	require.True(t, first)
 	require.NotEmpty(t, id)
 	require.False(t, again, "a second delivery to the same thread is dropped")
+
 	var stored int
 	require.NoError(t, raw.QueryRow(`SELECT count(*) FROM email_logs WHERE provider_message_id = $1`, providerMessageID).Scan(&stored))
 	require.Equal(t, 1, stored)

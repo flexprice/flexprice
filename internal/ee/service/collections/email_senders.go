@@ -88,6 +88,7 @@ func (s *emailSenderService) StartEmailSenderOAuth(ctx context.Context, req *dto
 		"provider":      {string(req.Provider)},
 		"state":         {stateToken},
 	}
+
 	return &dto.StartEmailSenderOAuthResponse{AuthorizationURL: s.NylasClient.AuthorizationURL(query)}, nil
 }
 
@@ -121,6 +122,7 @@ func (s *emailSenderService) readEmailOAuthState(token string) (emailOAuthState,
 
 	mac := hmac.New(sha256.New, []byte(s.Config.Email.Nylas.ClientSecret))
 	_, _ = mac.Write([]byte(parts[0]))
+
 	signature, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil || !hmac.Equal(signature, mac.Sum(nil)) {
 		return state, fmt.Errorf("invalid state signature")
@@ -179,6 +181,7 @@ func (s *emailSenderService) connectEmailSender(ctx context.Context, code string
 	// Stored under the grant's lock, which removing a mailbox holds while it revokes: the grant is read at Nylas
 	// after the lock is taken, so one revoked meanwhile fails here instead of being stored on a live mailbox.
 	var result types.MailboxConnectResult
+
 	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		lockKey := nylasGrantLockKey(s.EncryptionService.Hash(grantID))
 		if err := s.DB.LockWithWait(txCtx, postgres.LockRequest{Key: lockKey, Timeout: lo.ToPtr(service.NylasGrantLockWait)}); err != nil {
@@ -186,6 +189,7 @@ func (s *emailSenderService) connectEmailSender(ctx context.Context, code string
 		}
 
 		result, err = s.storeEmailSender(txCtx, client, grantID, state)
+
 		return err
 	})
 
@@ -213,6 +217,7 @@ func (s *emailSenderService) revokeUnheldGrant(ctx context.Context, grantID stri
 			if err := s.DB.LockWithWait(txCtx, postgres.LockRequest{Key: nylasGrantLockKey(hash), Timeout: lo.ToPtr(service.NylasGrantLockWait)}); err != nil {
 				return err
 			}
+
 			return s.revokeGrantIfUnshared(txCtx, client, "", grantID, hash)
 		})
 	}
@@ -274,6 +279,7 @@ func (s *emailSenderService) storeEmailSender(ctx context.Context, client *nylas
 
 		secret := conn.EncryptedSecretData
 		secret.Nylas = &types.NylasConnectionMetadata{GrantID: encrypted}
+
 		patch := map[string]interface{}{
 			"grant_hash":                  grantHash,
 			types.MailboxMetaSenderStatus: string(types.MailboxStatusConnected),
@@ -292,6 +298,7 @@ func (s *emailSenderService) storeEmailSender(ctx context.Context, client *nylas
 		types.MailboxMetaSenderStatus: string(types.MailboxStatusConnected),
 		"grant_hash":                  grantHash,
 	}
+
 	_, err = service.NewConnectionService(s.ServiceParams, s.EncryptionService).CreateConnection(ctx, dto.CreateConnectionRequest{
 		Name:                mailbox.Email,
 		ProviderType:        types.SecretProviderNylas,
@@ -317,6 +324,7 @@ func (s *emailSenderService) DeleteEmailSender(ctx context.Context, id string) e
 
 	// The grant is read from the row, even while the mailbox awaits reauthorization, so removing it revokes the grant.
 	grantID, grantErr := s.storedGrantID(conn)
+
 	readHash := utils.MapString(conn.Metadata, "grant_hash") // still fenced when the grant cannot be read
 	if grantErr == nil {
 		readHash = s.EncryptionService.Hash(grantID)
@@ -339,6 +347,7 @@ func (s *emailSenderService) DeleteEmailSender(ctx context.Context, id string) e
 	// from and a reconnect refuses: a removal that stops after the revoke leaves it reading as such, and removing it
 	// again finishes. Each step rechecks, under the grant's lock, that the mailbox still holds the grant it read.
 	disconnecting := map[string]interface{}{types.MailboxMetaSenderStatus: string(types.MailboxStatusDisconnected)}
+
 	if err := s.underGrantLock(ctx, id, readHash, func(txCtx context.Context) error {
 		return service.PatchMailboxMetadata(txCtx, s.ServiceParams, conn, disconnecting, nil)
 	}); err != nil {

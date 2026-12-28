@@ -17,12 +17,14 @@ func TestRepliedInvoiceLeavesItsStatusTab(t *testing.T) {
 	raw, db, log := realPostgres(t)
 	tenantID, envID := types.GenerateUUIDWithPrefix("tenant"), "env_tabs"
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), envID)
+
 	t.Cleanup(func() {
 		for _, table := range []string{"email_threads", "invoice_reminders", "invoices"} {
 			_, err := raw.Exec(`DELETE FROM `+table+` WHERE tenant_id = $1 AND environment_id = $2`, tenantID, envID)
 			require.NoError(t, err)
 		}
 	})
+
 	now := time.Now().UTC()
 	for _, id := range []string{"inv_replied", "inv_quiet", "inv_answered"} {
 		_, err := raw.Exec(`INSERT INTO invoices (id, tenant_id, environment_id, status, created_at, updated_at, customer_id, invoice_type,
@@ -51,6 +53,7 @@ func TestRepliedInvoiceLeavesItsStatusTab(t *testing.T) {
 			Column: types.CollectionsColumnOverdue, Statuses: []types.ReminderStatus{types.ReminderStatusApproved}, AwaitingReply: &replied,
 		}, 0, 50)
 		require.NoError(t, err)
+
 		return lo.Map(rows, func(r collectionsdomain.InvoiceWithReminder, _ int) string { return r.InvoiceID })
 	}
 	require.ElementsMatch(t, []string{"inv_quiet", "inv_answered"}, list(false), "an answered reply goes back to its status tab")
@@ -69,18 +72,21 @@ func TestBoardRowSumsRepliesAcrossThreads(t *testing.T) {
 	raw, db, log := realPostgres(t)
 	tenantID, envID := types.GenerateUUIDWithPrefix("tenant"), "env_tabs_count"
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), envID)
+
 	t.Cleanup(func() {
 		for _, table := range []string{"email_threads", "invoices"} {
 			_, err := raw.Exec(`DELETE FROM `+table+` WHERE tenant_id = $1 AND environment_id = $2`, tenantID, envID)
 			require.NoError(t, err)
 		}
 	})
+
 	now := time.Now().UTC().Truncate(time.Second)
 	_, err := raw.Exec(`INSERT INTO invoices (id, tenant_id, environment_id, status, created_at, updated_at, customer_id, invoice_type,
 		currency, amount_due, amount_paid, amount_remaining, invoice_status, payment_status, due_date)
 		VALUES ('inv_count', $1, $2, 'published', $3, $3, 'cust_count', 'ONE_OFF', 'usd', 100, 0, 100, 'FINALIZED', 'PENDING', $4)`,
 		tenantID, envID, now, now.Add(-5*24*time.Hour))
 	require.NoError(t, err)
+
 	for i, th := range []struct {
 		id      string
 		replies int
@@ -114,12 +120,14 @@ func TestTiedThreadsKeepTheirOrderWhenOneIsTouched(t *testing.T) {
 	raw, db, log := realPostgres(t)
 	tenantID, envID := types.GenerateUUIDWithPrefix("tenant"), "env_tie"
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), envID)
+
 	t.Cleanup(func() {
 		for _, table := range []string{"email_threads", "invoice_reminders", "invoices"} {
 			_, err := raw.Exec(`DELETE FROM `+table+` WHERE tenant_id = $1 AND environment_id = $2`, tenantID, envID)
 			require.NoError(t, err)
 		}
 	})
+
 	now := time.Now().UTC().Truncate(time.Second)
 	_, err := raw.Exec(`INSERT INTO invoices (id, tenant_id, environment_id, status, created_at, updated_at, customer_id, invoice_type,
 		currency, amount_due, amount_paid, amount_remaining, invoice_status, payment_status, due_date)

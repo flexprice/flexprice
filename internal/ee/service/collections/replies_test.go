@@ -28,12 +28,14 @@ type repliesFixture struct {
 
 func newRepliesFixture(t *testing.T) *repliesFixture {
 	t.Helper()
+
 	log := logger.NewNoopLogger()
 	f := &repliesFixture{
 		threads: testutil.NewInMemoryEmailThreadStore(nil), logs: testutil.NewInMemoryEmailLogStore(),
 		conns: testutil.NewInMemoryConnectionStore(), base: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC),
 	}
 	f.p = service.ServiceParams{Logger: log, DB: testutil.NewMockPostgresClient(log), EmailThreadRepo: f.threads, EmailLogRepo: f.logs, ConnectionRepo: f.conns}
+
 	return f
 }
 
@@ -63,11 +65,14 @@ func (f *repliesFixture) thread(ctx context.Context, t *testing.T, id, invoiceID
 // message records an inbound message in the thread from sender, written at sentAt and recorded at recordedAt.
 func (f *repliesFixture) message(ctx context.Context, t *testing.T, threadID, invoiceID, from string, sentAt, recordedAt time.Time, edits ...func(*emaillog.EmailLog)) {
 	t.Helper()
+
 	m := customerMessage(ctx, threadID, invoiceID, types.GenerateUUID(), sentAt)
+
 	m.FromAddress, m.CreatedAt, m.UpdatedAt = from, recordedAt, recordedAt
 	for _, edit := range edits {
 		edit(m)
 	}
+
 	require.NoError(t, f.logs.Create(ctx, m))
 }
 
@@ -103,6 +108,7 @@ func TestAwaitingReplySince_NewestExchangeDecides(t *testing.T) {
 	f.thread(ctx, t, "t4_gone", "inv4", "", false, lo.ToPtr(f.at(9)))
 	gone, err := f.threads.Get(ctx, "t4_gone")
 	require.NoError(t, err)
+
 	gone.Status = types.StatusArchived
 	require.NoError(t, f.threads.Update(ctx, gone))
 	reply("t4_live", "inv4")
@@ -124,6 +130,7 @@ func TestAwaitingReplySince_CountsCustomerRepliesRecordedAfterSince(t *testing.T
 	since := f.at(10)
 	check := func(want bool, label string) {
 		t.Helper()
+
 		got, err := awaitingReplySince(ctx, f.p, "inv1", since)
 		require.NoError(t, err)
 		require.Equal(t, want, got, label)
@@ -158,6 +165,7 @@ func TestAttachReplies_CountsEachInvoicesCustomerReplies(t *testing.T) {
 	f.message(ctx, t, "t1b", "inv1", "ap@acme.test", f.at(7), f.at(7))
 	f.message(ctx, t, "t1", "inv1", "ar@flex.test", f.at(9), f.at(9))
 	f.message(ctx, t, "t2", "inv2", "ap@acme.test", f.at(4), f.at(4), archivedLog)
+
 	other := reminderCtxFor("tenant_a", "env_b")
 	f.thread(other, t, "t_iso", "inv2", "", true, lo.ToPtr(f.at(1)))
 	f.message(other, t, "t_iso", "inv2", "ap@acme.test", f.at(5), f.at(5))

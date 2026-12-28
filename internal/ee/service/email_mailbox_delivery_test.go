@@ -39,7 +39,9 @@ func (c *collectionsCalls) OpenMailboxThread(_ context.Context, t *emailthread.E
 	if c.openErr != nil {
 		return "", c.openErr
 	}
+
 	c.opened = append(c.opened, t)
+
 	return t.ID, nil
 }
 
@@ -70,12 +72,14 @@ type mailboxFixture struct {
 
 func newMailboxFixture(t *testing.T) (*mailboxFixture, context.Context) {
 	t.Helper()
+
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_mbx"), "env_mbx")
 	log := logger.NewNoopLogger()
 	cfg := &config.Configuration{Secrets: config.SecretsConfig{EncryptionKey: "mailbox-test-key"}}
 	cfg.Email.Nylas.APIKey, cfg.Email.Nylas.WebhookSecret = "key", "secret"
 	enc, err := security.NewEncryptionService(cfg, log)
 	require.NoError(t, err)
+
 	f := &mailboxFixture{logs: testutil.NewInMemoryEmailLogStore(), conns: testutil.NewInMemoryConnectionStore(), calls: &collectionsCalls{}}
 	f.svc = &emailNotificationService{ServiceParams: ServiceParams{
 		Logger: log, Config: cfg, DB: testutil.NewMockPostgresClient(log), EncryptionService: enc,
@@ -89,14 +93,17 @@ func newMailboxFixture(t *testing.T) (*mailboxFixture, context.Context) {
 		BaseModel: types.GetDefaultBaseModel(ctx),
 	}
 	require.NoError(t, f.logs.Create(ctx, f.email))
+
 	return f, ctx
 }
 
 // connect stores the mailbox as connected with the grant, as the locked send reads it.
 func (f *mailboxFixture) connect(ctx context.Context, t *testing.T, id, grant string) *connection.Connection {
 	t.Helper()
+
 	encGrant, err := f.svc.EncryptionService.Encrypt(grant)
 	require.NoError(t, err)
+
 	conn := &connection.Connection{
 		ID: id, Name: "AR mailbox", ProviderType: types.SecretProviderNylas, EnvironmentID: "env_mbx",
 		EncryptedSecretData: types.ConnectionMetadata{Nylas: &types.NylasConnectionMetadata{GrantID: encGrant}},
@@ -107,19 +114,23 @@ func (f *mailboxFixture) connect(ctx context.Context, t *testing.T, id, grant st
 		BaseModel: types.GetDefaultBaseModel(ctx),
 	}
 	require.NoError(t, f.conns.Create(ctx, conn))
+
 	return conn
 }
 
 func (f *mailboxFixture) stored(ctx context.Context, t *testing.T) *emaillog.EmailLog {
 	t.Helper()
+
 	got, err := f.logs.Get(ctx, f.email.ID)
 	require.NoError(t, err)
+
 	return got
 }
 
 // nylasServer counts the calls Nylas receives and answers each with reply.
 func nylasServer(t *testing.T, reply string) (*nylas.Client, *int) {
 	t.Helper()
+
 	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		calls++
@@ -128,6 +139,7 @@ func nylasServer(t *testing.T, reply string) (*nylas.Client, *int) {
 	t.Cleanup(srv.Close)
 	client, err := nylas.New(nylas.Config{APIKey: "key", BaseURL: srv.URL})
 	require.NoError(t, err)
+
 	return client, &calls
 }
 
@@ -160,6 +172,7 @@ func TestMailboxSendWaitsForItsKeyToBeStamped(t *testing.T) {
 
 	// Another worker's 429 rotated the key after this attempt stamped the old one: the new key has no first-use time.
 	var a mailboxAttempt
+
 	require.NoError(t, f.svc.DB.WithTx(ctx, func(txCtx context.Context) error {
 		return f.svc.sendFromMailboxLocked(txCtx, f.email.ID, client, "grant", send, &a)
 	}))
@@ -170,7 +183,9 @@ func TestMailboxSendWaitsForItsKeyToBeStamped(t *testing.T) {
 	f.connect(ctx, t, "conn_gone", "grant")
 	_, err := f.svc.noteMailboxKeyUse(ctx, f.email.ID, "conn_gone", "grant")
 	require.NoError(t, err)
+
 	a = mailboxAttempt{}
+
 	require.NoError(t, f.svc.DB.WithTx(ctx, func(txCtx context.Context) error {
 		return f.svc.sendFromMailboxLocked(txCtx, f.email.ID, client, "grant", send, &a)
 	}))
@@ -202,11 +217,14 @@ func TestMailboxSendStopsWhenTheMailboxWasArchived(t *testing.T) {
 	conn := f.connect(ctx, t, "conn_gone", "grant")
 	_, err := f.svc.noteMailboxKeyUse(ctx, f.email.ID, "conn_gone", "grant")
 	require.NoError(t, err)
+
 	send := &mailboxSend{conn: conn, composed: &composedEmail{}}
 
 	conn.Status = types.StatusArchived
 	require.NoError(t, f.conns.Delete(ctx, conn))
+
 	var a mailboxAttempt
+
 	err = f.svc.DB.WithTx(ctx, func(txCtx context.Context) error {
 		return f.svc.sendFromMailboxLocked(txCtx, f.email.ID, client, "grant", send, &a)
 	})
@@ -224,7 +242,9 @@ func TestMailboxSendIsNotRetriedThroughAReconnectedGrant(t *testing.T) {
 
 	_, err := f.svc.noteMailboxKeyUse(ctx, f.email.ID, "conn_gone", "grant-before")
 	require.NoError(t, err)
+
 	var a mailboxAttempt
+
 	require.NoError(t, f.svc.DB.WithTx(ctx, func(txCtx context.Context) error {
 		return f.svc.sendFromMailboxLocked(txCtx, f.email.ID, client, "grant-after", send, &a)
 	}))
@@ -239,9 +259,11 @@ func TestRateLimitedMailboxEmailIsListedOnceItsMailboxIsLost(t *testing.T) {
 	conn := f.connect(ctx, t, "conn_gone", "grant")
 	f.email.NextAttemptAt = lo.ToPtr(time.Now().Add(2 * time.Hour).UTC())
 	require.NoError(t, f.logs.Update(ctx, f.email))
+
 	listed := func() bool {
 		queued, err := f.svc.queuedForDispatch(ctx, 10)
 		require.NoError(t, err)
+
 		return lo.ContainsBy(queued, func(e *emaillog.EmailLog) bool { return e.ID == f.email.ID })
 	}
 	require.False(t, listed(), "waiting out the rate limit on a usable mailbox")

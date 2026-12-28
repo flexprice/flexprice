@@ -89,14 +89,17 @@ func TestCollections_EveryRouteIsForbiddenWhileDisabled(t *testing.T) {
 	}
 
 	f.setCollections(t, ctx, false)
+
 	for name, call := range calls {
 		err := call()
 		requireKind(t, err, ierr.ErrPermissionDenied)
 		require.Equal(t, "Collections is not enabled for this environment. Ask an administrator to turn it on in Settings.", errors.FlattenHints(err), name)
 	}
+
 	require.Empty(t, f.reminders.All(ctx), "nothing is written while disabled")
 
 	f.settings.Clear()
+
 	for name, call := range calls {
 		require.True(t, ierr.IsPermissionDenied(call()), name+" with no setting at all")
 	}
@@ -112,10 +115,12 @@ func TestCollections_EveryRouteIsForbiddenWhileDisabled(t *testing.T) {
 
 	f.setCollections(t, ctx, true)
 	f.withEmail(t, ctx, emailsOn)
+
 	for name, call := range calls {
 		if name != "list" && name != "get" {
 			continue
 		}
+
 		require.False(t, ierr.IsPermissionDenied(call()), name)
 	}
 }
