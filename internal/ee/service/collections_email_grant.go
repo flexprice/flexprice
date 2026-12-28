@@ -5,6 +5,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
+	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
 	"github.com/samber/lo"
@@ -61,6 +62,41 @@ func grantThreads(ctx context.Context, p ServiceParams, mailboxes grantMailboxes
 	if err != nil {
 		return nil, err
 	}
+	return matchGrantThreads(threads, mailboxes), nil
+}
+
+// providerThreads returns the live Nylas threads, in any tenant, recorded for the provider thread. A provider thread
+// id is unique only within one mailbox, so the caller keeps a thread only when its mailbox holds the webhook's grant.
+func providerThreads(ctx context.Context, p ServiceParams, providerThreadID string) ([]*emailthread.EmailThread, error) {
+	return p.EmailThreadRepo.List(types.WithForceWriter(ctx), &types.EmailThreadFilter{
+		QueryFilter: types.NewNoLimitQueryFilter(), AcrossTenants: true,
+		Provider: types.EmailProviderNylas, ProviderThreadIDs: []string{providerThreadID},
+	})
+}
+
+// grantThreadMailboxes loads the published Nylas mailboxes the threads name, by id, and keeps those holding the grant
+// whose hash is grantHash.
+func grantThreadMailboxes(ctx context.Context, p ServiceParams, threads []*emailthread.EmailThread, grantHash string) (grantMailboxes, error) {
+	ids := lo.Uniq(lo.FilterMap(threads, func(t *emailthread.EmailThread, _ int) (string, bool) {
+		return lo.FromPtr(t.ConnectionID), lo.FromPtr(t.ConnectionID) != ""
+	}))
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	conns, err := p.ConnectionRepo.List(types.WithForceWriter(ctx), &types.ConnectionFilter{
+		ProviderType: types.SecretProviderNylas, ConnectionIDs: ids, AcrossTenants: true,
+	})
+	if err != nil {
+		return nil, err
+	}
+	held := lo.Filter(conns, func(c *connection.Connection, _ int) bool {
+		return utils.MapString(c.Metadata, "grant_hash") == grantHash
+	})
+	return lo.KeyBy(held, func(c *connection.Connection) string { return c.ID }), nil
+}
+
+// matchGrantThreads keeps up to two threads whose mailbox is one of mailboxes, in the mailbox's tenant and environment.
+func matchGrantThreads(threads []*emailthread.EmailThread, mailboxes grantMailboxes) []*grantThreadMatch {
 	var matches []*grantThreadMatch
 	for _, t := range threads {
 		c := mailboxes.holder(lo.FromPtr(t.ConnectionID), t.TenantID, t.EnvironmentID)
@@ -75,7 +111,7 @@ func grantThreads(ctx context.Context, p ServiceParams, mailboxes grantMailboxes
 			break
 		}
 	}
-	return matches, nil
+	return matches
 }
 
 // grantEmails returns the grant's mailbox emails matching filter, each in its mailbox's tenant and environment.

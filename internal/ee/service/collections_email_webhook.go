@@ -263,15 +263,25 @@ func asMailboxMessage(row *emaillog.EmailLog, mailbox string) {
 }
 
 // findNylasThread finds the live dunning thread of a grant's provider thread, or nil when the message is not part
-// of one. The grant is matched by its hash, since connections store the grant id encrypted.
+// of one. Threads are found by the provider thread id first; since that id is unique only within one mailbox, every
+// thread recorded for it is checked, and only one whose mailbox holds the grant (compared by hash, since connections
+// store the grant id encrypted) is the message's thread. Threads recorded for it with none in the grant's mailbox
+// are an error.
 func (s *reminderService) findNylasThread(ctx context.Context, grantID, providerThreadID string) (*grantThreadMatch, error) {
-	mailboxes, err := grantHolders(ctx, s.ServiceParams, s.EncryptionService.Hash(grantID))
+	threads, err := providerThreads(ctx, s.ServiceParams, providerThreadID)
+	if err != nil || len(threads) == 0 {
+		return nil, err
+	}
+	mailboxes, err := grantThreadMailboxes(ctx, s.ServiceParams, threads, s.EncryptionService.Hash(grantID))
 	if err != nil {
 		return nil, err
 	}
-	matches, err := grantThreads(ctx, s.ServiceParams, mailboxes, providerThreadID)
-	if err != nil || len(matches) == 0 {
-		return nil, err
+	matches := matchGrantThreads(threads, mailboxes)
+	if len(matches) == 0 {
+		return nil, ierr.NewError("nylas message thread is not held by its grant").
+			WithHint("No dunning thread for this provider thread belongs to the mailbox that received the message").
+			WithReportableDetails(map[string]any{"provider_thread_id": providerThreadID}).
+			Mark(ierr.ErrValidation)
 	}
 	// One mailbox connected in several environments shares its grant. A provider thread is only ever opened by one
 	// send, so two matches mean the message cannot be placed safely: it is dropped rather than given to either.
