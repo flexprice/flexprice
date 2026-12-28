@@ -28867,7 +28867,7 @@
         "type": "object",
         "properties": {
           "result": {
-            "type": "string"
+            "$ref": "#/components/schemas/types.MailboxConnectResult"
           }
         }
       },
@@ -52196,6 +52196,18 @@
           }
         },
         "x-speakeasy-name-override": "ListResponse-dto_WalletResponse"
+      },
+      "types.MailboxConnectResult": {
+        "type": "string",
+        "enum": [
+          "connected",
+          "already_connected"
+        ],
+        "x-enum-varnames": [
+          "MailboxConnected",
+          "MailboxAlreadyConnected"
+        ],
+        "x-speakeasy-name-override": "MailboxConnectResult"
       },
       "types.MarketplaceFailureReason": {
         "type": "string",

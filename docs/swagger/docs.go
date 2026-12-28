@@ -26522,7 +26522,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "result": {
-                    "type": "string"
+                    "$ref": "#/definitions/types.MailboxConnectResult"
                 }
             }
         },
@@ -50489,6 +50489,17 @@ const docTemplate = `{
                     "$ref": "#/definitions/types.PaginationResponse"
                 }
             }
+        },
+        "types.MailboxConnectResult": {
+            "type": "string",
+            "enum": [
+                "connected",
+                "already_connected"
+            ],
+            "x-enum-varnames": [
+                "MailboxConnected",
+                "MailboxAlreadyConnected"
+            ]
         },
         "types.MarketplaceFailureReason": {
             "type": "string",

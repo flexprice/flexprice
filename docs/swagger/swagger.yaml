@@ -2883,7 +2883,7 @@ definitions:
   CompleteEmailSenderOAuthResponse:
     properties:
       result:
-        type: string
+        $ref: '#/definitions/types.MailboxConnectResult'
     type: object
   ComputeInvoiceResponse:
     properties:
@@ -20414,6 +20414,14 @@ definitions:
       pagination:
         $ref: '#/definitions/types.PaginationResponse'
     type: object
+  types.MailboxConnectResult:
+    enum:
+    - connected
+    - already_connected
+    type: string
+    x-enum-varnames:
+    - MailboxConnected
+    - MailboxAlreadyConnected
   types.MarketplaceFailureReason:
     enum:
     - auth_failed

@@ -829,6 +829,27 @@ func (c *ConnectionMetadata) Validate(providerType SecretProvider) error {
 }
 
 // ConnectionFilter represents filters for connection queries
+// MailboxMetaSenderStatus is the Nylas connection metadata key holding its MailboxStatus.
+const MailboxMetaSenderStatus = "sender_status"
+
+// MailboxStatus says whether a Nylas mailbox can send.
+type MailboxStatus string
+
+const (
+	MailboxStatusConnected      MailboxStatus = "connected"
+	MailboxStatusReauthRequired MailboxStatus = "reauth_required"
+	// MailboxStatusDisconnected marks a mailbox whose removal has begun; it ends with the mailbox archived.
+	MailboxStatusDisconnected MailboxStatus = "disconnected"
+)
+
+// MailboxConnectResult says whether completing a mailbox authorization connected it or found it already connected.
+type MailboxConnectResult string
+
+const (
+	MailboxConnected        MailboxConnectResult = "connected"
+	MailboxAlreadyConnected MailboxConnectResult = "already_connected"
+)
+
 type ConnectionFilter struct {
 	*QueryFilter
 	*TimeRangeFilter

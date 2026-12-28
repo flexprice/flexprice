@@ -174,7 +174,7 @@ func nylasBaseURL(configured string) (string, error) {
 }
 
 // connectEmailSender exchanges the code and stores the mailbox, reporting connected or already_connected.
-func (s *reminderService) connectEmailSender(ctx context.Context, code string, state emailOAuthState) (string, error) {
+func (s *reminderService) connectEmailSender(ctx context.Context, code string, state emailOAuthState) (types.MailboxConnectResult, error) {
 	cfg := s.Config.Email.Nylas
 	baseURL, err := nylasBaseURL(cfg.BaseURL)
 	if err != nil {
@@ -186,7 +186,7 @@ func (s *reminderService) connectEmailSender(ctx context.Context, code string, s
 	}
 	// Stored under the grant's lock, which removing a mailbox holds while it revokes: the grant is read at Nylas
 	// after the lock is taken, so one revoked meanwhile fails here instead of being stored on a live mailbox.
-	var result string
+	var result types.MailboxConnectResult
 	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		lockKey := nylasGrantLockKey(s.EncryptionService.Hash(grant.GrantID))
 		if err := s.DB.LockWithWait(txCtx, postgres.LockRequest{Key: lockKey, Timeout: lo.ToPtr(nylasGrantLockWait)}); err != nil {
@@ -197,7 +197,7 @@ func (s *reminderService) connectEmailSender(ctx context.Context, code string, s
 	})
 	if ierr.IsAlreadyExists(err) {
 		// A concurrent authorization of the same mailbox connected it first.
-		return "already_connected", nil
+		return types.MailboxAlreadyConnected, nil
 	}
 	if err != nil {
 		// A rollback does not undo the authorization at Nylas, so the grant would be left with no mailbox to remove.
@@ -235,7 +235,7 @@ func revokeGrantIfUnshared(ctx context.Context, p ServiceParams, client *nylas.C
 }
 
 // storeEmailSender stores the mailbox for a newly authorized grant, reconnecting the one already stored for it.
-func (s *reminderService) storeEmailSender(ctx context.Context, baseURL, grantID string, state emailOAuthState) (string, error) {
+func (s *reminderService) storeEmailSender(ctx context.Context, baseURL, grantID string, state emailOAuthState) (types.MailboxConnectResult, error) {
 	grant := &nylasTokenResponse{GrantID: grantID}
 	grantInfo, err := s.getNylasGrant(ctx, baseURL, grant.GrantID)
 	if err != nil {
@@ -249,15 +249,15 @@ func (s *reminderService) storeEmailSender(ctx context.Context, baseURL, grantID
 	for _, conn := range connections {
 		if conn.ProviderType == types.SecretProviderNylas && strings.EqualFold(metadataString(conn.Metadata, "email_address"), grantInfo.Data.Email) {
 			// A removal under way would revoke the grant this reconnect stores, so the reconnect waits for it to finish.
-			if metadataString(conn.Metadata, "sender_status") == senderDisconnected {
+			if mailboxStatus(conn) == types.MailboxStatusDisconnected {
 				return "", ierr.NewError("email sender is being removed").
 					WithHint("This mailbox is being disconnected. Finish removing it, then connect it again").
 					Mark(ierr.ErrVersionConflict)
 			}
 			// Nylas keeps the grant ID when an expired grant is reauthorized and issues a new one after a delete, so a
 			// different grant replaces the stored one even while the mailbox still reads as connected.
-			if metadataString(conn.Metadata, "sender_status") == "connected" && metadataString(conn.Metadata, "grant_hash") == s.EncryptionService.Hash(grant.GrantID) {
-				return "already_connected", nil
+			if mailboxStatus(conn) == types.MailboxStatusConnected && metadataString(conn.Metadata, "grant_hash") == s.EncryptionService.Hash(grant.GrantID) {
+				return types.MailboxAlreadyConnected, nil
 			}
 			// Reconnecting a mailbox whose grant expired keeps its threads.
 			encrypted, err := s.EncryptionService.Encrypt(grant.GrantID)
@@ -266,17 +266,17 @@ func (s *reminderService) storeEmailSender(ctx context.Context, baseURL, grantID
 			}
 			secret := conn.EncryptedSecretData
 			secret.Nylas = &types.NylasConnectionMetadata{GrantID: encrypted}
-			patch := map[string]interface{}{"grant_hash": s.EncryptionService.Hash(grant.GrantID), "sender_status": "connected"}
+			patch := map[string]interface{}{"grant_hash": s.EncryptionService.Hash(grant.GrantID), types.MailboxMetaSenderStatus: string(types.MailboxStatusConnected)}
 			if err := patchMailboxMetadata(ctx, s.ServiceParams, conn, patch, &secret); err != nil {
 				return "", err
 			}
-			return "connected", nil
+			return types.MailboxConnected, nil
 		}
 	}
 	metadata := map[string]interface{}{
 		"provider": state.Provider, "email_address": grantInfo.Data.Email, "display_name": grantInfo.Data.Name,
-		"sender_status": "connected",
-		"grant_hash":    s.EncryptionService.Hash(grant.GrantID),
+		types.MailboxMetaSenderStatus: string(types.MailboxStatusConnected),
+		"grant_hash":                  s.EncryptionService.Hash(grant.GrantID),
 	}
 	_, err = NewConnectionService(s.ServiceParams, s.EncryptionService).CreateConnection(ctx, dto.CreateConnectionRequest{
 		Name: grantInfo.Data.Email, ProviderType: types.SecretProviderNylas,
@@ -286,7 +286,7 @@ func (s *reminderService) storeEmailSender(ctx context.Context, baseURL, grantID
 	if err != nil {
 		return "", err
 	}
-	return "connected", nil
+	return types.MailboxConnected, nil
 }
 
 type nylasTokenResponse struct {
@@ -377,7 +377,7 @@ func (s *reminderService) DeleteEmailSender(ctx context.Context, id string) erro
 	// from and a reconnect refuses: a removal that stops after the revoke leaves it reading as such, and removing it
 	// again finishes. Each step rechecks, under the grant's lock, that the mailbox still holds the grant it read.
 	if err := s.underGrantLock(ctx, id, readHash, func(txCtx context.Context) error {
-		return patchMailboxMetadata(txCtx, s.ServiceParams, conn, map[string]interface{}{"sender_status": senderDisconnected}, nil)
+		return patchMailboxMetadata(txCtx, s.ServiceParams, conn, map[string]interface{}{types.MailboxMetaSenderStatus: string(types.MailboxStatusDisconnected)}, nil)
 	}); err != nil {
 		return err
 	}
@@ -396,8 +396,10 @@ func (s *reminderService) DeleteEmailSender(ctx context.Context, id string) erro
 	})
 }
 
-// senderDisconnected marks a mailbox whose removal has begun; it ends with the mailbox archived.
-const senderDisconnected = "disconnected"
+// mailboxStatus reads a Nylas connection's MailboxStatus from its metadata.
+func mailboxStatus(conn *connection.Connection) types.MailboxStatus {
+	return types.MailboxStatus(metadataString(conn.Metadata, types.MailboxMetaSenderStatus))
+}
 
 // requireDisconnecting confirms, under the row lock underGrantLock took, that the mailbox is still marked for removal.
 func requireDisconnecting(ctx context.Context, p ServiceParams, id string) error {
@@ -405,7 +407,7 @@ func requireDisconnecting(ctx context.Context, p ServiceParams, id string) error
 	if err != nil {
 		return err
 	}
-	if metadataString(cur.Metadata, "sender_status") != senderDisconnected {
+	if mailboxStatus(cur) != types.MailboxStatusDisconnected {
 		return ierr.NewError("email sender changed").
 			WithHint("The mailbox was reconnected while it was being removed; try removing it again").
 			Mark(ierr.ErrVersionConflict)

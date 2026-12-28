@@ -25,7 +25,7 @@ func nylasGrant(ctx context.Context, p ServiceParams, connectionID string) (*con
 		return nil, "", err
 	}
 	if conn.ProviderType != types.SecretProviderNylas || conn.EncryptedSecretData.Nylas == nil || conn.Status != types.StatusPublished ||
-		metadataString(conn.Metadata, "sender_status") == "reauth_required" {
+		mailboxStatus(conn) == types.MailboxStatusReauthRequired {
 		return nil, "", ierr.NewError("mailbox is not connected").
 			WithHint("Reconnect the mailbox this email is sent from").
 			Mark(ierr.ErrInvalidOperation)

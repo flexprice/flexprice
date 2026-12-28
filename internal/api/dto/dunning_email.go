@@ -1,5 +1,7 @@
 package dto
 
+import "github.com/flexprice/flexprice/internal/types"
+
 type StartEmailSenderOAuthRequest struct {
 	Provider string `json:"provider" binding:"required,oneof=google microsoft"`
 }
@@ -16,5 +18,5 @@ type CompleteEmailSenderOAuthRequest struct {
 
 // CompleteEmailSenderOAuthResponse says whether the mailbox was newly connected or already was.
 type CompleteEmailSenderOAuthResponse struct {
-	Result string `json:"result"`
+	Result types.MailboxConnectResult `json:"result"`
 }
