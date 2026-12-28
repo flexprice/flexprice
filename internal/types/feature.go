@@ -63,10 +63,13 @@ type FeatureFilter struct {
 	// Feature specific filters
 	FeatureIDs   []string `form:"feature_ids" json:"feature_ids"`
 	MeterIDs     []string `form:"meter_ids" json:"meter_ids"`
-	ProductIDs   []string `form:"-" json:"-"`
+	ProductIDs   []string `form:"product_ids" json:"product_ids,omitempty"`
 	LookupKey    string   `form:"lookup_key" json:"lookup_key"`
 	LookupKeys   []string `form:"lookup_keys" json:"lookup_keys"`
 	NameContains string   `form:"name_contains" json:"name_contains"`
+
+	// NoProduct matches features with no product. It can not be combined with product_ids.
+	NoProduct bool `form:"no_product" json:"no_product,omitempty"`
 }
 
 func NewDefaultFeatureFilter() *FeatureFilter {
@@ -98,6 +101,12 @@ func (f *FeatureFilter) Validate() error {
 		if err := f.TimeRangeFilter.Validate(); err != nil {
 			return err
 		}
+	}
+
+	if f.NoProduct && len(f.ProductIDs) > 0 {
+		return ierr.NewError("no_product and product_ids can not be used together").
+			WithHint("Use either no_product or product_ids, not both").
+			Mark(ierr.ErrValidation)
 	}
 
 	if !f.GetExpand().IsEmpty() {

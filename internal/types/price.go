@@ -551,6 +551,13 @@ type PriceFilter struct {
 	ProductIDs         []string         `json:"product_ids,omitempty" form:"product_ids"`
 	AllowExpiredPrices bool             `json:"allow_expired_prices,omitempty" form:"allow_expired_prices" default:"false"`
 
+	// NoProduct matches prices with no product. It can not be combined with product_ids.
+	NoProduct bool `json:"no_product,omitempty" form:"no_product"`
+	// ExcludeOverrides leaves out subscription prices that override a plan or add-on price.
+	ExcludeOverrides bool `json:"exclude_overrides,omitempty" form:"exclude_overrides"`
+	// ExcludeContractCharges leaves out prices of a subscription that belongs to a contract.
+	ExcludeContractCharges bool `json:"exclude_contract_charges,omitempty" form:"exclude_contract_charges"`
+
 	StartDateLT *time.Time `json:"start_date_lt,omitempty" form:"start_date_lt"`
 
 	// UpdatedAfter matches prices edited since the given time. TimeRangeFilter
@@ -589,6 +596,12 @@ func (f PriceFilter) Validate() error {
 		if err := f.TimeRangeFilter.Validate(); err != nil {
 			return err
 		}
+	}
+
+	if f.NoProduct && len(f.ProductIDs) > 0 {
+		return ierr.NewError("no_product and product_ids can not be used together").
+			WithHint("Use either no_product or product_ids, not both").
+			Mark(ierr.ErrValidation)
 	}
 
 	for _, priceID := range f.PriceIDs {

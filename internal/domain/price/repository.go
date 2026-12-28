@@ -15,6 +15,8 @@ type Repository interface {
 	GetLinkedCustomerID(ctx context.Context, id string) (string, error)
 	List(ctx context.Context, filter *types.PriceFilter) ([]*Price, error)
 	Count(ctx context.Context, filter *types.PriceFilter) (int, error)
+	// CountBy returns the Count of the filter per value of one column, e.g. product_id; prices with no value are left out.
+	CountBy(ctx context.Context, filter *types.PriceFilter, column string) (map[string]int, error)
 	ListAll(ctx context.Context, filter *types.PriceFilter) ([]*Price, error)
 	// Update writes the mutable fields of a price. Set bumpSequence to true
 	// only when the caller is changing a sync-relevant field (today: end_date).

@@ -26,6 +26,7 @@ import (
 	"github.com/flexprice/flexprice/ent/paymentmethod"
 	"github.com/flexprice/flexprice/ent/plan"
 	"github.com/flexprice/flexprice/ent/price"
+	"github.com/flexprice/flexprice/ent/product"
 	"github.com/flexprice/flexprice/ent/refund"
 	"github.com/flexprice/flexprice/ent/subscription"
 	"github.com/flexprice/flexprice/ent/wallet"
@@ -49,6 +50,7 @@ var entColumns = map[types.SystemEntityType][]string{
 	types.SystemEntityTypePlan:              plan.Columns,
 	types.SystemEntityTypePrice:             price.Columns,
 	types.SystemEntityTypeFeature:           feature.Columns,
+	types.SystemEntityTypeProduct:           product.Columns,
 	types.SystemEntityTypeBillingTerm:       billingterm.Columns,
 	types.SystemEntityTypeBillingInstalment: billinginstalment.Columns,
 	types.SystemEntityTypeContract:          contract.Columns,
@@ -63,6 +65,7 @@ func bareRow(t *testing.T, name string) any {
 		"PaymentMethod": &ent.PaymentMethod{ID: "x"}, "Refund": &ent.Refund{ID: "x"}, "BankTransaction": &ent.BankTransaction{ID: "x"},
 		"Alias": &ent.Alias{ID: "x"}, "CheckoutSession": &ent.CheckoutSession{ID: "x"},
 		"Plan": &ent.Plan{ID: "x"}, "Price": &ent.Price{ID: "x"}, "Feature": &ent.Feature{ID: "x"},
+		"Product":     &ent.Product{ID: "x"},
 		"BillingTerm": &ent.BillingTerm{ID: "x"}, "BillingInstalment": &ent.BillingInstalment{ID: "x"},
 		"Contract": &ent.Contract{ID: "x"},
 	}
@@ -177,4 +180,21 @@ func TestLabel(t *testing.T) {
 	require.Equal(t, "", customer.label(map[string]any{"name": "Ada"}))
 	subscription := RegistrationEntry(t, types.SystemEntityTypeSubscription)
 	require.Equal(t, "", subscription.label(map[string]any{"name": "x"}))
+}
+
+func TestRegistry_ProductSnapshotIsTheStoredRow(t *testing.T) {
+	product := RegistrationEntry(t, types.SystemEntityTypeProduct)
+	state, ok := product.Snapshot.state(&ent.Product{ID: "prod_1", Name: "Platform", LookupKey: "platform", Status: "archived"})
+	require.True(t, ok)
+
+	encoded, err := json.Marshal(state)
+	require.NoError(t, err)
+	var stored map[string]any
+	require.NoError(t, json.Unmarshal(encoded, &stored))
+
+	for key, want := range map[string]string{"id": "prod_1", "name": "Platform", "lookup_key": "platform", "status": "archived"} {
+		require.Equal(t, want, stored[key], key)
+	}
+	require.NotContains(t, stored, "description", "an empty field is left out")
+	require.Equal(t, "Platform", product.label(stored))
 }

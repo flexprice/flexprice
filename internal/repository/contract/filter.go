@@ -20,6 +20,9 @@ type Filter struct {
 	SubscriptionIDs  []string               `json:"subscription_ids,omitempty" form:"subscription_ids" validate:"omitempty"`
 	ContractStatuses []types.ContractStatus `json:"contract_statuses,omitempty" form:"contract_statuses" validate:"omitempty"`
 	EndedAtGTE       *time.Time             `json:"ended_at_gte,omitempty" form:"ended_at_gte" validate:"omitempty"`
+
+	// ProductIDs matches contracts with a performance obligation on any of the products.
+	ProductIDs []string `json:"product_ids,omitempty" form:"product_ids" validate:"omitempty"`
 }
 
 func NewFilter() *Filter {

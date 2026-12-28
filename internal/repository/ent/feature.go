@@ -3,6 +3,8 @@ package ent
 import (
 	"context"
 
+	"entgo.io/ent/dialect/sql"
+
 	"github.com/flexprice/flexprice/internal/clock"
 
 	"github.com/flexprice/flexprice/ent"
@@ -238,6 +240,50 @@ func (r *featureRepository) Count(ctx context.Context, filter *types.FeatureFilt
 
 	SetSpanSuccess(span)
 	return count, nil
+}
+
+func (r *featureRepository) CountBy(ctx context.Context, filter *types.FeatureFilter, column string) (map[string]int, error) {
+	span := StartRepositorySpan(ctx, "feature", "count_by", map[string]interface{}{
+		"column": column,
+	})
+	defer FinishSpan(span)
+
+	if !feature.ValidColumn(column) {
+		return nil, ierr.NewErrorf("unknown column '%s' in feature count", column).
+			Mark(ierr.ErrValidation)
+	}
+
+	query := ApplyBaseFilters(ctx, r.client.Reader(ctx).Feature.Query(), filter, r.queryOpts)
+	query, err := r.queryOpts.applyEntityQueryOptions(ctx, filter, query)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, err
+	}
+
+	var rows []struct {
+		Value *string `json:"value"`
+		Count int     `json:"count"`
+	}
+	groupByColumn := func(s *sql.Selector) string {
+		s.GroupBy(s.C(column))
+		return sql.As(s.C(column), "value")
+	}
+	if err := query.Aggregate(groupByColumn, ent.As(ent.Count(), "count")).Scan(ctx, &rows); err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to count features").
+			Mark(ierr.ErrDatabase)
+	}
+
+	countByValue := make(map[string]int, len(rows))
+	for _, row := range rows {
+		if row.Value != nil && *row.Value != "" {
+			countByValue[*row.Value] = row.Count
+		}
+	}
+
+	SetSpanSuccess(span)
+	return countByValue, nil
 }
 
 func (r *featureRepository) ListAll(ctx context.Context, filter *types.FeatureFilter) ([]*domainFeature.Feature, error) {
@@ -658,6 +704,10 @@ func (o FeatureQueryOptions) applyEntityQueryOptions(ctx context.Context, f *typ
 
 	if len(f.ProductIDs) > 0 {
 		query = query.Where(feature.ProductIDIn(f.ProductIDs...))
+	}
+
+	if f.NoProduct {
+		query = query.Where(feature.ProductIDIsNil())
 	}
 
 	// Apply key filter if specified

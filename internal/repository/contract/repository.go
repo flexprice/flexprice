@@ -21,4 +21,7 @@ type Repository interface {
 	MarkExtractionFailed(ctx context.Context, id, reason string) error
 	List(ctx context.Context, filter *Filter) ([]*domainContract.Contract, error)
 	Count(ctx context.Context, filter *Filter) (int, error)
+	// CountByProduct returns, per product id in filter.ProductIDs, the contracts of the filter with a
+	// performance obligation on that product. A contract counts once per product.
+	CountByProduct(ctx context.Context, filter *Filter) (map[string]int, error)
 }

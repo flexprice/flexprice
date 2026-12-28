@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"github.com/flexprice/flexprice/internal/domain/contract"
+	"github.com/flexprice/flexprice/internal/domain/pob"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
 	"github.com/flexprice/flexprice/internal/types"
@@ -16,7 +17,9 @@ type InMemoryContractStore struct {
 	*InMemoryStore[*contract.Contract]
 	// associations are keyed by entity type and id, mirroring the published-unique index.
 	associations *InMemoryStore[*contract.Association]
-	mu           sync.Mutex
+	// pobs resolves the product filter; NewInMemoryPOBStore sets it.
+	pobs *InMemoryPOBStore
+	mu   sync.Mutex
 }
 
 func NewInMemoryContractStore() *InMemoryContractStore {
@@ -28,6 +31,11 @@ func NewInMemoryContractStore() *InMemoryContractStore {
 
 func associationKey(entityType types.RevRecEntityType, entityID string) string {
 	return string(entityType) + ":" + entityID
+}
+
+func (s *InMemoryContractStore) hasContract(ctx context.Context, subscriptionID string) bool {
+	a, err := s.associations.Get(ctx, associationKey(types.RevRecEntityTypeSubscription, subscriptionID))
+	return err == nil && a.Status() == types.StatusPublished
 }
 
 func (s *InMemoryContractStore) Create(ctx context.Context, c *contract.Contract) error {
@@ -132,6 +140,22 @@ func (s *InMemoryContractStore) Count(ctx context.Context, filter *contractRepo.
 	return s.InMemoryStore.Count(ctx, filter, s.filterFn)
 }
 
+func (s *InMemoryContractStore) CountByProduct(ctx context.Context, filter *contractRepo.Filter) (map[string]int, error) {
+	countByProduct := map[string]int{}
+	for _, productID := range filter.ProductIDs {
+		one := *filter
+		one.ProductIDs = []string{productID}
+		count, err := s.InMemoryStore.Count(ctx, &one, s.filterFn)
+		if err != nil {
+			return nil, err
+		}
+		if count > 0 {
+			countByProduct[productID] = count
+		}
+	}
+	return countByProduct, nil
+}
+
 func (s *InMemoryContractStore) filterFn(ctx context.Context, c *contract.Contract, filter interface{}) bool {
 	f, ok := filter.(*contractRepo.Filter)
 	if !ok {
@@ -152,6 +176,17 @@ func (s *InMemoryContractStore) filterFn(ctx context.Context, c *contract.Contra
 	}
 	if f.EndedAtGTE != nil && (c.EndedAt() == nil || c.EndedAt().Before(*f.EndedAtGTE)) {
 		return false
+	}
+	if len(f.ProductIDs) > 0 {
+		if s.pobs == nil {
+			return false
+		}
+		matching, _ := s.pobs.InMemoryStore.List(ctx, nil, func(_ context.Context, p *pob.PerformanceObligation, _ interface{}) bool {
+			return p.ContractID() == c.ID() && p.Status() == types.StatusPublished && lo.Contains(f.ProductIDs, p.ProductID())
+		}, nil)
+		if len(matching) == 0 {
+			return false
+		}
 	}
 	if len(f.SubscriptionIDs) > 0 {
 		return lo.ContainsBy(f.SubscriptionIDs, func(subID string) bool {

@@ -401,7 +401,7 @@ func (s *FeatureServiceSuite) TestCreateFeature_Product() {
 	s.Require().NoError(err)
 	archived, err := productService.CreateProduct(ctx, dto.CreateProductRequest{Name: "Old", LookupKey: "old"})
 	s.Require().NoError(err)
-	s.Require().NoError(productService.DeleteProduct(ctx, archived.ID))
+	s.Require().NoError(s.GetStores().ProductRepo.Delete(ctx, archived.ID))
 	otherEnv, err := productService.CreateProduct(context.WithValue(ctx, types.CtxEnvironmentID, "env_other"),
 		dto.CreateProductRequest{Name: "Other", LookupKey: "other_env"})
 	s.Require().NoError(err)
