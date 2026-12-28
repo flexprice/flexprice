@@ -202,6 +202,10 @@ func TestRecognizeExample1(t *testing.T) {
 	require.Equal(t, types.RevRecEntityTypePOB, saved[0].SourceEntityType())
 	require.Empty(t, saved[0].IdempotencyKey())
 	require.ElementsMatch(t, []string{"debit deferred_revenue 100 pob_1", "credit revenue 100 pob_1"}, lineSummary(saved[0]))
+	for _, l := range saved[0].Lines() {
+		require.Equal(t, "prod_1", l.ProductID(), "the prepaid entry carries the POB's product")
+		require.Empty(t, l.InvoiceLineItemID())
+	}
 
 	feb2 := recognize(time.February, 2)
 	require.Len(t, lo.Filter(feb2, func(e *domainJournal.Entry, _ int) bool { return e.EntryStatus() == types.JournalEntryStatusDraft }), 1, "a rerun posts no duplicate draft")
@@ -310,6 +314,17 @@ func TestRecognizeExample2(t *testing.T) {
 				pobBalances(t, ctx, st.store, time.January, 31), "nothing billed by Jan 31")
 			require.Equal(t, map[types.LedgerAccountKey]string{types.LedgerAccountDeferredRevenue: "0", types.LedgerAccountUnbilledReceivable: "250", types.LedgerAccountRevenue: "550"},
 				pobBalances(t, ctx, st.store, time.February, 28))
+
+			recognized, err := st.store.List(ctx, &journalRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter(),
+				EventTypes: []types.JournalEventType{types.JournalEventRevenueEarned, types.JournalEventRevenueOffset}})
+			require.NoError(t, err)
+			require.NotEmpty(t, recognized)
+			for _, e := range recognized {
+				for _, l := range e.Lines() {
+					require.Equal(t, "prod_1", l.ProductID(), "%s %s carries the POB's product", e.EventType(), l.Account())
+					require.Empty(t, l.InvoiceLineItemID(), "a POB line names no invoice line")
+				}
+			}
 		})
 	}
 }

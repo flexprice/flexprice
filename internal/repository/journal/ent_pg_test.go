@@ -197,6 +197,7 @@ func TestSumLines(t *testing.T) {
 			WithDirection(direction).
 			WithAmount(decimal.NewFromInt(amount)).
 			WithPOBID(pobID).
+			WithProductID(strings.Replace(pobID, "pob_", "prod_", 1)).
 			Build()
 	}
 	debit := func(account types.LedgerAccountKey, amount int64, pobID string) *domainJournal.Line {
@@ -301,6 +302,17 @@ func TestSumLines(t *testing.T) {
 			},
 		},
 		{
+			name: "grouped by product, filtered to one",
+			filter: febDeferred(func(f *SumFilter) {
+				f.GroupBy = []types.RevenueReportGroupBy{types.RevenueReportGroupByProduct}
+				f.ProductIDs = []string{"prod_annual"}
+			}),
+			want: []string{
+				"opening|deferred_revenue||||prod_annual|1100",
+				"2026-02|deferred_revenue|revenue_offset|||prod_annual|-100",
+			},
+		},
+		{
 			name:   "filtered by customer",
 			filter: febDeferred(func(f *SumFilter) { f.CustomerIDs = []string{"cust_beta"} }),
 			want: []string{
@@ -370,12 +382,12 @@ func TestSumLines(t *testing.T) {
 	}
 }
 
-// sumRow renders a LineSum as period|account|event|customer|contract|pob|net.
+// sumRow renders a LineSum as period|account|event|customer|contract|pob or product|net.
 func sumRow(s *LineSum) string {
 	period := lo.TernaryF(s.PeriodStart == nil, func() string { return "opening" }, func() string { return s.PeriodStart.Format("2006-01") })
 	return strings.Join([]string{
 		period, string(s.Account), string(s.EventType),
-		lo.FromPtr(s.CustomerID), lo.FromPtr(s.ContractID), lo.FromPtr(s.POBID), s.Net.String(),
+		lo.FromPtr(s.CustomerID), lo.FromPtr(s.ContractID), lo.FromPtr(lo.CoalesceOrEmpty(s.POBID, s.ProductID)), s.Net.String(),
 	}, "|")
 }
 
@@ -485,4 +497,59 @@ func TestSumEntryLines(t *testing.T) {
 		err := repo.UpdatePreviewLines(ctx, invoice.ID(), invoice.Lines())
 		require.True(t, ierr.IsValidation(err), err)
 	})
+}
+
+func TestSetLineProduct(t *testing.T) {
+	ctx, client, log, runID := newPGClient(t)
+	repo := NewRepository(client, log)
+
+	post := func(sourceID, pobID, invoiceLineItemID string) string {
+		var lines []*domainJournal.Line
+		for _, direction := range []types.JournalDirection{types.JournalDirectionDebit, types.JournalDirectionCredit} {
+			lines = append(lines, domainJournal.NewLineBuilder(nil).
+				WithID(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_JOURNAL_LINE)).
+				WithAccount(types.LedgerAccountDeferredRevenue).
+				WithDirection(direction).
+				WithAmount(decimal.NewFromInt(100)).
+				WithProductID("prod_old").
+				WithPOBID(pobID).
+				WithInvoiceLineItemID(invoiceLineItemID).
+				Build())
+		}
+		id := types.GenerateUUIDWithPrefix(types.UUID_PREFIX_JOURNAL_ENTRY)
+		require.NoError(t, repo.CreateWithLines(ctx, domainJournal.NewBuilder(nil).
+			WithID(id).
+			WithEventType(types.JournalEventInvoiceFinalized).
+			WithSource(types.RevRecEntityTypeInvoice, sourceID).
+			WithAccountingPeriodID("acct_period_"+runID).
+			WithBusinessDate(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)).
+			WithCustomerID("cust_"+runID).
+			WithCurrency("usd").
+			WithEntryStatus(types.JournalEntryStatusFinalized).
+			WithLines(lines).
+			WithCreatedAt(time.Now().UTC()).
+			Build()))
+		return id
+	}
+
+	want := map[string]string{
+		post("inv_1", "", "line_1"):      "prod_new",
+		post("inv_1", "", "line_2"):      "prod_old",
+		post("inv_1", "pob_1", "line_1"): "prod_old",
+		post("inv_2", "", "line_1"):      "prod_old",
+	}
+
+	otherEnv := types.SetEnvironmentID(ctx, "env_other_"+runID)
+	require.NoError(t, repo.SetLineProduct(otherEnv, []string{"inv_1"}, []string{"line_1"}, "prod_leak"))
+	require.NoError(t, repo.SetLineProduct(ctx, []string{"inv_1"}, []string{"line_1"}, "prod_new"))
+
+	for id, product := range want {
+		entry, err := repo.Get(ctx, id)
+		require.NoError(t, err)
+		require.Len(t, entry.Lines(), 2)
+		for _, line := range entry.Lines() {
+			require.Equal(t, product, line.ProductID())
+			require.True(t, line.Amount().Equal(decimal.NewFromInt(100)))
+		}
+	}
 }

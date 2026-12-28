@@ -393,6 +393,8 @@ func (s *SubscriptionTrialInvoicePaidSuite) TestTrialEndPaidInvoice_IdempotentWh
 	s.Equal(first.CurrentPeriodStart, second.CurrentPeriodStart)
 	s.Equal(first.CurrentPeriodEnd, second.CurrentPeriodEnd)
 	s.Equal(types.SubscriptionStatusActive, second.SubscriptionStatus)
+	s.NotNil(first.ActivatedAt)
+	s.Equal(first.ActivatedAt, second.ActivatedAt)
 }
 
 // SubscriptionTrialProrationSuite covers the first paid period after a trial (D10) through create
@@ -581,6 +583,12 @@ func (s *SubscriptionTrialProrationSuite) TestTrialEndPublishesStatusEvents() {
 			events := s.GetPublishedWebhooks()[published:]
 			s.Equal(tc.wantParent, subscriptionEventNames(events, parent.ID))
 			s.Equal([]types.WebhookEventName{types.WebhookEventSubscriptionUpdated}, subscriptionEventNames(events, child.ID))
+
+			for _, id := range []string{parent.ID, child.ID} {
+				stored, err := st.SubscriptionRepo.Get(ctx, id)
+				s.Require().NoError(err)
+				s.Equal(stored.SubscriptionStatus == types.SubscriptionStatusActive, stored.ActivatedAt != nil, id)
+			}
 		})
 	}
 }

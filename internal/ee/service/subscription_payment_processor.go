@@ -22,22 +22,18 @@ type subscriptionPaymentProcessor struct {
 	*ServiceParams
 }
 
-// PaymentResult represents the result of a payment attempt
-type PaymentResult struct {
-	Success                    bool                `json:"success"`
-	AmountPaid                 decimal.Decimal     `json:"amount_paid"`
-	RemainingAmount            decimal.Decimal     `json:"remaining_amount"`
-	PaymentMethods             []PaymentMethodUsed `json:"payment_methods_used"`
-	RequiresManualConfirmation bool                `json:"requires_manual_confirmation"`
-	Error                      error               `json:"error,omitempty"`
+// paymentResult represents the result of a payment attempt
+type paymentResult struct {
+	Success         bool                `json:"success"`
+	AmountPaid      decimal.Decimal     `json:"amount_paid"`
+	RemainingAmount decimal.Decimal     `json:"remaining_amount"`
+	PaymentMethods  []paymentMethodUsed `json:"payment_methods_used"`
 }
 
-// PaymentMethodUsed represents a payment method that was used
-type PaymentMethodUsed struct {
+// paymentMethodUsed represents a payment method that was used
+type paymentMethodUsed struct {
 	Type   types.PaymentMethodType `json:"type"`
-	ID     string                  `json:"id"`
 	Amount decimal.Decimal         `json:"amount"`
-	Status types.PaymentStatus     `json:"status"`
 }
 
 // NewSubscriptionPaymentProcessor creates a new subscription payment processor
@@ -265,6 +261,7 @@ func (s *subscriptionPaymentProcessor) attemptPaymentAllowIncomplete(
 		}
 		// Update the original subscription object for consistency
 		sub.SubscriptionStatus = latestSub.SubscriptionStatus
+		sub.ActivatedAt = latestSub.ActivatedAt
 		return nil
 	}
 
@@ -275,6 +272,7 @@ func (s *subscriptionPaymentProcessor) attemptPaymentAllowIncomplete(
 
 	// Update the original subscription object for consistency
 	sub.SubscriptionStatus = latestSub.SubscriptionStatus
+	sub.ActivatedAt = latestSub.ActivatedAt
 	return nil
 }
 
@@ -291,6 +289,13 @@ func (s *subscriptionPaymentProcessor) attemptPaymentErrorIfIncomplete(
 		// Don't update subscription status here - let the payment processor handle it
 		// This prevents version conflicts when both this method and payment processor try to update
 		sub.SubscriptionStatus = types.SubscriptionStatusActive
+		latestSub, err := s.SubRepo.Get(ctx, sub.ID)
+		if err != nil {
+			// The customer is already charged, so creation must not fail here.
+			s.Logger.Error(ctx, "failed to get latest subscription after successful payment", "error", err, "subscription_id", sub.ID)
+			return nil
+		}
+		sub.ActivatedAt = latestSub.ActivatedAt
 		return nil
 	}
 
@@ -355,7 +360,11 @@ func (s *subscriptionPaymentProcessor) attemptPaymentDefaultActive(
 
 	// Only update if the subscription status needs to change
 	if latestSub.SubscriptionStatus != targetStatus {
-		return s.saveStatus(ctx, latestSub, targetStatus, flowType)
+		if err := s.saveStatus(ctx, latestSub, targetStatus, flowType); err != nil {
+			return err
+		}
+		sub.ActivatedAt = latestSub.ActivatedAt
+		return nil
 	}
 
 	s.Logger.Info(ctx, "subscription status already matches target, skipping update",
@@ -365,6 +374,7 @@ func (s *subscriptionPaymentProcessor) attemptPaymentDefaultActive(
 
 	// Update the original subscription object for consistency
 	sub.SubscriptionStatus = latestSub.SubscriptionStatus
+	sub.ActivatedAt = latestSub.ActivatedAt
 	return nil
 }
 
@@ -372,8 +382,14 @@ func (s *subscriptionPaymentProcessor) attemptPaymentDefaultActive(
 // events. Creation and cancel are skipped: those flows publish their own event for the status they commit.
 func (s *subscriptionPaymentProcessor) saveStatus(ctx context.Context, sub *subscription.Subscription, status types.SubscriptionStatus, flowType types.InvoiceFlowType) error {
 	changed := sub.SubscriptionStatus != status
-	sub.SubscriptionStatus = status
-	if err := s.SubRepo.Update(ctx, sub); err != nil {
+	var err error
+	if changed && status == types.SubscriptionStatusActive {
+		err = s.SubRepo.Activate(ctx, sub)
+	} else {
+		sub.SubscriptionStatus = status
+		err = s.SubRepo.Update(ctx, sub)
+	}
+	if err != nil {
 		return err
 	}
 	if !changed || flowType == types.InvoiceFlowSubscriptionCreation || flowType == types.InvoiceFlowCancel {
@@ -397,14 +413,14 @@ func (s *subscriptionPaymentProcessor) processPayment(
 	inv *dto.InvoiceResponse,
 	behavior types.PaymentBehavior,
 	flowType types.InvoiceFlowType,
-) *PaymentResult {
+) *paymentResult {
 	// Use AmountRemaining instead of AmountDue to account for any existing payments
 	remainingAmount := inv.AmountRemaining
 
-	result := &PaymentResult{
+	result := &paymentResult{
 		AmountPaid:      decimal.Zero,
 		RemainingAmount: remainingAmount,
-		PaymentMethods:  []PaymentMethodUsed{},
+		PaymentMethods:  []paymentMethodUsed{},
 	}
 
 	s.Logger.Info(ctx, "processing payment with card-first logic",
@@ -481,7 +497,7 @@ func (s *subscriptionPaymentProcessor) processPayment(
 		if cardAmountPaid.GreaterThan(decimal.Zero) {
 			result.AmountPaid = result.AmountPaid.Add(cardAmountPaid)
 			result.RemainingAmount = result.RemainingAmount.Sub(cardAmountPaid)
-			result.PaymentMethods = append(result.PaymentMethods, PaymentMethodUsed{
+			result.PaymentMethods = append(result.PaymentMethods, paymentMethodUsed{
 				Type:   "card",
 				Amount: cardAmountPaid,
 			})
@@ -551,7 +567,7 @@ func (s *subscriptionPaymentProcessor) processPayment(
 		if creditsUsed.GreaterThan(decimal.Zero) {
 			result.AmountPaid = result.AmountPaid.Add(creditsUsed)
 			result.RemainingAmount = result.RemainingAmount.Sub(creditsUsed)
-			result.PaymentMethods = append(result.PaymentMethods, PaymentMethodUsed{
+			result.PaymentMethods = append(result.PaymentMethods, paymentMethodUsed{
 				Type:   "credits",
 				Amount: creditsUsed,
 			})

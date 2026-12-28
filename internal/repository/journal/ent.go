@@ -99,6 +99,8 @@ func (r *repository) CreateWithLines(ctx context.Context, e *domainJournal.Entry
 				SetDirection(string(l.Direction())).
 				SetAmount(l.Amount()).
 				SetNillablePobID(lo.EmptyableToPtr(l.POBID())).
+				SetNillableProductID(lo.EmptyableToPtr(l.ProductID())).
+				SetNillableInvoiceLineItemID(lo.EmptyableToPtr(l.InvoiceLineItemID())).
 				SetCreatedBy(userID).
 				SetUpdatedBy(userID).
 				SetCreatedAt(e.CreatedAt()).
@@ -378,6 +380,9 @@ func (r *repository) SumLines(ctx context.Context, f *SumFilter) ([]*LineSum, er
 	if len(f.POBIDs) > 0 {
 		where = append(where, "l.pob_id = ANY("+arg(pq.Array(f.POBIDs))+")")
 	}
+	if len(f.ProductIDs) > 0 {
+		where = append(where, "l.product_id = ANY("+arg(pq.Array(f.ProductIDs))+")")
+	}
 	if len(f.SubscriptionIDs) > 0 {
 		var sources strings.Builder
 		subscriptionSources(ctx, "e.source_entity_id", f.SubscriptionIDs, func(s string) { sources.WriteString(s) }, func(v any) {
@@ -401,7 +406,7 @@ func (r *repository) SumLines(ctx context.Context, f *SumFilter) ([]*LineSum, er
 			CASE WHEN p.period_start < $5::date THEN NULL ELSE p.period_start END,
 			l.account,
 			CASE WHEN p.period_start < $5::date THEN NULL ELSE e.event_type END,
-			%s, %s, %s,
+			%s, %s, %s, %s,
 			SUM(CASE WHEN l.direction = $7 THEN l.amount ELSE -l.amount END)
 		FROM journal_lines l
 		JOIN journal_entries e
@@ -409,11 +414,12 @@ func (r *repository) SumLines(ctx context.Context, f *SumFilter) ([]*LineSum, er
 		JOIN accounting_periods p
 			ON p.id = e.accounting_period_id AND p.tenant_id = e.tenant_id AND p.environment_id = e.environment_id
 		WHERE %s
-		GROUP BY 1, 2, 3, 4, 5, 6
-		ORDER BY 1 NULLS FIRST, 2, 3, 4, 5, 6`,
+		GROUP BY 1, 2, 3, 4, 5, 6, 7
+		ORDER BY 1 NULLS FIRST, 2, 3, 4, 5, 6, 7`,
 		groupColumn(types.RevenueReportGroupByCustomer, "e.customer_id"),
 		groupColumn(types.RevenueReportGroupByContract, "e.contract_id"),
 		groupColumn(types.RevenueReportGroupByPOB, "l.pob_id"),
+		groupColumn(types.RevenueReportGroupByProduct, "NULLIF(l.product_id, '')"),
 		strings.Join(where, " AND "),
 	)
 
@@ -427,13 +433,13 @@ func (r *repository) SumLines(ctx context.Context, f *SumFilter) ([]*LineSum, er
 	var sums []*LineSum
 	for rows.Next() {
 		var (
-			periodStart                   sql.NullTime
-			account                       string
-			eventType                     sql.NullString
-			customerID, contractID, pobID sql.NullString
-			net                           decimal.Decimal
+			periodStart                              sql.NullTime
+			account                                  string
+			eventType                                sql.NullString
+			customerID, contractID, pobID, productID sql.NullString
+			net                                      decimal.Decimal
 		)
-		if err := rows.Scan(&periodStart, &account, &eventType, &customerID, &contractID, &pobID, &net); err != nil {
+		if err := rows.Scan(&periodStart, &account, &eventType, &customerID, &contractID, &pobID, &productID, &net); err != nil {
 			entRepo.SetSpanError(span, err)
 			return nil, ierr.WithError(err).WithHint("Failed to scan journal line sum").Mark(ierr.ErrDatabase)
 		}
@@ -444,6 +450,7 @@ func (r *repository) SumLines(ctx context.Context, f *SumFilter) ([]*LineSum, er
 			CustomerID:  lo.Ternary(customerID.Valid, &customerID.String, nil),
 			ContractID:  lo.Ternary(contractID.Valid, &contractID.String, nil),
 			POBID:       lo.Ternary(pobID.Valid, &pobID.String, nil),
+			ProductID:   lo.Ternary(productID.Valid, &productID.String, nil),
 			Net:         net,
 		})
 	}
@@ -503,14 +510,15 @@ func (r *repository) SumEntryLines(ctx context.Context, f *EntrySumFilter) ([]*E
 
 	query := fmt.Sprintf(`
 		SELECT e.id, e.event_type, e.entry_status, e.source_entity_type, e.source_entity_id, e.business_date, l.account,
-			COALESCE(l.pob_id, ''), SUM(CASE WHEN l.direction = $4 THEN l.amount ELSE -l.amount END),
+			COALESCE(l.pob_id, ''), COALESCE(l.product_id, ''), COALESCE(l.invoice_line_item_id, ''),
+			SUM(CASE WHEN l.direction = $4 THEN l.amount ELSE -l.amount END),
 			SUM(CASE WHEN l.direction = $4 THEN 0 ELSE l.amount END)
 		FROM journal_lines l
 		JOIN journal_entries e
 			ON e.id = l.journal_entry_id AND e.tenant_id = l.tenant_id AND e.environment_id = l.environment_id
 		WHERE %s
-		GROUP BY 1, 2, 3, 4, 5, 6, 7, 8
-		ORDER BY 6, 1, 7, 8`, strings.Join(where, " AND "))
+		GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
+		ORDER BY 6, 1, 7, 8, 9, 10`, strings.Join(where, " AND "))
 
 	rows, err := r.client.Reader(ctx).QueryContext(ctx, query, args...)
 	if err != nil {
@@ -525,7 +533,7 @@ func (r *repository) SumEntryLines(ctx context.Context, f *EntrySumFilter) ([]*E
 			s                                           EntryLineSum
 			eventType, entryStatus, sourceType, account string
 		)
-		if err := rows.Scan(&s.EntryID, &eventType, &entryStatus, &sourceType, &s.SourceEntityID, &s.BusinessDate, &account, &s.POBID, &s.Net, &s.Debit); err != nil {
+		if err := rows.Scan(&s.EntryID, &eventType, &entryStatus, &sourceType, &s.SourceEntityID, &s.BusinessDate, &account, &s.POBID, &s.ProductID, &s.InvoiceLineItemID, &s.Net, &s.Debit); err != nil {
 			entRepo.SetSpanError(span, err)
 			return nil, ierr.WithError(err).WithHint("Failed to scan journal entry line sum").Mark(ierr.ErrDatabase)
 		}
@@ -585,6 +593,40 @@ func (r *repository) UpdatePreviewLines(ctx context.Context, entryID string, lin
 		}
 		return nil
 	})
+}
+
+func (r *repository) SetLineProduct(ctx context.Context, sourceIDs, invoiceLineItemIDs []string, productID string) error {
+	tenantID, envID := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
+	entriesOfSources := func(s *entsql.Selector) {
+		entries := entsql.Table(entJournalEntry.Table)
+		s.Where(entsql.In(s.C(entJournalLine.FieldJournalEntryID),
+			entsql.Select(entries.C(entJournalEntry.FieldID)).
+				From(entries).
+				Where(entsql.And(
+					entsql.EQ(entries.C(entJournalEntry.FieldTenantID), tenantID),
+					entsql.EQ(entries.C(entJournalEntry.FieldEnvironmentID), envID),
+					entsql.In(entries.C(entJournalEntry.FieldSourceEntityType), string(types.RevRecEntityTypeInvoice), string(types.RevRecEntityTypeCreditNote)),
+					entsql.In(entries.C(entJournalEntry.FieldSourceEntityID), lo.ToAnySlice(sourceIDs)...),
+				)),
+		))
+	}
+
+	_, err := r.client.Writer(ctx).JournalLine.Update().
+		Where(
+			entJournalLine.TenantID(tenantID),
+			entJournalLine.EnvironmentID(envID),
+			entJournalLine.InvoiceLineItemIDIn(invoiceLineItemIDs...),
+			entJournalLine.PobIDIsNil(),
+			entriesOfSources,
+		).
+		SetProductID(productID).
+		SetUpdatedBy(types.GetUserID(ctx)).
+		SetUpdatedAt(clock.Now()).
+		SaveReturning(ctx)
+	if err != nil {
+		return ierr.WithError(err).WithHint("Failed to update the product of journal lines").Mark(ierr.ErrDatabase)
+	}
+	return nil
 }
 
 func (r *repository) SoftDeleteNonFinalized(ctx context.Context, ids []string) error {

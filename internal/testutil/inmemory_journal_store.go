@@ -103,12 +103,12 @@ func (s *InMemoryJournalStore) SumEntryLines(ctx context.Context, f *journalRepo
 			if (len(f.POBIDs) > 0 && !lo.Contains(f.POBIDs, l.POBID())) || (len(f.Accounts) > 0 && !lo.Contains(f.Accounts, l.Account())) {
 				continue
 			}
-			key := string(l.Account()) + ":" + l.POBID()
+			key := string(l.Account()) + ":" + l.POBID() + ":" + l.ProductID() + ":" + l.InvoiceLineItemID()
 			sum, ok := byKey[key]
 			if !ok {
 				sum = &journalRepo.EntryLineSum{EntryID: e.ID(), EventType: e.EventType(), EntryStatus: e.EntryStatus(),
 					SourceEntityType: e.SourceEntityType(), SourceEntityID: e.SourceEntityID(), BusinessDate: e.BusinessDate(),
-					Account: l.Account(), POBID: l.POBID()}
+					Account: l.Account(), POBID: l.POBID(), ProductID: l.ProductID(), InvoiceLineItemID: l.InvoiceLineItemID()}
 				byKey[key] = sum
 				sums = append(sums, sum)
 			}
@@ -139,6 +139,29 @@ func (s *InMemoryJournalStore) UpdatePreviewLines(ctx context.Context, entryID s
 		return l
 	})
 	return s.InMemoryStore.Update(ctx, entryID, journal.NewBuilder(e).WithLines(updated).Build())
+}
+
+func (s *InMemoryJournalStore) SetLineProduct(ctx context.Context, sourceIDs, invoiceLineItemIDs []string, productID string) error {
+	entries, err := s.InMemoryStore.List(ctx, nil, nil, nil)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if !s.owned(ctx, e.ID()) || !lo.Contains(sourceIDs, e.SourceEntityID()) {
+			continue
+		}
+		var lines []*journal.Line
+		for _, l := range e.Lines() {
+			if l.POBID() == "" && lo.Contains(invoiceLineItemIDs, l.InvoiceLineItemID()) {
+				l = journal.NewLineBuilder(l).WithProductID(productID).Build()
+			}
+			lines = append(lines, l)
+		}
+		if err := s.InMemoryStore.Update(ctx, e.ID(), journal.NewBuilder(e).WithLines(lines).Build()); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *InMemoryJournalStore) MarkFinalized(ctx context.Context, periodID string) error {
@@ -211,10 +234,10 @@ func (s *InMemoryJournalStore) Count(ctx context.Context, filter *journalRepo.Fi
 
 // sumKey is one SumLines group; zero values stand for the opening row or an ungrouped key.
 type sumKey struct {
-	periodStart                   time.Time
-	account                       types.LedgerAccountKey
-	eventType                     types.JournalEventType
-	customerID, contractID, pobID string
+	periodStart                              time.Time
+	account                                  types.LedgerAccountKey
+	eventType                                types.JournalEventType
+	customerID, contractID, pobID, productID string
 }
 
 func (s *InMemoryJournalStore) SumLines(ctx context.Context, f *journalRepo.SumFilter) ([]*journalRepo.LineSum, error) {
@@ -247,7 +270,7 @@ func (s *InMemoryJournalStore) SumLines(ctx context.Context, f *journalRepo.SumF
 			continue
 		}
 		for _, l := range e.Lines() {
-			if (len(f.Accounts) > 0 && !lo.Contains(f.Accounts, l.Account())) || !matches(f.POBIDs, l.POBID()) {
+			if (len(f.Accounts) > 0 && !lo.Contains(f.Accounts, l.Account())) || !matches(f.POBIDs, l.POBID()) || !matches(f.ProductIDs, l.ProductID()) {
 				continue
 			}
 			key := sumKey{
@@ -257,6 +280,7 @@ func (s *InMemoryJournalStore) SumLines(ctx context.Context, f *journalRepo.SumF
 				customerID:  grouped(types.RevenueReportGroupByCustomer, e.CustomerID()),
 				contractID:  grouped(types.RevenueReportGroupByContract, e.ContractID()),
 				pobID:       grouped(types.RevenueReportGroupByPOB, l.POBID()),
+				productID:   grouped(types.RevenueReportGroupByProduct, l.ProductID()),
 			}
 			nets[key] = nets[key].Add(l.Net())
 		}
@@ -270,6 +294,7 @@ func (s *InMemoryJournalStore) SumLines(ctx context.Context, f *journalRepo.SumF
 			CustomerID:  lo.EmptyableToPtr(k.customerID),
 			ContractID:  lo.EmptyableToPtr(k.contractID),
 			POBID:       lo.EmptyableToPtr(k.pobID),
+			ProductID:   lo.EmptyableToPtr(k.productID),
 			Net:         net,
 		}
 	}), nil

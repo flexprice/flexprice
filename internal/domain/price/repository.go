@@ -15,12 +15,16 @@ type Repository interface {
 	GetLinkedCustomerID(ctx context.Context, id string) (string, error)
 	List(ctx context.Context, filter *types.PriceFilter) ([]*Price, error)
 	Count(ctx context.Context, filter *types.PriceFilter) (int, error)
+	// CountBy returns the Count of the filter per value of one column, e.g. product_id; prices with no value are left out.
+	CountBy(ctx context.Context, filter *types.PriceFilter, column string) (map[string]int, error)
 	ListAll(ctx context.Context, filter *types.PriceFilter) ([]*Price, error)
 	// Update writes the mutable fields of a price. Set bumpSequence to true
 	// only when the caller is changing a sync-relevant field (today: end_date).
 	// Cosmetic edits (display_name, description, metadata, lookup_key, group_id)
 	// should pass false so the plan-price sync isn't woken up unnecessarily.
 	Update(ctx context.Context, price *Price, bumpSequence bool) error
+	// SetProduct sets only the product of the prices.
+	SetProduct(ctx context.Context, ids []string, productID string) error
 	Delete(ctx context.Context, id string) error
 
 	// Bulk operations
