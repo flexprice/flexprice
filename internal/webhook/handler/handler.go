@@ -288,7 +288,7 @@ func (h *handler) alreadyDelivered(ctx context.Context, event *types.WebhookEven
 		return false
 	}
 
-	systemEvent, err := h.systemEventRepo.GetByID(ctx, event.TenantID, event.EnvironmentID, event.ID)
+	systemEvent, err := h.systemEventRepo.GetByID(types.WithForceWriter(ctx), event.TenantID, event.EnvironmentID, event.ID)
 	if err != nil {
 		h.logger.Info(ctx, "could not check whether the webhook was already delivered, sending it",
 			"error", err,
