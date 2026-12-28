@@ -111,12 +111,10 @@ func (s *InMemoryEmailLogStore) Update(ctx context.Context, e *emaillog.EmailLog
 		return ierr.NewError("email log not found").Mark(ierr.ErrNotFound)
 	}
 	next := *cur
-	next.Provider, next.FromAddress, next.ReplyTo = e.Provider, e.FromAddress, e.ReplyTo
-	next.Direction = lo.CoalesceOrEmpty(e.Direction, types.EmailDirectionOutbound)
+	// Like the table: who sends it, what it says and which way it went are fixed at creation.
 	next.ProviderMessageID, next.DeliveryStatus, next.StatusReason = e.ProviderMessageID, e.DeliveryStatus, e.StatusReason
 	next.SentAt, next.DeliveredAt, next.Metadata = e.SentAt, e.DeliveredAt, e.Metadata
-	next.EmailThreadID, next.ConnectionID = e.EmailThreadID, e.ConnectionID
-	next.FromName, next.BodyText, next.Attachments = e.FromName, e.BodyText, e.Attachments
+	next.EmailThreadID = e.EmailThreadID
 	next.NextAttemptAt = e.NextAttemptAt
 	next.PendingProviderThreadID, next.PendingProviderThreadCursor = e.PendingProviderThreadID, e.PendingProviderThreadCursor
 	if e.Status != "" {

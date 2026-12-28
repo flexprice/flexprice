@@ -70,16 +70,17 @@ func (EmailLog) Fields() []ent.Field {
 			Immutable().
 			GoType(types.EmailTrigger("")),
 
-		// From, Reply-To and provider stay mutable: a queued email whose mailbox is disconnected before sending
-		// falls back to the shared sender in place. A new row would change the email id callers already hold and
-		// collide with the archived row on the idempotency and one-auto-email indexes.
+		// Who sends it is fixed once the email is queued: a mailbox changed or disconnected before sending never
+		// rewrites the sender, mailbox or provider of an email already queued.
 		field.String("from_address").
 			SchemaType(varchar("320")).
-			NotEmpty(),
+			NotEmpty().
+			Immutable(),
 
 		field.String("reply_to").
 			SchemaType(varchar("320")).
-			NotEmpty(),
+			NotEmpty().
+			Immutable(),
 
 		field.Strings("to_addresses").
 			SchemaType(map[string]string{"postgres": "jsonb"}).
@@ -94,10 +95,10 @@ func (EmailLog) Fields() []ent.Field {
 		field.Text("subject").
 			Immutable(),
 
-		// Mutable for the shared-sender fallback, like from_address.
 		field.String("provider").
 			SchemaType(varchar("20")).
 			NotEmpty().
+			Immutable().
 			GoType(types.EmailProvider("")),
 
 		// Microsoft Graph message ids run past 100 characters.
@@ -139,6 +140,7 @@ func (EmailLog) Fields() []ent.Field {
 		field.String("direction").
 			SchemaType(varchar("20")).
 			Default(string(types.EmailDirectionOutbound)).
+			Immutable().
 			GoType(types.EmailDirection("")),
 
 		// email_thread_id places the email in a dunning thread; only a sent or received one is a message of it.
@@ -151,22 +153,26 @@ func (EmailLog) Fields() []ent.Field {
 		field.String("connection_id").
 			SchemaType(varchar("50")).
 			Optional().
-			Nillable(),
+			Nillable().
+			Immutable(),
 
 		field.String("from_name").
 			SchemaType(varchar("320")).
 			Optional().
-			Nillable(),
+			Nillable().
+			Immutable(),
 
 		// body_text is what the sender wrote, without the quoted history.
 		field.Text("body_text").
 			Optional().
-			Nillable(),
+			Nillable().
+			Immutable(),
 
 		// attachments names the files the email carried.
 		field.Strings("attachments").
 			SchemaType(map[string]string{"postgres": "jsonb"}).
-			Optional(),
+			Optional().
+			Immutable(),
 
 		// answered_email_log_id is the thread message a console reply answers.
 		field.String("answered_email_log_id").

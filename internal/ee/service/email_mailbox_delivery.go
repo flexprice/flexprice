@@ -37,9 +37,9 @@ func (s *emailNotificationService) deliverFromMailbox(ctx context.Context, e *em
 	// One read of the mailbox serves both the check and the send, so it cannot pass one and fail the other.
 	conn, grantID, client, err := s.usableMailbox(ctx, e)
 	if err != nil {
-		// The mailbox was lost after the first check: the same locked fallback applies. A switched email goes on its
-		// next dispatch, composed for the shared sender.
-		return s.fallBackAfterComposing(ctx, e, err)
+		// The mailbox was lost after the first check. The email keeps the sender it was queued with, so a lost
+		// mailbox fails it; a transient error is returned for retry.
+		return s.failIfPermanent(ctx, e, err)
 	}
 	// Saved before the send so it survives a crash mid-send: see mailboxKeyExpired.
 	mayHaveSent, err := s.noteMailboxKeyUse(ctx, e.ID, conn.ID, grantID)
@@ -92,11 +92,6 @@ func (s *emailNotificationService) sendFromMailboxLocked(ctx context.Context, id
 	if err != nil || cur == nil {
 		return err
 	}
-	if !sameMailbox(cur, send.conn.ID) {
-		// Another worker moved it to the shared sender while this one was preparing; that send owns it now, so this
-		// attempt is deferred rather than counted as sent.
-		return errSenderSwitched
-	}
 	// The current key must have a committed first-use time before it is sent. One rotated by another worker's 429
 	// after this attempt stamped the old key has none yet, so this attempt waits for the next dispatch to stamp it.
 	if mailboxBackingOff(cur) || cur.Metadata[emailMetaKeyFirstUsed] == "" {
@@ -117,13 +112,13 @@ func (s *emailNotificationService) sendFromMailboxLocked(ctx context.Context, id
 		return nil
 	}
 	// Archiving the mailbox waits for this share lock, so a send that starts after an archive or reconnect is deferred;
-	// the next dispatch falls back or uses the new grant.
+	// the next dispatch fails it or uses the new grant.
 	live, err := mailboxHoldsGrant(ctx, s.ServiceParams, send.conn.ID, s.EncryptionService.Hash(grantID), false)
 	if err != nil {
 		return err
 	}
 	if !live {
-		return errSenderSwitched
+		return errMailboxChanged
 	}
 	send.email.IdempotencyKey = mailboxSendKey(cur)
 	if a.res, a.sendErr = client.Send(ctx, grantID, send.email, ""); a.sendErr != nil {
@@ -292,7 +287,7 @@ func mailboxKeyExpired(e *emaillog.EmailLog) bool {
 
 // mailboxFailureMarks records what a failed send means for the next attempt. A 429 sent nothing: the next attempt
 // gets a new key, after the wait Nylas asked for. Any other failure may have reached Nylas, so the email is marked as
-// possibly sent: it is only ever retried from this mailbox under the same key, never moved to the shared sender.
+// possibly sent: it is only ever retried under the same key.
 // It returns the metadata to merge and, after a 429, when the next attempt may run.
 func mailboxFailureMarks(cur *emaillog.EmailLog, sendErr error) (types.Metadata, *time.Time) {
 	if !nylas.IsRateLimited(sendErr) {
@@ -329,8 +324,8 @@ func mailboxRetryDelay(err error, attempt int) time.Duration {
 // errMailboxBackoff leaves a rate-limited mailbox email queued until Nylas's requested wait has passed.
 var errMailboxBackoff = errors.New("mailbox email is waiting out a rate limit")
 
-// errSenderSwitched leaves an email queued that moved to the shared sender after it was composed for the mailbox.
-var errSenderSwitched = errors.New("email moved to the shared sender")
+// errMailboxChanged leaves an email queued whose mailbox was archived or reconnected while it was being prepared.
+var errMailboxChanged = errors.New("mailbox changed before sending")
 
 // mailboxBackingOff reports a mailbox email still inside its rate-limit wait.
 func mailboxBackingOff(e *emaillog.EmailLog) bool {
@@ -338,8 +333,8 @@ func mailboxBackingOff(e *emaillog.EmailLog) bool {
 }
 
 // queuedForDispatch returns up to limit queued emails of the environment in ctx, manual sends first, then oldest first:
-// ListQueued's batch, plus mailbox emails waiting out a rate limit whose mailbox is no longer usable, so they fall
-// back to the shared sender at once rather than after the wait.
+// ListQueued's batch, plus mailbox emails waiting out a rate limit whose mailbox is no longer usable, so they are
+// marked not sent at once rather than after the wait.
 func (s *emailNotificationService) queuedForDispatch(ctx context.Context, limit int) ([]*emaillog.EmailLog, error) {
 	ready, err := s.EmailLogRepo.ListQueued(ctx, limit)
 	if err != nil {
@@ -374,58 +369,14 @@ func (s *emailNotificationService) queuedForDispatch(ctx context.Context, limit 
 	return lo.Slice(queued, 0, limit), nil
 }
 
-// fallBackIfMailboxUnusable checks the queued mailbox before anything is sent. When it is disconnected or Nylas is
-// off, the email moves to the shared sending domain so the customer still gets it. An email that an earlier attempt
-// may have sent from the mailbox is never moved, since the shared provider cannot deduplicate against Nylas.
-// A transient failure is returned for retry.
-func (s *emailNotificationService) fallBackIfMailboxUnusable(ctx context.Context, e *emaillog.EmailLog) (*emaillog.EmailLog, error) {
-	cause := s.mailboxUsable(ctx, e)
-	if cause == nil {
-		return e, nil
+// failIfMailboxUnusable checks the queued mailbox before anything is sent. A queued email keeps the sender it was
+// queued with, so when the mailbox is disconnected or Nylas is off it is marked not sent. A transient failure is
+// returned for retry.
+func (s *emailNotificationService) failIfMailboxUnusable(ctx context.Context, e *emaillog.EmailLog) error {
+	if cause := s.mailboxUsable(ctx, e); cause != nil {
+		return s.failIfPermanent(ctx, e, cause)
 	}
-	if !ierr.IsValidation(cause) && !ierr.IsInvalidOperation(cause) && !ierr.IsNotFound(cause) {
-		return e, cause
-	}
-	sharedReplyTo := e.Metadata[emailMetaSharedReplyTo]
-	if !s.Config.Email.IsProviderConfigured() || s.EmailProvider == nil || sharedReplyTo == "" || mailboxMayHaveSent(e) {
-		return e, s.failIfPermanent(ctx, e, cause)
-	}
-	name := ""
-	if a, err := mail.ParseAddress(e.FromAddress); err == nil {
-		name = a.Name
-	}
-	reason := errors.FlattenHints(cause)
-	var moved *emaillog.EmailLog
-	switched := false
-	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		cur, err := s.EmailLogRepo.GetForUpdate(txCtx, e.ID)
-		if err != nil {
-			return err
-		}
-		moved = cur
-		if cur.DeliveryStatus != types.EmailDeliveryStatusQueued || cur.Provider != types.EmailProviderNylas || mailboxMayHaveSent(cur) {
-			return nil
-		}
-		next := *cur
-		next.Provider = s.EmailProvider.Name()
-		next.FromAddress = senderAddress(s.Config.Email.SenderLocalPart, s.Config.Email.SenderDomain, cur.TenantID, name)
-		next.ReplyTo = sharedReplyTo
-		next.Metadata = lo.Assign(types.Metadata{}, cur.Metadata, types.Metadata{emailMetaMailboxFallback: reason})
-		next.ConnectionID = nil
-		moved, switched = &next, true
-		return s.EmailLogRepo.Update(txCtx, &next)
-	})
-	if err != nil {
-		return e, err
-	}
-	if !switched && moved.DeliveryStatus == types.EmailDeliveryStatusQueued && moved.Provider == types.EmailProviderNylas {
-		// A concurrent attempt marked it possibly sent: it stays on the mailbox.
-		return moved, s.failIfPermanent(ctx, moved, cause)
-	}
-	if switched {
-		s.Logger.Info(ctx, "mailbox unusable, sending from the shared domain", "email_log_id", e.ID, "reason", reason)
-	}
-	return moved, nil
+	return nil
 }
 
 // mailboxMayHaveSent reports an email an earlier mailbox attempt may have sent: one whose send failed without a clear
@@ -464,24 +415,6 @@ func (s *emailNotificationService) usableMailbox(ctx context.Context, e *emaillo
 		return nil, "", nil, err
 	}
 	return conn, grantID, client, nil
-}
-
-// fallBackAfterComposing handles a mailbox that became unusable after the email was composed for it. The locked
-// fallback moves it to the shared sender when that is safe, and the switched email is left queued to be composed
-// again; otherwise the fallback has failed it permanently or returned a transient error for retry. A mailbox that is
-// usable again by the time the fallback looks keeps the email queued for the next dispatch.
-func (s *emailNotificationService) fallBackAfterComposing(ctx context.Context, e *emaillog.EmailLog, cause error) error {
-	moved, err := s.fallBackIfMailboxUnusable(ctx, e)
-	switch {
-	case err != nil:
-		return err
-	case moved.DeliveryStatus != types.EmailDeliveryStatusQueued:
-		return nil
-	case moved.Provider != types.EmailProviderNylas:
-		return errSenderSwitched
-	default:
-		return cause
-	}
 }
 
 // bareAddress is the address of "Name <email>", or s unchanged when it does not parse.

@@ -21,13 +21,9 @@ import (
 
 // Metadata keys on an email log sent from a connected mailbox, which its connection_id names.
 const (
-	// emailMetaSharedReplyTo is the reply-to the shared sender would use, for a fallback before sending.
-	emailMetaSharedReplyTo = "shared_reply_to"
-	// emailMetaMailboxFallback records why an email queued for a mailbox went from the shared domain instead.
-	emailMetaMailboxFallback = "mailbox_fallback"
 	// emailMetaSendAttempt numbers retries after Nylas rate limited a send, to give each a fresh idempotency key.
 	emailMetaSendAttempt = "nylas_send_attempt"
-	// emailMetaSendUncertain marks a mailbox email an earlier attempt may have sent, so it never moves providers.
+	// emailMetaSendUncertain marks a mailbox email an earlier attempt may have sent, so a retry reuses its key.
 	emailMetaSendUncertain = emaillog.MetaSendUncertain
 	// emailMetaKeyFirstUsed holds when the current idempotency key was first sent to Nylas (RFC 3339).
 	emailMetaKeyFirstUsed = "nylas_key_first_used_at"

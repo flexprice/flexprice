@@ -318,7 +318,6 @@ func (s *emailNotificationService) queue(ctx context.Context, out outgoingEmail)
 	}
 	to := normalizeRecipients(out.to)
 	replyTo := lo.CoalesceOrEmpty(out.replyTo, t.BillingDetails.ReplyToEmail())
-	sharedReplyTo := replyTo
 	if out.mailbox != nil {
 		// Replies land in the connected mailbox, where the Nylas webhook threads them onto the invoice.
 		replyTo = metadataString(out.mailbox.Metadata, "email_address")
@@ -351,8 +350,6 @@ func (s *emailNotificationService) queue(ctx context.Context, out outgoingEmail)
 		from = (&mail.Address{Name: lo.CoalesceOrEmpty(metadataString(out.mailbox.Metadata, "display_name"), out.senderName, t.Name), Address: replyTo}).String()
 		provider = types.EmailProviderNylas
 		connectionID = lo.ToPtr(out.mailbox.ID)
-		// Kept so delivery can fall back to the shared sender if the mailbox disconnects before sending.
-		metadata[emailMetaSharedReplyTo] = sharedReplyTo
 	}
 
 	e := &emaillog.EmailLog{
@@ -403,10 +400,10 @@ func (s *emailNotificationService) DeliverEmail(ctx context.Context, emailLogID 
 		return nil
 	}
 
-	// The fallback comes first: a mailbox that disconnected during a long rate-limit wait moves to the shared sender
+	// The mailbox check comes first: a mailbox that disconnected during a long rate-limit wait fails the email
 	// instead of waiting it out.
 	if e.Provider == types.EmailProviderNylas {
-		if e, err = s.fallBackIfMailboxUnusable(ctx, e); err != nil || e.DeliveryStatus != types.EmailDeliveryStatusQueued {
+		if err := s.failIfMailboxUnusable(ctx, e); err != nil {
 			return err
 		}
 	}

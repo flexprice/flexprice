@@ -181,7 +181,7 @@ func TestEmailThreadListFilters(t *testing.T) {
 }
 
 // Update saves every mutable field as given, so the sender move, retry wait and pending provider thread can be set
-// and cleared, and leaves the immutable template and trigger as created; it sees only the tenant and environment.
+// and cleared, and leaves what was fixed at creation (template, trigger, sender, direction, mailbox) as created; it sees only the tenant and environment.
 func TestEmailLogUpdateSavesAndClears(t *testing.T) {
 	f := newEmailThreadFixture(t)
 	thr := f.thread(f.ctx, t, "inv_thread", "pthread-update")
@@ -193,6 +193,8 @@ func TestEmailLogUpdateSavesAndClears(t *testing.T) {
 	wait := time.Now().UTC().Truncate(time.Microsecond).Add(time.Minute)
 	next.NextAttemptAt, next.PendingProviderThreadID, next.PendingProviderThreadCursor = &wait, lo.ToPtr("pt-1"), lo.ToPtr("cursor-1")
 	next.Direction, next.TemplateKey, next.Trigger = types.EmailDirectionOutbound, types.EmailTemplateMailboxMessage, types.EmailTriggerExternal
+	next.FromAddress, next.ReplyTo, next.Provider = "other@example.com", "other@example.com", types.EmailProviderResend
+	next.ConnectionID, next.BodyText = nil, lo.ToPtr("rewritten")
 	require.True(t, ierr.IsNotFound(f.logs.Update(f.other, &next)))
 	require.NoError(t, f.logs.Update(f.ctx, &next))
 	got, err := f.logs.Get(f.ctx, e.ID)
@@ -202,10 +204,15 @@ func TestEmailLogUpdateSavesAndClears(t *testing.T) {
 	require.Equal(t, "cursor-1", lo.FromPtr(got.PendingProviderThreadCursor))
 	require.Equal(t, types.EmailTemplateCustomerReply, got.TemplateKey, "template_key is immutable")
 	require.Equal(t, types.EmailTriggerInbound, got.Trigger, "trigger is immutable")
-	require.Equal(t, types.EmailDirectionOutbound, got.Direction)
+	require.Equal(t, types.EmailDirectionInbound, got.Direction, "direction is immutable")
+	require.Equal(t, e.FromAddress, got.FromAddress, "the sender is immutable")
+	require.Equal(t, e.ReplyTo, got.ReplyTo)
+	require.Equal(t, e.Provider, got.Provider)
+	require.Equal(t, f.connID, lo.FromPtr(got.ConnectionID), "the mailbox is immutable")
+	require.Equal(t, lo.FromPtr(e.BodyText), lo.FromPtr(got.BodyText))
 
 	got.NextAttemptAt, got.PendingProviderThreadID, got.PendingProviderThreadCursor = nil, nil, nil
-	got.ProviderMessageID, got.ConnectionID, got.Status = nil, nil, types.StatusArchived
+	got.ProviderMessageID, got.Status = nil, types.StatusArchived
 	require.NoError(t, f.logs.Update(f.ctx, got))
 	got, err = f.logs.Get(f.ctx, e.ID)
 	require.NoError(t, err, "an archived email is still read by id")
@@ -213,7 +220,6 @@ func TestEmailLogUpdateSavesAndClears(t *testing.T) {
 	require.Nil(t, got.PendingProviderThreadID)
 	require.Nil(t, got.PendingProviderThreadCursor)
 	require.Nil(t, got.ProviderMessageID)
-	require.Nil(t, got.ConnectionID)
 	require.Equal(t, types.StatusArchived, got.Status)
 	require.NoError(t, f.logs.Create(f.ctx, message(f.ctx, thr.ID, "msg-update", types.EmailDirectionInbound, time.Now())),
 		"a cleared provider message id is free again")
