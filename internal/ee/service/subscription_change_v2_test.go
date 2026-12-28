@@ -1565,6 +1565,37 @@ func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_NothingDueIsLeftToThe
 	}
 }
 
+func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_RenewalBetweenQuoteAndApplyIsRefused() {
+	ctx := s.GetContext()
+	s.enablePayFirstCheckout()
+	req := s.changeRequest(s.td.pro.ID, types.ProrationBehaviorCreateProrations)
+	sub := s.currentSub()
+	periodStart, periodEnd := sub.CurrentPeriodStart, sub.CurrentPeriodEnd
+	sub.CurrentPeriodStart = periodStart.AddDate(0, 0, -30)
+	sub.CurrentPeriodEnd = periodStart
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+
+	result, err := s.payFirstService().executePlanChangePayFirst(ctx, sub.ID, req, s.payFirstCheckout())
+	s.Require().NoError(err)
+	s.Require().Nil(result, "the ended period leaves nothing to charge")
+
+	sub = s.currentSub()
+	sub.CurrentPeriodStart, sub.CurrentPeriodEnd = periodStart, periodEnd
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+
+	_, err = s.payFirstService().executeUnchargedPlanChange(ctx, sub.ID, req)
+
+	s.True(ierr.IsVersionConflict(err), "error: %v", err)
+	s.Equal(s.td.starter.ID, s.subPlanID(), "an unpaid upgrade is never applied")
+	s.Equal(s.td.starterBase.ID, s.liveLineItems()[0].PriceID)
+	s.Equal(0, s.countInvoices())
+
+	retried, err := s.payFirstService().executePlanChangePayFirst(ctx, sub.ID, req, s.payFirstCheckout())
+	s.Require().NoError(err)
+	s.Require().NotNil(retried, "trying again collects the payment first")
+	s.Equal(s.td.starter.ID, s.subPlanID())
+}
+
 func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_SecondPaidCheckoutIsRefused() {
 	ctx := s.GetContext()
 	firstSession, firstInvoice := s.startUpgradeCheckout()
@@ -1599,7 +1630,9 @@ func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_RefusesPaymentThatNoL
 			meantime: func(ctx context.Context) {
 				lateral := s.createPlan("Lateral", "lateral")
 				s.createFixedPrice(lateral.ID, "base_fee", 20)
-				_, err := s.payFirstService().executePlanChangeAt(ctx, s.td.sub.ID, s.changeRequest(lateral.ID, types.ProrationBehaviorNone), time.Now().UTC(), "sched_running")
+				_, err := s.payFirstService().executePlanChangeAt(ctx, s.td.sub.ID, s.changeRequest(lateral.ID, types.ProrationBehaviorNone), planChangeExecution{
+					effectiveAt: time.Now().UTC(), executingScheduleID: "sched_running",
+				})
 				s.Require().NoError(err)
 			},
 		},
