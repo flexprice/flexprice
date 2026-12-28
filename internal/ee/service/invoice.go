@@ -492,10 +492,14 @@ func truncatedToMinute(t *time.Time) *time.Time {
 
 // CreateDraftInvoiceForSubscription creates a zero-dollar draft invoice without line items for a subscription period.
 // No invoice number is assigned. Use ComputeInvoice to populate line items and FinalizeInvoice to assign the number.
+// It returns nil for a subscription that skips invoicing.
 func (s *invoiceService) CreateDraftInvoiceForSubscription(ctx context.Context, req dto.CreateSubscriptionDraftInvoiceRequest) (*dto.InvoiceResponse, error) {
 	sub, _, err := s.SubRepo.GetWithLineItems(ctx, req.SubscriptionID)
 	if err != nil {
 		return nil, err
+	}
+	if sub.SkipsInvoicing() {
+		return nil, nil
 	}
 	billingPeriodStr := string(sub.BillingPeriod)
 	invoicingCustomerID := sub.GetInvoicingCustomerID()
@@ -537,6 +541,9 @@ func (s *invoiceService) GetOrComputeCurrentPeriodDraft(ctx context.Context, sub
 			return nil, true, nil
 		}
 		return nil, false, err
+	}
+	if draft == nil {
+		return nil, true, nil
 	}
 	return s.ComputeInvoice(ctx, draft.ID, nil)
 }
@@ -1669,7 +1676,7 @@ func (s *invoiceService) ListSubscriptionsDueForDailyDraftCompute(
 			}
 
 			due = append(due, lo.Filter(subs, func(sub *subscription.Subscription, _ int) bool {
-				return !sub.CurrentPeriodStart.IsZero() && !sub.CurrentPeriodEnd.IsZero()
+				return !sub.CurrentPeriodStart.IsZero() && !sub.CurrentPeriodEnd.IsZero() && !sub.SkipsInvoicing()
 			})...)
 
 			if len(subs) < batchSize {
@@ -2862,6 +2869,10 @@ func (s *invoiceService) CreateSubscriptionInvoice(ctx context.Context, req *dto
 				"subscription_status": subscription.SubscriptionStatus,
 			}).
 			Mark(ierr.ErrValidation)
+	}
+
+	if subscription.SkipsInvoicing() {
+		return nil, subscription, nil
 	}
 
 	// Draft-first: create zero-dollar draft (idempotent; returns existing if same period)
@@ -4982,6 +4993,13 @@ func (s *invoiceService) RecalculateInvoice(ctx context.Context, id string) (*dt
 	sub, _, err := s.SubRepo.GetWithLineItems(ctx, *inv.SubscriptionID)
 	if err != nil {
 		return nil, err
+	}
+
+	if sub.SkipsInvoicing() {
+		return nil, ierr.NewError("invoices of a subscription with skip_invoicing cannot be recalculated").
+			WithHint("This subscription is invoiced outside Flexprice, so no replacement invoice can be raised").
+			WithReportableDetails(map[string]any{"subscription_id": sub.ID}).
+			Mark(ierr.ErrValidation)
 	}
 
 	// All non-mutating prerequisites passed — safe to void now.

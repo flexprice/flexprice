@@ -1904,6 +1904,10 @@ func (s *walletService) GetWalletBalance(ctx context.Context, walletID string) (
 				s.Logger.Debug(ctx, "skipping subscription - not a standalone or parent subscription")
 				continue
 			}
+			// Billed outside Flexprice, so its usage never draws from the wallet.
+			if sub.SkipsInvoicing() {
+				continue
+			}
 
 			filteredSubscriptions = append(filteredSubscriptions, sub)
 		}
@@ -3474,6 +3478,10 @@ func (s *walletService) computeRealtimeBalanceDefault(ctx context.Context, w *wa
 			}
 			if sub.SubscriptionType != types.SubscriptionTypeStandalone && sub.SubscriptionType != types.SubscriptionTypeParent {
 				s.Logger.Debug(ctx, "skipping subscription - not a standalone or parent subscription")
+				continue
+			}
+			// Billed outside Flexprice, so its usage never draws from the wallet.
+			if sub.SkipsInvoicing() {
 				continue
 			}
 

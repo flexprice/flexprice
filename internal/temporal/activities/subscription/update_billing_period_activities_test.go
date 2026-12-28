@@ -539,6 +539,25 @@ func (s *BillingActivitiesSuite) TestCreateDraftInvoicesActivity_PausedPeriodGet
 	s.True(draft.PeriodEnd.Equal(p1End))
 }
 
+func (s *BillingActivitiesSuite) TestCreateDraftInvoicesActivity_SkipInvoicingCreatesNone() {
+	ctx := types.SetEnvironmentID(s.GetContext(), "env_create_draft_invoices_skip")
+	start := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
+	sub, _ := s.pausedSubscription(ctx, "sub_create_draft_invoices_skip", start, end)
+	sub.Settings = &types.SettingsOverride{SubscriptionConfig: &types.SubscriptionConfigOverride{SkipInvoicing: lo.ToPtr(true)}}
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+
+	output, err := s.activities.CreateDraftInvoicesActivity(ctx, subscriptionModels.CreateInvoicesActivityInput{
+		SubscriptionID: sub.ID,
+		TenantID:       types.GetTenantID(ctx),
+		EnvironmentID:  types.GetEnvironmentID(ctx),
+		UserID:         types.GetUserID(ctx),
+		Periods:        []dto.Period{{Start: start, End: end}},
+	})
+	s.Require().NoError(err)
+	s.Empty(output.InvoiceIDs)
+}
+
 // A paused subscription that reaches its cancel time is cancelled and its pause completed: at its end
 // date, or at the pause's auto-cancel, whose schedule is then executed. A paused parent's inherited
 // children are cancelled with it.

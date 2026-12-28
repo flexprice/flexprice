@@ -358,7 +358,7 @@ none. A termination's settlement always goes on a separate invoice.
 | `subscription_invoice` | `PrepareSubscriptionInvoiceRequest` adds the scheduled instalments due by the invoice's boundary as fixed lines ([billing.go:1721](../../internal/ee/service/billing.go#L1721), `instalmentBillAt`, `dueInstalmentLines`). A grouped parent's draft also carries its children's. |
 | `separate_invoice` | The `BillingInstalmentsDue` Temporal schedule (`internal/temporal/service/schedules.go`) runs `BillDueInstalments`. For each environment with v2 on, `billInstalment` issues a one-off invoice per due instalment under the commitment lock. |
 
-Instalments wait while the subscription is trialing or paused. `TriggerInstalment` sets a manual milestone's `bill_on`
+A subscription with `skip_invoicing` bills no instalment, settlement or fee. Instalments wait while the subscription is trialing or paused. `TriggerInstalment` sets a manual milestone's `bill_on`
 (it may only move earlier). Both paths skip an instalment its commitment's termination does not owe (section 10).
 
 ### 9.4 Claiming, refreshing and voiding — `invoice_instalments.go`

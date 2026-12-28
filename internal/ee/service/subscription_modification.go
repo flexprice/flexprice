@@ -539,7 +539,7 @@ func (s *subscriptionModificationService) toPreviewChangedInvoices(
 	sub *subscription.Subscription,
 	prorationResult *quantityChangeProration,
 ) ([]dto.ChangedInvoice, error) {
-	if sub == nil || prorationResult == nil {
+	if sub == nil || prorationResult == nil || sub.SkipsInvoicing() {
 		return nil, nil
 	}
 	out := make([]dto.ChangedInvoice, 0, len(prorationResult.getItems()))

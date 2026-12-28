@@ -374,3 +374,20 @@ func (s *SubscriptionThresholdBillingTestSuite) TestThresholdBilling_SkipsSubscr
 		reloaded.CurrentPeriodStart.Sub(originalStart).Abs() < time.Second,
 		"CurrentPeriodStart should be unchanged when usage is below threshold")
 }
+
+func (s *SubscriptionThresholdBillingTestSuite) TestThresholdBilling_SkipInvoicingLeavesThePeriodAlone() {
+	ctx := s.GetContext()
+	sub := s.testData.subA
+	sub.Settings = skipInvoicingSettings()
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+	s.insertEvents(1001, s.testData.now.Add(-1*time.Hour))
+
+	result, err := s.service.ProcessAutoInvoiceThresholdBilling(ctx)
+	s.Require().NoError(err)
+	s.Zero(result.TotalInvoiced)
+	s.Zero(result.TotalFailed)
+
+	reloaded, err := s.GetStores().SubscriptionRepo.Get(ctx, sub.ID)
+	s.Require().NoError(err)
+	s.True(reloaded.CurrentPeriodStart.Equal(s.testData.now.Add(-7*24*time.Hour)), "period start %s", reloaded.CurrentPeriodStart)
+}

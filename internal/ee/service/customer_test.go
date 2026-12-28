@@ -377,6 +377,17 @@ func (s *CustomerServiceSuite) TestGetCustomersStatusFilter() {
 	}
 }
 
+func (s *CustomerServiceSuite) TestCustomer_RejectsSkipInvoicing() {
+	existing := &domainCustomer.Customer{ID: "cust-skip", Name: "Name", ExternalID: "ext-skip"}
+	s.Require().NoError(s.GetStores().CustomerRepo.Create(s.ctx, existing))
+
+	_, err := s.service.CreateCustomer(s.ctx, dto.CreateCustomerRequest{ExternalID: "ext-skip-new", Name: "Name", Settings: skipInvoicingSettings()})
+	s.True(ierr.IsValidation(err), "got %v", err)
+
+	_, err = s.service.UpdateCustomer(s.ctx, existing.ID, dto.UpdateCustomerRequest{Settings: skipInvoicingSettings()})
+	s.True(ierr.IsValidation(err), "got %v", err)
+}
+
 func (s *CustomerServiceSuite) TestUpdateCustomer() {
 	// Prepopulate the repository with a customer
 	_ = s.GetStores().CustomerRepo.Create(s.ctx, &domainCustomer.Customer{

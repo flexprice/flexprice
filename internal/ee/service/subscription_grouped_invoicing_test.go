@@ -222,6 +222,19 @@ func (s *SubscriptionGroupedInvoicingTestSuite) TestAddToGroupedInvoicing_Reject
 	require.True(s.T(), ierr.IsValidation(err), "expected validation error, got: %v", err)
 }
 
+func (s *SubscriptionGroupedInvoicingTestSuite) TestAddToGroupedInvoicing_SkipInvoicingMustMatch() {
+	ctx := s.GetContext()
+	cust := s.createTestCustomer()
+	skip := func(sub *subscription.Subscription) { sub.Settings = skipInvoicingSettings() }
+
+	parent := s.makeParentSub(cust.ID, baseAnchor, baseAnchor)
+	child := s.makeChildSub(cust.ID, baseAnchor, baseAnchor, skip)
+	s.ErrorContains(s.subscriptionService.addToGroupedInvoicing(ctx, parent, child.ID), "skip_invoicing mismatch")
+
+	skip(parent)
+	s.NoError(s.subscriptionService.addToGroupedInvoicing(ctx, parent, child.ID))
+}
+
 func (s *SubscriptionGroupedInvoicingTestSuite) TestAddToGroupedInvoicing_RejectsBillingPeriodCountMismatch() {
 	ctx := s.GetContext()
 	cust := s.createTestCustomer()

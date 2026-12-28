@@ -309,6 +309,40 @@ func (s *SubscriptionServiceSuite) TestUpdateSubscription_Settings() {
 	s.Nil(updated.Settings)
 }
 
+func (s *SubscriptionServiceSuite) TestUpdateSubscription_SkipInvoicingIsFixedAtCreation() {
+	skip := func(v bool) *types.SettingsOverride {
+		return &types.SettingsOverride{SubscriptionConfig: &types.SubscriptionConfigOverride{SkipInvoicing: lo.ToPtr(v)}}
+	}
+	graceDays := &types.SettingsOverride{SubscriptionConfig: &types.SubscriptionConfigOverride{GracePeriodDays: lo.ToPtr(10)}}
+	tests := []struct {
+		name     string
+		existing *types.SettingsOverride
+		update   *types.SettingsOverride
+		wantErr  bool
+		wantSkip bool
+	}{
+		{name: "turning it on is refused", update: skip(true), wantErr: true},
+		{name: "turning it off is refused", existing: skip(true), update: skip(false), wantErr: true, wantSkip: true},
+		{name: "sending the same value back is accepted", existing: skip(true), update: skip(true), wantSkip: true},
+		{name: "clearing the overrides keeps it", existing: skip(true), update: &types.SettingsOverride{}, wantSkip: true},
+		{name: "changing another override keeps it", existing: skip(true), update: graceDays, wantSkip: true},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			sub := s.testData.subscription
+			sub.Settings = tt.existing
+			s.Require().NoError(s.GetStores().SubscriptionRepo.Update(s.GetContext(), sub))
+
+			_, err := s.service.UpdateSubscription(s.GetContext(), sub.ID, dto.UpdateSubscriptionRequest{Settings: tt.update})
+			s.Equal(tt.wantErr, ierr.IsValidation(err), "got %v", err)
+
+			updated, err := s.GetStores().SubscriptionRepo.Get(s.GetContext(), sub.ID)
+			s.Require().NoError(err)
+			s.Equal(tt.wantSkip, updated.SkipsInvoicing())
+		})
+	}
+}
+
 // PUT cancel_at inside the current period must shorten current_period_end to cancel_at.
 func (s *SubscriptionServiceSuite) TestUpdateSubscription_CancelAtInsidePeriodShortensCurrentPeriodEnd() {
 	periodStart := s.testData.now.Add(-5 * 24 * time.Hour)

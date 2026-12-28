@@ -1251,3 +1251,53 @@ func (s *SubscriptionChangeV2Suite) TestExecute_TargetPriceEndDateEndsTheLineIte
 	s.True(carried.EndDate.Equal(cutover), "the carried line must end at the target price's end date")
 	s.True(opened.EndDate.Equal(cutover), "the opened line must end at the target price's end date")
 }
+
+func (s *SubscriptionChangeV2Suite) TestExecute_SkipInvoicingSwapsWithoutMoney() {
+	tests := []struct {
+		name     string
+		from, to func() *plan.Plan
+		reset    bool
+	}{
+		{name: "upgrade", from: func() *plan.Plan { return s.td.starter }, to: func() *plan.Plan { return s.td.pro }},
+		{name: "downgrade", from: func() *plan.Plan { return s.td.pro }, to: func() *plan.Plan { return s.td.starter }},
+		{name: "period reset", from: func() *plan.Plan { return s.td.starter }, to: func() *plan.Plan { return s.td.pro }, reset: true},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.SetupTest()
+			ctx := s.GetContext()
+			s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Delete(ctx, s.td.baseLine.ID))
+			sub := s.td.sub
+			sub.PlanID = tt.from().ID
+			sub.Settings = skipInvoicingSettings()
+			s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+			fromPrice := s.td.starterBase
+			if tt.from() == s.td.pro {
+				fromPrice = s.td.proBase
+			}
+			line := s.createLineItem(sub, fromPrice, tt.from())
+			s.recordBilled(line.ID, fromPrice.Amount)
+
+			req := s.changeRequest(tt.to().ID, types.ProrationBehaviorCreateProrations)
+			if tt.reset {
+				req.BillingPeriodBehaviour = types.BillingPeriodBehaviourAnchorAtEffect
+			}
+			preview, err := s.svc.PreviewPlanChange(ctx, sub.ID, req)
+			s.Require().NoError(err)
+			s.Empty(preview.ChangedResources.Invoices)
+
+			resp, err := s.svc.ExecutePlanChange(ctx, sub.ID, req, time.Now().UTC())
+			s.Require().NoError(err)
+			s.Empty(resp.ChangedResources.Invoices)
+
+			reloaded, err := s.GetStores().SubscriptionRepo.Get(ctx, sub.ID)
+			s.Require().NoError(err)
+			s.Equal(tt.to().ID, reloaded.PlanID, "the plan still changes")
+			s.True(reloaded.SkipsInvoicing())
+			s.Zero(s.countInvoices())
+			wallets, err := s.GetStores().WalletRepo.GetWalletsByCustomerID(ctx, s.td.customer.ID)
+			s.Require().NoError(err)
+			s.Empty(wallets, "no proration credit is issued")
+		})
+	}
+}

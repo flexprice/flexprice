@@ -807,14 +807,14 @@ func (s *commitmentService) terminate(
 }
 
 // billTermination issues the termination invoice carrying the settlement and the cancellation fee instalments, either
-// optional; finalizing it claims them. It returns nil when there is neither.
+// optional; finalizing it claims them. It returns nil when there is neither or the subscription skips invoicing.
 func (s *commitmentService) billTermination(
 	ctx context.Context,
 	c *commitment.Commitment,
 	sub *subscription.Subscription,
 	instalments []*billingterm.Instalment,
 ) (*string, error) {
-	if len(instalments) == 0 {
+	if len(instalments) == 0 || sub.SkipsInvoicing() {
 		return nil, nil
 	}
 

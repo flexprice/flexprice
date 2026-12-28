@@ -603,6 +603,10 @@ func (s *commitmentService) billInstalment(ctx context.Context, listed *billingt
 			return err
 		}
 
+		if sub.SkipsInvoicing() {
+			return nil
+		}
+
 		if instalment.Kind == types.InstalmentKindInstalment && sub.SubscriptionStatus != types.SubscriptionStatusActive {
 			return nil
 		}

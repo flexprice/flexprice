@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -609,6 +610,24 @@ func TestCompleteDraft_AttachesDraftSubscriptionAndPOBs(t *testing.T) {
 	require.Equal(t, "prod_platform", pobs[0].ProductID())
 	require.Equal(t, "120", pobs[0].AllocatedAmount().String())
 	require.Equal(t, types.PerformanceObligationStatusDraft, pobs[0].POBStatus())
+}
+
+func TestCompleteDraft_SkipInvoicing(t *testing.T) {
+	for _, skip := range []bool{false, true} {
+		t.Run(fmt.Sprintf("skip_invoicing %t", skip), func(t *testing.T) {
+			ctx := testutil.SetupContext()
+			f := newCompleteFixture(t, ctx, draftContract())
+			req := completeRequest(false)
+			req.SkipInvoicing = skip
+
+			_, err := f.svc.CompleteDraft(ctx, "contract_1", req)
+			require.NoError(t, err)
+
+			require.Len(t, f.subs.created, 1)
+			created := &subscription.Subscription{Settings: f.subs.created[0].Settings}
+			require.Equal(t, skip, created.SkipsInvoicing())
+		})
+	}
 }
 
 func TestCompleteDraft_AnyFixedRecognition(t *testing.T) {

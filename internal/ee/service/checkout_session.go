@@ -847,6 +847,12 @@ func buildCheckoutDraftInvoice(
 	if err != nil {
 		return nil, false, err
 	}
+	if invResp == nil {
+		return nil, false, ierr.NewError("checkout is not supported for a subscription with skip_invoicing").
+			WithHint("This subscription is invoiced outside Flexprice, so there is no invoice to collect").
+			WithReportableDetails(map[string]any{"subscription_id": req.SubscriptionID}).
+			Mark(ierr.ErrValidation)
+	}
 
 	inv, skipped, err := invSvc.ComputeInvoice(ctx, invResp.ID, nil)
 	if err != nil {

@@ -81,3 +81,22 @@ func (s *ListSubscriptionsDueForDailyDraftComputeSuite) TestCancelledSubscriptio
 		s.Require().NotEqual(cancelled.ID, sub.ID, "cancelled subscriptions must be excluded")
 	}
 }
+
+func (s *ListSubscriptionsDueForDailyDraftComputeSuite) TestSubscriptionThatSkipsInvoicingIsExcluded() {
+	ctx := s.GetContext()
+	s.enableForTenant(types.GetTenantID(ctx), types.GetEnvironmentID(ctx))
+	sub := s.testData.subscription
+	before, err := s.service.ListSubscriptionsDueForDailyDraftCompute(ctx)
+	s.Require().NoError(err)
+
+	sub.Settings = skipInvoicingSettings()
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+	after, err := s.service.ListSubscriptionsDueForDailyDraftCompute(ctx)
+	s.Require().NoError(err)
+	s.Len(after, len(before)-1)
+
+	draft, skipped, err := s.service.GetOrComputeCurrentPeriodDraft(ctx, sub)
+	s.Require().NoError(err)
+	s.True(skipped)
+	s.Nil(draft)
+}

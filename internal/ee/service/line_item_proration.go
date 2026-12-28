@@ -394,6 +394,15 @@ func (s *lineItemProrationService) Settle(ctx context.Context, req *SettleProrat
 	req.Subscription = invoicingSub
 
 	result := &SettleProrationResult{Changed: make([]dto.ChangedInvoice, 0, 1)}
+	if invoicingSub.SkipsInvoicing() {
+		if req.Mode == SettleModeDraft {
+			return nil, ierr.NewError("checkout is not supported for a subscription with skip_invoicing").
+				WithHint("This subscription is invoiced outside Flexprice. Make the change without checkout").
+				WithReportableDetails(map[string]any{"subscription_id": invoicingSub.ID}).
+				Mark(ierr.ErrValidation)
+		}
+		return result, nil
+	}
 	net := req.Quote.NetAmount()
 
 	if req.Mode == SettleModeDraft && !net.IsPositive() {

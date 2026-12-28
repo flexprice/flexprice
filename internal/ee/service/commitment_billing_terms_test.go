@@ -1863,3 +1863,32 @@ func TestAnniversaryPeriods(t *testing.T) {
 		})
 	}
 }
+
+func (s *CommitmentE2ESuite) TestBillDueInstalments_LeavesOutSubscriptionsThatSkipInvoicing() {
+	ctx := s.GetContext()
+	created, _ := s.separateInvoiceCommitment("skip_invoicing")
+	sub, err := s.GetStores().SubscriptionRepo.Get(ctx, created.ID)
+	s.Require().NoError(err)
+	sub.Settings = skipInvoicingSettings()
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+
+	s.Require().NoError(s.commitments.BillDueInstalments(ctx))
+	s.Empty(s.invoicesWithReason(sub.ID, types.InvoiceBillingReasonBillingTerms))
+}
+
+func (s *CommitmentServiceSuite) TestTerminate_SkipInvoicingRaisesNoFeeInvoice() {
+	ctx := s.GetContext()
+	created, err := s.svc.Create(ctx, validReq(s.fx.sub.ID, s.fx.priceAPI.ID))
+	s.Require().NoError(err)
+	sub := s.fx.sub
+	sub.Settings = skipInvoicingSettings()
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+
+	resp, err := s.svc.Terminate(ctx, created.ID, dto.TerminateCommitmentRequest{
+		EffectiveAt:     lo.ToPtr(time.Date(2025, 6, 1, 0, 0, 0, 0, time.UTC)),
+		CancellationFee: fixedFee("75"),
+	})
+	s.Require().NoError(err)
+	s.Equal(types.CommitmentStatusTerminated, resp.CommitmentStatus)
+	s.Nil(resp.TerminationInvoiceID)
+}

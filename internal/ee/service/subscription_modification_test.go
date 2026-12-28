@@ -2960,3 +2960,52 @@ func (s *SubscriptionModificationServiceSuite) TestMarkupModification_BindingPri
 	_, err = s.service.Execute(ctx, sub.ID, req)
 	s.Require().NoError(err, "the commitment ends at the requested boundary")
 }
+
+func (s *SubscriptionModificationServiceSuite) TestExecuteQuantityChange_SkipInvoicing() {
+	tests := []struct {
+		name           string
+		oldQty, newQty int64
+		checkout       bool
+	}{
+		{name: "upgrade raises no invoice", oldQty: 1, newQty: 3},
+		{name: "downgrade issues no credit", oldQty: 3, newQty: 1},
+		{name: "checkout is refused", oldQty: 1, newQty: 3, checkout: true},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.SetupTest()
+			ctx := s.GetContext()
+			cust := s.createCustomer("skip-invoicing")
+			sub := s.createActiveSub(cust.ID)
+			sub.Settings = skipInvoicingSettings()
+			s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+
+			p := s.createFixedPrice(decimal.NewFromInt(50), types.InvoiceCadenceAdvance)
+			li := s.createFixedLineItemWithPrice(sub.ID, sub.CustomerID, decimal.NewFromInt(tt.oldQty), types.InvoiceCadenceAdvance, p.ID)
+			req := dto.ExecuteSubscriptionModifyRequest{
+				Type: dto.SubscriptionModifyTypeQuantityChange,
+				QuantityChangeParams: &dto.SubModifyQuantityChangeRequest{LineItems: []dto.LineItemQuantityChange{
+					{ID: li.ID, Quantity: decimal.NewFromInt(tt.newQty), EffectiveDate: lo.ToPtr(s.GetNow().AddDate(0, 0, 15))},
+				}},
+			}
+			if tt.checkout {
+				req.Checkout = s.checkoutParamsRazorpay()
+				_, err := s.service.Execute(ctx, sub.ID, req)
+				s.ErrorContains(err, "skip_invoicing")
+				return
+			}
+
+			preview, err := s.service.Preview(ctx, sub.ID, req)
+			s.Require().NoError(err)
+			s.Empty(preview.ChangedResources.Invoices)
+
+			resp, err := s.service.Execute(ctx, sub.ID, req)
+			s.Require().NoError(err)
+			s.Len(resp.ChangedResources.LineItems, 2, "the quantity still changes")
+			s.Empty(resp.ChangedResources.Invoices)
+			wallets, err := s.GetStores().WalletRepo.GetWalletsByCustomerID(ctx, sub.CustomerID)
+			s.Require().NoError(err)
+			s.Empty(wallets)
+		})
+	}
+}

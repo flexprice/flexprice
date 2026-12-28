@@ -2256,6 +2256,12 @@ func (s *subscriptionService) UpdateSubscription(ctx context.Context, subscripti
 	}
 
 	if req.Settings != nil {
+		if cfg := req.Settings.SubscriptionConfig; cfg != nil && cfg.SkipInvoicing != nil && *cfg.SkipInvoicing != subscription.SkipsInvoicing() {
+			return nil, ierr.NewError("skip_invoicing cannot be changed after the subscription is created").
+				WithHint("Create a new subscription to change whether Flexprice raises its invoices").
+				WithReportableDetails(map[string]any{"subscription_id": subscription.ID}).
+				Mark(ierr.ErrValidation)
+		}
 		subscription.Settings = dto.MergeSettingsOverride(subscription.Settings, req.Settings)
 	}
 
@@ -2438,7 +2444,7 @@ func (s *subscriptionService) CancelSubscription(
 
 		// Step 6: Calculate proration using unified function
 		// Trialing subscriptions have not been charged yet, so proration is not applicable.
-		if req.ProrationBehavior == types.ProrationBehaviorCreateProrations && !isTrialing {
+		if req.ProrationBehavior == types.ProrationBehaviorCreateProrations && !isTrialing && !subscription.SkipsInvoicing() {
 			prorationService := NewProrationService(s.ServiceParams)
 			prorationResult, err := prorationService.CalculateSubscriptionCancellationProration(
 				ctx, subscription, lineItems, req.CancellationType, effectiveDate, req.Reason, req.ProrationBehavior)
@@ -8698,6 +8704,11 @@ func (s *subscriptionService) createGroupedInvoicingChildren(
 				ParentSubscriptionID: parent.ID,
 			},
 		}
+		if parent.SkipsInvoicing() {
+			childReq.Settings = &types.SettingsOverride{
+				SubscriptionConfig: &types.SubscriptionConfigOverride{SkipInvoicing: lo.ToPtr(true)},
+			}
+		}
 		if _, err := s.createSubscription(ctx, childReq); err != nil {
 			return err
 		}
@@ -8908,6 +8919,9 @@ func (s *subscriptionService) processAutoInvoiceThresholdSubscription(
 	effectiveTime time.Time,
 	item *dto.AutoInvoiceThresholdBillingResultItem,
 ) error {
+	if sub.SkipsInvoicing() {
+		return nil
+	}
 
 	// Calculate current-period usage amount using the same per-cadence-group
 	// fan-out that invoice generation uses (see billingService.calculateMeterUsageCharges).
@@ -8981,7 +8995,7 @@ func (s *subscriptionService) processAutoInvoiceThresholdSubscription(
 // runPaddleSubscriptionSync bootstraps Paddle inline (not via Temporal) so checkout metadata is
 // available in the create response. Errors are soft-fail — subscription is already persisted.
 func (s *subscriptionService) runPaddleSubscriptionSync(ctx context.Context, sub *subscription.Subscription) {
-	if s.IntegrationFactory == nil {
+	if s.IntegrationFactory == nil || sub.SkipsInvoicing() {
 		return
 	}
 	ctx, err := NewBillingEntityService(s.ServiceParams).ScopeToSubscription(ctx, sub.ID)
@@ -9339,7 +9353,7 @@ func (s *subscriptionService) eligibleForEarlyCycle(ctx context.Context, sub *su
 		return false, nil
 	}
 
-	if sub.SubscriptionStatus != types.SubscriptionStatusActive {
+	if sub.SubscriptionStatus != types.SubscriptionStatusActive || sub.SkipsInvoicing() {
 		return false, nil
 	}
 	if sub.SubscriptionType != types.SubscriptionTypeStandalone && sub.SubscriptionType != types.SubscriptionTypeParent {

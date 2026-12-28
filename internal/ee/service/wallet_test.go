@@ -5132,3 +5132,44 @@ func (s *WalletServiceSuite) TestConcurrentOperationsKeepLedgerChain() {
 	s.NoError(err)
 	s.True(sum.Equal(w.CreditBalance), "ledger=%s wallet=%s", sum, w.CreditBalance)
 }
+
+func (s *WalletServiceSuite) TestGetWalletBalance_LeavesOutSubscriptionsThatSkipInvoicing() {
+	ctx := s.GetContext()
+	s.Require().NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, []*events.MeterUsage{{
+		Event: events.Event{
+			ID:                 s.GetUUID(),
+			TenantID:           types.GetTenantID(ctx),
+			EnvironmentID:      types.GetEnvironmentID(ctx),
+			EventName:          s.testData.meters.apiCalls.EventName,
+			ExternalCustomerID: s.testData.customer.ExternalID,
+			Timestamp:          s.testData.now.Add(-time.Hour),
+		},
+		MeterID:  s.testData.meters.apiCalls.ID,
+		QtyTotal: decimal.NewFromInt(1500),
+	}}))
+
+	balances := map[string]func(context.Context, string) (*dto.WalletBalanceResponse, error){
+		"v1": s.service.GetWalletBalance,
+		"v2": s.service.GetWalletBalanceV2,
+	}
+	for name, balanceOf := range balances {
+		before, err := balanceOf(ctx, s.testData.wallet.ID)
+		s.Require().NoError(err)
+		s.Require().True(before.CurrentPeriodUsage.IsPositive(), "%s must have usage to leave out", name)
+	}
+
+	subs, err := s.GetStores().SubscriptionRepo.List(ctx, types.NewNoLimitSubscriptionFilter())
+	s.Require().NoError(err)
+	for _, sub := range subs {
+		sub.Settings = skipInvoicingSettings()
+		s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+	}
+
+	for name, balanceOf := range balances {
+		s.Run(name, func() {
+			got, err := balanceOf(ctx, s.testData.wallet.ID)
+			s.Require().NoError(err)
+			s.True(got.CurrentPeriodUsage.IsZero(), "got %s", got.CurrentPeriodUsage)
+		})
+	}
+}

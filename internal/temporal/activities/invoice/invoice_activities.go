@@ -125,6 +125,10 @@ func (s *InvoiceActivities) CreateDraftForCurrentSubscriptionPeriodActivity(
 			"error", err)
 		return nil, err
 	}
+	// The subscription skips invoicing.
+	if draft == nil {
+		return &invoiceModels.CreateDraftForCurrentSubscriptionPeriodActivityOutput{Skipped: true}, nil
+	}
 	return &invoiceModels.CreateDraftForCurrentSubscriptionPeriodActivityOutput{
 		InvoiceID: draft.ID,
 	}, nil

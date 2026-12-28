@@ -458,6 +458,11 @@ func (c *contractIngestService) CompleteDraft(ctx context.Context, contractID st
 			PaymentTermsType:   req.PaymentTermsType,
 			PaymentTermsDays:   req.PaymentTermsDays,
 		}
+		if req.SkipInvoicing {
+			subReq.Settings = &types.SettingsOverride{
+				SubscriptionConfig: &types.SubscriptionConfigOverride{SkipInvoicing: lo.ToPtr(true)},
+			}
+		}
 		if subReq.PlanID == "" {
 			subReq.PlanID, err = c.contractPlanID(ctx)
 			if err != nil {

@@ -29,6 +29,12 @@ Plan entitlements, credits and usage rollups remain available. Use Manual for su
 
 Deploy the schema and compatible API, consumer and worker versions before allowing latest signups. Stop new enrollments to pause rollout. Keep compatible readers running while any latest subscriptions exist. The down migration refuses to drop the mode while those rows remain.
 
+## Invoiced outside Flexprice
+
+`settings.subscription_config.skip_invoicing` is set when a subscription is created and never changes. Such a subscription
+rolls its periods, tracks usage and earns fixed-charge revenue, but raises no automatic invoice and no proration credit,
+and checkout is refused. Manual one-off invoices still work. Grouped subscriptions must all have it or none.
+
 ## Modules touched
 
 - `internal/ee/service/subscription*.go`

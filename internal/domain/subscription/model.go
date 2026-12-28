@@ -223,6 +223,11 @@ func (s *Subscription) HasPositiveAutoInvoiceThreshold() bool {
 	return s.AutoInvoiceThreshold != nil && s.AutoInvoiceThreshold.GreaterThan(decimal.Zero)
 }
 
+// SkipsInvoicing reports whether the subscription is invoiced outside Flexprice, so nothing is billed automatically.
+func (s *Subscription) SkipsInvoicing() bool {
+	return s.Settings != nil && s.Settings.SubscriptionConfig != nil && lo.FromPtr(s.Settings.SubscriptionConfig.SkipInvoicing)
+}
+
 func FromEntList(subs []*ent.Subscription) []*Subscription {
 	return lo.Map(subs, func(sub *ent.Subscription, _ int) *Subscription {
 		return GetSubscriptionFromEnt(sub)

@@ -616,7 +616,7 @@ func (s *revenueReportService) addSubscriptionSchedule(ctx context.Context, mont
 	}
 
 	ended := sub.SubscriptionStatus == types.SubscriptionStatusCancelled || (sub.EndDate != nil && !sub.EndDate.After(clock.Now()))
-	if ended || !types.IsMatchingCurrency(sub.Currency, currency) {
+	if ended || sub.SkipsInvoicing() || !types.IsMatchingCurrency(sub.Currency, currency) {
 		return nil
 	}
 

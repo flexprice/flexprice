@@ -169,9 +169,9 @@ func (s *BillingActivities) CreateDraftInvoicesActivity(
 			}
 			return nil, err
 		}
+		// The subscription skips invoicing.
 		if draft == nil {
-			return nil, fmt.Errorf("CreateDraftInvoiceForSubscription returned nil for subscription %s period %s-%s",
-				input.SubscriptionID, period.Start, period.End)
+			continue
 		}
 		// A paused period's invoice is final as SKIPPED and has nothing left to process.
 		if types.InvoiceBillingReason(draft.BillingReason) == types.InvoiceBillingReasonSubscriptionPaused {

@@ -1201,6 +1201,9 @@ func (s *subscriptionService) outgoingPeriodInvoiceRequest(
 	ctx context.Context,
 	r *planChangeRequest,
 ) (*dto.CreateInvoiceRequest, error) {
+	if r.currentSub.SkipsInvoicing() {
+		return nil, nil
+	}
 	req, err := NewBillingService(s.ServiceParams).PrepareSubscriptionInvoiceRequest(ctx, &dto.PrepareSubscriptionInvoiceRequestParams{
 		Subscription:   r.currentSub,
 		PeriodStart:    r.currentSub.CurrentPeriodStart,

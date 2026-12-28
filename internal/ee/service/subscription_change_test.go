@@ -1626,6 +1626,42 @@ func (s *SubscriptionChangeServiceTestSuite) TestCancelWithCreateProrations() {
 	})
 }
 
+func (s *SubscriptionChangeServiceTestSuite) TestSkipInvoicing_ProratesNothing() {
+	ctx := s.GetContext()
+	cust := s.createTestCustomer()
+	sub := s.createTestSubscription(s.createTestPlan("Plan600", decimal.NewFromInt(600)).ID, cust.ID)
+	sub = s.backdateSub(sub, 15)
+	sub.Settings = skipInvoicingSettings()
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+	req := s.createSubscriptionChangeRequest(s.createTestPlan("Plan2000", decimal.NewFromInt(2000)).ID, types.ProrationBehaviorCreateProrations)
+
+	preview, err := s.subscriptionChangeService.PreviewSubscriptionChange(ctx, sub.ID, req)
+	s.Require().NoError(err)
+	s.Nil(preview.ProrationDetails)
+	s.Nil(preview.NextInvoicePreview)
+	s.Empty(preview.Warnings)
+
+	changed, err := s.subscriptionChangeService.ExecuteSubscriptionChange(ctx, sub.ID, req)
+	s.Require().NoError(err)
+	s.Nil(changed.ProrationApplied)
+	newSub, err := s.GetStores().SubscriptionRepo.Get(ctx, changed.NewSubscription.ID)
+	s.Require().NoError(err)
+	s.True(newSub.SkipsInvoicing(), "the new subscription keeps the setting")
+
+	_, err = s.subscriptionService.CancelSubscription(ctx, newSub.ID, &dto.CancelSubscriptionRequest{
+		ProrationBehavior: types.ProrationBehaviorCreateProrations,
+		CancellationType:  types.CancellationTypeImmediate,
+	})
+	s.Require().NoError(err)
+	s.Nil(s.getWalletForCustomer(cust.ID), "cancelling issues no credit")
+
+	invoices, err := s.GetStores().InvoiceRepo.List(ctx, types.NewNoLimitInvoiceFilter())
+	s.Require().NoError(err)
+	for _, inv := range invoices {
+		s.NotEqual(newSub.ID, lo.FromPtr(inv.SubscriptionID))
+	}
+}
+
 // TestUpgradeWithCreateProrations verifies that when a customer upgrades plans
 // immediately with ProrationBehaviorCreateProrations:
 //   - The preview shows the correct credit amount (~$300 for 15/30 days of $600/mo)

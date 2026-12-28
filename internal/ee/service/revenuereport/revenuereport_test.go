@@ -974,6 +974,7 @@ func TestGetInvoicingSchedule(t *testing.T) {
 		loc        string // the subscription's timezone; UTC when empty
 		byContract bool
 		subEnd     func(loc *time.Location) *time.Time
+		settings   *types.SettingsOverride
 		invoices   func(loc *time.Location) []*invoice.Invoice
 		preview    int64
 		want       []string
@@ -1014,6 +1015,13 @@ func TestGetInvoicingSchedule(t *testing.T) {
 			preview: 100,
 			want:    []string{"m-2:100/0/0", "m-1:0/100/0", "m0:100/0/0", "m1:0/0/70", "m2:0/0/0", "m3:0/0/100"},
 		},
+		{
+			name:     "a subscription that skips invoicing previews nothing",
+			settings: &types.SettingsOverride{SubscriptionConfig: &types.SubscriptionConfigOverride{SkipInvoicing: lo.ToPtr(true)}},
+			invoices: func(*time.Location) []*invoice.Invoice { return nil },
+			preview:  100,
+			want:     []string{"m-2:0/0/0", "m-1:0/0/0", "m0:0/0/0", "m1:0/0/0", "m2:0/0/0", "m3:0/0/0"},
+		},
 	}
 
 	for _, tt := range tests {
@@ -1030,7 +1038,7 @@ func TestGetInvoicingSchedule(t *testing.T) {
 			}
 			require.NoError(t, subs.Create(ctx, &subscription.Subscription{ID: "subs_1", CustomerID: "cust_1", Currency: "usd",
 				Timezone: loc.String(), BillingAnchor: m(loc, -2), StartDate: m(loc, -2), EndDate: subEnd, BillingPeriod: types.BILLING_PERIOD_MONTHLY,
-				BillingPeriodCount: 1, SubscriptionStatus: types.SubscriptionStatusActive, EnvironmentID: env, BaseModel: base}))
+				BillingPeriodCount: 1, SubscriptionStatus: types.SubscriptionStatusActive, Settings: tt.settings, EnvironmentID: env, BaseModel: base}))
 			for _, i := range tt.invoices(loc) {
 				require.NoError(t, invoices.CreateWithLineItems(ctx, i))
 			}

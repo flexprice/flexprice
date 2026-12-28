@@ -144,7 +144,18 @@ func (s *subscriptionService) validateAddToGroupedInvoicing(
 			Mark(ierr.ErrValidation)
 	}
 
-	// 11. child and parent customers must share a billing entity
+	// 11. both must be invoiced by Flexprice, or neither
+	if child.SkipsInvoicing() != parentSub.SkipsInvoicing() {
+		return ierr.NewError("skip_invoicing mismatch between child and parent subscriptions").
+			WithHint("A subscription invoiced outside Flexprice can only be grouped with others invoiced outside Flexprice").
+			WithReportableDetails(map[string]any{
+				"child_subscription_id":  child.ID,
+				"parent_subscription_id": parentSub.ID,
+			}).
+			Mark(ierr.ErrValidation)
+	}
+
+	// 12. child and parent customers must share a billing entity
 	return requireSameBillingEntity(ctx, s.ServiceParams, child.CustomerID, parentSub.CustomerID)
 }
 

@@ -768,6 +768,7 @@ func (s *InvoiceVoidRecalculateSuite) TestRecalculateInvoice_Validation() {
 		name          string
 		setup         func() string // returns invoice ID
 		expectedError string
+		staysDraft    bool
 	}{
 		{
 			name: "invoice_not_found",
@@ -867,6 +868,17 @@ func (s *InvoiceVoidRecalculateSuite) TestRecalculateInvoice_Validation() {
 			},
 			expectedError: "no billing period",
 		},
+		{
+			name: "subscription_skips_invoicing",
+			setup: func() string {
+				sub := s.testData.subscription
+				sub.Settings = skipInvoicingSettings()
+				s.NoError(s.GetStores().SubscriptionRepo.Update(s.GetContext(), sub))
+				return s.buildDraftInvoice("inv_skip_invoicing").ID
+			},
+			expectedError: "skip_invoicing",
+			staysDraft:    true,
+		},
 	}
 
 	for _, tt := range tests {
@@ -878,6 +890,11 @@ func (s *InvoiceVoidRecalculateSuite) TestRecalculateInvoice_Validation() {
 			_, err := s.service.RecalculateInvoice(s.GetContext(), id)
 			s.Error(err)
 			s.Contains(err.Error(), tt.expectedError)
+			if tt.staysDraft {
+				inv, err := s.invoiceRepo.Get(s.GetContext(), id)
+				s.Require().NoError(err)
+				s.Equal(types.InvoiceStatusDraft, inv.InvoiceStatus)
+			}
 		})
 	}
 }

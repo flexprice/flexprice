@@ -2358,3 +2358,89 @@ func (s *SubscriptionServiceSuite) TestLatestRejectsCustomMonetaryGrants() {
 	s.Require().NoError(err)
 	s.Empty(grants)
 }
+
+func skipInvoicingSettings() *types.SettingsOverride {
+	return &types.SettingsOverride{SubscriptionConfig: &types.SubscriptionConfigOverride{SkipInvoicing: lo.ToPtr(true)}}
+}
+
+func (s *SubscriptionServiceSuite) TestSkipInvoicing_RaisesNothingThroughItsLife() {
+	ctx := s.GetContext()
+	s.seedFixedPricePlan("plan_skip_invoicing", decimal.NewFromInt(50), 0)
+	req := s.checkoutCreateRequest("plan_skip_invoicing")
+	req.Checkout = nil
+	req.Settings = skipInvoicingSettings()
+
+	resp, err := s.service.CreateSubscription(ctx, req)
+	s.Require().NoError(err)
+	s.Equal(types.SubscriptionStatusActive, resp.SubscriptionStatus, "it activates without an opening invoice")
+	s.Nil(resp.LatestInvoice)
+
+	sub, err := s.GetStores().SubscriptionRepo.Get(ctx, resp.ID)
+	s.Require().NoError(err)
+	periodEnd := sub.CurrentPeriodEnd
+	s.Require().NoError(s.service.(*subscriptionService).processSubscriptionPeriod(ctx, sub, periodEnd.Add(time.Hour)))
+	sub, err = s.GetStores().SubscriptionRepo.Get(ctx, resp.ID)
+	s.Require().NoError(err)
+	s.True(sub.CurrentPeriodStart.Equal(periodEnd), "the period still rolls over")
+
+	_, err = s.service.CancelSubscription(ctx, resp.ID, &dto.CancelSubscriptionRequest{
+		CancellationType:               types.CancellationTypeImmediate,
+		CancelImmediatelyInvoicePolicy: types.CancelImmediatelyInvoicePolicyGenerateInvoice,
+		ProrationBehavior:              types.ProrationBehaviorNone,
+	})
+	s.Require().NoError(err)
+	s.Empty(s.invoicesForSubscription(resp.ID))
+}
+
+func (s *SubscriptionServiceSuite) TestSkipInvoicing_TrialStartsAndEndsWithoutAnInvoice() {
+	ctx := s.GetContext()
+	s.seedFixedPricePlan("plan_skip_invoicing_trial", decimal.NewFromInt(50), 14)
+	req := s.checkoutCreateRequest("plan_skip_invoicing_trial")
+	req.Checkout = nil
+	req.Settings = skipInvoicingSettings()
+
+	resp, err := s.service.CreateSubscription(ctx, req)
+	s.Require().NoError(err)
+	s.Require().Equal(types.SubscriptionStatusTrialing, resp.SubscriptionStatus)
+
+	_, err = NewSubscriptionModificationService(s.service.(*subscriptionService).ServiceParams).Execute(ctx, resp.ID, dto.ExecuteSubscriptionModifyRequest{
+		Type:           dto.SubscriptionModifyTypeTrialEnd,
+		TrialEndParams: &dto.SubModifyTrialEndRequest{Action: dto.TrialEndActionImmediate},
+	})
+	s.Require().NoError(err)
+
+	sub, err := s.GetStores().SubscriptionRepo.Get(ctx, resp.ID)
+	s.Require().NoError(err)
+	s.Equal(types.SubscriptionStatusActive, sub.SubscriptionStatus)
+	s.Empty(s.invoicesForSubscription(resp.ID))
+}
+
+func (s *SubscriptionServiceSuite) TestSkipInvoicing_GroupedChildrenFollowTheParent() {
+	s.seedFixedPricePlan("plan_skip_invoicing_parent", decimal.NewFromInt(50), 0)
+	s.seedFixedPricePlan("plan_skip_invoicing_seat", decimal.NewFromInt(30), 0)
+	s.seedChildCustomer("ext_seat_skip_invoicing")
+	req := s.checkoutCreateRequest("plan_skip_invoicing_parent")
+	req.Checkout = nil
+	req.Settings = skipInvoicingSettings()
+	req.Inheritance = &dto.SubscriptionInheritanceConfig{
+		GroupedInvoicingChildrenToCreate: []dto.GroupedInvoicingChildRequest{
+			{PlanID: "plan_skip_invoicing_seat", ExternalCustomerID: "ext_seat_skip_invoicing"},
+		},
+	}
+
+	resp, err := s.service.CreateSubscription(s.GetContext(), req)
+	s.Require().NoError(err)
+	children := s.groupedChildrenOf(resp.ID)
+	s.Require().Len(children, 1)
+	s.True(children[0].SkipsInvoicing())
+	s.Empty(s.invoicesForSubscription(resp.ID))
+}
+
+func (s *SubscriptionServiceSuite) TestSkipInvoicing_RejectsCheckout() {
+	s.seedFixedPricePlan("plan_skip_invoicing_checkout", decimal.NewFromInt(50), 0)
+	req := s.checkoutCreateRequest("plan_skip_invoicing_checkout")
+	req.Settings = skipInvoicingSettings()
+
+	_, err := s.service.CreateSubscription(s.GetContext(), req)
+	s.ErrorContains(err, "skip_invoicing")
+}

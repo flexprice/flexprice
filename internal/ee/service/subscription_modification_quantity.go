@@ -706,14 +706,17 @@ func (s *subscriptionModificationService) settlePayLater(
 	var changedLineItems []dto.ChangedLineItem
 	changedInvoices := make([]dto.ChangedInvoice, 0)
 
+	sub := request.GetSubscription()
 	err := sp.DB.WithTx(ctx, func(txCtx context.Context) error {
 		var err error
 		changedLineItems, err = s.applyQuantityChange(txCtx, request)
 		if err != nil {
 			return err
 		}
+		if sub.SkipsInvoicing() {
+			return nil
+		}
 
-		sub := request.GetSubscription()
 		for _, item := range prorationResult.getItems() {
 			if item == nil {
 				continue

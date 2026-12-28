@@ -12177,6 +12177,12 @@ func (s *SubscriptionServiceSuite) TestEarlyCycleInvoice() {
 			renewsAt: now.Add(72 * time.Hour),
 			adjust:   func(sub *subscription.Subscription) { sub.CancelAtPeriodEnd = true },
 		},
+		{
+			name:     "a subscription that skips invoicing is never due",
+			leadDays: 5,
+			renewsAt: now.Add(72 * time.Hour),
+			adjust:   func(sub *subscription.Subscription) { sub.Settings = skipInvoicingSettings() },
+		},
 		{name: "auto_process off bills at period end", leadDays: 5, renewsAt: now.Add(72 * time.Hour), autoProcessOff: true},
 		{
 			name:         "fixed advance and arrears share one early draft",

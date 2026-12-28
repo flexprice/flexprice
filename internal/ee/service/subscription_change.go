@@ -116,7 +116,7 @@ func (s *subscriptionChangeService) PreviewSubscriptionChange(
 	// Calculating proration would produce a ghost adjustment — skip it entirely.
 	var prorationDetails *dto.ProrationDetails
 	isTrialing := currentSub.SubscriptionStatus == types.SubscriptionStatusTrialing
-	if req.ProrationBehavior == types.ProrationBehaviorCreateProrations && !isTrialing {
+	if req.ProrationBehavior == types.ProrationBehaviorCreateProrations && !isTrialing && !currentSub.SkipsInvoicing() {
 		prorationDetails, err = s.calculateProrationPreview(ctx, currentSub, lineItems, targetPlan, effectiveDate)
 		if err != nil {
 			logger.Error(ctx, "failed to calculate proration preview", "error", err)
@@ -125,10 +125,13 @@ func (s *subscriptionChangeService) PreviewSubscriptionChange(
 	}
 
 	// Calculate next invoice preview
-	nextInvoice, err := s.calculateNextInvoicePreview(ctx, currentSub, targetPlan, effectiveDate, prorationDetails, req.ChangeAt)
-	if err != nil {
-		logger.Error(ctx, "failed to calculate next invoice preview", "error", err)
-		return nil, err
+	var nextInvoice *dto.InvoicePreview
+	if !currentSub.SkipsInvoicing() {
+		nextInvoice, err = s.calculateNextInvoicePreview(ctx, currentSub, targetPlan, effectiveDate, prorationDetails, req.ChangeAt)
+		if err != nil {
+			logger.Error(ctx, "failed to calculate next invoice preview", "error", err)
+			return nil, err
+		}
 	}
 
 	// Calculate new billing cycle
@@ -725,7 +728,7 @@ func (s *subscriptionChangeService) generateWarnings(
 		warnings = append(warnings, "Changing plans during trial period may end your trial immediately.")
 	}
 
-	if prorationBehavior == types.ProrationBehaviorCreateProrations {
+	if prorationBehavior == types.ProrationBehaviorCreateProrations && !currentSub.SkipsInvoicing() {
 		warnings = append(warnings, "Proration charges or credits will be applied to your next invoice.")
 	}
 
@@ -746,6 +749,7 @@ func (s *subscriptionChangeService) executeChange(
 	// Trialing subscriptions have never been charged, so there is no unused credit to apply.
 	// Calculating proration would produce a ghost adjustment — skip it entirely.
 	isTrialing := currentSub.SubscriptionStatus == types.SubscriptionStatusTrialing
+	prorates := req.ProrationBehavior == types.ProrationBehaviorCreateProrations && !isTrialing && !currentSub.SkipsInvoicing()
 
 	// Cancel the old subscription (pass through proration_behavior so execute matches preview).
 	// Non-trial: generate a cancel invoice so arrear usage is billed and can debit prepaid wallet.
@@ -771,7 +775,7 @@ func (s *subscriptionChangeService) executeChange(
 	// credit against the new subscription's opening invoice (instead of issuing wallet credit).
 
 	cancelledSubCreditAmount := decimal.Zero
-	if req.ProrationBehavior == types.ProrationBehaviorCreateProrations && !isTrialing {
+	if prorates {
 		prorationDetails, err := s.calculateProrationPreview(ctx, currentSub, lineItems, targetPlan, effectiveDate)
 		if err != nil {
 			return nil, err
@@ -806,7 +810,7 @@ func (s *subscriptionChangeService) executeChange(
 		Metadata:      req.Metadata,
 	}
 
-	if req.ProrationBehavior == types.ProrationBehaviorCreateProrations && !isTrialing {
+	if prorates {
 		prorationApplied, calcErr := s.calculateProrationPreview(ctx, currentSub, lineItems, targetPlan, effectiveDate)
 		if calcErr != nil {
 			return nil, calcErr
