@@ -11,11 +11,10 @@ import (
 
 // nylasClient is the deployment's Nylas client, or an invalid-operation error when Nylas is not configured.
 func nylasClient(p ServiceParams) (*nylas.Client, error) {
-	client, err := nylas.New(nylas.Config{APIKey: p.Config.Email.Nylas.APIKey, BaseURL: p.Config.Email.Nylas.BaseURL})
-	if err != nil {
-		return nil, ierr.WithError(err).WithHint("Sending from connected mailboxes is not configured").Mark(ierr.ErrInvalidOperation)
+	if p.NylasClient == nil {
+		return nil, ierr.NewError("nylas is not configured").WithHint("Sending from connected mailboxes is not configured").Mark(ierr.ErrInvalidOperation)
 	}
-	return client, nil
+	return p.NylasClient, nil
 }
 
 // nylasGrant loads a connected mailbox and its decrypted grant id.

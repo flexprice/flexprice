@@ -32,12 +32,6 @@ func NewReminderService(params ServiceParams) ReminderService {
 	return &reminderService{ServiceParams: params}
 }
 
-// NewEmailSenderService serves the mailboxes reminders send from; reminderService implements it, as sending and
-// connecting share the grant locks and mailbox state in dunning_email_senders.go.
-func NewEmailSenderService(params ServiceParams) EmailSenderService {
-	return &reminderService{ServiceParams: params}
-}
-
 var reminderTransitions = map[types.ReminderStatus][]types.ReminderStatus{
 	types.ReminderStatusPending:  {types.ReminderStatusApproved, types.ReminderStatusHeld, types.ReminderStatusSkipped},
 	types.ReminderStatusHeld:     {types.ReminderStatusPending, types.ReminderStatusApproved, types.ReminderStatusSkipped},
