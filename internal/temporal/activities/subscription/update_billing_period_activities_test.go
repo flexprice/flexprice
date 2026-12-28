@@ -1008,7 +1008,7 @@ func TestInvoiceStartDelay(t *testing.T) {
 		{name: "no period end waits the full hour", periodEnd: nil, want: time.Hour},
 		{name: "a period that ended months ago starts at once", periodEnd: lo.ToPtr(time.Date(2026, 9, 10, 0, 0, 0, 0, time.UTC)), want: 0},
 		{name: "a period that just ended waits out the rest of the hour", periodEnd: lo.ToPtr(now.Add(-20 * time.Minute)), want: 40 * time.Minute},
-		{name: "a period ending later waits an hour past its end", periodEnd: lo.ToPtr(now.Add(time.Hour)), want: 2 * time.Hour},
+		{name: "an early cycle invoice before its period end starts at once", periodEnd: lo.ToPtr(now.AddDate(0, 0, 3)), want: 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

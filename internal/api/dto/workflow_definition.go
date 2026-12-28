@@ -13,9 +13,9 @@ import (
 
 // CreateWorkflowDefinitionRequest saves a new workflow as version 1.
 type CreateWorkflowDefinitionRequest struct {
-	LookupKey  string          `json:"lookup_key" validate:"required,max=255"`
-	Name       string          `json:"name" validate:"required,max=255"`
-	Definition json.RawMessage `json:"definition" swaggertype:"object" validate:"required"`
+	LookupKey  string                 `json:"lookup_key" validate:"required,max=255"`
+	Name       string                 `json:"name" validate:"required,max=255"`
+	Definition map[string]interface{} `json:"definition" validate:"required"`
 }
 
 func (r *CreateWorkflowDefinitionRequest) Validate() error {
@@ -34,8 +34,8 @@ func (r *CreateWorkflowDefinitionRequest) ToWorkflowDefinition(ctx context.Conte
 
 // UpdateWorkflowDefinitionRequest saves a new version of a workflow and makes it current.
 type UpdateWorkflowDefinitionRequest struct {
-	Name       string          `json:"name" validate:"required,max=255"`
-	Definition json.RawMessage `json:"definition" swaggertype:"object" validate:"required"`
+	Name       string                 `json:"name" validate:"required,max=255"`
+	Definition map[string]interface{} `json:"definition" validate:"required"`
 }
 
 func (r *UpdateWorkflowDefinitionRequest) Validate() error {
@@ -59,8 +59,8 @@ func ToWorkflowDefinitionVersion(ctx context.Context, workflowDefinitionID strin
 // WorkflowDefinitionResponse is a workflow with its current version number and, outside lists, its current definition.
 type WorkflowDefinitionResponse struct {
 	*workflow.WorkflowDefinition
-	CurrentVersion int                `json:"current_version"`
-	Definition     *engine.Definition `json:"definition,omitempty" swaggertype:"object"`
+	CurrentVersion int                    `json:"current_version"`
+	Definition     map[string]interface{} `json:"definition,omitempty"`
 }
 
 // ListWorkflowDefinitionsResponse is a page of workflows.
@@ -69,7 +69,7 @@ type ListWorkflowDefinitionsResponse = types.ListResponse[*WorkflowDefinitionRes
 // WorkflowDefinitionVersionResponse is one saved version of a workflow.
 type WorkflowDefinitionVersionResponse struct {
 	*workflow.WorkflowDefinitionVersion
-	Definition *engine.Definition `json:"definition" swaggertype:"object"`
+	Definition map[string]interface{} `json:"definition"`
 }
 
 // WorkflowActionResponse is one palette entry.
@@ -97,6 +97,6 @@ type ListWorkflowActionsResponse = types.ListResponse[WorkflowActionResponse] //
 // WorkflowActionSchemaResponse is an action with its input and output JSON Schemas.
 type WorkflowActionSchemaResponse struct {
 	WorkflowActionResponse
-	InputSchema  json.RawMessage `json:"input_schema" swaggertype:"object"`
-	OutputSchema json.RawMessage `json:"output_schema" swaggertype:"object"`
+	InputSchema  map[string]interface{} `json:"input_schema"`
+	OutputSchema map[string]interface{} `json:"output_schema"`
 }

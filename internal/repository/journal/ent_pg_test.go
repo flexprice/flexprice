@@ -422,7 +422,7 @@ func TestSumEntryLines(t *testing.T) {
 	require.NoError(t, repo.SoftDeleteNonFinalized(ctx, []string{deleted.ID()}))
 
 	row := func(s *EntryLineSum) string {
-		return strings.Join([]string{s.EntryID, string(s.EntryStatus), s.BusinessDate.Format("01-02"), string(s.Account), s.POBID, s.Net.String()}, "|")
+		return strings.Join([]string{s.EntryID, string(s.EntryStatus), s.BusinessDate.Format("01-02"), string(s.Account), s.POBID, s.Net.String(), s.Debit.String()}, "|")
 	}
 	tests := []struct {
 		name   string
@@ -433,25 +433,33 @@ func TestSumEntryLines(t *testing.T) {
 			name:   "nets each entry, account and POB in business-date order",
 			filter: &EntrySumFilter{POBIDs: []string{pobA, pobB}},
 			want: []string{
-				invoice.ID() + "|draft|01-01|deferred_revenue|" + pobA + "|200",
-				invoice.ID() + "|draft|01-01|deferred_revenue|" + pobB + "|100",
-				preview.ID() + "|preview|01-31|deferred_revenue|" + pobA + "|-100",
-				preview.ID() + "|preview|01-31|revenue|" + pobA + "|100",
+				invoice.ID() + "|draft|01-01|deferred_revenue|" + pobA + "|200|0",
+				invoice.ID() + "|draft|01-01|deferred_revenue|" + pobB + "|100|0",
+				preview.ID() + "|preview|01-31|deferred_revenue|" + pobA + "|-100|100",
+				preview.ID() + "|preview|01-31|revenue|" + pobA + "|100|0",
 			},
 		},
 		{
 			name:   "statuses and accounts narrow the lines",
 			filter: &EntrySumFilter{Accounts: []types.LedgerAccountKey{deferred}, EntryStatuses: []types.JournalEntryStatus{types.JournalEntryStatusDraft}, SourceEntityType: types.RevRecEntityTypeInvoice, SourceEntityIDs: []string{"inv_" + runID}},
 			want: []string{
-				invoice.ID() + "|draft|01-01|deferred_revenue|" + pobA + "|200",
-				invoice.ID() + "|draft|01-01|deferred_revenue|" + pobB + "|100",
+				invoice.ID() + "|draft|01-01|deferred_revenue|" + pobA + "|200|0",
+				invoice.ID() + "|draft|01-01|deferred_revenue|" + pobB + "|100|0",
 			},
 		},
 		{
 			name:   "a line without a POB groups under an empty one",
 			filter: &EntrySumFilter{Accounts: []types.LedgerAccountKey{ar}, SourceEntityIDs: []string{"inv_" + runID}},
-			want:   []string{invoice.ID() + "|draft|01-01|accounts_receivable||-300"},
+			want:   []string{invoice.ID() + "|draft|01-01|accounts_receivable||-300|300"},
 		},
+		{
+			name:   "the entry's currency and customer match",
+			filter: &EntrySumFilter{Accounts: []types.LedgerAccountKey{ar}, Currency: "usd", CustomerIDs: []string{"cust_" + runID}},
+			want:   []string{invoice.ID() + "|draft|01-01|accounts_receivable||-300|300"},
+		},
+		{name: "another currency matches nothing", filter: &EntrySumFilter{Currency: "eur"}, want: []string{}},
+		{name: "another customer matches nothing", filter: &EntrySumFilter{CustomerIDs: []string{"cust_other_" + runID}}, want: []string{}},
+		{name: "a subscription without these invoices matches nothing", filter: &EntrySumFilter{SubscriptionIDs: []string{"subs_" + runID}}, want: []string{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -477,4 +485,59 @@ func TestSumEntryLines(t *testing.T) {
 		err := repo.UpdatePreviewLines(ctx, invoice.ID(), invoice.Lines())
 		require.True(t, ierr.IsValidation(err), err)
 	})
+}
+
+func TestSetLineProduct(t *testing.T) {
+	ctx, client, log, runID := newPGClient(t)
+	repo := NewRepository(client, log)
+
+	post := func(sourceID, pobID, invoiceLineItemID string) string {
+		var lines []*domainJournal.Line
+		for _, direction := range []types.JournalDirection{types.JournalDirectionDebit, types.JournalDirectionCredit} {
+			lines = append(lines, domainJournal.NewLineBuilder(nil).
+				WithID(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_JOURNAL_LINE)).
+				WithAccount(types.LedgerAccountDeferredRevenue).
+				WithDirection(direction).
+				WithAmount(decimal.NewFromInt(100)).
+				WithProductID("prod_old").
+				WithPOBID(pobID).
+				WithInvoiceLineItemID(invoiceLineItemID).
+				Build())
+		}
+		id := types.GenerateUUIDWithPrefix(types.UUID_PREFIX_JOURNAL_ENTRY)
+		require.NoError(t, repo.CreateWithLines(ctx, domainJournal.NewBuilder(nil).
+			WithID(id).
+			WithEventType(types.JournalEventInvoiceFinalized).
+			WithSource(types.RevRecEntityTypeInvoice, sourceID).
+			WithAccountingPeriodID("acct_period_"+runID).
+			WithBusinessDate(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)).
+			WithCustomerID("cust_"+runID).
+			WithCurrency("usd").
+			WithEntryStatus(types.JournalEntryStatusFinalized).
+			WithLines(lines).
+			WithCreatedAt(time.Now().UTC()).
+			Build()))
+		return id
+	}
+
+	want := map[string]string{
+		post("inv_1", "", "line_1"):      "prod_new",
+		post("inv_1", "", "line_2"):      "prod_old",
+		post("inv_1", "pob_1", "line_1"): "prod_old",
+		post("inv_2", "", "line_1"):      "prod_old",
+	}
+
+	otherEnv := types.SetEnvironmentID(ctx, "env_other_"+runID)
+	require.NoError(t, repo.SetLineProduct(otherEnv, []string{"inv_1"}, []string{"line_1"}, "prod_leak"))
+	require.NoError(t, repo.SetLineProduct(ctx, []string{"inv_1"}, []string{"line_1"}, "prod_new"))
+
+	for id, product := range want {
+		entry, err := repo.Get(ctx, id)
+		require.NoError(t, err)
+		require.Len(t, entry.Lines(), 2)
+		for _, line := range entry.Lines() {
+			require.Equal(t, product, line.ProductID())
+			require.True(t, line.Amount().Equal(decimal.NewFromInt(100)))
+		}
+	}
 }
