@@ -3,7 +3,9 @@ package testutil
 import (
 	"context"
 	"sort"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
@@ -46,12 +48,8 @@ func (s *InMemoryEmailThreadStore) Create(ctx context.Context, t *emailthread.Em
 	if _, ok := s.threads[t.ID]; ok {
 		return ierr.NewError("email thread already exists").Mark(ierr.ErrAlreadyExists)
 	}
-	for _, cur := range s.threads {
-		if cur.TenantID == t.TenantID && cur.EnvironmentID == t.EnvironmentID && cur.Status == types.StatusPublished &&
-			t.Status == types.StatusPublished && cur.ConnectionID != nil && t.ConnectionID != nil &&
-			*cur.ConnectionID == *t.ConnectionID && cur.ProviderThreadID == t.ProviderThreadID {
-			return ierr.NewError("provider thread already recorded").Mark(ierr.ErrAlreadyExists)
-		}
+	if err := s.liveConflict(t); err != nil {
+		return err
 	}
 	stored := *t
 	s.threads[t.ID] = &stored
@@ -68,6 +66,19 @@ func (s *InMemoryEmailThreadStore) Get(ctx context.Context, id string) (*emailth
 	}
 	cp := *t
 	return &cp, nil
+}
+
+// liveConflict refuses t when another live thread holds its connection's provider thread, as the partial unique
+// index does. The caller holds s.mu.
+func (s *InMemoryEmailThreadStore) liveConflict(t *emailthread.EmailThread) error {
+	for _, cur := range s.threads {
+		if cur.ID != t.ID && cur.TenantID == t.TenantID && cur.EnvironmentID == t.EnvironmentID && cur.Status == types.StatusPublished &&
+			t.Status == types.StatusPublished && cur.ConnectionID != nil && t.ConnectionID != nil &&
+			*cur.ConnectionID == *t.ConnectionID && cur.ProviderThreadID == t.ProviderThreadID {
+			return ierr.NewError("provider thread already recorded").Mark(ierr.ErrAlreadyExists)
+		}
+	}
+	return nil
 }
 
 func (s *InMemoryEmailThreadStore) GetForUpdate(ctx context.Context, id string) (*emailthread.EmailThread, error) {
@@ -88,6 +99,9 @@ func (s *InMemoryEmailThreadStore) Update(ctx context.Context, t *emailthread.Em
 	if t.Status != "" {
 		next.Status = t.Status
 	}
+	if err := s.liveConflict(&next); err != nil {
+		return err // the stored thread is left as it was
+	}
 	next.UpdatedAt, next.UpdatedBy = clock.Now(), types.GetUserID(ctx)
 	s.threads[t.ID] = &next
 	return nil
@@ -107,13 +121,10 @@ func (s *InMemoryEmailThreadStore) List(ctx context.Context, filter *types.Email
 		}
 	}
 	desc := filter.GetOrder() != types.OrderAsc
+	field := filter.GetSort()
 	sort.SliceStable(out, func(i, j int) bool {
-		a, b := out[i].CreatedAt, out[j].CreatedAt
-		if filter.GetSort() == "updated_at" {
-			a, b = out[i].UpdatedAt, out[j].UpdatedAt
-		}
-		if !a.Equal(b) {
-			return a.After(b) == desc
+		if c := compareThreads(out[i], out[j], field); c != 0 {
+			return (c > 0) == desc
 		}
 		return (out[i].ID > out[j].ID) == desc
 	})
@@ -144,4 +155,39 @@ func threadMatches(ctx context.Context, t *emailthread.EmailThread, f *types.Ema
 	}
 	return matchesAny(f.EntityIDs, t.EntityID) && matchesAny(f.ThreadIDs, t.ID) && matchesAnyPtr(f.ConnectionIDs, t.ConnectionID) &&
 		matchesAny(f.ProviderThreadIDs, t.ProviderThreadID) && matchesAny(f.ThreadStatuses, t.ThreadStatus)
+}
+
+// compareThreads orders a and b by field as the repository does: any thread column it can sort by, created_at when
+// field is empty or unknown. It returns <0, 0 or >0; ties fall to the caller's id order.
+func compareThreads(a, b *emailthread.EmailThread, field string) int {
+	switch field {
+	case "updated_at":
+		return a.UpdatedAt.Compare(b.UpdatedAt)
+	case "last_message_at":
+		return compareTimes(a.LastMessageAt, b.LastMessageAt)
+	case "last_exchange_at":
+		return compareTimes(a.LastExchangeAt, b.LastExchangeAt)
+	case "subject":
+		return strings.Compare(lo.FromPtr(a.Subject), lo.FromPtr(b.Subject))
+	case "entity_id":
+		return strings.Compare(a.EntityID, b.EntityID)
+	case "provider_thread_id":
+		return strings.Compare(a.ProviderThreadID, b.ProviderThreadID)
+	case "thread_status":
+		return strings.Compare(string(a.ThreadStatus), string(b.ThreadStatus))
+	}
+	return a.CreatedAt.Compare(b.CreatedAt)
+}
+
+// compareTimes orders nil after every time, as Postgres sorts NULLs last ascending.
+func compareTimes(a, b *time.Time) int {
+	switch {
+	case a == nil && b == nil:
+		return 0
+	case a == nil:
+		return 1
+	case b == nil:
+		return -1
+	}
+	return a.Compare(*b)
 }

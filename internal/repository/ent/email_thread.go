@@ -57,12 +57,8 @@ func (r *emailThreadRepository) Create(ctx context.Context, t *domainEmailThread
 		Save(ctx)
 	if err != nil {
 		SetSpanError(span, err)
-		var pqErr *pq.Error
-		if ent.IsConstraintError(err) && errors.As(err, &pqErr) && pqErr.Constraint == schema.Idx_email_threads_provider_thread {
-			return ierr.WithError(err).
-				WithHint("This provider thread is already recorded").
-				WithReportableDetails(map[string]any{"provider_thread_id": t.ProviderThreadID}).
-				Mark(ierr.ErrAlreadyExists)
+		if conflict := threadConflict(err, t); conflict != nil {
+			return conflict
 		}
 		return ierr.WithError(err).WithHint("Failed to record the email thread").Mark(ierr.ErrDatabase)
 	}
@@ -156,6 +152,9 @@ func (r *emailThreadRepository) Update(ctx context.Context, t *domainEmailThread
 	setOrClearField(t.LastExchangeAt, u.SetLastExchangeAt, u.ClearLastExchangeAt)
 	if _, err := u.Save(ctx); err != nil {
 		SetSpanError(span, err)
+		if conflict := threadConflict(err, t); conflict != nil {
+			return conflict // restoring an archived thread whose provider thread another live one now holds
+		}
 		return threadNotFoundOrDatabase(err, t.ID)
 	}
 	SetSpanSuccess(span)
@@ -195,6 +194,27 @@ func (r *emailThreadRepository) Count(ctx context.Context, filter *types.EmailTh
 	}
 	SetSpanSuccess(span)
 	return count, nil
+}
+
+// emailThreadPrimaryKey is the email_threads primary key constraint, matched on pq.Error.Constraint.
+const emailThreadPrimaryKey = "email_threads_pkey"
+
+// threadConflict maps a uniqueness violation on the thread's id or live provider thread to ErrAlreadyExists, or
+// returns nil for any other error.
+func threadConflict(err error, t *domainEmailThread.EmailThread) error {
+	var pqErr *pq.Error
+	if !ent.IsConstraintError(err) || !errors.As(err, &pqErr) {
+		return nil
+	}
+	switch pqErr.Constraint {
+	case schema.Idx_email_threads_provider_thread:
+		return ierr.WithError(err).WithHint("This provider thread is already recorded").
+			WithReportableDetails(map[string]any{"provider_thread_id": t.ProviderThreadID}).Mark(ierr.ErrAlreadyExists)
+	case emailThreadPrimaryKey:
+		return ierr.WithError(err).WithHint("An email thread with this id already exists").
+			WithReportableDetails(map[string]any{"email_thread_id": t.ID}).Mark(ierr.ErrAlreadyExists)
+	}
+	return nil
 }
 
 func threadNotFoundOrDatabase(err error, id string) error {

@@ -3,6 +3,7 @@ package testutil
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -30,6 +31,29 @@ func TestInMemoryEmailThreadCreateRefusesASecondLiveThread(t *testing.T) {
 	first.Status = types.StatusArchived
 	require.NoError(t, threads.Update(ctx, first))
 	require.NoError(t, threads.Create(ctx, newTestThread(ctx, "pthread")), "an archived thread frees the provider thread")
+
+	first.Status = types.StatusPublished
+	require.True(t, ierr.IsAlreadyExists(threads.Update(ctx, first)), "restoring it would make two live threads")
+	stored, err := threads.Get(ctx, first.ID)
+	require.NoError(t, err)
+	require.Equal(t, types.StatusArchived, stored.Status, "a refused restore leaves the thread as it was")
+}
+
+// List sorts by any thread column the repository sorts by, with ties by id, not only by time.
+func TestInMemoryEmailThreadListSortsByColumn(t *testing.T) {
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_thread"), "env_thread")
+	threads := NewInMemoryEmailThreadStore(nil)
+	older, newer := newTestThread(ctx, "p1"), newTestThread(ctx, "p2")
+	older.Subject, newer.Subject = lo.ToPtr("Z"), lo.ToPtr("A")
+	newer.CreatedAt = older.CreatedAt.Add(time.Hour)
+	require.NoError(t, threads.Create(ctx, older))
+	require.NoError(t, threads.Create(ctx, newer))
+
+	filter := types.NewEmailThreadFilter()
+	filter.QueryFilter.Sort, filter.QueryFilter.Order, filter.QueryFilter.Limit = lo.ToPtr("subject"), lo.ToPtr(types.OrderAsc), lo.ToPtr(1)
+	got, err := threads.List(ctx, filter)
+	require.NoError(t, err)
+	require.Equal(t, newer.ID, got[0].ID, "subject A sorts first")
 }
 
 // Reads and writes see only the tenant and environment in ctx unless the filter reads across tenants.
