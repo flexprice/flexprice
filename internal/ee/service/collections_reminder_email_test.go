@@ -530,8 +530,9 @@ func TestReminderEmail_ApproveSendsToReminderContactsWithoutCustomerEmail(t *tes
 	require.Equal(t, want, sent[0].To)
 }
 
-// queueForMailbox approves a1 and rewrites its queued email as if a connected mailbox had been the default.
-func queueForMailbox(ctx context.Context, t *testing.T, f *reminderFixture, sharedReplyTo string) *emaillog.EmailLog {
+// queueForMailbox approves a1 and stores its queued email as if a connected mailbox had been the default. The row is
+// seeded directly: Update never changes a queued email's sender.
+func queueForMailbox(ctx context.Context, t *testing.T, f *reminderFixture) *emaillog.EmailLog {
 	t.Helper()
 	_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
 	require.NoError(t, err)
@@ -540,52 +541,44 @@ func queueForMailbox(ctx context.Context, t *testing.T, f *reminderFixture, shar
 	e.FromAddress = "Flex AR <ar@flex.test>"
 	e.ReplyTo = "ar@flex.test"
 	e.ConnectionID = lo.ToPtr("conn_gone")
-	if sharedReplyTo != "" {
-		e.Metadata[emailMetaSharedReplyTo] = sharedReplyTo
-	}
-	require.NoError(t, f.logs.Update(ctx, e))
+	require.NoError(t, f.logs.InMemoryStore.Update(ctx, e.ID, e))
 	return e
 }
 
-func TestReminderEmail_DisconnectedMailboxFallsBackToTheSharedSender(t *testing.T) {
+// A queued email keeps the sender it was queued with: a lost mailbox fails it rather than moving it to another sender.
+func TestReminderEmail_DisconnectedMailboxFailsTheQueuedEmail(t *testing.T) {
 	f, ctx := emailFixture(t, emailsOn)
-	e := queueForMailbox(ctx, t, f, "billing@flex.test")
+	e := queueForMailbox(ctx, t, f)
 
-	require.Equal(t, 1, f.dispatch(t, ctx).Sent)
-	sent := f.sent.all()
-	require.Len(t, sent, 1, "the customer still gets the reminder")
-	require.Contains(t, sent[0].From, "@mail.test", "from the shared domain, not the lost mailbox")
-	require.Equal(t, "billing@flex.test", sent[0].ReplyTo)
-
+	f.dispatch(t, ctx)
+	require.Empty(t, f.sent.all(), "nothing goes out from another sender")
 	got, err := f.logs.Get(ctx, e.ID)
 	require.NoError(t, err)
-	require.Equal(t, types.EmailDeliveryStatusSent, got.DeliveryStatus)
-	require.Equal(t, types.EmailProviderLocal, got.Provider)
-	require.Nil(t, got.ConnectionID)
-	require.NotEmpty(t, got.Metadata[emailMetaMailboxFallback])
+	require.Equal(t, types.EmailDeliveryStatusFailed, got.DeliveryStatus)
+	require.NotEmpty(t, lo.FromPtr(got.StatusReason))
+	require.Equal(t, types.EmailProviderNylas, got.Provider)
+	require.Equal(t, e.FromAddress, got.FromAddress)
+	require.Equal(t, "conn_gone", lo.FromPtr(got.ConnectionID))
 }
 
-func TestReminderEmail_MailboxLostAfterComposingStillFallsBack(t *testing.T) {
+func TestReminderEmail_MailboxLostAfterComposingFailsTheEmail(t *testing.T) {
 	f, ctx := emailFixture(t, emailsOn)
-	e := queueForMailbox(ctx, t, f, "billing@flex.test")
+	e := queueForMailbox(ctx, t, f)
 	svc := NewEmailNotificationService(f.params(f.reminders)).(*emailNotificationService)
 
 	// As if the mailbox passed the first check, then disconnected while the email was composed for it.
 	err := svc.deliverFromMailbox(ctx, e, &composedEmail{})
-	require.ErrorIs(t, err, errSenderSwitched)
-	require.Equal(t, deliveryDeferred, classifyDelivery(err))
+	require.Equal(t, deliveryFailed, classifyDelivery(err))
 	got, err := f.logs.Get(ctx, e.ID)
 	require.NoError(t, err)
-	require.Equal(t, types.EmailDeliveryStatusQueued, got.DeliveryStatus, "not failed: the shared sender takes it")
-	require.Equal(t, types.EmailProviderLocal, got.Provider)
-
-	require.Equal(t, 1, f.dispatch(t, ctx).Sent)
-	require.Contains(t, f.sent.all()[0].From, "@mail.test")
+	require.Equal(t, types.EmailDeliveryStatusFailed, got.DeliveryStatus)
+	require.Equal(t, types.EmailProviderNylas, got.Provider)
+	require.Empty(t, f.sent.all())
 }
 
 func TestReminderEmail_MailboxSendWaitsForItsKeyToBeStamped(t *testing.T) {
 	f, ctx := emailFixture(t, emailsOn)
-	e := queueForMailbox(ctx, t, f, "billing@flex.test")
+	e := queueForMailbox(ctx, t, f)
 	called := false
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { called = true }))
 	defer srv.Close()
@@ -618,7 +611,7 @@ func TestReminderEmail_MailboxSendWaitsForItsKeyToBeStamped(t *testing.T) {
 // that attempt from the locked row, so its own send is treated as resumed and the thread is read from the mailbox.
 func TestReminderEmail_MailboxKeyStampedByAnotherWorkerMeansTheSendMayBeOut(t *testing.T) {
 	f, ctx := emailFixture(t, emailsOn)
-	e := queueForMailbox(ctx, t, f, "billing@flex.test")
+	e := queueForMailbox(ctx, t, f)
 	svc := NewEmailNotificationService(f.params(f.reminders)).(*emailNotificationService)
 
 	mayHaveSent, err := svc.noteMailboxKeyUse(ctx, e.ID, "conn_gone", "grant")
@@ -643,10 +636,10 @@ func liveMailbox(ctx context.Context, t *testing.T, f *reminderFixture, svc *ema
 }
 
 // A mailbox archived after the email was prepared for it is not sent through; the email stays queued for the next
-// dispatch to fall back to the shared sender.
+// dispatch, which fails it.
 func TestReminderEmail_MailboxSendStopsWhenTheMailboxWasArchived(t *testing.T) {
 	f, ctx := emailFixture(t, emailsOn)
-	e := queueForMailbox(ctx, t, f, "billing@flex.test")
+	e := queueForMailbox(ctx, t, f)
 	called := false
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { called = true }))
 	defer srv.Close()
@@ -664,60 +657,24 @@ func TestReminderEmail_MailboxSendStopsWhenTheMailboxWasArchived(t *testing.T) {
 	err = svc.DB.WithTx(ctx, func(txCtx context.Context) error {
 		return svc.sendFromMailboxLocked(txCtx, e.ID, client, "grant", send, &a)
 	})
-	require.ErrorIs(t, err, errSenderSwitched)
+	require.ErrorIs(t, err, errMailboxChanged)
 	require.False(t, called, "nothing is sent through a mailbox that is gone")
 	got, err := f.logs.Get(ctx, e.ID)
 	require.NoError(t, err)
 	require.Equal(t, types.EmailDeliveryStatusQueued, got.DeliveryStatus)
 }
 
-func TestReminderEmail_DisconnectedMailboxWithoutASharedReplyToFails(t *testing.T) {
+func TestReminderEmail_MailboxLostDuringARateLimitWaitFailsAtOnce(t *testing.T) {
 	f, ctx := emailFixture(t, emailsOn)
-	e := queueForMailbox(ctx, t, f, "")
+	e := queueForMailbox(ctx, t, f)
+	e.NextAttemptAt = lo.ToPtr(time.Now().Add(2 * time.Hour).UTC())
+	require.NoError(t, f.logs.Update(ctx, e))
 
 	f.dispatch(t, ctx)
 	require.Empty(t, f.sent.all())
 	got, err := f.logs.Get(ctx, e.ID)
 	require.NoError(t, err)
-	require.Equal(t, types.EmailDeliveryStatusFailed, got.DeliveryStatus)
-}
-
-func TestReminderEmail_PossiblySentMailboxEmailNeverMovesToTheSharedSender(t *testing.T) {
-	f, ctx := emailFixture(t, emailsOn)
-	e := queueForMailbox(ctx, t, f, "billing@flex.test")
-	e.Metadata[emailMetaSendUncertain] = "true"
-	require.NoError(t, f.logs.Update(ctx, e))
-
-	f.dispatch(t, ctx)
-	require.Empty(t, f.sent.all(), "an earlier attempt may have reached the customer from the mailbox")
-	got, err := f.logs.Get(ctx, e.ID)
-	require.NoError(t, err)
-	require.Equal(t, types.EmailProviderNylas, got.Provider)
-	require.Equal(t, types.EmailDeliveryStatusFailed, got.DeliveryStatus)
-}
-
-func TestReminderEmail_MailboxEmailWithAnUnfinishedSendNeverMovesToTheSharedSender(t *testing.T) {
-	f, ctx := emailFixture(t, emailsOn)
-	e := queueForMailbox(ctx, t, f, "billing@flex.test")
-	// The key was stamped for a send whose outcome was never recorded, as when the worker stopped mid-send.
-	e.Metadata[emailMetaKeyFirstUsed] = time.Now().UTC().Format(time.RFC3339)
-	require.NoError(t, f.logs.Update(ctx, e))
-
-	f.dispatch(t, ctx)
-	require.Empty(t, f.sent.all(), "the interrupted send may have reached the customer from the mailbox")
-	got, err := f.logs.Get(ctx, e.ID)
-	require.NoError(t, err)
-	require.Equal(t, types.EmailProviderNylas, got.Provider)
-}
-
-func TestReminderEmail_MailboxLostDuringARateLimitWaitFallsBackAtOnce(t *testing.T) {
-	f, ctx := emailFixture(t, emailsOn)
-	e := queueForMailbox(ctx, t, f, "billing@flex.test")
-	e.NextAttemptAt = lo.ToPtr(time.Now().Add(2 * time.Hour).UTC())
-	require.NoError(t, f.logs.Update(ctx, e))
-
-	require.Equal(t, 1, f.dispatch(t, ctx).Sent, "the shared sender does not wait out the lost mailbox's rate limit")
-	require.Contains(t, f.sent.all()[0].From, "@mail.test")
+	require.Equal(t, types.EmailDeliveryStatusFailed, got.DeliveryStatus, "the lost mailbox's rate limit is not waited out")
 }
 
 func TestReminderEmail_ReplyBetweenApprovalAndQueueingStopsTheReminder(t *testing.T) {
@@ -760,25 +717,11 @@ func TestReminderEmail_ReminderApprovedAfterTheReplyStillGoes(t *testing.T) {
 	require.Equal(t, 1, f.dispatch(t, ctx).Sent, "approving after reading the reply is a deliberate choice")
 }
 
-// A mailbox send whose log another worker moved to a different sender is deferred, not counted as sent.
-func TestReminderEmail_MailboxSendDefersWhenTheSenderChangedUnderIt(t *testing.T) {
-	f, ctx := emailFixture(t, emailsOn)
-	e := queueForMailbox(ctx, t, f, "billing@flex.test")
-	svc := NewEmailNotificationService(f.params(f.reminders)).(*emailNotificationService)
-
-	send := &mailboxSend{conn: &connection.Connection{ID: "conn_prepared_for"}, composed: &composedEmail{}}
-	var attempt mailboxAttempt
-	err := svc.sendFromMailboxLocked(ctx, e.ID, nil, "grant", send, &attempt)
-	require.ErrorIs(t, err, errSenderSwitched)
-	require.False(t, attempt.sent)
-	require.Equal(t, deliveryDeferred, classifyDelivery(err))
-}
-
 // A key first sent through one grant is not retried through another: the mailbox was reconnected meanwhile, and Nylas
 // would not know the key under the new grant, so the customer could get the email twice.
 func TestReminderEmail_MailboxSendIsNotRetriedThroughAReconnectedGrant(t *testing.T) {
 	f, ctx := emailFixture(t, emailsOn)
-	e := queueForMailbox(ctx, t, f, "billing@flex.test")
+	e := queueForMailbox(ctx, t, f)
 	called := false
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { called = true }))
 	defer srv.Close()
