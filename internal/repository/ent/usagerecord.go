@@ -134,14 +134,6 @@ func (r *usageRecordRepository) ExistsForPeriod(ctx context.Context, subscriptio
 	return exists, nil
 }
 
-// Older workers omit reporting_timestamp during rolling deploys.
-func reportingSince(cutoff time.Time) predicate.UsageRecord {
-	return usagerecord.Or(
-		usagerecord.ReportingTimestampGTE(cutoff),
-		usagerecord.And(usagerecord.ReportingTimestampIsNil(), usagerecord.PeriodEndGTE(cutoff)),
-	)
-}
-
 // submissionWindow bounds ListUnsynced to rows a marketplace can still accept. None of AWS, GCP or
 // Azure take a report older than this, so an older row would be fetched and rejected on every run.
 const submissionWindow = 24 * time.Hour
@@ -162,7 +154,7 @@ func (r *usageRecordRepository) ListUnsynced(ctx context.Context, tenantID, envi
 			usagerecord.EnvironmentID(environmentID),
 			usagerecord.Synced(false),
 			usagerecord.StatusEQ(string(types.StatusPublished)),
-			reportingSince(cutoff),
+			usagerecord.ReportingTimestampGTE(cutoff),
 		).
 		All(ctx)
 
@@ -312,7 +304,7 @@ func (o UsageRecordQueryOptions) applyEntityQueryOptions(_ context.Context, f *t
 		query = query.Where(usagerecord.PeriodEndEQ(*f.PeriodEnd))
 	}
 	if f.ReportingSince != nil {
-		query = query.Where(reportingSince(*f.ReportingSince))
+		query = query.Where(usagerecord.ReportingTimestampGTE(*f.ReportingSince))
 	}
 	if f.Synced != nil {
 		query = query.Where(usagerecord.SyncedEQ(*f.Synced))

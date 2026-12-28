@@ -216,12 +216,6 @@ func (_u *UsageRecordUpdate) SetNillableReportingTimestamp(v *time.Time) *UsageR
 	return _u
 }
 
-// ClearReportingTimestamp clears the value of the "reporting_timestamp" field.
-func (_u *UsageRecordUpdate) ClearReportingTimestamp() *UsageRecordUpdate {
-	_u.mutation.ClearReportingTimestamp()
-	return _u
-}
-
 // SetSynced sets the "synced" field.
 func (_u *UsageRecordUpdate) SetSynced(v bool) *UsageRecordUpdate {
 	_u.mutation.SetSynced(v)
@@ -376,9 +370,6 @@ func (_u *UsageRecordUpdate) sqlSave(ctx context.Context) (_node int, err error)
 	}
 	if value, ok := _u.mutation.ReportingTimestamp(); ok {
 		_spec.SetField(usagerecord.FieldReportingTimestamp, field.TypeTime, value)
-	}
-	if _u.mutation.ReportingTimestampCleared() {
-		_spec.ClearField(usagerecord.FieldReportingTimestamp, field.TypeTime)
 	}
 	if value, ok := _u.mutation.Synced(); ok {
 		_spec.SetField(usagerecord.FieldSynced, field.TypeBool, value)
@@ -595,12 +586,6 @@ func (_u *UsageRecordUpdateOne) SetNillableReportingTimestamp(v *time.Time) *Usa
 	return _u
 }
 
-// ClearReportingTimestamp clears the value of the "reporting_timestamp" field.
-func (_u *UsageRecordUpdateOne) ClearReportingTimestamp() *UsageRecordUpdateOne {
-	_u.mutation.ClearReportingTimestamp()
-	return _u
-}
-
 // SetSynced sets the "synced" field.
 func (_u *UsageRecordUpdateOne) SetSynced(v bool) *UsageRecordUpdateOne {
 	_u.mutation.SetSynced(v)
@@ -785,9 +770,6 @@ func (_u *UsageRecordUpdateOne) sqlSave(ctx context.Context) (_node *UsageRecord
 	}
 	if value, ok := _u.mutation.ReportingTimestamp(); ok {
 		_spec.SetField(usagerecord.FieldReportingTimestamp, field.TypeTime, value)
-	}
-	if _u.mutation.ReportingTimestampCleared() {
-		_spec.ClearField(usagerecord.FieldReportingTimestamp, field.TypeTime)
 	}
 	if value, ok := _u.mutation.Synced(); ok {
 		_spec.SetField(usagerecord.FieldSynced, field.TypeBool, value)

@@ -87,7 +87,7 @@ func (UsageRecord) Fields() []ent.Field {
 		field.Time("period_end"),
 
 		// The metering time stays fixed across reporting attempts.
-		field.Time("reporting_timestamp").Optional(),
+		field.Time("reporting_timestamp"),
 
 		// Synced is the single retry signal: false means "still needs reporting to at least one
 		// relevant connection," and the reporting cron picks it up again on its next run. It is set

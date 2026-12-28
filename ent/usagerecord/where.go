@@ -1125,16 +1125,6 @@ func ReportingTimestampLTE(v time.Time) predicate.UsageRecord {
 	return predicate.UsageRecord(sql.FieldLTE(FieldReportingTimestamp, v))
 }
 
-// ReportingTimestampIsNil applies the IsNil predicate on the "reporting_timestamp" field.
-func ReportingTimestampIsNil() predicate.UsageRecord {
-	return predicate.UsageRecord(sql.FieldIsNull(FieldReportingTimestamp))
-}
-
-// ReportingTimestampNotNil applies the NotNil predicate on the "reporting_timestamp" field.
-func ReportingTimestampNotNil() predicate.UsageRecord {
-	return predicate.UsageRecord(sql.FieldNotNull(FieldReportingTimestamp))
-}
-
 // SyncedEQ applies the EQ predicate on the "synced" field.
 func SyncedEQ(v bool) predicate.UsageRecord {
 	return predicate.UsageRecord(sql.FieldEQ(FieldSynced, v))

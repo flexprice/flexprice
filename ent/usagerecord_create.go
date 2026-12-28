@@ -199,14 +199,6 @@ func (_c *UsageRecordCreate) SetReportingTimestamp(v time.Time) *UsageRecordCrea
 	return _c
 }
 
-// SetNillableReportingTimestamp sets the "reporting_timestamp" field if the given value is not nil.
-func (_c *UsageRecordCreate) SetNillableReportingTimestamp(v *time.Time) *UsageRecordCreate {
-	if v != nil {
-		_c.SetReportingTimestamp(*v)
-	}
-	return _c
-}
-
 // SetSynced sets the "synced" field.
 func (_c *UsageRecordCreate) SetSynced(v bool) *UsageRecordCreate {
 	_c.mutation.SetSynced(v)
@@ -364,6 +356,9 @@ func (_c *UsageRecordCreate) check() error {
 	}
 	if _, ok := _c.mutation.PeriodEnd(); !ok {
 		return &ValidationError{Name: "period_end", err: errors.New(`ent: missing required field "UsageRecord.period_end"`)}
+	}
+	if _, ok := _c.mutation.ReportingTimestamp(); !ok {
+		return &ValidationError{Name: "reporting_timestamp", err: errors.New(`ent: missing required field "UsageRecord.reporting_timestamp"`)}
 	}
 	if _, ok := _c.mutation.Synced(); !ok {
 		return &ValidationError{Name: "synced", err: errors.New(`ent: missing required field "UsageRecord.synced"`)}
@@ -700,12 +695,6 @@ func (u *UsageRecordUpsert) UpdateReportingTimestamp() *UsageRecordUpsert {
 	return u
 }
 
-// ClearReportingTimestamp clears the value of the "reporting_timestamp" field.
-func (u *UsageRecordUpsert) ClearReportingTimestamp() *UsageRecordUpsert {
-	u.SetNull(usagerecord.FieldReportingTimestamp)
-	return u
-}
-
 // SetSynced sets the "synced" field.
 func (u *UsageRecordUpsert) SetSynced(v bool) *UsageRecordUpsert {
 	u.Set(usagerecord.FieldSynced, v)
@@ -989,13 +978,6 @@ func (u *UsageRecordUpsertOne) SetReportingTimestamp(v time.Time) *UsageRecordUp
 func (u *UsageRecordUpsertOne) UpdateReportingTimestamp() *UsageRecordUpsertOne {
 	return u.Update(func(s *UsageRecordUpsert) {
 		s.UpdateReportingTimestamp()
-	})
-}
-
-// ClearReportingTimestamp clears the value of the "reporting_timestamp" field.
-func (u *UsageRecordUpsertOne) ClearReportingTimestamp() *UsageRecordUpsertOne {
-	return u.Update(func(s *UsageRecordUpsert) {
-		s.ClearReportingTimestamp()
 	})
 }
 
@@ -1454,13 +1436,6 @@ func (u *UsageRecordUpsertBulk) SetReportingTimestamp(v time.Time) *UsageRecordU
 func (u *UsageRecordUpsertBulk) UpdateReportingTimestamp() *UsageRecordUpsertBulk {
 	return u.Update(func(s *UsageRecordUpsert) {
 		s.UpdateReportingTimestamp()
-	})
-}
-
-// ClearReportingTimestamp clears the value of the "reporting_timestamp" field.
-func (u *UsageRecordUpsertBulk) ClearReportingTimestamp() *UsageRecordUpsertBulk {
-	return u.Update(func(s *UsageRecordUpsert) {
-		s.ClearReportingTimestamp()
 	})
 }
 

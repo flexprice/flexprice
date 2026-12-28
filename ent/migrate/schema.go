@@ -3966,7 +3966,7 @@ var (
 		{Name: "currency", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(10)"}},
 		{Name: "period_start", Type: field.TypeTime},
 		{Name: "period_end", Type: field.TypeTime},
-		{Name: "reporting_timestamp", Type: field.TypeTime, Nullable: true},
+		{Name: "reporting_timestamp", Type: field.TypeTime},
 		{Name: "synced", Type: field.TypeBool, Default: false},
 		{Name: "syncs", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 	}

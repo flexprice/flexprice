@@ -41,18 +41,13 @@ func FromEnt(e *ent.UsageRecord) *UsageRecord {
 	if syncs == nil {
 		syncs = map[string]types.UsageRecordSyncEntry{}
 	}
-	// A worker from before the rollout wrote only the window end.
-	reportingTimestamp := e.ReportingTimestamp
-	if reportingTimestamp.IsZero() {
-		reportingTimestamp = e.PeriodEnd
-	}
 	return &UsageRecord{
 		ID:                 e.ID,
 		CustomerID:         e.CustomerID,
 		CustomerExternalID: e.CustomerExternalID,
 		SubscriptionID:     e.SubscriptionID,
 		PlanID:             e.PlanID,
-		ReportingTimestamp: reportingTimestamp,
+		ReportingTimestamp: e.ReportingTimestamp,
 		Quantity:           e.Quantity,
 		Amount:             e.Amount,
 		Currency:           e.Currency,
