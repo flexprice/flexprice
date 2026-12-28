@@ -55,6 +55,8 @@ type Alert struct {
 	AfterDuration Duration `yaml:"after_duration"`
 	RenotifyEvery Duration `yaml:"renotify_every"`
 	SkipAfter     Duration `yaml:"skip_after"`
+	// SlowCall fails a run that otherwise passed when one API call took longer.
+	SlowCall Duration `yaml:"slow_call"`
 }
 
 type Budget struct {
@@ -210,6 +212,7 @@ func applyDefaults(s *Suite) {
 	}
 	setDuration(&s.Defaults.Alert.AfterDuration, 20*time.Minute)
 	setDuration(&s.Defaults.Alert.SkipAfter, 24*time.Hour)
+	setDuration(&s.Defaults.Alert.SlowCall, 5*time.Second)
 	if s.Defaults.Load.MaxEventsPerDay == 0 {
 		s.Defaults.Load.MaxEventsPerDay = 100000
 	}
@@ -242,11 +245,11 @@ func (s *Suite) ScenarioConfig(name string) (Scenario, bool) {
 	return Scenario{}, false
 }
 
-// AlertPolicy is the suite default overlaid with the scenario entry's override.
-// The entry name is the suite key, before family expansion.
+// AlertPolicy is the suite default overlaid with the override of the entry that
+// enabled the scenario, so family scenarios share their entry's.
 func (s *Suite) AlertPolicy(scenario string) Alert {
 	policy := s.Defaults.Alert
-	sc, ok := s.ScenarioConfig(scenario)
+	sc, ok := s.entryFor(scenario)
 	if !ok || sc.Alert == nil {
 		return policy
 	}
@@ -261,6 +264,9 @@ func (s *Suite) AlertPolicy(scenario string) Alert {
 	}
 	if sc.Alert.SkipAfter.Duration > 0 {
 		policy.SkipAfter = sc.Alert.SkipAfter
+	}
+	if sc.Alert.SlowCall.Duration > 0 {
+		policy.SlowCall = sc.Alert.SlowCall
 	}
 	return policy
 }

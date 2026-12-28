@@ -147,7 +147,10 @@ func validateAlert(errs *[]error, where string, a Alert, required bool) {
 	if required && a.SkipAfter.Duration <= 0 {
 		*errs = append(*errs, fmt.Errorf("suite: %s.skip_after must be positive", where))
 	}
-	if a.AfterFailures < 0 || a.AfterDuration.Duration < 0 || a.RenotifyEvery.Duration < 0 || a.SkipAfter.Duration < 0 {
+	if required && a.SlowCall.Duration <= 0 {
+		*errs = append(*errs, fmt.Errorf("suite: %s.slow_call must be positive", where))
+	}
+	if a.AfterFailures < 0 || a.AfterDuration.Duration < 0 || a.RenotifyEvery.Duration < 0 || a.SkipAfter.Duration < 0 || a.SlowCall.Duration < 0 {
 		*errs = append(*errs, fmt.Errorf("suite: %s must not be negative", where))
 	}
 }

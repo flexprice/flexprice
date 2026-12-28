@@ -19986,7 +19986,7 @@ const docTemplate = `{
         },
         "/webhook-events/invoice.communication.triggered": {
             "post": {
-                "description": "Fired when an invoice communication (e.g. email notification) is triggered. ` + "`" + `invoice.line_items` + "`" + ` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it), and ` + "`" + `invoice.subscription.plan.prices` + "`" + ` carries only the prices this invoice references, not the plan's full catalogue. Doc-only for parsing.",
+                "description": "Fired when an invoice communication (e.g. email notification) is triggered. ` + "`" + `invoice.line_items` + "`" + ` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it). ` + "`" + `invoice.subscription` + "`" + ` leaves out its line items and its plan's prices; fetch them with GET /subscriptions/{id} and GET /prices/{id}. Doc-only for parsing.",
                 "consumes": [
                     "application/json"
                 ],
@@ -20009,7 +20009,7 @@ const docTemplate = `{
         },
         "/webhook-events/invoice.create.drafted": {
             "post": {
-                "description": "Fired when a new invoice is created in draft state. ` + "`" + `invoice.line_items` + "`" + ` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it), and ` + "`" + `invoice.subscription.plan.prices` + "`" + ` carries only the prices this invoice references, not the plan's full catalogue. Doc-only for parsing.",
+                "description": "Fired when a new invoice is created in draft state. ` + "`" + `invoice.line_items` + "`" + ` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it). ` + "`" + `invoice.subscription` + "`" + ` leaves out its line items and its plan's prices; fetch them with GET /subscriptions/{id} and GET /prices/{id}. Doc-only for parsing.",
                 "consumes": [
                     "application/json"
                 ],
@@ -20055,7 +20055,7 @@ const docTemplate = `{
         },
         "/webhook-events/invoice.payment.overdue": {
             "post": {
-                "description": "Fired when an invoice payment is overdue past the due date. ` + "`" + `invoice.line_items` + "`" + ` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it), and ` + "`" + `invoice.subscription.plan.prices` + "`" + ` carries only the prices this invoice references, not the plan's full catalogue. Doc-only for parsing.",
+                "description": "Fired when an invoice payment is overdue past the due date. ` + "`" + `invoice.line_items` + "`" + ` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it). ` + "`" + `invoice.subscription` + "`" + ` leaves out its line items and its plan's prices; fetch them with GET /subscriptions/{id} and GET /prices/{id}. Doc-only for parsing.",
                 "consumes": [
                     "application/json"
                 ],
@@ -20124,7 +20124,7 @@ const docTemplate = `{
         },
         "/webhook-events/invoice.update": {
             "post": {
-                "description": "Fired when an invoice is updated. ` + "`" + `invoice.line_items` + "`" + ` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it), and ` + "`" + `invoice.subscription.plan.prices` + "`" + ` carries only the prices this invoice references, not the plan's full catalogue. Doc-only for parsing.",
+                "description": "Fired when an invoice is updated. ` + "`" + `invoice.line_items` + "`" + ` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it). ` + "`" + `invoice.subscription` + "`" + ` leaves out its line items and its plan's prices; fetch them with GET /subscriptions/{id} and GET /prices/{id}. Doc-only for parsing.",
                 "consumes": [
                     "application/json"
                 ],
@@ -20147,7 +20147,7 @@ const docTemplate = `{
         },
         "/webhook-events/invoice.update.finalized": {
             "post": {
-                "description": "Fired when an invoice is finalized and locked for payment. ` + "`" + `invoice.line_items` + "`" + ` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it), and ` + "`" + `invoice.subscription.plan.prices` + "`" + ` carries only the prices this invoice references, not the plan's full catalogue. Doc-only for parsing.",
+                "description": "Fired when an invoice is finalized and locked for payment. ` + "`" + `invoice.line_items` + "`" + ` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it). ` + "`" + `invoice.subscription` + "`" + ` leaves out its line items and its plan's prices; fetch them with GET /subscriptions/{id} and GET /prices/{id}. Doc-only for parsing.",
                 "consumes": [
                     "application/json"
                 ],
@@ -20170,7 +20170,7 @@ const docTemplate = `{
         },
         "/webhook-events/invoice.update.payment": {
             "post": {
-                "description": "Fired when an invoice payment status changes. ` + "`" + `invoice.line_items` + "`" + ` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it), and ` + "`" + `invoice.subscription.plan.prices` + "`" + ` carries only the prices this invoice references, not the plan's full catalogue. Doc-only for parsing.",
+                "description": "Fired when an invoice payment status changes. ` + "`" + `invoice.line_items` + "`" + ` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it). ` + "`" + `invoice.subscription` + "`" + ` leaves out its line items and its plan's prices; fetch them with GET /subscriptions/{id} and GET /prices/{id}. Doc-only for parsing.",
                 "consumes": [
                     "application/json"
                 ],
@@ -20193,7 +20193,7 @@ const docTemplate = `{
         },
         "/webhook-events/invoice.update.voided": {
             "post": {
-                "description": "Fired when an invoice is voided (e.g. order cancelled or duplicate). ` + "`" + `invoice.line_items` + "`" + ` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it), and ` + "`" + `invoice.subscription.plan.prices` + "`" + ` carries only the prices this invoice references, not the plan's full catalogue. Doc-only for parsing.",
+                "description": "Fired when an invoice is voided (e.g. order cancelled or duplicate). ` + "`" + `invoice.line_items` + "`" + ` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it). ` + "`" + `invoice.subscription` + "`" + ` leaves out its line items and its plan's prices; fetch them with GET /subscriptions/{id} and GET /prices/{id}. Doc-only for parsing.",
                 "consumes": [
                     "application/json"
                 ],
@@ -28724,6 +28724,11 @@ const docTemplate = `{
                     "type": "string",
                     "example": "api_request"
                 },
+                "filter_expression": {
+                    "description": "FilterExpression is a CEL expression that must be true for an event to count, on top of the filters.\nIt reads event.hour and event.minute (both in UTC), event.timestamp, event.source, event.external_customer_id\nand event.property(\"name\"), which is null when the event lacks the property.\nProperty numbers are decimals, so do arithmetic on them with decimals: event.property(\"seconds\") / 60.0 \u003e 5.0.",
+                    "type": "string",
+                    "example": "event.hour \u003e= 18"
+                },
                 "filters": {
                     "type": "array",
                     "items": {
@@ -33992,6 +33997,9 @@ const docTemplate = `{
                 "event_name": {
                     "type": "string",
                     "example": "api_request"
+                },
+                "filter_expression": {
+                    "type": "string"
                 },
                 "filters": {
                     "type": "array",
@@ -39830,6 +39838,10 @@ const docTemplate = `{
                 "description": {
                     "type": "string"
                 },
+                "filter_expression": {
+                    "description": "FilterExpression replaces the filter expression of the feature's meter for events processed from now on.\nOmit it to leave the expression unchanged, or send an empty string to remove it.",
+                    "type": "string"
+                },
                 "filters": {
                     "type": "array",
                     "items": {
@@ -42625,6 +42637,10 @@ const docTemplate = `{
                     "description": "EventName is the unique identifier for the event that this meter is tracking\nIt is a mandatory field in the events table and hence being used as the primary matching field\nWe can have multiple meters tracking the same event but with different filters and aggregation",
                     "type": "string"
                 },
+                "filter_expression": {
+                    "description": "FilterExpression is an optional CEL expression over the whole event that must be true, on top\nof the filters, for the event to count. For ex event.hour \u003e= 18, in UTC",
+                    "type": "string"
+                },
                 "filters": {
                     "description": "Filters define the criteria for the meter to be applied on the events before aggregation\nIt also defines the possible values on which later the charges will be applied",
                     "type": "array",
@@ -44220,9 +44236,9 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                7200000000000,
                 3600000000000,
-                604800000000000
+                604800000000000,
+                7200000000000
             ],
             "properties": {
                 "unit": {
@@ -44233,9 +44249,9 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "ExportWorkflowTimeout",
                 "EntitlementGrantMinDuration",
-                "CollectionsPaidWindow"
+                "CollectionsPaidWindow",
+                "ExportWorkflowTimeout"
             ]
         },
         "types.DurationUnit": {
@@ -47822,7 +47838,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "period_start": {
-                    "description": "Exact-match on the window boundaries. Together with SubscriptionID these identify a single row:\nthey are the columns the table's unique index is built on.",
+                    "description": "A daily window may contain multiple incremental records.",
                     "type": "string"
                 },
                 "plan_id": {
@@ -51827,26 +51843,6 @@ const docTemplate = `{
                 }
             }
         },
-        "webhookDto.Meter": {
-            "type": "object",
-            "properties": {
-                "aggregation": {
-                    "$ref": "#/definitions/meter.Aggregation"
-                },
-                "event_name": {
-                    "type": "string"
-                },
-                "id": {
-                    "type": "string"
-                },
-                "name": {
-                    "type": "string"
-                },
-                "reset_usage": {
-                    "$ref": "#/definitions/types.ResetUsage"
-                }
-            }
-        },
         "webhookDto.Payment": {
             "type": "object",
             "properties": {
@@ -51974,86 +51970,6 @@ const docTemplate = `{
                 },
                 "name": {
                     "type": "string"
-                },
-                "prices": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/webhookDto.Price"
-                    }
-                }
-            }
-        },
-        "webhookDto.Price": {
-            "type": "object",
-            "properties": {
-                "amount": {
-                    "type": "string"
-                },
-                "billing_cadence": {
-                    "$ref": "#/definitions/types.BillingCadence"
-                },
-                "billing_model": {
-                    "$ref": "#/definitions/types.BillingModel"
-                },
-                "billing_period": {
-                    "$ref": "#/definitions/types.BillingPeriod"
-                },
-                "billing_period_count": {
-                    "type": "integer"
-                },
-                "currency": {
-                    "type": "string"
-                },
-                "description": {
-                    "type": "string"
-                },
-                "display_amount": {
-                    "type": "string"
-                },
-                "display_name": {
-                    "type": "string"
-                },
-                "display_price_unit_amount": {
-                    "type": "string"
-                },
-                "id": {
-                    "type": "string"
-                },
-                "invoice_cadence": {
-                    "$ref": "#/definitions/types.InvoiceCadence"
-                },
-                "lookup_key": {
-                    "type": "string"
-                },
-                "metadata": {
-                    "$ref": "#/definitions/price.JSONBMetadata"
-                },
-                "meter": {
-                    "$ref": "#/definitions/webhookDto.Meter"
-                },
-                "meter_id": {
-                    "type": "string"
-                },
-                "price_unit": {
-                    "type": "string"
-                },
-                "price_unit_amount": {
-                    "type": "string"
-                },
-                "tier_mode": {
-                    "$ref": "#/definitions/types.BillingTier"
-                },
-                "tiers": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/price.PriceTier"
-                    }
-                },
-                "transform_quantity": {
-                    "$ref": "#/definitions/price.JSONBTransformQuantity"
-                },
-                "type": {
-                    "$ref": "#/definitions/types.PriceType"
                 }
             }
         },
@@ -52262,12 +52178,6 @@ const docTemplate = `{
                 "invoicing_customer_id": {
                     "type": "string"
                 },
-                "line_items": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/webhookDto.SubscriptionLineItem"
-                    }
-                },
                 "lookup_key": {
                     "type": "string"
                 },
@@ -52281,7 +52191,7 @@ const docTemplate = `{
                     "$ref": "#/definitions/types.PauseStatus"
                 },
                 "plan": {
-                    "description": "Plan, LineItems and CouponAssociations are populated only on the invoice\nwebhook (newInvoiceSubscription), where a consumer needs to price a line.",
+                    "description": "Plan and CouponAssociations are populated only on the invoice webhook (newInvoiceSubscription).",
                     "allOf": [
                         {
                             "$ref": "#/definitions/webhookDto.Plan"
@@ -52304,74 +52214,6 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "trial_start": {
-                    "type": "string"
-                }
-            }
-        },
-        "webhookDto.SubscriptionLineItem": {
-            "type": "object",
-            "properties": {
-                "billing_period": {
-                    "$ref": "#/definitions/types.BillingPeriod"
-                },
-                "billing_period_count": {
-                    "type": "integer"
-                },
-                "currency": {
-                    "type": "string"
-                },
-                "display_name": {
-                    "type": "string"
-                },
-                "end_date": {
-                    "type": "string"
-                },
-                "entity_id": {
-                    "type": "string"
-                },
-                "entity_type": {
-                    "$ref": "#/definitions/types.SubscriptionLineItemEntityType"
-                },
-                "id": {
-                    "type": "string"
-                },
-                "invoice_cadence": {
-                    "$ref": "#/definitions/types.InvoiceCadence"
-                },
-                "metadata": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "type": "string"
-                    }
-                },
-                "meter_display_name": {
-                    "type": "string"
-                },
-                "meter_id": {
-                    "type": "string"
-                },
-                "plan_display_name": {
-                    "type": "string"
-                },
-                "price": {
-                    "$ref": "#/definitions/webhookDto.Price"
-                },
-                "price_id": {
-                    "type": "string"
-                },
-                "price_type": {
-                    "$ref": "#/definitions/types.PriceType"
-                },
-                "price_unit": {
-                    "type": "string"
-                },
-                "quantity": {
-                    "type": "string"
-                },
-                "start_date": {
-                    "type": "string"
-                },
-                "subscription_id": {
                     "type": "string"
                 }
             }

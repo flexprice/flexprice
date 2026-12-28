@@ -25,7 +25,6 @@ import (
 // ContractService keeps each linked subscription's contract in step with the subscription.
 type ContractService interface {
 	SyncForSubscription(ctx context.Context, sub *subscription.Subscription) (*domainContract.Contract, error)
-	ArchiveForSubscription(ctx context.Context, subscriptionID string) error
 	GetContract(ctx context.Context, id string) (*dto.ContractResponse, error)
 	GetContracts(ctx context.Context, filter *contractRepo.Filter) (*dto.ListContractsResponse, error)
 }
@@ -65,24 +64,6 @@ func (s *contractService) SyncForSubscription(ctx context.Context, sub *subscrip
 		return nil, err
 	}
 	return next, nil
-}
-
-// ArchiveForSubscription archives the draft contract of an abandoned draft subscription.
-func (s *contractService) ArchiveForSubscription(ctx context.Context, subscriptionID string) error {
-	existing, err := s.contractRepo.GetBySubscriptionID(ctx, subscriptionID)
-	if ierr.IsNotFound(err) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-
-	if existing.ContractStatus() != types.ContractStatusDraft {
-		return nil
-	}
-
-	ctx = activity.WithAction(ctx, existing.ID(), activity.ContractArchived)
-	return s.contractRepo.Update(ctx, domainContract.NewBuilder(existing).WithStatus(types.StatusArchived).Build())
 }
 
 // GetContract returns the contract with its associations.

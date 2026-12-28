@@ -27,6 +27,11 @@ type ARREventsPubSub struct {
 	pubsub.PubSub
 }
 
+// AccountingEventsPubSub consumes webhook.topic under the accounting-events consumer group.
+type AccountingEventsPubSub struct {
+	pubsub.PubSub
+}
+
 // UsageBenchmarkPubSub carries sampled reads compared on both usage paths by the benchmark consumer.
 type UsageBenchmarkPubSub struct {
 	pubsub.PubSub

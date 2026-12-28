@@ -15,7 +15,7 @@ type Policy struct {
 }
 
 // Rollup opens one region-level incident when this many bindings see
-// infrastructure errors inside the window.
+// infrastructure errors or slow calls inside the window.
 type Rollup struct {
 	MinBindings int
 	Window      time.Duration

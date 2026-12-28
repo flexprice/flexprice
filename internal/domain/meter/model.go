@@ -31,6 +31,10 @@ type Meter struct {
 	// It also defines the possible values on which later the charges will be applied
 	Filters []Filter `db:"filters" json:"filters"`
 
+	// FilterExpression is an optional CEL expression over the whole event that must be true, on top
+	// of the filters, for the event to count. For ex event.hour >= 18, in UTC
+	FilterExpression string `db:"filter_expression" json:"filter_expression,omitempty"`
+
 	// ResetUsage defines whether the usage should be reset periodically or not
 	// For ex meters tracking total storage used do not get reset but meters tracking
 	// total API requests do.
@@ -120,9 +124,10 @@ func FromEnt(e *ent.Meter) *Meter {
 			BucketSize: e.Aggregation.BucketSize,
 			GroupBy:    e.Aggregation.GroupBy,
 		},
-		Filters:       filters,
-		ResetUsage:    types.ResetUsage(e.ResetUsage),
-		EnvironmentID: e.EnvironmentID,
+		Filters:          filters,
+		FilterExpression: e.FilterExpression,
+		ResetUsage:       types.ResetUsage(e.ResetUsage),
+		EnvironmentID:    e.EnvironmentID,
 		BaseModel: types.BaseModel{
 			TenantID:  e.TenantID,
 			Status:    types.Status(e.Status),
@@ -357,6 +362,21 @@ func (m *Meter) InclusionFilters() map[string][]string {
 		included[f.Key] = f.Values
 	}
 	return included
+}
+
+// UsageQueryFilters returns the property filters that a query for this meter's usage has to apply.
+// A meter with an expression has none: its usage passed the filters when each event was counted, and
+// applying them again would drop usage from before a filter was added.
+func (m *Meter) UsageQueryFilters() map[string][]string {
+	if m.UsesExpression() {
+		return nil
+	}
+	return m.InclusionFilters()
+}
+
+// UsesExpression reports whether metering this meter runs CEL, which a query over raw events cannot do.
+func (m *Meter) UsesExpression() bool {
+	return m.FilterExpression != "" || m.Aggregation.Expression != ""
 }
 
 // ExclusionFilters combines values because one exclusion match is sufficient.

@@ -30908,6 +30908,11 @@
             "type": "string",
             "example": "api_request"
           },
+          "filter_expression": {
+            "type": "string",
+            "description": "FilterExpression is a CEL expression that must be true for an event to count, on top of the filters.\nIt reads event.hour and event.minute (both in UTC), event.timestamp, event.source, event.external_customer_id\nand event.property(\"name\"), which is null when the event lacks the property.\nProperty numbers are decimals, so do arithmetic on them with decimals: event.property(\"seconds\") / 60.0 > 5.0.",
+            "example": "event.hour >= 18"
+          },
           "filters": {
             "type": "array",
             "items": {
@@ -35958,6 +35963,9 @@
           "event_name": {
             "type": "string",
             "example": "api_request"
+          },
+          "filter_expression": {
+            "type": "string"
           },
           "filters": {
             "type": "array",
@@ -41430,6 +41438,10 @@
           "description": {
             "type": "string"
           },
+          "filter_expression": {
+            "type": "string",
+            "description": "FilterExpression replaces the filter expression of the feature's meter for events processed from now on.\nOmit it to leave the expression unchanged, or send an empty string to remove it."
+          },
           "filters": {
             "type": "array",
             "items": {
@@ -44077,6 +44089,10 @@
             "type": "string",
             "description": "EventName is the unique identifier for the event that this meter is tracking\nIt is a mandatory field in the events table and hence being used as the primary matching field\nWe can have multiple meters tracking the same event but with different filters and aggregation"
           },
+          "filter_expression": {
+            "type": "string",
+            "description": "FilterExpression is an optional CEL expression over the whole event that must be true, on top\nof the filters, for the event to count. For ex event.hour >= 18, in UTC"
+          },
           "filters": {
             "type": "array",
             "description": "Filters define the criteria for the meter to be applied on the events before aggregation\nIt also defines the possible values on which later the charges will be applied",
@@ -44421,8 +44437,7 @@
           "AggregationMax",
           "AggregationWeightedSum"
         ],
-        "x-speakeasy-name-override": "AggregationType",
-        "x-speakeasy-unknown-values": "allow"
+        "x-speakeasy-name-override": "AggregationType"
       },
       "types.AlertCondition": {
         "type": "string",
@@ -44844,8 +44859,7 @@
           "BILLING_MODEL_PACKAGE",
           "BILLING_MODEL_TIERED"
         ],
-        "x-speakeasy-name-override": "BillingModel",
-        "x-speakeasy-unknown-values": "allow"
+        "x-speakeasy-name-override": "BillingModel"
       },
       "types.BillingPeriod": {
         "type": "string",
@@ -44946,8 +44960,7 @@
           "BILLING_TIER_VOLUME",
           "BILLING_TIER_SLAB"
         ],
-        "x-speakeasy-name-override": "BillingTier",
-        "x-speakeasy-unknown-values": "allow"
+        "x-speakeasy-name-override": "BillingTier"
       },
       "types.Bucket": {
         "type": "object",
@@ -45780,14 +45793,14 @@
           }
         },
         "enum": [
-          "7200000000000",
           "3600000000000",
-          "604800000000000"
+          "604800000000000",
+          "7200000000000"
         ],
         "x-enum-varnames": [
-          "ExportWorkflowTimeout",
           "EntitlementGrantMinDuration",
-          "CollectionsPaidWindow"
+          "CollectionsPaidWindow",
+          "ExportWorkflowTimeout"
         ],
         "x-speakeasy-name-override": "Duration"
       },
@@ -47930,8 +47943,7 @@
           "PRICE_TYPE_USAGE",
           "PRICE_TYPE_FIXED"
         ],
-        "x-speakeasy-name-override": "PriceType",
-        "x-speakeasy-unknown-values": "allow"
+        "x-speakeasy-name-override": "PriceType"
       },
       "types.PriceUnitFilter": {
         "type": "object",
@@ -48260,8 +48272,7 @@
           "ResetUsageBillingPeriod",
           "ResetUsageNever"
         ],
-        "x-speakeasy-name-override": "ResetUsage",
-        "x-speakeasy-unknown-values": "allow"
+        "x-speakeasy-name-override": "ResetUsage"
       },
       "types.ResumeMode": {
         "type": "string",
@@ -48351,8 +48362,7 @@
           "ROUND_UP",
           "ROUND_DOWN"
         ],
-        "x-speakeasy-name-override": "RoundType",
-        "x-speakeasy-unknown-values": "allow"
+        "x-speakeasy-name-override": "RoundType"
       },
       "types.S3CompressionType": {
         "type": "string",
@@ -48865,8 +48875,7 @@
           "SubscriptionLineItemEntityTypeAddon",
           "SubscriptionLineItemEntityTypeSubscription"
         ],
-        "x-speakeasy-name-override": "SubscriptionLineItemEntityType",
-        "x-speakeasy-unknown-values": "allow"
+        "x-speakeasy-name-override": "SubscriptionLineItemEntityType"
       },
       "types.SubscriptionLineItemFilter": {
         "type": "object",
@@ -49500,7 +49509,7 @@
           },
           "period_start": {
             "type": "string",
-            "description": "Exact-match on the window boundaries. Together with SubscriptionID these identify a single row:\nthey are the columns the table's unique index is built on.",
+            "description": "A daily window may contain multiple incremental records.",
             "format": "date-time"
           },
           "plan_id": {
@@ -50121,8 +50130,7 @@
           "WindowSizeWeek",
           "WindowSizeMonth"
         ],
-        "x-speakeasy-name-override": "WindowSize",
-        "x-speakeasy-unknown-values": "allow"
+        "x-speakeasy-name-override": "WindowSize"
       },
       "types.WorkflowExecutionFilter": {
         "type": "object",
@@ -53593,26 +53601,6 @@
         },
         "x-speakeasy-include": true
       },
-      "webhookDto.Meter": {
-        "type": "object",
-        "properties": {
-          "aggregation": {
-            "$ref": "#/components/schemas/meter.Aggregation"
-          },
-          "event_name": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "reset_usage": {
-            "$ref": "#/components/schemas/types.ResetUsage"
-          }
-        }
-      },
       "webhookDto.Payment": {
         "type": "object",
         "properties": {
@@ -53747,86 +53735,6 @@
           },
           "name": {
             "type": "string"
-          },
-          "prices": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/webhookDto.Price"
-            }
-          }
-        }
-      },
-      "webhookDto.Price": {
-        "type": "object",
-        "properties": {
-          "amount": {
-            "type": "string"
-          },
-          "billing_cadence": {
-            "$ref": "#/components/schemas/types.BillingCadence"
-          },
-          "billing_model": {
-            "$ref": "#/components/schemas/types.BillingModel"
-          },
-          "billing_period": {
-            "$ref": "#/components/schemas/types.BillingPeriod"
-          },
-          "billing_period_count": {
-            "type": "integer"
-          },
-          "currency": {
-            "type": "string"
-          },
-          "description": {
-            "type": "string"
-          },
-          "display_amount": {
-            "type": "string"
-          },
-          "display_name": {
-            "type": "string"
-          },
-          "display_price_unit_amount": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "invoice_cadence": {
-            "$ref": "#/components/schemas/types.InvoiceCadence"
-          },
-          "lookup_key": {
-            "type": "string"
-          },
-          "metadata": {
-            "$ref": "#/components/schemas/price.JSONBMetadata"
-          },
-          "meter": {
-            "$ref": "#/components/schemas/webhookDto.Meter"
-          },
-          "meter_id": {
-            "type": "string"
-          },
-          "price_unit": {
-            "type": "string"
-          },
-          "price_unit_amount": {
-            "type": "string"
-          },
-          "tier_mode": {
-            "$ref": "#/components/schemas/types.BillingTier"
-          },
-          "tiers": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/price.PriceTier"
-            }
-          },
-          "transform_quantity": {
-            "$ref": "#/components/schemas/price.JSONBTransformQuantity"
-          },
-          "type": {
-            "$ref": "#/components/schemas/types.PriceType"
           }
         }
       },
@@ -54046,12 +53954,6 @@
           "invoicing_customer_id": {
             "type": "string"
           },
-          "line_items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/webhookDto.SubscriptionLineItem"
-            }
-          },
           "lookup_key": {
             "type": "string"
           },
@@ -54087,76 +53989,6 @@
           "trial_start": {
             "type": "string",
             "format": "date-time"
-          }
-        }
-      },
-      "webhookDto.SubscriptionLineItem": {
-        "type": "object",
-        "properties": {
-          "billing_period": {
-            "$ref": "#/components/schemas/types.BillingPeriod"
-          },
-          "billing_period_count": {
-            "type": "integer"
-          },
-          "currency": {
-            "type": "string"
-          },
-          "display_name": {
-            "type": "string"
-          },
-          "end_date": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "entity_id": {
-            "type": "string"
-          },
-          "entity_type": {
-            "$ref": "#/components/schemas/types.SubscriptionLineItemEntityType"
-          },
-          "id": {
-            "type": "string"
-          },
-          "invoice_cadence": {
-            "$ref": "#/components/schemas/types.InvoiceCadence"
-          },
-          "metadata": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "string"
-            }
-          },
-          "meter_display_name": {
-            "type": "string"
-          },
-          "meter_id": {
-            "type": "string"
-          },
-          "plan_display_name": {
-            "type": "string"
-          },
-          "price": {
-            "$ref": "#/components/schemas/webhookDto.Price"
-          },
-          "price_id": {
-            "type": "string"
-          },
-          "price_type": {
-            "$ref": "#/components/schemas/types.PriceType"
-          },
-          "price_unit": {
-            "type": "string"
-          },
-          "quantity": {
-            "type": "string"
-          },
-          "start_date": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "subscription_id": {
-            "type": "string"
           }
         }
       },

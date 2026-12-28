@@ -775,6 +775,11 @@ arr_events:
   consumer_group: "arr-events-consumer"
   rate_limit: 50
 
+# Posts journal entries and syncs contracts from billing events on webhook.topic; when off, contracts stop syncing and only the daily run posts.
+accounting_events:
+  enabled: true
+  consumer_group: "accounting-events-consumer"
+
 onboarding_events:
   enabled: true
   topic: "onboarding_events"

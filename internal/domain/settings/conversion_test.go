@@ -1,8 +1,9 @@
-package types
+package settings
 
 import (
 	"testing"
 
+	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -74,7 +75,7 @@ func TestToStruct_SubscriptionConfig(t *testing.T) {
 	}
 }
 
-func TestValidateSettingValue_SubscriptionConfigPauseGracePeriod(t *testing.T) {
+func TestValidateValue_SubscriptionConfigPauseGracePeriod(t *testing.T) {
 	tests := []struct {
 		name    string
 		days    interface{}
@@ -91,7 +92,7 @@ func TestValidateSettingValue_SubscriptionConfigPauseGracePeriod(t *testing.T) {
 			if tt.days != nil {
 				value["pause_grace_period_days"] = tt.days
 			}
-			err := ValidateSettingValue(SettingKeySubscriptionConfig, value)
+			err := ValidateValue(types.SettingKeySubscriptionConfig, value)
 			if tt.wantErr {
 				assert.Error(t, err)
 				return
@@ -101,7 +102,7 @@ func TestValidateSettingValue_SubscriptionConfigPauseGracePeriod(t *testing.T) {
 	}
 }
 
-func TestValidateSettingValue_InvoiceConfigFinalizationDelay(t *testing.T) {
+func TestValidateValue_InvoiceConfigFinalizationDelay(t *testing.T) {
 	tests := []struct {
 		name    string
 		delay   interface{}
@@ -116,13 +117,13 @@ func TestValidateSettingValue_InvoiceConfigFinalizationDelay(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			value := map[string]interface{}{
 				"prefix":                     "INV",
-				"format":                     string(InvoiceNumberFormatYYYYMM),
+				"format":                     string(types.InvoiceNumberFormatYYYYMM),
 				"start_sequence":             float64(1),
-				"timezone":                   DefaultTimezone,
+				"timezone":                   types.DefaultTimezone,
 				"suffix_length":              float64(5),
 				"finalization_delay_seconds": tt.delay,
 			}
-			err := ValidateSettingValue(SettingKeyInvoiceConfig, value)
+			err := ValidateValue(types.SettingKeyInvoiceConfig, value)
 			if tt.wantErr {
 				assert.Error(t, err)
 				return
@@ -142,11 +143,11 @@ func TestToStruct_InvoicePDFConfig(t *testing.T) {
 		{
 			name: "valid invoice PDF config",
 			input: map[string]interface{}{
-				"template_name": string(TemplateInvoiceDefault),
+				"template_name": string(types.TemplateInvoiceDefault),
 				"group_by":      []string{"customer", "date"},
 			},
 			expected: InvoicePDFConfig{
-				TemplateName: TemplateInvoiceDefault,
+				TemplateName: types.TemplateInvoiceDefault,
 				GroupBy:      []string{"customer", "date"},
 			},
 			wantErr: false,
@@ -154,11 +155,11 @@ func TestToStruct_InvoicePDFConfig(t *testing.T) {
 		{
 			name: "empty group_by",
 			input: map[string]interface{}{
-				"template_name": string(TemplateInvoiceDefault),
+				"template_name": string(types.TemplateInvoiceDefault),
 				"group_by":      []string{},
 			},
 			expected: InvoicePDFConfig{
-				TemplateName: TemplateInvoiceDefault,
+				TemplateName: types.TemplateInvoiceDefault,
 				GroupBy:      []string{},
 			},
 			wantErr: false,
@@ -283,11 +284,11 @@ func TestToMap_InvoicePDFConfig(t *testing.T) {
 		{
 			name: "valid invoice PDF config",
 			input: InvoicePDFConfig{
-				TemplateName: TemplateInvoiceDefault,
+				TemplateName: types.TemplateInvoiceDefault,
 				GroupBy:      []string{"customer", "product"},
 			},
 			expected: map[string]interface{}{
-				"template_name": string(TemplateInvoiceDefault),
+				"template_name": string(types.TemplateInvoiceDefault),
 				"group_by":      []interface{}{"customer", "product"},
 			},
 			wantErr: false,
@@ -365,7 +366,7 @@ func TestRoundTrip_SubscriptionConfig(t *testing.T) {
 
 func TestRoundTrip_InvoicePDFConfig(t *testing.T) {
 	original := InvoicePDFConfig{
-		TemplateName: TemplateInvoiceDefault,
+		TemplateName: types.TemplateInvoiceDefault,
 		GroupBy:      []string{"customer", "date", "product"},
 	}
 
