@@ -406,3 +406,27 @@ func testNylasClient(t *testing.T, baseURL string) *nylas.Client {
 	require.NoError(t, err)
 	return client
 }
+
+// A code Nylas refuses is the user's to restart; Nylas failing is a 503. Each has one classification and its own hint.
+func TestConnectEmailSender_ReportsOneClassificationForNylasFailures(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status       int
+		wantRejected bool
+	}{
+		"code refused":      {status: http.StatusBadRequest, wantRejected: true},
+		"nylas unavailable": {status: http.StatusBadGateway},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.status)
+			}))
+			defer srv.Close()
+			s, _ := emailSenderStoreTestService(t)
+			s.NylasClient = testNylasClient(t, srv.URL)
+
+			_, err := s.connectEmailSender(testutil.SetupContext(), "code-1", emailOAuthState{Provider: "google"})
+			require.Equal(t, tc.wantRejected, ierr.IsValidation(err), "validation: %v", err)
+			require.Equal(t, !tc.wantRejected, ierr.IsServiceUnavailable(err), "unavailable: %v", err)
+		})
+	}
+}
