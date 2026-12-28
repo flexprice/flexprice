@@ -797,8 +797,8 @@ func NewRouter(
 			connections.DELETE("/:id", write(types.EntityConnection, types.ActionWrite), handlers.Connection.DeleteConnection)
 			connections.POST("/search", read(types.EntityConnection, types.ActionRead), handlers.Connection.QueryConnections)
 			// A mailbox is connected through its provider's sign-in, not POST "", and only by a super_admin.
-			connections.POST("/nylas/oauth/start", write(types.EntityConnection, types.ActionWrite, superAdminOnly), handlers.Connection.StartEmailSenderOAuth)
-			connections.POST("/nylas/oauth/complete", write(types.EntityConnection, types.ActionWrite, superAdminOnly), handlers.Connection.CompleteEmailSenderOAuth)
+			connections.POST("/email-sender/oauth/start", write(types.EntityConnection, types.ActionWrite, superAdminOnly), handlers.Connection.StartEmailSenderOAuth)
+			connections.POST("/email-sender/oauth/complete", write(types.EntityConnection, types.ActionWrite, superAdminOnly), handlers.Connection.CompleteEmailSenderOAuth)
 		}
 
 		marketplace := v1Private.Group("/marketplace")

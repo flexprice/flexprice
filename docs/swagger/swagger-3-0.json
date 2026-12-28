@@ -4169,7 +4169,7 @@
         "x-codegen-request-body-name": "request"
       }
     },
-    "/connections/nylas/oauth/complete": {
+    "/connections/email-sender/oauth/complete": {
       "post": {
         "tags": [
           "Connections"
@@ -4228,7 +4228,7 @@
         "x-codegen-request-body-name": "request"
       }
     },
-    "/connections/nylas/oauth/start": {
+    "/connections/email-sender/oauth/start": {
       "post": {
         "tags": [
           "Connections"
