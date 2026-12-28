@@ -9,6 +9,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/utils"
 	"github.com/samber/lo"
 )
 
@@ -45,7 +46,7 @@ func threadMailboxes(ctx context.Context, p ServiceParams, threads []*emailthrea
 	}
 	addresses := map[string]string{}
 	for _, c := range conns {
-		addresses[c.ID] = metadataString(c.Metadata, "email_address")
+		addresses[c.ID] = utils.MapString(c.Metadata, "email_address")
 	}
 	for _, t := range threads {
 		if address := addresses[lo.FromPtr(t.ConnectionID)]; address != "" {

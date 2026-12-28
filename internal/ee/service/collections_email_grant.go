@@ -6,6 +6,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/utils"
 	"github.com/samber/lo"
 )
 
@@ -68,7 +69,7 @@ func grantThreads(ctx context.Context, p ServiceParams, mailboxes grantMailboxes
 		}
 		matches = append(matches, &grantThreadMatch{
 			ThreadID: t.ID, TenantID: t.TenantID, EnvironmentID: t.EnvironmentID, EntityType: t.EntityType, EntityID: t.EntityID,
-			ConnectionID: c.ID, MailboxAddress: metadataString(c.Metadata, "email_address"),
+			ConnectionID: c.ID, MailboxAddress: utils.MapString(c.Metadata, "email_address"),
 		})
 		if len(matches) == 2 {
 			break
