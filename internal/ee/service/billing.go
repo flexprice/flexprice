@@ -65,8 +65,8 @@ type BillingService interface {
 	PrepareSubscriptionInvoiceRequest(ctx context.Context, params *dto.PrepareSubscriptionInvoiceRequestParams) (*dto.CreateInvoiceRequest, error)
 
 	// CollectRoundOff moves the full cents rounding lost on each fixed charge's invoices, up or down, into the charge's
-	// last line on this one, and updates the invoice's totals.
-	CollectRoundOff(ctx context.Context, params *dto.CollectRoundOffParams) error
+	// last line on this one, and returns the updated invoice request. params.Invoice is left as it was.
+	CollectRoundOff(ctx context.Context, params *dto.CollectRoundOffParams) (*dto.CreateInvoiceRequest, error)
 
 	// ClassifyLineItems classifies line items based on cadence and type.
 	ClassifyLineItems(params *dto.ClassifyLineItemsParams) *dto.LineItemClassification
@@ -2071,13 +2071,16 @@ func (s *billingService) mergeGroupedInvoicingChildren(
 	return invReq, nil
 }
 
-func (s *billingService) CollectRoundOff(ctx context.Context, params *dto.CollectRoundOffParams) error {
-	lines := params.Invoice.LineItems
+func (s *billingService) CollectRoundOff(ctx context.Context, params *dto.CollectRoundOffParams) (*dto.CreateInvoiceRequest, error) {
+	updated := *params.Invoice
+	updated.LineItems = slices.Clone(params.Invoice.LineItems)
+
+	lines := updated.LineItems
 	total := decimal.Zero
 	differences := make(map[string]decimal.Decimal)
 	lastLineIndexes := make(map[string]int)
 	periodStarts := make(map[string][]time.Time)
-	subscriptionIDs := []string{lo.FromPtr(params.Invoice.SubscriptionID)}
+	subscriptionIDs := []string{lo.FromPtr(updated.SubscriptionID)}
 	for i, line := range lines {
 		total = total.Add(line.Amount)
 		if line.RoundingDifference == nil {
@@ -2094,7 +2097,7 @@ func (s *billingService) CollectRoundOff(ctx context.Context, params *dto.Collec
 		}
 	}
 	if len(differences) == 0 {
-		return nil
+		return &updated, nil
 	}
 
 	otherInvoices, err := s.InvoiceLineItemRepo.GetRoundingDifferences(ctx, invoice.RoundingDifferencesRequest{
@@ -2103,7 +2106,7 @@ func (s *billingService) CollectRoundOff(ctx context.Context, params *dto.Collec
 		ExcludeInvoiceID:         params.ExcludeInvoiceID,
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	for _, preview := range params.EarlierPreviews {
@@ -2113,7 +2116,7 @@ func (s *billingService) CollectRoundOff(ctx context.Context, params *dto.Collec
 		}
 	}
 
-	precision := types.GetCurrencyPrecision(params.Invoice.Currency)
+	precision := types.GetCurrencyPrecision(updated.Currency)
 	collected := decimal.Zero
 	for i := range lines {
 		line := &lines[i]
@@ -2138,10 +2141,10 @@ func (s *billingService) CollectRoundOff(ctx context.Context, params *dto.Collec
 		collected = collected.Add(cents)
 	}
 
-	params.Invoice.Subtotal = params.Invoice.Subtotal.Add(collected)
-	params.Invoice.Total = params.Invoice.Total.Add(collected)
-	params.Invoice.AmountDue = params.Invoice.AmountDue.Add(collected)
-	return nil
+	updated.Subtotal = updated.Subtotal.Add(collected)
+	updated.Total = updated.Total.Add(collected)
+	updated.AmountDue = updated.AmountDue.Add(collected)
+	return &updated, nil
 }
 
 // validatePeriodAgainstSubscriptionEndDate ensures billing periods don't exceed subscription end date

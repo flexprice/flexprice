@@ -1210,7 +1210,8 @@ func (s *subscriptionService) outgoingPeriodInvoiceRequest(
 	if err != nil {
 		return nil, err
 	}
-	if err := billingService.CollectRoundOff(ctx, &dto.CollectRoundOffParams{Invoice: req}); err != nil {
+	req, err = billingService.CollectRoundOff(ctx, &dto.CollectRoundOffParams{Invoice: req})
+	if err != nil {
 		return nil, err
 	}
 	if !req.Total.IsPositive() {

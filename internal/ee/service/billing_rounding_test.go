@@ -845,15 +845,17 @@ func (s *CommitmentE2ESuite) TestCollectRoundOff() {
 			}
 			req.Subtotal, req.AmountDue = req.Total, req.Total
 
-			s.Require().NoError(s.billing.CollectRoundOff(s.GetContext(), &dto.CollectRoundOffParams{Invoice: req}))
+			updated, err := s.billing.CollectRoundOff(s.GetContext(), &dto.CollectRoundOffParams{Invoice: req})
+			s.Require().NoError(err)
 
 			var got []string
-			for _, l := range req.LineItems {
+			for i, l := range updated.LineItems {
+				s.True(req.LineItems[i].Amount.Equal(dec(tt.lines[i].amount)), "the request passed in stays as it was")
 				got = append(got, l.Amount.StringFixed(2))
 			}
 			s.Equal(tt.want, strings.Join(got, " "))
-			s.True(req.LineItems[len(req.LineItems)-1].RoundingDifference.Equal(dec(tt.left)))
-			for _, amount := range []decimal.Decimal{req.Subtotal, req.Total, req.AmountDue} {
+			s.True(updated.LineItems[len(updated.LineItems)-1].RoundingDifference.Equal(dec(tt.left)))
+			for _, amount := range []decimal.Decimal{updated.Subtotal, updated.Total, updated.AmountDue} {
 				s.True(amount.Equal(dec(tt.total)), "total %s, want %s", amount, tt.total)
 			}
 		})
@@ -866,6 +868,7 @@ func (s *CommitmentE2ESuite) TestCollectRoundOff_GroupedChild() {
 	req := &dto.CreateInvoiceRequest{SubscriptionID: lo.ToPtr("sub_parent"), Currency: "usd", LineItems: []dto.CreateInvoiceLineItemRequest{{
 		SubscriptionID: lo.ToPtr("sub_child"), SubscriptionLineItemID: lo.ToPtr("charge"), Amount: dec("5"), RoundingDifference: &decimal.Zero, PeriodStart: &s.jan,
 	}}}
-	s.Require().NoError(s.billing.CollectRoundOff(s.GetContext(), &dto.CollectRoundOffParams{Invoice: req}))
-	s.Equal("5.01", req.LineItems[0].Amount.String())
+	updated, err := s.billing.CollectRoundOff(s.GetContext(), &dto.CollectRoundOffParams{Invoice: req})
+	s.Require().NoError(err)
+	s.Equal("5.01", updated.LineItems[0].Amount.String())
 }

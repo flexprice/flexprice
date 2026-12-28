@@ -822,14 +822,14 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 		creditsAppliedToDraft := inv.TotalPrepaidCreditsApplied
 
 		if subInvReq != nil {
-			err := NewBillingService(s.ServiceParams).CollectRoundOff(txCtx, &dto.CollectRoundOffParams{
+			roundedReq, err := NewBillingService(s.ServiceParams).CollectRoundOff(txCtx, &dto.CollectRoundOffParams{
 				Invoice:          subInvReq,
 				ExcludeInvoiceID: inv.ID,
 			})
 			if err != nil {
 				return err
 			}
-			computeReq := subInvReq.ToComputeRequest()
+			computeReq := roundedReq.ToComputeRequest()
 			applyReq = &computeReq
 			if req != nil {
 				applyReq.OpeningInvoiceAdjustmentAmount = req.OpeningInvoiceAdjustmentAmount
@@ -3059,10 +3059,11 @@ func (s *invoiceService) GetPreviewInvoice(ctx context.Context, req dto.GetPrevi
 	if err != nil {
 		return nil, err
 	}
-	if err := billingService.CollectRoundOff(ctx, &dto.CollectRoundOffParams{
+	invReq, err = billingService.CollectRoundOff(ctx, &dto.CollectRoundOffParams{
 		Invoice:         invReq,
 		EarlierPreviews: req.EarlierPreviews,
-	}); err != nil {
+	})
+	if err != nil {
 		return nil, err
 	}
 
@@ -3144,7 +3145,8 @@ func (s *invoiceService) GetInternalPreviewInvoice(ctx context.Context, req dto.
 	if err != nil {
 		return nil, err
 	}
-	if err := billingService.CollectRoundOff(ctx, &dto.CollectRoundOffParams{Invoice: invReq}); err != nil {
+	invReq, err = billingService.CollectRoundOff(ctx, &dto.CollectRoundOffParams{Invoice: invReq})
+	if err != nil {
 		return nil, err
 	}
 
@@ -4872,10 +4874,11 @@ func (s *invoiceService) RecalculateInvoiceV2(ctx context.Context, id string, fi
 				return err
 			}
 		}
-		if err := billingService.CollectRoundOff(txCtx, &dto.CollectRoundOffParams{
+		newInvoiceReq, err = billingService.CollectRoundOff(txCtx, &dto.CollectRoundOffParams{
 			Invoice:          newInvoiceReq,
 			ExcludeInvoiceID: inv.ID,
-		}); err != nil {
+		})
+		if err != nil {
 			return err
 		}
 
