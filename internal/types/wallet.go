@@ -379,6 +379,8 @@ type AutoTopup struct {
 	Invoicing *bool            `json:"invoicing"`
 	// Cooldown is an optional cooloff after a successful auto top-up before another may run.
 	Cooldown *Duration `json:"cooldown,omitempty"`
+	// ConfiguredByPortal records that this auto top-up rule was set from the customer portal.
+	ConfiguredByPortal bool `json:"configured_by_portal,omitempty"`
 }
 
 func (a *AutoTopup) Validate() error {
