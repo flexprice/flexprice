@@ -210,10 +210,6 @@ func (r *emailLogRepository) Update(ctx context.Context, e *domainEmailLog.Email
 			emaillog.TenantID(types.GetTenantID(ctx)),
 			emaillog.EnvironmentID(types.GetEnvironmentID(ctx)),
 		).
-		SetProvider(e.Provider).
-		SetFromAddress(e.FromAddress).
-		SetReplyTo(e.ReplyTo).
-		SetDirection(lo.CoalesceOrEmpty(e.Direction, types.EmailDirectionOutbound)).
 		SetDeliveryStatus(e.DeliveryStatus).
 		SetMetadata(e.Metadata).
 		SetUpdatedAt(clock.Now()).
@@ -226,17 +222,9 @@ func (r *emailLogRepository) Update(ctx context.Context, e *domainEmailLog.Email
 	setOrClearField(e.SentAt, u.SetSentAt, u.ClearSentAt)
 	setOrClearField(e.DeliveredAt, u.SetDeliveredAt, u.ClearDeliveredAt)
 	setOrClearField(e.EmailThreadID, u.SetEmailThreadID, u.ClearEmailThreadID)
-	setOrClearField(e.ConnectionID, u.SetConnectionID, u.ClearConnectionID)
-	setOrClearField(e.FromName, u.SetFromName, u.ClearFromName)
-	setOrClearField(e.BodyText, u.SetBodyText, u.ClearBodyText)
 	setOrClearField(e.NextAttemptAt, u.SetNextAttemptAt, u.ClearNextAttemptAt)
 	setOrClearField(e.PendingProviderThreadID, u.SetPendingProviderThreadID, u.ClearPendingProviderThreadID)
 	setOrClearField(e.PendingProviderThreadCursor, u.SetPendingProviderThreadCursor, u.ClearPendingProviderThreadCursor)
-	if e.Attachments == nil {
-		u.ClearAttachments()
-	} else {
-		u.SetAttachments(e.Attachments)
-	}
 	if _, err := u.Save(ctx); err != nil {
 		SetSpanError(span, err)
 		return r.notFoundOrDatabase(err, "Email log was not found", map[string]any{"email_log_id": e.ID})
