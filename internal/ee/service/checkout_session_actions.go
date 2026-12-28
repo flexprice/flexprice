@@ -428,7 +428,6 @@ func (s *checkoutSessionService) completeChangePlanCheckout(
 		return err
 	}
 
-	NotifySubscriptionChanged(ctx, s.ServiceParams, params.SubscriptionID)
 	subSvc.publishSystemEvent(ctx, types.WebhookEventSubscriptionPlanChanged, params.SubscriptionID)
 	subSvc.publishSystemEvent(ctx, types.WebhookEventSubscriptionUpdated, params.SubscriptionID)
 	return nil

@@ -55,6 +55,9 @@ func (r *usageRecordRepository) Create(ctx context.Context, rec *domainUsageReco
 		rec.Syncs = map[string]types.UsageRecordSyncEntry{}
 	}
 
+	if rec.ReportingTimestamp.IsZero() {
+		rec.ReportingTimestamp = rec.PeriodEnd
+	}
 	created, err := client.UsageRecord.Create().
 		SetID(rec.ID).
 		SetTenantID(rec.TenantID).
@@ -64,6 +67,7 @@ func (r *usageRecordRepository) Create(ctx context.Context, rec *domainUsageReco
 		SetPlanID(rec.PlanID).
 		SetQuantity(rec.Quantity).
 		SetAmount(rec.Amount).
+		SetReportingTimestamp(rec.ReportingTimestamp).
 		SetCurrency(rec.Currency).
 		SetPeriodStart(rec.PeriodStart).
 		SetPeriodEnd(rec.PeriodEnd).
@@ -143,13 +147,14 @@ func (r *usageRecordRepository) ListUnsynced(ctx context.Context, tenantID, envi
 	})
 	defer FinishSpan(span)
 
+	cutoff := clock.Now().Add(-submissionWindow)
 	records, err := client.UsageRecord.Query().
 		Where(
 			usagerecord.TenantID(tenantID),
 			usagerecord.EnvironmentID(environmentID),
 			usagerecord.Synced(false),
 			usagerecord.StatusEQ(string(types.StatusPublished)),
-			usagerecord.PeriodEndGTE(clock.Now().Add(-submissionWindow)),
+			usagerecord.ReportingTimestampGTE(cutoff),
 		).
 		All(ctx)
 
@@ -297,6 +302,9 @@ func (o UsageRecordQueryOptions) applyEntityQueryOptions(_ context.Context, f *t
 	}
 	if f.PeriodEnd != nil {
 		query = query.Where(usagerecord.PeriodEndEQ(*f.PeriodEnd))
+	}
+	if f.ReportingSince != nil {
+		query = query.Where(usagerecord.ReportingTimestampGTE(*f.ReportingSince))
 	}
 	if f.Synced != nil {
 		query = query.Where(usagerecord.SyncedEQ(*f.Synced))
