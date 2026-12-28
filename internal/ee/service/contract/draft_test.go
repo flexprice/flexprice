@@ -866,7 +866,7 @@ func creatableReview(ctx context.Context, t *testing.T) (*ingestFixture, *fakeSu
 	f := newIngestFixture()
 	subs, pobs := &fakeSubscriptions{}, testutil.NewInMemoryPOBStore(f.contracts)
 	f.svc.db, f.svc.subscriptions, f.svc.plans = testutil.NewMockPostgresClient(nil), subs, &fakePlans{}
-	f.svc.pobs = pobsvc.NewPerformanceObligationService(pobs, f.contracts, nil, nil, nil, nil, nil, nil)
+	f.svc.pobs = pobsvc.NewPerformanceObligationService(pobs, f.contracts, nil, nil, nil, nil, nil, nil, nil)
 	id := readyReview(ctx, t, f, nil)
 	save(ctx, t, f, id, chooseProducts(existingPlatform, dto.ContractReviewProduct{Choice: types.ContractReviewChoiceExisting, ProductID: "prod_api_overage"}))
 	return f, subs, pobs, id

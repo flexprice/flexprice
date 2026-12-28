@@ -132,24 +132,18 @@ const (
 type JournalEntryStatus string
 
 const (
-	JournalEntryStatusPreview   JournalEntryStatus = "preview"
-	JournalEntryStatusDraft     JournalEntryStatus = "draft"
-	JournalEntryStatusFinalized JournalEntryStatus = "finalized"
+	// JournalEntryStatusPreview is a forecast of a month that has not ended; JournalEntryStatusDraft is posted.
+	JournalEntryStatusPreview JournalEntryStatus = "preview"
+	JournalEntryStatusDraft   JournalEntryStatus = "draft"
 )
-
-// DraftAndFinalizedJournalStatuses selects persisted journal entries for revenue reports.
-var DraftAndFinalizedJournalStatuses = []JournalEntryStatus{
-	JournalEntryStatusDraft,
-	JournalEntryStatusFinalized,
-}
 
 func (s JournalEntryStatus) Validate() error {
 	switch s {
-	case JournalEntryStatusPreview, JournalEntryStatusDraft, JournalEntryStatusFinalized:
+	case JournalEntryStatusPreview, JournalEntryStatusDraft:
 		return nil
 	default:
 		return ierr.NewError("invalid journal entry status").
-			WithHint("entry_status must be one of preview, draft, or finalized").
+			WithHint("entry_status must be preview or draft").
 			Mark(ierr.ErrValidation)
 	}
 }
@@ -180,11 +174,17 @@ const (
 	RevenueReportGroupByCustomer RevenueReportGroupBy = "customer_id"
 	RevenueReportGroupByContract RevenueReportGroupBy = "contract_id"
 	RevenueReportGroupByPOB      RevenueReportGroupBy = "pob_id"
+	RevenueReportGroupByProduct  RevenueReportGroupBy = "product_id"
 )
 
 // Valid reports whether the key can group revenue report lines.
 func (k RevenueReportGroupBy) Valid() bool {
-	return k == RevenueReportGroupByCustomer || k == RevenueReportGroupByContract || k == RevenueReportGroupByPOB
+	switch k {
+	case RevenueReportGroupByCustomer, RevenueReportGroupByContract, RevenueReportGroupByPOB, RevenueReportGroupByProduct:
+		return true
+	default:
+		return false
+	}
 }
 
 // MovementCategory groups a rollforward's movements by what changed the balance.

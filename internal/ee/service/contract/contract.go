@@ -122,12 +122,28 @@ func (s *contractService) GetContracts(ctx context.Context, filter *contractRepo
 		}
 	}
 
+	items := make([]*dto.ContractResponse, 0, len(contracts))
+	for _, c := range contracts {
+		resp := dto.NewContractResponse(c).WithoutExtraction()
+		resp.DocumentTitle = s.documentTitle(c)
+		items = append(items, resp)
+	}
+
+	if len(filter.ProductIDs) > 0 && len(items) > 0 {
+		values, err := s.contractRepo.ProductValuesByContract(ctx, lo.Map(items, func(item *dto.ContractResponse, _ int) string { return item.ID }))
+		if err != nil {
+			return nil, err
+		}
+		for _, item := range items {
+			// A draft has no value to share out until its amounts are read.
+			if item.ContractValue != nil {
+				item.ProductValues = values[item.ID]
+			}
+		}
+	}
+
 	return &dto.ListContractsResponse{
-		Items: lo.Map(contracts, func(c *domainContract.Contract, _ int) *dto.ContractResponse {
-			resp := dto.NewContractResponse(c).WithoutExtraction()
-			resp.DocumentTitle = s.documentTitle(c)
-			return resp
-		}),
+		Items:      items,
 		Pagination: types.NewPaginationResponse(count, filter.GetLimit(), filter.GetOffset()),
 	}, nil
 }
