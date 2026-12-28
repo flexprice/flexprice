@@ -194,7 +194,7 @@ func TestEmailLogUpdateSavesAndClears(t *testing.T) {
 	next.NextAttemptAt, next.PendingProviderThreadID, next.PendingProviderThreadCursor = &wait, lo.ToPtr("pt-1"), lo.ToPtr("cursor-1")
 	next.Direction, next.TemplateKey, next.Trigger = types.EmailDirectionOutbound, types.EmailTemplateMailboxMessage, types.EmailTriggerExternal
 	next.FromAddress, next.ReplyTo, next.Provider = "other@example.com", "other@example.com", types.EmailProviderResend
-	next.ConnectionID, next.BodyText = nil, lo.ToPtr("rewritten")
+	next.ConnectionID, next.BodyText = nil, lo.ToPtr("as the thread shows it")
 	require.True(t, ierr.IsNotFound(f.logs.Update(f.other, &next)))
 	require.NoError(t, f.logs.Update(f.ctx, &next))
 	got, err := f.logs.Get(f.ctx, e.ID)
@@ -209,7 +209,7 @@ func TestEmailLogUpdateSavesAndClears(t *testing.T) {
 	require.Equal(t, e.ReplyTo, got.ReplyTo)
 	require.Equal(t, e.Provider, got.Provider)
 	require.Equal(t, f.connID, lo.FromPtr(got.ConnectionID), "the mailbox is immutable")
-	require.Equal(t, lo.FromPtr(e.BodyText), lo.FromPtr(got.BodyText))
+	require.Equal(t, "as the thread shows it", lo.FromPtr(got.BodyText), "the thread's text is filled in once placed")
 
 	got.NextAttemptAt, got.PendingProviderThreadID, got.PendingProviderThreadCursor = nil, nil, nil
 	got.ProviderMessageID, got.Status = nil, types.StatusArchived
