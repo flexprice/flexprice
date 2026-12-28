@@ -58,6 +58,14 @@ func (s *emailSenderService) StartEmailSenderOAuth(ctx context.Context, req *dto
 			Mark(ierr.ErrInvalidOperation)
 	}
 
+	// Nylas sends the authorization code and state to the redirect URL in the browser, so that hop may not be plain
+	// HTTP. Refused here rather than when the client is built, so a bad URL does not stop connected mailboxes.
+	if err := nylas.ValidateBaseURL(cfg.RedirectURL); err != nil {
+		return nil, ierr.WithError(err).
+			WithHint("The Nylas redirect URL must use https").
+			Mark(ierr.ErrInvalidOperation)
+	}
+
 	if err := req.Provider.Validate(); err != nil {
 		return nil, err
 	}
@@ -73,7 +81,6 @@ func (s *emailSenderService) StartEmailSenderOAuth(ctx context.Context, req *dto
 		return nil, ierr.WithError(err).WithHint("Could not start mailbox authorization").Mark(ierr.ErrInternal)
 	}
 
-	// The redirect URL was checked for https once, when the Nylas client was built (email.NewNylasClient).
 	query := url.Values{
 		"client_id":     {cfg.ClientID},
 		"redirect_uri":  {cfg.RedirectURL},

@@ -12,6 +12,7 @@ import (
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/ee/service"
+	"github.com/flexprice/flexprice/internal/email"
 	"github.com/flexprice/flexprice/internal/email/nylas"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
@@ -106,6 +107,8 @@ func TestStartEmailSenderOAuth_RefusesAnIncompleteNylasConfiguration(t *testing.
 	require.True(t, ierr.IsInvalidOperation(err), "no Nylas API key, so no client")
 	for name, unset := range map[string]func(*config.NylasEmailConfig){
 		"no redirect URL": func(c *config.NylasEmailConfig) { c.RedirectURL = "" },
+		// Nylas sends the code and state to the console, so that hop must not be readable in transit.
+		"plain http redirect URL": func(c *config.NylasEmailConfig) { c.RedirectURL = "http://console.test/integrations" },
 	} {
 		s := complete()
 		unset(&s.Config.Email.Nylas)
@@ -226,6 +229,25 @@ func TestDeleteEmailSender_KeepsTheMailboxWhenTheRevokeFails(t *testing.T) {
 	_, err = repo.Get(ctx, mailbox.ID)
 	require.True(t, ierr.IsNotFound(err), "removed once the revoke succeeds")
 	require.Equal(t, 2, *revokes)
+}
+
+// A redirect URL that is not https stops only new mailboxes connecting: removing a connected mailbox still revokes its
+// grant, since the client is built from the same configuration.
+func TestDeleteEmailSender_RevokesTheGrantWhenTheRedirectURLIsNotHTTPS(t *testing.T) {
+	s, repo := emailSenderStoreTestService(t)
+	status := http.StatusOK
+	srv, revokes := fakeNylas(t, &status)
+	s.Config.Email.Nylas.APIKey = "api-key"
+	s.Config.Email.Nylas.BaseURL = srv.URL
+	s.Config.Email.Nylas.RedirectURL = "http://console.test/integrations"
+	s.NylasClient = email.NewNylasClient(s.Config, logger.NewNoopLogger())
+	ctx := testutil.SetupContext()
+	mailbox := storedMailbox(ctx, t, s, repo, "ar@flex.test", "grant-1", nil)
+
+	require.NoError(t, s.DeleteEmailSender(ctx, mailbox.ID))
+	_, err := repo.Get(ctx, mailbox.ID)
+	require.True(t, ierr.IsNotFound(err))
+	require.Equal(t, 1, *revokes, "the grant is revoked, not left live at Nylas")
 }
 
 // A grant another environment still holds is not revoked, and the mailbox is removed without it.

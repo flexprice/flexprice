@@ -57,12 +57,12 @@ func NewNylasClient(cfg *config.Configuration, log *logger.Logger) *nylas.Client
 		return nil
 	}
 
-	// Nylas sends the authorization code and state to the redirect URL in the browser, so that hop may not be plain
-	// HTTP. Checked once here rather than on every sign-in.
+	// A redirect URL that is not https stops only new mailboxes connecting (StartEmailSenderOAuth refuses it). The
+	// client is still returned, so mailboxes already connected keep sending, reading replies and revoking their
+	// grant when removed.
 	if redirectURL := cfg.Email.Nylas.RedirectURL; redirectURL != "" {
 		if err := nylas.ValidateBaseURL(redirectURL); err != nil {
-			log.Error(context.Background(), "nylas redirect_url must use https; connected mailboxes are off", "error", err)
-			return nil
+			log.Error(context.Background(), "nylas redirect_url must use https; new mailboxes cannot connect", "error", err)
 		}
 	}
 
