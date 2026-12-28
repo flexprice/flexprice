@@ -14,11 +14,6 @@ import (
 	"github.com/samber/lo"
 )
 
-// unrecordedSend is a mailbox email that Nylas accepted but whose thread could not be recorded.
-type unrecordedSend struct {
-	logID, tenantID, environmentID string
-}
-
 // matchUnrecordedSend places a message whose provider thread has no dunning thread (readUnmatchedGrantThread): a thread
 // recorded since the first lookup is matched, one whose recording failed is rebuilt from its email, and a send that
 // may be out unrecorded gets a retryable error so Nylas redelivers. Other mail is ignored.
@@ -268,25 +263,11 @@ func (s *reminderService) clearReconcileMark(ctx context.Context, logID, provide
 // markedMailboxEmails lists sent mailbox emails whose threads still need reconciling, least recently updated first,
 // across tenants (EmailLogFilter.AcrossTenants), from the small partial index on the mark. Each follow-up runs scoped
 // to the email's own tenant and environment.
-func (s *reminderService) markedMailboxEmails(ctx context.Context, limit int) ([]unrecordedSend, error) {
-	logs, err := s.EmailLogRepo.List(types.WithForceWriter(ctx), &types.EmailLogFilter{
+func (s *reminderService) markedMailboxEmails(ctx context.Context, limit int) ([]*emaillog.EmailLog, error) {
+	return s.EmailLogRepo.List(types.WithForceWriter(ctx), &types.EmailLogFilter{
 		QueryFilter:   &types.QueryFilter{Limit: lo.ToPtr(limit), Sort: lo.ToPtr("updated_at"), Order: lo.ToPtr(types.OrderAsc)},
 		AcrossTenants: true, AllDirections: true, Provider: types.EmailProviderNylas, HasPendingProviderThread: true,
 	})
-	if err != nil {
-		return nil, err
-	}
-
-	return unrecordedSends(logs), nil
-}
-
-func unrecordedSends(logs []*emaillog.EmailLog) []unrecordedSend {
-	out := make([]unrecordedSend, 0, len(logs))
-	for _, l := range logs {
-		out = append(out, unrecordedSend{logID: l.ID, tenantID: l.TenantID, environmentID: l.EnvironmentID})
-	}
-
-	return out
 }
 
 // settleStalledConsoleReplies takes over console replies whose request stopped mid-send and is past the console
@@ -300,10 +281,10 @@ func (s *reminderService) settleStalledConsoleReplies(ctx context.Context) {
 		return
 	}
 
-	for _, u := range unrecordedSends(logs) {
-		envCtx := types.SetEnvironmentID(types.SetTenantID(ctx, u.tenantID), u.environmentID)
-		if err := s.takeOverStalledReply(envCtx, u.logID); err != nil {
-			s.Logger.Error(envCtx, "could not settle a stalled console reply", "error", err, "email_log_id", u.logID)
+	for _, l := range logs {
+		envCtx := types.SetEnvironmentID(types.SetTenantID(ctx, l.TenantID), l.EnvironmentID)
+		if err := s.takeOverStalledReply(envCtx, l.ID); err != nil {
+			s.Logger.Error(envCtx, "could not settle a stalled console reply", "error", err, "email_log_id", l.ID)
 		}
 	}
 }
@@ -376,21 +357,21 @@ func (s *reminderService) reconcileMarkedMailboxEmails(ctx context.Context) {
 		return
 	}
 
-	for i, u := range marked {
+	for i, l := range marked {
 		if budget.Err() != nil {
 			s.Logger.Info(ctx, "stopped reconciling mailbox emails for this run; the rest wait for the next", "left", len(marked)-i)
 			return
 		}
 
-		envCtx := types.SetEnvironmentID(types.SetTenantID(budget, u.tenantID), u.environmentID)
+		envCtx := types.SetEnvironmentID(types.SetTenantID(budget, l.TenantID), l.EnvironmentID)
 
-		err := s.reconcileMailboxThread(envCtx, u.logID)
+		err := s.reconcileMailboxThread(envCtx, l.ID)
 		if err == nil {
 			continue
 		}
 
-		s.Logger.Error(envCtx, "could not reconcile a mailbox email's thread", "error", err, "email_log_id", u.logID)
-		s.afterFailedReconcile(envCtx, u.logID)
+		s.Logger.Error(envCtx, "could not reconcile a mailbox email's thread", "error", err, "email_log_id", l.ID)
+		s.afterFailedReconcile(envCtx, l.ID)
 	}
 }
 

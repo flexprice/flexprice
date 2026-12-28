@@ -33,3 +33,19 @@ func TestInvoiceReminderBuilder_CopiesTheSeed(t *testing.T) {
 	require.Empty(t, seed.ReminderStatus)
 	require.Equal(t, types.ReminderStatusHeld, built.ReminderStatus)
 }
+
+// An approved reminder keeps the text it was approved with even when unedited, so the email matches what was
+// approved; a pending one is written fresh until someone edits it.
+func TestInvoiceReminder_KeepsItsTextOnceEditedOrApproved(t *testing.T) {
+	written := NewInvoiceReminderBuilder(nil).
+		WithOriginal(types.ReminderToneFirm, "subject", "body").
+		WithText(types.ReminderToneFirm, "subject", "body").
+		Build()
+	require.False(t, written.KeepsItsText(), "pending and unedited")
+
+	approved := NewInvoiceReminderBuilder(written).WithStatus(types.ReminderStatusApproved, "", nil).Build()
+	require.True(t, approved.KeepsItsText(), "approved, though unedited")
+
+	edited := NewInvoiceReminderBuilder(written).WithText(types.ReminderToneFinal, "subject", "body").Build()
+	require.True(t, edited.KeepsItsText(), "edited, though pending")
+}

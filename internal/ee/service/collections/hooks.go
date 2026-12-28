@@ -7,6 +7,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/ee/service"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 // WithHooks returns p with Collections set to this package's hooks, which run with the returned params.
@@ -23,8 +24,14 @@ type hooks struct {
 	p service.ServiceParams
 }
 
+// CloseSettledInvoiceThreads closes the invoice's dunning threads once its payment settles it. Every path that settles
+// an owed invoice calls it in the transaction of its invoice update, without the conversation lock (closeEntityThreads).
 func (h *hooks) CloseSettledInvoiceThreads(ctx context.Context, inv *invoice.Invoice) error {
-	return closeSettledInvoiceThreads(ctx, h.p, inv)
+	if !invoiceSettled(inv) {
+		return nil
+	}
+
+	return closeEntityThreads(ctx, h.p, types.SystemEntityTypeInvoice, inv.ID)
 }
 
 func (h *hooks) DeleteMailbox(ctx context.Context, id string) error {

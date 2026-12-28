@@ -269,8 +269,8 @@ func recomputeReplyState(ctx context.Context, p service.ServiceParams, threadID,
 	}
 
 	state := computeReplyState(logs, mailbox)
-	if t.AwaitingReply == state.awaiting && sameTime(state.at, t.LastExchangeAt) &&
-		t.ReplyCount == state.replies && sameTime(state.lastReply, t.LastReplyAt) {
+	if t.AwaitingReply == state.awaiting && utils.SameTime(state.at, t.LastExchangeAt) &&
+		t.ReplyCount == state.replies && utils.SameTime(state.lastReply, t.LastReplyAt) {
 		return nil
 	}
 
@@ -278,11 +278,6 @@ func recomputeReplyState(ctx context.Context, p service.ServiceParams, threadID,
 	t.ReplyCount, t.LastReplyAt = state.replies, state.lastReply
 
 	return p.EmailThreadRepo.Update(ctx, t)
-}
-
-// sameTime reports two optional times as equal, both unset included.
-func sameTime(a, b *time.Time) bool {
-	return (a == nil && b == nil) || (a != nil && b != nil && a.Equal(*b))
 }
 
 // listInvoiceThreads returns the invoice's live threads, most recently active first, each with its live messages.

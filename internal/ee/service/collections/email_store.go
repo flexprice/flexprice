@@ -59,17 +59,6 @@ func recordInvoiceThread(ctx context.Context, p service.ServiceParams, t *emailt
 	return upsertProviderThread(ctx, p, t)
 }
 
-// closeSettledInvoiceThreads closes the invoice's dunning threads once its payment status settles it. Every path that
-// settles an owed invoice calls it in the transaction of its invoice update, without the conversation lock
-// (closeEntityThreads).
-func closeSettledInvoiceThreads(ctx context.Context, p service.ServiceParams, inv *invoice.Invoice) error {
-	if !invoiceSettled(inv) {
-		return nil
-	}
-
-	return closeEntityThreads(ctx, p, types.SystemEntityTypeInvoice, inv.ID)
-}
-
 // invoiceSettled reports whether nothing is left to collect: a gateway can report SUCCEEDED for a partial payment.
 func invoiceSettled(inv *invoice.Invoice) bool {
 	return inv.PaymentStatus.SettlesInvoice() && !inv.AmountRemaining.IsPositive()

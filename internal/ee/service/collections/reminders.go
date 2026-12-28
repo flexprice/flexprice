@@ -90,7 +90,7 @@ func (s *reminderService) List(ctx context.Context, req *dto.ListRemindersReques
 		filter.Statuses, filter.AwaitingReply = []types.ReminderStatus{types.ReminderStatus(req.Status)}, &awaiting
 	}
 
-	query := collectionsdomain.Query{AsOf: asOf, Text: req.Q, Currency: normalizedCurrency(req.Currency), Range: req.ToDomain()}
+	query := collectionsdomain.Query{AsOf: asOf, Text: req.Q, Currency: types.NormalizeCurrency(req.Currency), Range: req.ToDomain()}
 
 	invoices, hasMore, err := s.CollectionsRepo.ListInvoicesWithReminders(ctx, query, filter, req.PageOffset(), req.PageLimit())
 	if err != nil {
@@ -495,8 +495,12 @@ func (s *reminderService) save(ctx context.Context, row collectionsdomain.Invoic
 	}
 
 	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		if err := s.cancelEmail(txCtx, row, next); err != nil {
-			return err
+		// Taking an approval back withdraws the email it queued.
+		if prev := row.Reminder; wasApproved && prev.ApprovedAt != nil && !approving {
+			key := service.ReminderEmailKey(row.InvoiceID, prev.ID, *prev.ApprovedAt)
+			if err := service.NewEmailNotificationService(s.ServiceParams).CancelReminderEmail(txCtx, key); err != nil {
+				return err
+			}
 		}
 
 		if approving {
@@ -566,16 +570,6 @@ func (s *reminderService) queueEmail(ctx context.Context, row collectionsdomain.
 	return err
 }
 
-// cancelEmail withdraws the email of an approval that is being taken back.
-func (s *reminderService) cancelEmail(ctx context.Context, row collectionsdomain.InvoiceWithReminder, next *collectionsdomain.InvoiceReminder) error {
-	prev := row.Reminder
-	if prev == nil || prev.ReminderStatus != types.ReminderStatusApproved || prev.ApprovedAt == nil || next.ReminderStatus == types.ReminderStatusApproved {
-		return nil
-	}
-
-	return service.NewEmailNotificationService(s.ServiceParams).CancelReminderEmail(ctx, service.ReminderEmailKey(row.InvoiceID, prev.ID, *prev.ApprovedAt))
-}
-
 func (s *reminderService) render(r collectionsdomain.InvoiceWithReminder, c *customer.Customer, rc reminderCtx, tone types.ReminderTone) (reminderMail, error) {
 	if tone == "" {
 		tone = reminderToneForDays(types.CalendarDaysBetween(*r.DueDate, rc.now))
@@ -595,19 +589,11 @@ func (s *reminderService) render(r collectionsdomain.InvoiceWithReminder, c *cus
 }
 
 func (s *reminderService) shown(r collectionsdomain.InvoiceWithReminder, c *customer.Customer, rc reminderCtx) (reminderMail, error) {
-	if rem := r.Reminder; rem != nil && (rem.Edited() || rem.ReminderStatus == types.ReminderStatusApproved) {
+	if rem := r.Reminder; rem != nil && rem.KeepsItsText() {
 		return reminderMail{tone: rem.Tone, subject: rem.Subject, body: rem.Body}, nil
 	}
 
 	return s.render(r, c, rc, "")
-}
-
-func shownTone(r collectionsdomain.InvoiceWithReminder, days int) types.ReminderTone {
-	if rem := r.Reminder; rem != nil && (rem.Edited() || rem.ReminderStatus == types.ReminderStatusApproved) {
-		return rem.Tone
-	}
-
-	return reminderToneForDays(days)
 }
 
 func (s *reminderService) view(r collectionsdomain.InvoiceWithReminder, c *customer.Customer, rc reminderCtx) (dto.InvoiceReminderResponse, error) {

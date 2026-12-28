@@ -3,7 +3,6 @@ package collections
 import (
 	"context"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
@@ -54,7 +53,7 @@ func boardQuery(asOf time.Time, req *dto.CollectionsBoardRequest) collectionsdom
 	return collectionsdomain.Query{
 		AsOf:     asOf,
 		Text:     req.Q,
-		Currency: normalizedCurrency(req.Currency),
+		Currency: types.NormalizeCurrency(req.Currency),
 		Range:    req.ToDomain(),
 	}
 }
@@ -252,7 +251,11 @@ func cardOf(column types.CollectionsColumnKey, asOf time.Time, r collectionsdoma
 		card.DaysOverdue = &days
 		card.ReminderStatus = reminderStatusOf(r)
 
-		card.ReminderTone = shownTone(r, days)
+		card.ReminderTone = reminderToneForDays(days)
+		if r.Reminder != nil && r.Reminder.KeepsItsText() {
+			card.ReminderTone = r.Reminder.Tone
+		}
+
 		if r.Reminder != nil {
 			card.ReminderStatusReason = r.Reminder.StatusReason
 		}
@@ -296,8 +299,4 @@ func lookupCustomers(ctx context.Context, repo customer.Repository, ids []string
 	}
 
 	return found, nil
-}
-
-func normalizedCurrency(currency string) string {
-	return strings.ToLower(strings.TrimSpace(currency))
 }

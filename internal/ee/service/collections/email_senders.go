@@ -323,7 +323,12 @@ func (s *emailSenderService) DeleteEmailSender(ctx context.Context, id string) e
 	}
 
 	// The grant is read from the row, even while the mailbox awaits reauthorization, so removing it revokes the grant.
-	grantID, grantErr := s.storedGrantID(conn)
+	var grantID string
+
+	grantErr := ierr.NewError("mailbox has no grant").Mark(ierr.ErrNotFound)
+	if stored := conn.EncryptedSecretData.Nylas; stored != nil && stored.GrantID != "" {
+		grantID, grantErr = s.EncryptionService.Decrypt(stored.GrantID)
+	}
 
 	readHash := utils.MapString(conn.Metadata, "grant_hash") // still fenced when the grant cannot be read
 	if grantErr == nil {
@@ -400,15 +405,6 @@ func (s *emailSenderService) requireDisconnecting(ctx context.Context, id string
 	}
 
 	return nil
-}
-
-// storedGrantID decrypts the grant stored on a mailbox, whatever its sender status.
-func (s *emailSenderService) storedGrantID(conn *connection.Connection) (string, error) {
-	if conn.EncryptedSecretData.Nylas == nil || conn.EncryptedSecretData.Nylas.GrantID == "" {
-		return "", ierr.NewError("mailbox has no grant").Mark(ierr.ErrNotFound)
-	}
-
-	return s.EncryptionService.Decrypt(conn.EncryptedSecretData.Nylas.GrantID)
 }
 
 // underGrantLock runs fn in a transaction holding the grant's lock, once the mailbox is confirmed to still hold the

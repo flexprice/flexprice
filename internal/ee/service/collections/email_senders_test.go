@@ -161,7 +161,7 @@ func TestStoreEmailSender_ReplacesTheGrantOfAConnectedMailboxOnlyWhenItDiffers(t
 
 			after, err := repo.Get(ctx, stored.ID)
 			require.NoError(t, err)
-			grantID, err := s.storedGrantID(after)
+			grantID, err := s.EncryptionService.Decrypt(after.EncryptedSecretData.Nylas.GrantID)
 			require.NoError(t, err)
 			require.Equal(t, tc.authorized, grantID, "the stored grant is the one just authorized")
 			require.Equal(t, s.EncryptionService.Hash(tc.authorized), after.Metadata["grant_hash"])
