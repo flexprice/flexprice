@@ -319,6 +319,19 @@ var ARRTriggerWebhookEvents = []WebhookEventName{
 	WebhookEventPriceProductChanged,
 }
 
+// AccountingTriggerWebhookEvents lists the events that post journal entries or bring a contract up to date.
+var AccountingTriggerWebhookEvents = []WebhookEventName{
+	WebhookEventInvoiceUpdateFinalized,
+	WebhookEventInvoiceUpdateVoided,
+	WebhookEventCreditNoteUpdated,
+	WebhookEventPaymentSuccess,
+	WebhookEventPaymentUpdated,
+	WebhookEventRefundSucceeded,
+	WebhookEventSubscriptionActivated,
+	WebhookEventSubscriptionUpdated,
+	WebhookEventSubscriptionCancelled,
+}
+
 // RejectedEventReason explains why an event matched no meter.
 type RejectedEventReason = string
 

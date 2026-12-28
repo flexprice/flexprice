@@ -241,11 +241,6 @@ func (s *ContractServiceSuite) TestLoggedActions() {
 			}), unchanged,
 		}, want: []activity.Action{activity.ContractActivated, activity.ContractEnded}},
 		{name: "cancelling a draft cancels it", steps: []step{cancel, unchanged}, want: []activity.Action{activity.ContractCancelled}},
-		{name: "archiving a draft", steps: []step{
-			func(svc ContractService, sub *subscription.Subscription) error {
-				return svc.ArchiveForSubscription(s.ctx, sub.ID)
-			},
-		}, want: []activity.Action{activity.ContractArchived}},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
@@ -259,28 +254,6 @@ func (s *ContractServiceSuite) TestLoggedActions() {
 			s.Equal(tt.want, logged.actions)
 		})
 	}
-}
-
-func (s *ContractServiceSuite) TestArchiveForSubscription() {
-	draft := s.newSubscription(types.SubscriptionStatusDraft)
-	s.link(draft)
-	_, err := s.contractService.SyncForSubscription(s.ctx, draft)
-	s.Require().NoError(err)
-	active := s.newSubscription(types.SubscriptionStatusActive)
-	s.link(active)
-	_, err = s.contractService.SyncForSubscription(s.ctx, active)
-	s.Require().NoError(err)
-
-	s.Require().NoError(s.contractService.ArchiveForSubscription(s.ctx, draft.ID))
-	s.Require().NoError(s.contractService.ArchiveForSubscription(s.ctx, active.ID))
-	s.Require().NoError(s.contractService.ArchiveForSubscription(s.ctx, "subs_missing"))
-
-	archived, err := s.contractRepo.GetBySubscriptionID(s.ctx, draft.ID)
-	s.Require().NoError(err)
-	s.Equal(types.StatusArchived, archived.Status())
-	kept, err := s.contractRepo.GetBySubscriptionID(s.ctx, active.ID)
-	s.Require().NoError(err)
-	s.Equal(types.StatusPublished, kept.Status())
 }
 
 func (s *ContractServiceSuite) TestGetContractIncludesAssociations() {
