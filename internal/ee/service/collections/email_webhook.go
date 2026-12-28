@@ -3,6 +3,7 @@ package collections
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -75,7 +76,12 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 	if msg.ID == "" || msg.GrantID == "" || msg.ThreadID == "" {
 		return nil
 	}
-	match, err := s.findNylasThread(ctx, msg.GrantID, msg.ThreadID)
+	match, err := s.findGrantThread(ctx, msg.GrantID, msg.ThreadID)
+	if errors.Is(err, errThreadNotHeld) {
+		// Nylas would redeliver an error for days, and the grant's mailbox will not come to hold the thread.
+		s.Logger.Info(ctx, "nylas message thread is not held by its grant after a retry, ignoring", "provider_thread_id", msg.ThreadID)
+		return nil
+	}
 	if err == nil && match == nil {
 		match, err = s.matchUnrecordedSend(ctx, msg.GrantID, msg.ThreadID)
 	}
@@ -263,11 +269,32 @@ func asMailboxMessage(row *emaillog.EmailLog, mailbox string) {
 	row.ReplyTo = strings.ToLower(mailbox)
 }
 
+// errThreadNotHeld marks a provider thread recorded only in mailboxes that do not hold the message's grant.
+var errThreadNotHeld = errors.New("nylas message thread is not held by its grant")
+
+// grantThreadRetryWait is how long a message whose thread no mailbox of its grant holds waits before its one retry,
+// which covers a reconnect that was installing the grant as the message arrived.
+var grantThreadRetryWait = 2 * time.Second
+
+// findGrantThread is findNylasThread, retried once when no mailbox of the grant holds the thread.
+func (s *reminderService) findGrantThread(ctx context.Context, grantID, providerThreadID string) (*grantThreadMatch, error) {
+	match, err := s.findNylasThread(ctx, grantID, providerThreadID)
+	if !errors.Is(err, errThreadNotHeld) {
+		return match, err
+	}
+	timer := time.NewTimer(grantThreadRetryWait)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return nil, ierr.WithError(ctx.Err()).WithHint("The message was not recorded").Mark(ierr.ErrServiceUnavailable)
+	case <-timer.C:
+	}
+	return s.findNylasThread(ctx, grantID, providerThreadID)
+}
+
 // findNylasThread finds the live dunning thread of a grant's provider thread, or nil when the message is not part
-// of one. Threads are found by the provider thread id first; since that id is unique only within one mailbox, every
-// thread recorded for it is checked, and only one whose mailbox holds the grant (compared by hash, since connections
-// store the grant id encrypted) is the message's thread. Threads recorded for it with none in the grant's mailbox
-// are an error.
+// of one. The provider thread id is unique only within one mailbox, so every thread recorded for it is checked and
+// only one whose mailbox holds the grant (compared by hash) is the message's; errThreadNotHeld when none does.
 func (s *reminderService) findNylasThread(ctx context.Context, grantID, providerThreadID string) (*grantThreadMatch, error) {
 	threads, err := providerThreads(ctx, s.ServiceParams, providerThreadID)
 	if err != nil || len(threads) == 0 {
@@ -279,7 +306,7 @@ func (s *reminderService) findNylasThread(ctx context.Context, grantID, provider
 	}
 	matches := matchGrantThreads(threads, mailboxes)
 	if len(matches) == 0 {
-		return nil, ierr.NewError("nylas message thread is not held by its grant").
+		return nil, ierr.WithError(errThreadNotHeld).
 			WithHint("No dunning thread for this provider thread belongs to the mailbox that received the message").
 			WithReportableDetails(map[string]any{"provider_thread_id": providerThreadID}).
 			Mark(ierr.ErrValidation)
