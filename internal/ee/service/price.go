@@ -1025,9 +1025,22 @@ func (s *priceService) GetPrices(ctx context.Context, filter *types.PriceFilter)
 		}
 	}
 
+	var overridesByRoot map[string]int
+	if filter.GetExpand().Has(types.ExpandOverrideCount) {
+		overridesByRoot, err = s.overrideCounts(ctx, prices)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	// Build response with expanded fields
 	for i, p := range prices {
 		response.Items[i] = &dto.PriceResponse{Price: p}
+
+		count := overridesByRoot[p.GetRootPriceID()]
+		if count > 0 && p.EntityType != types.PRICE_ENTITY_TYPE_SUBSCRIPTION {
+			response.Items[i].OverrideCount = lo.ToPtr(count)
+		}
 
 		// Add meter if requested and available
 		if filter.GetExpand().Has(types.ExpandMeters) && p.MeterID != "" {
@@ -1073,6 +1086,26 @@ func (s *priceService) GetPrices(ctx context.Context, filter *types.PriceFilter)
 	}
 
 	return response, nil
+}
+
+// overrideCounts returns the number of subscription overrides of the plan and add-on prices, by root price ID. A
+// subscription-only price that was edited also has a child on a subscription; that child is not an override.
+func (s *priceService) overrideCounts(ctx context.Context, prices []*price.Price) (map[string]int, error) {
+	var rootIDs []string
+	for _, p := range prices {
+		if p.EntityType == types.PRICE_ENTITY_TYPE_PLAN || p.EntityType == types.PRICE_ENTITY_TYPE_ADDON {
+			// An override's parent is the first version of the price, whichever version it was made from.
+			rootIDs = append(rootIDs, p.GetRootPriceID())
+		}
+	}
+	if len(rootIDs) == 0 {
+		return nil, nil
+	}
+
+	overrides := types.NewNoLimitPriceFilter()
+	overrides.EntityType = lo.ToPtr(types.PRICE_ENTITY_TYPE_SUBSCRIPTION)
+	overrides.ParentPriceIDs = lo.Uniq(rootIDs)
+	return s.PriceRepo.CountBy(ctx, overrides, "parent_price_id")
 }
 
 func (s *priceService) UpdatePrice(ctx context.Context, id string, req dto.UpdatePriceRequest) (*dto.PriceResponse, error) {

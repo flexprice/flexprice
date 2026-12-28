@@ -9,6 +9,7 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"github.com/lib/pq"
 	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
 
 	"github.com/flexprice/flexprice/ent"
 	entContract "github.com/flexprice/flexprice/ent/contract"
@@ -342,6 +343,47 @@ func (r *repository) CountByProduct(ctx context.Context, filter *Filter) (map[st
 
 	entRepo.SetSpanSuccess(span)
 	return countByProduct, nil
+}
+
+func (r *repository) ProductValuesByContract(ctx context.Context, contractIDs []string) (map[string]map[string]decimal.Decimal, error) {
+	span := entRepo.StartRepositorySpan(ctx, "contract", "product_values_by_contract", map[string]interface{}{
+		"contract_ids": contractIDs,
+	})
+	defer entRepo.FinishSpan(span)
+
+	var rows []struct {
+		ContractID string          `json:"contract_id"`
+		ProductID  string          `json:"product_id"`
+		Value      decimal.Decimal `json:"value"`
+	}
+	err := r.client.Reader(ctx).PerformanceObligation.Query().
+		Where(
+			entPOB.TenantID(types.GetTenantID(ctx)),
+			entPOB.EnvironmentID(types.GetEnvironmentID(ctx)),
+			entPOB.Status(string(types.StatusPublished)),
+			entPOB.ContractIDIn(contractIDs...),
+			entPOB.ProductIDNEQ(""),
+		).
+		GroupBy(entPOB.FieldContractID, entPOB.FieldProductID).
+		Aggregate(ent.As(ent.Sum(entPOB.FieldAllocatedAmount), "value")).
+		Scan(ctx, &rows)
+	if err != nil {
+		entRepo.SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to read the products' share of the contracts").
+			Mark(ierr.ErrDatabase)
+	}
+
+	valuesByContract := map[string]map[string]decimal.Decimal{}
+	for _, row := range rows {
+		if valuesByContract[row.ContractID] == nil {
+			valuesByContract[row.ContractID] = map[string]decimal.Decimal{}
+		}
+		valuesByContract[row.ContractID][row.ProductID] = row.Value
+	}
+
+	entRepo.SetSpanSuccess(span)
+	return valuesByContract, nil
 }
 
 func (r *repository) Update(ctx context.Context, c *domainContract.Contract) error {
