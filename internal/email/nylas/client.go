@@ -53,13 +53,16 @@ func New(cfg Config) (*Client, error) {
 	if strings.TrimSpace(cfg.APIKey) == "" {
 		return nil, fmt.Errorf("nylas API key is not configured")
 	}
+
 	if cfg.BaseURL == "" {
 		cfg.BaseURL = DefaultBaseURL
 	}
+
 	cfg.BaseURL = strings.TrimRight(cfg.BaseURL, "/")
 	if err := ValidateBaseURL(cfg.BaseURL); err != nil {
 		return nil, err
 	}
+
 	return &Client{cfg: cfg, httpClient: &http.Client{Timeout: 30 * time.Second, CheckRedirect: CheckRedirect}}, nil
 }
 
@@ -68,6 +71,7 @@ func CheckRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= 10 {
 		return errors.New("nylas request stopped after 10 redirects")
 	}
+
 	return ValidateBaseURL(req.URL.String())
 }
 
@@ -77,6 +81,7 @@ func TransportError(err error) error {
 	if errors.As(err, &urlErr) {
 		err = urlErr.Err
 	}
+
 	return ierr.WithError(err).WithHint("Could not reach Nylas, try again shortly").Mark(ierr.ErrHTTPClient)
 }
 
@@ -86,18 +91,22 @@ func ValidateBaseURL(raw string) error {
 	if err != nil || u.Host == "" {
 		return fmt.Errorf("nylas base URL %q is not a valid URL", raw)
 	}
+
 	if u.Scheme == "https" {
 		return nil
 	}
+
 	if u.Scheme == "http" {
 		host := u.Hostname()
 		if host == "localhost" {
 			return nil
 		}
+
 		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
 			return nil
 		}
 	}
+
 	return fmt.Errorf("nylas base URL must use https")
 }
 
@@ -151,6 +160,7 @@ func (m *Message) InFolders(ids []string) bool {
 			}
 		}
 	}
+
 	return false
 }
 
@@ -167,11 +177,13 @@ func (f Folder) isSent() bool {
 	if strings.EqualFold(f.ID, "SENT") {
 		return true
 	}
+
 	for _, a := range f.Attributes {
 		if strings.EqualFold(a, `\Sent`) {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -195,13 +207,16 @@ func (c *Client) IsSent(ctx context.Context, msg *Message) (bool, error) {
 	if msg.InFolders([]string{"SENT"}) {
 		return true, nil
 	}
+
 	if len(msg.Folders) == 0 {
 		return false, nil
 	}
+
 	ids, err := c.sentFolderIDs(ctx, msg.GrantID)
 	if err != nil {
 		return false, err
 	}
+
 	return msg.InFolders(ids), nil
 }
 
@@ -212,16 +227,19 @@ func (c *Client) sentFolderIDs(ctx context.Context, grantID string) ([]string, e
 	if ok && time.Since(cached.fetchedAt) < sentFolderTTL {
 		return cached.ids, nil
 	}
+
 	folders, err := c.ListFolders(ctx, grantID)
 	if err != nil {
 		return nil, err
 	}
+
 	ids := []string{}
 	for _, f := range folders {
 		if f.isSent() {
 			ids = append(ids, f.ID)
 		}
 	}
+
 	sentFolderMu.Lock()
 	sentFolderCache[grantID] = sentFolders{ids: ids, fetchedAt: time.Now()}
 	sentFolderMu.Unlock()
@@ -240,20 +258,25 @@ func (c *Client) ListFolders(ctx context.Context, grantID string) ([]Folder, err
 		if cursor != "" {
 			query.Set("page_token", cursor)
 		}
+
 		var result struct {
 			Data       []Folder `json:"data"`
 			NextCursor string   `json:"next_cursor"`
 		}
+
 		path := "/v3/grants/" + url.PathEscape(grantID) + "/folders?" + query.Encode()
 		if err := c.do(ctx, http.MethodGet, path, nil, nil, &result); err != nil {
 			return nil, err
 		}
+
 		folders = append(folders, result.Data...)
 		if result.NextCursor == "" {
 			break
 		}
+
 		cursor = result.NextCursor
 	}
+
 	return folders, nil
 }
 
@@ -276,15 +299,19 @@ func newSendRequest(msg emailtypes.OutboundEmail, replyToMessageID string) (send
 		Body:             msg.HTML,
 		ReplyToMessageID: replyToMessageID,
 	}
+
 	if req.Body == "" {
 		req.Body = TextToHTML(msg.Text)
 	}
+
 	if from := parseAddress(msg.From); from.Email != "" {
 		req.From = []Address{from}
 	}
+
 	if replyTo := parseAddress(msg.ReplyTo); replyTo.Email != "" {
 		req.ReplyTo = []Address{replyTo}
 	}
+
 	size := 0
 	for _, a := range msg.Attachments {
 		size += len(a.Content)
@@ -293,14 +320,17 @@ func newSendRequest(msg emailtypes.OutboundEmail, replyToMessageID string) (send
 				WithHintf("Attachments sent from a connected mailbox must total under %.1f MB", float64(MaxAttachmentBytes)/(1<<20)).
 				Mark(ierr.ErrValidation)
 		}
+
 		contentType := mime.TypeByExtension(filepath.Ext(a.Filename))
 		if contentType == "" {
 			contentType = http.DetectContentType(a.Content)
 		}
+
 		req.Attachments = append(req.Attachments, sendAttachment{
 			Filename: a.Filename, ContentType: contentType, Content: base64.StdEncoding.EncodeToString(a.Content),
 		})
 	}
+
 	return req, nil
 }
 
@@ -310,6 +340,7 @@ func (c *Client) Send(ctx context.Context, grantID string, msg emailtypes.Outbou
 	if grantID == "" {
 		return emailtypes.SendResult{}, fmt.Errorf("nylas grant id is required")
 	}
+
 	req, err := newSendRequest(msg, replyToMessageID)
 	if err != nil {
 		return emailtypes.SendResult{}, err
@@ -327,16 +358,20 @@ func (c *Client) Send(ctx context.Context, grantID string, msg emailtypes.Outbou
 			ThreadID string `json:"thread_id"`
 		} `json:"data"`
 	}
+
 	headers := map[string]string{}
 	if msg.IdempotencyKey != "" {
 		headers["Idempotency-Key"] = msg.IdempotencyKey
 	}
+
 	if err := c.do(ctx, http.MethodPost, "/v3/grants/"+url.PathEscape(grantID)+"/messages/send", req, headers, &result); err != nil {
 		return emailtypes.SendResult{}, err
 	}
+
 	if result.Data.ID == "" || result.Data.ThreadID == "" {
 		return emailtypes.SendResult{}, fmt.Errorf("nylas send response omitted message or thread id")
 	}
+
 	return emailtypes.SendResult{ProviderMessageID: result.Data.ID, ProviderThreadID: result.Data.ThreadID}, nil
 }
 
@@ -345,10 +380,12 @@ func (c *Client) GetMessage(ctx context.Context, grantID, messageID string) (*Me
 	var result struct {
 		Data Message `json:"data"`
 	}
+
 	path := "/v3/grants/" + url.PathEscape(grantID) + "/messages/" + url.PathEscape(messageID)
 	if err := c.do(ctx, http.MethodGet, path, nil, nil, &result); err != nil {
 		return nil, err
 	}
+
 	return &result.Data, nil
 }
 
@@ -364,13 +401,16 @@ func (c *Client) ListThreadMessagesPage(ctx context.Context, grantID, threadID, 
 	if pageToken != "" {
 		query.Set("page_token", pageToken)
 	}
+
 	var result struct {
 		Data       []Message `json:"data"`
 		NextCursor string    `json:"next_cursor"`
 	}
+
 	if err := c.do(ctx, http.MethodGet, "/v3/grants/"+url.PathEscape(grantID)+"/messages?"+query.Encode(), nil, nil, &result); err != nil {
 		return nil, err
 	}
+
 	return &ThreadPage{Messages: result.Data, NextCursor: result.NextCursor}, nil
 }
 
@@ -380,6 +420,7 @@ func (c *Client) RevokeGrant(ctx context.Context, grantID string) error {
 	if ierr.IsNotFound(err) {
 		return nil
 	}
+
 	return err
 }
 
@@ -394,15 +435,19 @@ func (c *Client) ExchangeCode(ctx context.Context, clientID, code, redirectURI s
 		"client_id": clientID, "client_secret": c.cfg.APIKey,
 		"grant_type": "authorization_code", "code": code, "redirect_uri": redirectURI,
 	}
+
 	var out struct {
 		GrantID string `json:"grant_id"`
 	}
+
 	if err := c.do(ctx, http.MethodPost, "/v3/connect/token", body, map[string]string{"Authorization": ""}, &out); err != nil {
 		return "", err
 	}
+
 	if out.GrantID == "" {
 		return "", fmt.Errorf("nylas returned no grant id")
 	}
+
 	return out.GrantID, nil
 }
 
@@ -418,12 +463,15 @@ func (c *Client) GetGrant(ctx context.Context, grantID string) (*Grant, error) {
 	var out struct {
 		Data Grant `json:"data"`
 	}
+
 	if err := c.do(ctx, http.MethodGet, "/v3/grants/"+url.PathEscape(grantID), nil, nil, &out); err != nil {
 		return nil, err
 	}
+
 	if out.Data.Email == "" {
 		return nil, fmt.Errorf("nylas grant has no email address")
 	}
+
 	return &out.Data, nil
 }
 
@@ -434,35 +482,44 @@ func (c *Client) do(ctx context.Context, method, path string, body any, headers 
 		if err != nil {
 			return err
 		}
+
 		reader = bytes.NewReader(data)
 	}
+
 	req, err := http.NewRequestWithContext(ctx, method, c.cfg.BaseURL+path, reader)
 	if err != nil {
 		return err
 	}
+
 	req.Header.Set("Authorization", "Bearer "+c.cfg.APIKey)
 	req.Header.Set("Accept", "application/json")
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+
 	for k, v := range headers {
 		if v == "" {
 			req.Header.Del(k)
 			continue
 		}
+
 		req.Header.Set(k, v)
 	}
+
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		return TransportError(err)
 	}
+
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return statusError(resp)
 	}
+
 	if out == nil {
 		return nil
 	}
+
 	return json.NewDecoder(resp.Body).Decode(out)
 }
 
@@ -485,6 +542,7 @@ func RetryAfter(err error) time.Duration {
 	if errors.As(err, &rl) {
 		return rl.retryAfter
 	}
+
 	return 0
 }
 
@@ -494,12 +552,15 @@ func parseRetryAfter(v string, now time.Time) time.Duration {
 	if v == "" {
 		return 0
 	}
+
 	if secs, err := strconv.Atoi(v); err == nil {
 		return max(time.Duration(secs)*time.Second, 0)
 	}
+
 	if at, err := http.ParseTime(v); err == nil {
 		return max(at.Sub(now), 0)
 	}
+
 	return 0
 }
 
@@ -511,12 +572,14 @@ func statusError(resp *http.Response) error {
 			Message string `json:"message"`
 		} `json:"error"`
 	}
+
 	_ = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&payload)
 	err := ierr.NewErrorf("nylas returned HTTP %d: %s", resp.StatusCode, payload.Error.Message)
 	if resp.StatusCode == http.StatusTooManyRequests {
 		rl := &rateLimitedError{retryAfter: parseRetryAfter(resp.Header.Get("Retry-After"), time.Now())}
 		err = ierr.WithError(rl).WithMessagef("nylas returned HTTP 429: %s", payload.Error.Message)
 	}
+
 	switch {
 	case resp.StatusCode == http.StatusNotFound:
 		return err.WithHint("The mailbox or message was not found at Nylas").Mark(ierr.ErrNotFound)
@@ -528,6 +591,7 @@ func statusError(resp *http.Response) error {
 	case resp.StatusCode >= 400 && resp.StatusCode < 500 && resp.StatusCode != http.StatusTooManyRequests:
 		return err.WithHint("The mailbox provider rejected the email").Mark(ierr.ErrValidation)
 	}
+
 	return err.WithHint("Nylas is unavailable, try again shortly").Mark(ierr.ErrServiceUnavailable)
 }
 
@@ -536,10 +600,12 @@ func VerifyWebhookSignature(body []byte, signature, secret string) bool {
 	if secret == "" || signature == "" {
 		return false
 	}
+
 	got, err := hex.DecodeString(strings.TrimSpace(signature))
 	if err != nil {
 		return false
 	}
+
 	mac := hmac.New(sha256.New, []byte(secret))
 	_, _ = mac.Write(body)
 	return hmac.Equal(got, mac.Sum(nil))
@@ -552,6 +618,7 @@ func addresses(emails []string) []Address {
 			out = append(out, a)
 		}
 	}
+
 	return out
 }
 
@@ -561,8 +628,10 @@ func parseAddress(s string) Address {
 	if s == "" {
 		return Address{}
 	}
+
 	if a, err := mail.ParseAddress(s); err == nil {
 		return Address{Name: a.Name, Email: a.Address}
 	}
+
 	return Address{Email: s}
 }

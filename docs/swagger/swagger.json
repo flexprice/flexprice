@@ -36020,11 +36020,11 @@
             ],
             "properties": {
                 "provider": {
-                    "type": "string",
                     "enum": [
                         "google",
                         "microsoft"
-                    ]
+                    ],
+                    "$ref": "#/definitions/types.MailboxProvider"
                 }
             }
         },
@@ -49178,6 +49178,17 @@
             "x-enum-varnames": [
                 "MailboxConnected",
                 "MailboxAlreadyConnected"
+            ]
+        },
+        "types.MailboxProvider": {
+            "type": "string",
+            "enum": [
+                "google",
+                "microsoft"
+            ],
+            "x-enum-varnames": [
+                "MailboxProviderGoogle",
+                "MailboxProviderMicrosoft"
             ]
         },
         "types.MarketplaceFailureReason": {

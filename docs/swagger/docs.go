@@ -36720,10 +36720,14 @@ const docTemplate = `{
             ],
             "properties": {
                 "provider": {
-                    "type": "string",
                     "enum": [
                         "google",
                         "microsoft"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.MailboxProvider"
+                        }
                     ]
                 }
             }
@@ -50474,6 +50478,17 @@ const docTemplate = `{
             "x-enum-varnames": [
                 "MailboxConnected",
                 "MailboxAlreadyConnected"
+            ]
+        },
+        "types.MailboxProvider": {
+            "type": "string",
+            "enum": [
+                "google",
+                "microsoft"
+            ],
+            "x-enum-varnames": [
+                "MailboxProviderGoogle",
+                "MailboxProviderMicrosoft"
             ]
         },
         "types.MarketplaceFailureReason": {

@@ -989,6 +989,7 @@ func refuseMailboxConnection(conn *connection.Connection) error {
 	if conn.ProviderType != types.SecretProviderNylas {
 		return nil
 	}
+
 	return ierr.NewError("mailbox connections cannot be edited").
 		WithHint("Reconnect or disconnect a mailbox from Integrations > Email").
 		Mark(ierr.ErrValidation)
@@ -1001,6 +1002,7 @@ func (s *connectionService) deleteMailbox(ctx context.Context, id string) error 
 			WithHint("Ask a tenant super_admin to disconnect this mailbox").
 			Mark(ierr.ErrPermissionDenied)
 	}
+
 	return NewEmailSenderService(s.ServiceParams).DeleteEmailSender(ctx, id)
 }
 

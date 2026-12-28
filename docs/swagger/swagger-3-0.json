@@ -38553,11 +38553,7 @@
         "type": "object",
         "properties": {
           "provider": {
-            "type": "string",
-            "enum": [
-              "google",
-              "microsoft"
-            ]
+            "$ref": "#/components/schemas/types.MailboxProvider"
           }
         }
       },
@@ -52168,6 +52164,18 @@
           "MailboxAlreadyConnected"
         ],
         "x-speakeasy-name-override": "MailboxConnectResult"
+      },
+      "types.MailboxProvider": {
+        "type": "string",
+        "enum": [
+          "google",
+          "microsoft"
+        ],
+        "x-enum-varnames": [
+          "MailboxProviderGoogle",
+          "MailboxProviderMicrosoft"
+        ],
+        "x-speakeasy-name-override": "MailboxProvider"
       },
       "types.MarketplaceFailureReason": {
         "type": "string",

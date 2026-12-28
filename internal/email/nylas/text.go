@@ -20,6 +20,7 @@ func HTMLToText(body string) string {
 	if !strings.Contains(body, "<") {
 		return strings.TrimSpace(body)
 	}
+
 	var b strings.Builder
 	z := xhtml.NewTokenizer(strings.NewReader(body))
 	skip := 0
@@ -63,12 +64,15 @@ func collapseBlankLines(s string) string {
 			if !blank && len(out) > 0 {
 				out = append(out, "")
 			}
+
 			blank = true
 			continue
 		}
+
 		blank = false
 		out = append(out, line)
 	}
+
 	return strings.TrimSpace(strings.Join(out, "\n"))
 }
 
@@ -89,8 +93,10 @@ func SplitQuoted(text string) (reply, quoted string) {
 		if t := strings.TrimSpace(lines[i+1]); t != "" {
 			following = t
 		}
+
 		nextText[i] = following
 	}
+
 	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)
 		next := nextText[i]
@@ -104,6 +110,7 @@ func SplitQuoted(text string) (reply, quoted string) {
 			return strings.TrimSpace(strings.Join(lines[:i], "\n")), strings.TrimSpace(strings.Join(lines[i:], "\n"))
 		}
 	}
+
 	return strings.TrimSpace(text), ""
 }
 

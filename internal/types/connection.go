@@ -850,6 +850,24 @@ const (
 	MailboxAlreadyConnected MailboxConnectResult = "already_connected"
 )
 
+// MailboxProvider is the email provider a Nylas mailbox signs in with.
+type MailboxProvider string
+
+const (
+	MailboxProviderGoogle    MailboxProvider = "google"
+	MailboxProviderMicrosoft MailboxProvider = "microsoft"
+)
+
+// Validate refuses a provider connected mailboxes do not support.
+func (p MailboxProvider) Validate() error {
+	if !lo.Contains([]MailboxProvider{MailboxProviderGoogle, MailboxProviderMicrosoft}, p) {
+		return ierr.NewError("unsupported mailbox provider").
+			WithHint("provider must be google or microsoft").
+			Mark(ierr.ErrValidation)
+	}
+	return nil
+}
+
 type ConnectionFilter struct {
 	*QueryFilter
 	*TimeRangeFilter

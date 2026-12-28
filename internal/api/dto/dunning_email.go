@@ -3,7 +3,7 @@ package dto
 import "github.com/flexprice/flexprice/internal/types"
 
 type StartEmailSenderOAuthRequest struct {
-	Provider string `json:"provider" binding:"required,oneof=google microsoft"`
+	Provider types.MailboxProvider `json:"provider" binding:"required,oneof=google microsoft"`
 }
 
 type StartEmailSenderOAuthResponse struct {

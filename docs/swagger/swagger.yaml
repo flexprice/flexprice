@@ -10295,10 +10295,11 @@ definitions:
   StartEmailSenderOAuthRequest:
     properties:
       provider:
+        allOf:
+        - $ref: '#/definitions/types.MailboxProvider'
         enum:
         - google
         - microsoft
-        type: string
     required:
     - provider
     type: object
@@ -20440,6 +20441,14 @@ definitions:
     x-enum-varnames:
     - MailboxConnected
     - MailboxAlreadyConnected
+  types.MailboxProvider:
+    enum:
+    - google
+    - microsoft
+    type: string
+    x-enum-varnames:
+    - MailboxProviderGoogle
+    - MailboxProviderMicrosoft
   types.MarketplaceFailureReason:
     enum:
     - auth_failed
