@@ -4035,7 +4035,7 @@ func (s *meterUsageService) calculateBucketedCost(ctx context.Context, priceServ
 	if len(item.Points) > 0 {
 		cost = s.processPointsWithBuckets(params, lineItem, hasCommitment, isWindowed, needsWindowedFill)
 	} else {
-		cost = s.processSingleBucket(params, lineItem, hasCommitment, isWindowed, needsWindowedFill)
+		cost = s.processSingleBucket(params, lineItem, hasCommitment, needsWindowedFill)
 	}
 
 	item.TotalCost = cost
@@ -4058,11 +4058,11 @@ func (s *meterUsageService) processPointsWithBuckets(
 	case isWindowed:
 		cost = s.applyWindowCommitmentToPoints(p, lineItem, p.item.Points)
 	case !hasCommitment:
-		cost = p.priceService.CalculateBucketedCost(p.ctx, p.price, s.extractBucketValues(p.item.Points, p.aggType))
+		cost = p.priceService.CalculateBucketedCost(p.ctx, p.price, s.extractBucketValues(p.item.Points))
 		s.stampPointCosts(p.ctx, p.priceService, p.item, p.price)
 	default:
 		// Non-windowed commitment applies to the period aggregate.
-		bucketedValues := s.extractBucketValues(p.item.Points, p.aggType)
+		bucketedValues := s.extractBucketValues(p.item.Points)
 		cost = s.applyLineItemCommitment(p.ctx, p.priceService, p.item, lineItem, p.price, bucketedValues, nil, decimal.Zero)
 		s.stampPointCosts(p.ctx, p.priceService, p.item, p.price)
 	}
@@ -4106,7 +4106,7 @@ func (s *meterUsageService) captureBucketPoints(item *events.DetailedUsageAnalyt
 func (s *meterUsageService) processSingleBucket(
 	p *meterUsageBucketedCostParams,
 	lineItem *subscription.SubscriptionLineItem,
-	hasCommitment, isWindowed, needsWindowedFill bool,
+	hasCommitment, needsWindowedFill bool,
 ) decimal.Decimal {
 	// p.item.TotalUsage is the primary aggregation value (see
 	// buildMeterUsageAggregationColumns) — bucketed-max meters also write it from
@@ -4141,8 +4141,8 @@ func (s *meterUsageService) processSingleBucket(
 	return s.applyLineItemCommitment(p.ctx, p.priceService, p.item, lineItem, p.price, nil, nil, decimal.Zero)
 }
 
-// extractBucketValues extracts usage values from points based on aggregation type.
-func (s *meterUsageService) extractBucketValues(points []events.UsageAnalyticPoint, aggType types.AggregationType) []decimal.Decimal {
+// extractBucketValues extracts usage values from points.
+func (s *meterUsageService) extractBucketValues(points []events.UsageAnalyticPoint) []decimal.Decimal {
 	values := make([]decimal.Decimal, len(points))
 	for i, pt := range points {
 		values[i] = pt.Usage
@@ -4403,13 +4403,6 @@ func (s *meterUsageService) mergeBucketPointsByWindow(points []events.UsageAnaly
 	})
 
 	return mergedPoints
-}
-
-// PriceMatch pairs a resolved price with its meter, used by usage-tracking
-// paths that need to match an event to a price+meter tuple.
-type PriceMatch struct {
-	Price *price.Price
-	Meter *meter.Meter
 }
 
 // buildBucketSummaries produces one BucketSummary per CommitmentTimeBucket on

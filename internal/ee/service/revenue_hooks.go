@@ -5,10 +5,13 @@ import (
 	"fmt"
 	"time"
 
+	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
+	accountingsvc "github.com/flexprice/flexprice/internal/ee/service/accounting"
+	billingsvc "github.com/flexprice/flexprice/internal/ee/service/billing"
+	revrecsvc "github.com/flexprice/flexprice/internal/ee/service/revrec"
+
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/interfaces"
-	"github.com/flexprice/flexprice/internal/temporal/models"
-	temporalservice "github.com/flexprice/flexprice/internal/temporal/service"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 )
@@ -24,7 +27,6 @@ func notifyInvoiceFinalized(ctx context.Context, params ServiceParams, invoiceID
 	postInvoiceJournal(ctx, params, invoiceID)
 }
 
-// notifyInvoiceVoided is the void-side twin of notifyInvoiceFinalized.
 func notifyInvoiceVoided(ctx context.Context, params ServiceParams, invoiceID string) {
 	publishInvoiceWebhook(ctx, params, types.WebhookEventInvoiceUpdateVoided, invoiceID)
 	asyncRevenueFactsUpdate(ctx, params, "revert", invoiceID,
@@ -42,42 +44,32 @@ func postInvoiceJournal(ctx context.Context, params ServiceParams, invoiceID str
 			return err
 		}
 		// The subscription sync runs concurrently and may not have created the lines' POBs yet.
-		var c *domainContract.Contract
-		subscriptionID := lo.FromPtr(inv.SubscriptionID)
-		if subscriptionID != "" {
-			if c, err = syncSubscriptionRevRec(ctx, params, subscriptionID); err != nil {
+		if subscriptionID := lo.FromPtr(inv.SubscriptionID); subscriptionID != "" {
+			if _, err := syncSubscriptionRevRec(ctx, params, subscriptionID); err != nil {
 				return err
 			}
 		}
-		if err := params.BillingJournalService.PostInvoice(ctx, inv); err != nil {
-			return err
-		}
-		if subscriptionID == "" {
-			return nil
-		}
-		return startRecognitionFor(ctx, c, inv.CustomerID)
+		return params.AccountingService.HandleEvents(ctx, accountingsvc.HandleEventsRequest{Events: billingsvc.InvoiceEvents(inv)})
 	})
 }
 
-// postPaymentJournal posts the payment's journal entries after commit.
 func postPaymentJournal(ctx context.Context, params ServiceParams, paymentID string) {
 	asyncRevRecUpdate(ctx, params, "payment journal", paymentID, func(ctx context.Context) error {
 		p, err := params.PaymentRepo.Get(ctx, paymentID)
 		if err != nil {
 			return err
 		}
-		return params.BillingJournalService.PostPayment(ctx, p)
+		return params.AccountingService.HandleEvents(ctx, accountingsvc.HandleEventsRequest{Events: billingsvc.PaymentEvents(p)})
 	})
 }
 
-// postRefundJournal posts the refund's journal entry after commit.
 func postRefundJournal(ctx context.Context, params ServiceParams, refundID string) {
 	asyncRevRecUpdate(ctx, params, "refund journal", refundID, func(ctx context.Context) error {
 		r, err := params.RefundRepo.Get(ctx, refundID)
 		if err != nil {
 			return err
 		}
-		return params.BillingJournalService.PostRefund(ctx, r)
+		return params.AccountingService.HandleEvents(ctx, accountingsvc.HandleEventsRequest{Events: billingsvc.RefundEvents(r)})
 	})
 }
 
@@ -88,28 +80,18 @@ func postCreditNoteJournal(ctx context.Context, params ServiceParams, creditNote
 		if err != nil {
 			return err
 		}
-		if err := params.BillingJournalService.PostCreditNote(ctx, cn); err != nil {
-			return err
+		if subscriptionID := lo.FromPtr(cn.SubscriptionID); subscriptionID != "" {
+			if _, err := syncSubscriptionRevRec(ctx, params, subscriptionID); err != nil {
+				return err
+			}
 		}
-		subscriptionID := lo.FromPtr(cn.SubscriptionID)
-		if subscriptionID == "" {
-			return nil
-		}
-		c, err := syncSubscriptionRevRec(ctx, params, subscriptionID)
-		if err != nil {
-			return err
-		}
-		return startRecognitionFor(ctx, c, cn.CustomerID)
+		return params.AccountingService.HandleEvents(ctx, accountingsvc.HandleEventsRequest{Events: billingsvc.CreditNoteEvents(cn)})
 	})
 }
 
-// asyncRevenueFactsUpdate runs one revenue_facts update detached from the
-// caller: an invoice operation must never wait on the shadow path or fail with
-// it. Delivery is best-effort — every operation is idempotent, and a lost run
-// shows up as a gap the rollup and drift sweep repair.
+// asyncRevenueFactsUpdate runs one revenue_facts update detached from the caller, best-effort.
 func asyncRevenueFactsUpdate(ctx context.Context, params ServiceParams, op, invoiceID string, run func(context.Context, interfaces.RevenueService) error) {
 	if params.RevenueFacts == nil {
-		// Not wired in this deployment/test context.
 		return
 	}
 
@@ -150,44 +132,14 @@ func asyncRevenueFactsUpdate(ctx context.Context, params ServiceParams, op, invo
 func NotifySubscriptionChanged(ctx context.Context, params ServiceParams, subscriptionID string) {
 	asyncRevRecUpdate(ctx, params, "subscription sync", subscriptionID, func(ctx context.Context) error {
 		c, err := syncSubscriptionRevRec(ctx, params, subscriptionID)
-		if err != nil {
+		// A standalone subscription's revenue comes from its invoices, which recalculate themselves.
+		if err != nil || c == nil {
 			return err
 		}
-		// A standalone subscription's revenue comes from its invoices, which start their own runs.
-		return startRecognitionFor(ctx, c, "")
+		return params.RevenueRecognitionService.RunRecognition(types.WithForceWriter(ctx), revrecsvc.RecognitionRunRequest{
+			Scope: domainJournal.Scope{ContractID: c.ID()},
+		})
 	})
-}
-
-// recognitionDelay holds a run after a billing change, so the other changes of the same billing run, a backdated
-// activation's catch-up say, post first and one run recognizes them all.
-const recognitionDelay = 10 * time.Second
-
-// startRecognition starts a recognition run for the contract or customer in `in` after recognitionDelay; a run already
-// waiting or running for it is reused, and the daily run picks up an invoice that posted while one was running.
-func startRecognition(ctx context.Context, in models.RevenueRecognitionInput) error {
-	temporalSvc := temporalservice.GetGlobalTemporalService()
-	if temporalSvc == nil {
-		return nil
-	}
-	in.TenantID, in.EnvironmentID = types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
-	_, err := temporalSvc.StartWorkflow(ctx, models.StartWorkflowOptions{
-		ID:         in.RunWorkflowID(),
-		TaskQueue:  types.TemporalRevenueRecognitionWorkflow.TaskQueueName(),
-		StartDelay: recognitionDelay,
-	}, types.TemporalRevenueRecognitionWorkflow, in)
-	return err
-}
-
-// startRecognitionFor starts a run over the contract's revenue, or with no contract, over the customer's standalone
-// invoices; an empty customer starts none.
-func startRecognitionFor(ctx context.Context, c *domainContract.Contract, customerID string) error {
-	switch {
-	case c != nil:
-		return startRecognition(ctx, models.RevenueRecognitionInput{ContractID: c.ID()})
-	case customerID != "":
-		return startRecognition(ctx, models.RevenueRecognitionInput{CustomerID: customerID})
-	}
-	return nil
 }
 
 // syncSubscriptionRevRec updates the subscription's contract and POBs, if it has a contract, and returns the contract;
@@ -209,7 +161,6 @@ func syncSubscriptionRevRec(ctx context.Context, params ServiceParams, subscript
 	return c, nil
 }
 
-// notifySubscriptionArchived archives the revenue recognition records of an abandoned draft subscription.
 func notifySubscriptionArchived(ctx context.Context, params ServiceParams, subscriptionID string) {
 	asyncRevRecUpdate(ctx, params, "subscription archive", subscriptionID, func(ctx context.Context) error {
 		return params.ContractService.ArchiveForSubscription(ctx, subscriptionID)
@@ -233,7 +184,10 @@ func asyncRevRecUpdate(ctx context.Context, params ServiceParams, op, entityID s
 				}
 			}()
 
-			enabled, err := revRecEnabled(asyncCtx, params)
+			if types.GetTenantID(asyncCtx) == "" || types.GetEnvironmentID(asyncCtx) == "" {
+				return
+			}
+			enabled, err := NewSettingsService(params).IsFeatureEnabled(asyncCtx, types.FeatureFlagRevRec)
 			if err == nil && enabled {
 				err = run(asyncCtx)
 			}
@@ -248,12 +202,4 @@ func asyncRevRecUpdate(ctx context.Context, params ServiceParams, op, entityID s
 	if !types.RegisterPostCommit(ctx, start) {
 		start()
 	}
-}
-
-func revRecEnabled(ctx context.Context, params ServiceParams) (bool, error) {
-	if types.GetTenantID(ctx) == "" || types.GetEnvironmentID(ctx) == "" {
-		return false, nil
-	}
-
-	return NewSettingsService(params).IsFeatureEnabled(ctx, types.FeatureFlagRevRec)
 }

@@ -5,6 +5,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
+	"github.com/stretchr/testify/require"
+	"github.com/stretchr/testify/suite"
+
 	"github.com/flexprice/flexprice/internal/api/dto"
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
@@ -14,14 +19,10 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/domain/taxapplied"
-	ierr "github.com/flexprice/flexprice/internal/errors"
+	journalsvc "github.com/flexprice/flexprice/internal/ee/service/journal"
 	pobRepo "github.com/flexprice/flexprice/internal/repository/pob"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/samber/lo"
-	"github.com/shopspring/decimal"
-	"github.com/stretchr/testify/require"
-	"github.com/stretchr/testify/suite"
 )
 
 func TestDerivePOB(t *testing.T) {
@@ -72,7 +73,7 @@ func (s *POBServiceSuite) SetupTest() {
 	s.ctx = testutil.SetupContext()
 	contracts := testutil.NewInMemoryContractStore()
 	s.pobRepo = testutil.NewInMemoryPOBStore(contracts)
-	s.pobService = NewPerformanceObligationService(s.pobRepo, contracts, nil, nil, nil, nil, testutil.NewInMemorySettingsStore(), nil)
+	s.pobService = NewPerformanceObligationService(s.pobRepo, contracts, nil, nil, nil, nil, nil, testutil.NewInMemorySettingsStore(), nil)
 	s.contract = domainContract.NewBuilder(nil).WithDocument(&types.ContractDocument{Key: "contract.pdf"}).
 		WithID(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CONTRACT)).
 		WithContractStatus(types.ContractStatusDraft).
@@ -134,7 +135,7 @@ func TestCreateForContract_AmortizationConfig(t *testing.T) {
 				}))
 			}
 
-			svc := NewPerformanceObligationService(pobs, contracts, nil, nil, nil, nil, settingsStore, nil)
+			svc := NewPerformanceObligationService(pobs, contracts, nil, nil, nil, nil, nil, settingsStore, nil)
 			c := domainContract.NewBuilder(nil).WithDocument(&types.ContractDocument{Key: "contract.pdf"}).WithID("contract_1").WithContractStatus(types.ContractStatusDraft).WithStatus(types.StatusPublished).Build()
 
 			created, err := svc.CreateForContract(ctx, c, []dto.CreatePOBRequest{
@@ -250,7 +251,8 @@ func TestEarnedToDate(t *testing.T) {
 	invoices := testutil.NewInMemoryInvoiceStore()
 	prices := testutil.NewInMemoryPriceStore()
 	journals := testutil.NewInMemoryJournalStore(testutil.NewInMemoryAccountingPeriodStore())
-	service := NewPerformanceObligationService(pobs, contracts, subs, invoices, testutil.NewInMemoryTaxAppliedStore(), prices, nil, journals)
+	creditNotes := testutil.NewInMemoryCreditNoteStore()
+	service := NewPerformanceObligationService(pobs, contracts, subs, invoices, creditNotes, testutil.NewInMemoryTaxAppliedStore(), prices, nil, journalsvc.NewJournalService(journals, nil))
 
 	sub := &subscription.Subscription{ID: "subs_1", Timezone: "UTC", BaseModel: types.GetDefaultBaseModel(ctx)}
 	require.NoError(t, subs.Create(ctx, sub))
@@ -333,13 +335,13 @@ func TestEarnedToDate(t *testing.T) {
 	require.Equal(t, "50", firstOfMonth[0][usage.ID()].String(), "a credit note on the 1st does not reduce the month before")
 }
 
-func TestReconcileAndRead(t *testing.T) {
+func TestSyncAndRead(t *testing.T) {
 	ctx := testutil.SetupContext()
 	contracts := testutil.NewInMemoryContractStore()
 	pobs := testutil.NewInMemoryPOBStore(contracts)
 	periods := testutil.NewInMemoryAccountingPeriodStore()
 	journals := testutil.NewInMemoryJournalStore(periods)
-	service := NewPerformanceObligationService(pobs, contracts, nil, nil, nil, nil, nil, journals)
+	service := NewPerformanceObligationService(pobs, contracts, nil, nil, nil, nil, nil, nil, journalsvc.NewJournalService(journals, nil))
 
 	c := domainContract.NewBuilder(nil).WithDocument(&types.ContractDocument{Key: "contract.pdf"}).WithID("contract_1").WithCustomerID("cust_1").WithCurrency("usd").WithContractStatus(types.ContractStatusActive).WithStatus(types.StatusPublished).Build()
 	require.NoError(t, contracts.Create(ctx, c))
@@ -364,17 +366,21 @@ func TestReconcileAndRead(t *testing.T) {
 			WithRecognitionMethod(method).WithPOBStatus(types.PerformanceObligationStatusDraft).WithStatus(types.StatusPublished).Build()))
 	}
 
-	// Reconcile activates the POBs of the active contract a missed hook left as drafts, and a second run changes nothing.
-	require.NoError(t, service.Reconcile(ctx, c.ID()))
-	require.NoError(t, service.Reconcile(ctx, c.ID()))
+	// A sync activates the POBs of the active contract a missed hook left as drafts, and a second one changes nothing.
+	for range 2 {
+		_, err = service.SyncForContract(ctx, c)
+		require.NoError(t, err)
+	}
 	all, err := service.GetPerformanceObligations(ctx, nil)
 	require.NoError(t, err)
 	require.Len(t, all.Items, 2)
 	earned := lo.SliceToMap(all.Items, func(p *dto.PerformanceObligationResponse) (string, string) { return p.ID, p.EarnedToDate.String() })
 	require.Equal(t, map[string]string{"pob_prod_platform": "100", "pob_prod_api": "0"}, earned)
 
-	got, err := service.GetPerformanceObligation(ctx, "pob_prod_platform")
+	one, err := service.GetPerformanceObligations(ctx, &pobRepo.Filter{QueryFilter: types.NewDefaultQueryFilter(), PerformanceObligationIDs: []string{"pob_prod_platform"}})
 	require.NoError(t, err)
+	require.Len(t, one.Items, 1)
+	got := one.Items[0]
 	require.Equal(t, c.ID(), got.ContractID)
 	require.Equal(t, "prod_platform", got.ProductID)
 	require.Equal(t, types.PerformanceObligationStatusActive, got.POBStatus)
@@ -393,18 +399,21 @@ func TestReconcileAndRead(t *testing.T) {
 	require.Empty(t, none.Items)
 }
 
-func TestPOBIDForInvoiceLine(t *testing.T) {
+func TestPOBIDsForInvoiceLines(t *testing.T) {
 	ctx := testutil.SetupContext()
 	contracts := testutil.NewInMemoryContractStore()
 	pobs := testutil.NewInMemoryPOBStore(contracts)
 	prices := testutil.NewInMemoryPriceStore()
-	service := NewPerformanceObligationService(pobs, contracts, nil, nil, nil, prices, nil, nil)
+	service := NewPerformanceObligationService(pobs, contracts, nil, nil, nil, nil, prices, nil, nil)
 
 	for id, pr := range map[string]*price.Price{
 		"price_monthly": {ProductID: "prod_platform", Type: types.PRICE_TYPE_FIXED, BillingPeriod: types.BILLING_PERIOD_MONTHLY},
 		"price_setup":   {ProductID: "prod_platform", Type: types.PRICE_TYPE_FIXED, BillingPeriod: types.BILLING_PERIOD_ONETIME},
 		"price_api":     {ProductID: "prod_api", Type: types.PRICE_TYPE_USAGE, BillingPeriod: types.BILLING_PERIOD_MONTHLY},
 		"price_other":   {ProductID: "prod_other", Type: types.PRICE_TYPE_FIXED, BillingPeriod: types.BILLING_PERIOD_MONTHLY},
+
+		"price_license_monthly": {ProductID: "prod_license", Type: types.PRICE_TYPE_FIXED, BillingPeriod: types.BILLING_PERIOD_MONTHLY},
+		"price_support_once":    {ProductID: "prod_support", Type: types.PRICE_TYPE_FIXED, BillingPeriod: types.BILLING_PERIOD_ONETIME},
 	} {
 		pr.ID, pr.BaseModel = id, types.GetDefaultBaseModel(ctx)
 		require.NoError(t, prices.Create(ctx, pr))
@@ -416,32 +425,32 @@ func TestPOBIDForInvoiceLine(t *testing.T) {
 		"pob_access": {"prod_platform", types.RecognitionMethodStraightLine},
 		"pob_setup":  {"prod_platform", types.RecognitionMethodPointInTime},
 		"pob_api":    {"prod_api", types.RecognitionMethodAsConsumed},
+
+		"pob_license": {"prod_license", types.RecognitionMethodPointInTime},
+		"pob_support": {"prod_support", types.RecognitionMethodStraightLine},
 	} {
 		require.NoError(t, pobs.Create(ctx, domainPOB.NewBuilder(nil).WithID(id).WithContractID("contract_1").WithProductID(key.productID).
 			WithRecognitionMethod(key.method).WithStatus(types.StatusPublished).Build()))
 	}
 
 	tests := []struct {
-		name    string
-		line    *invoice.InvoiceLineItem
-		want    string
-		wantErr bool
+		name string
+		line *invoice.InvoiceLineItem
+		want string
 	}{
 		{name: "recurring fee of a product → its straight-line POB", line: &invoice.InvoiceLineItem{SubscriptionLineItemID: lo.ToPtr("sli_1"), PriceID: lo.ToPtr("price_monthly")}, want: "pob_access"},
 		{name: "one-time fee of the same product → its point-in-time POB", line: &invoice.InvoiceLineItem{SubscriptionLineItemID: lo.ToPtr("sli_2"), PriceID: lo.ToPtr("price_setup")}, want: "pob_setup"},
 		{name: "usage → its as-consumed POB", line: &invoice.InvoiceLineItem{SubscriptionLineItemID: lo.ToPtr("sli_3"), PriceID: lo.ToPtr("price_api")}, want: "pob_api"},
+		{name: "monthly charge on delivery → the product's only fixed POB", line: &invoice.InvoiceLineItem{SubscriptionLineItemID: lo.ToPtr("sli_5"), PriceID: lo.ToPtr("price_license_monthly")}, want: "pob_license"},
+		{name: "one-time fee evenly → the product's only fixed POB", line: &invoice.InvoiceLineItem{SubscriptionLineItemID: lo.ToPtr("sli_7"), PriceID: lo.ToPtr("price_support_once")}, want: "pob_support"},
 		{name: "no subscription line item has no POB", line: &invoice.InvoiceLineItem{PriceID: lo.ToPtr("price_monthly")}, want: ""},
-		{name: "a product with no POB in the contract is not found", line: &invoice.InvoiceLineItem{SubscriptionLineItemID: lo.ToPtr("sli_4"), PriceID: lo.ToPtr("price_other")}, wantErr: true},
+		{name: "a product with no POB in the contract is left out", line: &invoice.InvoiceLineItem{SubscriptionLineItemID: lo.ToPtr("sli_4"), PriceID: lo.ToPtr("price_other")}, want: ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := service.POBIDForInvoiceLine(ctx, "contract_1", tt.line)
-			if tt.wantErr {
-				require.True(t, ierr.IsNotFound(err), "got %v", err)
-				return
-			}
+			got, err := service.POBIDsForInvoiceLines(ctx, "contract_1", []*invoice.InvoiceLineItem{tt.line})
 			require.NoError(t, err)
-			require.Equal(t, tt.want, got)
+			require.Equal(t, tt.want, got[tt.line.ID])
 		})
 	}
 }

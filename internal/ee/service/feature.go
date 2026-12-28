@@ -90,6 +90,12 @@ func (s *featureService) CreateFeature(ctx context.Context, req dto.CreateFeatur
 			}
 		}
 
+		if featureModel.ProductID != "" {
+			if err := NewProductService(s.ServiceParams).ValidateProduct(ctx, featureModel.ProductID); err != nil {
+				return err
+			}
+		}
+
 		if err := s.FeatureRepo.Create(ctx, featureModel); err != nil {
 			return err
 		}
@@ -234,8 +240,26 @@ func (s *featureService) GetFeatures(ctx context.Context, filter *types.FeatureF
 		}
 	}
 
+	var pricesByMeter map[string]int
+	if filter.GetExpand().Has(types.ExpandPriceCount) {
+		meterIDs := lo.Compact(lo.Map(features, func(f *feature.Feature, _ int) string { return f.MeterID }))
+		if len(meterIDs) > 0 {
+			prices := types.NewNoLimitPriceFilter()
+			prices.MeterIDs = meterIDs
+			prices.ExcludeOverrides = true
+			prices.ExcludeCostsheets = true
+			pricesByMeter, err = s.PriceRepo.CountBy(ctx, prices, "meter_id")
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+
 	for i, f := range features {
 		response.Items[i] = &dto.FeatureResponse{Feature: f}
+		if filter.GetExpand().Has(types.ExpandPriceCount) {
+			response.Items[i].PriceCount = lo.ToPtr(pricesByMeter[f.MeterID])
+		}
 
 		// Add meter if requested and available
 		if !filter.GetExpand().IsEmpty() && filter.GetExpand().Has(types.ExpandMeters) && f.Type == types.FeatureTypeMetered && f.MeterID != "" {
@@ -525,6 +549,7 @@ func (s *featureService) CloneFeature(ctx context.Context, id string, req dto.Cl
 		ReportingUnit: sourceFeature.ReportingUnit,
 		AlertSettings: sourceFeature.AlertSettings,
 		GroupID:       sourceFeature.GroupID,
+		ProductID:     sourceFeature.ProductID,
 		EnvironmentID: sourceFeature.EnvironmentID,
 		BaseModel:     types.GetDefaultBaseModel(ctx),
 	}
