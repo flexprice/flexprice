@@ -137,8 +137,7 @@ func (a *WorkflowTrackingActivities) TrackWorkflowEnd(ctx context.Context, input
 
 	if err != nil {
 		a.logger.Error(ctx, "Failed to update workflow status", "error", err)
-		// Don't fail the workflow if tracking fails - just log the error
-		return nil
+		return err
 	}
 
 	a.logger.Debug(ctx, "Successfully tracked workflow end",

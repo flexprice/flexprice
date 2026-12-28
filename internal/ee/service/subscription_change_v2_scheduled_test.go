@@ -379,3 +379,166 @@ func (s *SubscriptionChangeV2Suite) TestProcessSubscriptionPeriod_V1SchedulePosi
 	s.Require().NoError(err)
 	s.Equal(types.ScheduleStatusPending, stored.Status, "still pending for the v1 hook")
 }
+
+// The list has to mean the same thing quoted, applied now, and replayed from a schedule. nil and []
+// are opposites, so losing the difference in the stored schedule would attach a plan's whole price
+// list to a customer who asked for none of it.
+func (s *SubscriptionChangeV2Suite) TestPlanChange_IncludePriceIDs() {
+	ctx := s.GetContext()
+
+	support := s.createFixedPrice(s.td.pro.ID, "support", 10)
+	twoMonth := *s.td.proBase
+	twoMonth.ID, twoMonth.BillingPeriodCount = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE), 2
+	s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, &twoMonth))
+
+	tests := []struct {
+		name    string
+		include *[]string
+		want    []string
+	}{
+		{"omitted attaches the prices on the subscription's cadence", nil, []string{s.td.proBase.ID, support.ID}},
+		{"a list attaches only those prices", &[]string{support.ID}, []string{support.ID}},
+		{"a list can opt into another cadence", &[]string{support.ID, twoMonth.ID}, []string{support.ID, twoMonth.ID}},
+		{"an empty list attaches none", &[]string{}, []string{}},
+	}
+
+	for _, tt := range tests {
+		s.Run("immediate: "+tt.name, func() {
+			s.td.sub = s.paritySubscription()
+			req := s.changeRequest(s.td.pro.ID, types.ProrationBehaviorCreateProrations)
+			req.IncludePriceIDs = tt.include
+
+			preview, err := s.svc.PreviewPlanChange(ctx, s.td.sub.ID, req)
+			s.Require().NoError(err)
+			executed, err := s.svc.ExecutePlanChange(ctx, s.td.sub.ID, req, time.Now().UTC())
+			s.Require().NoError(err)
+
+			s.Equal(fingerprintPlanChange(preview), fingerprintPlanChange(executed))
+			s.Equal(s.td.pro.ID, s.currentSub().PlanID)
+			s.ElementsMatch(tt.want, s.livePriceIDs())
+		})
+
+		s.Run("scheduled: "+tt.name, func() {
+			s.td.sub = s.paritySubscription()
+			req := s.deferredRequest(s.td.pro.ID)
+			req.IncludePriceIDs = tt.include
+
+			_, err := s.svc.ExecutePlanChange(ctx, s.td.sub.ID, req, time.Now().UTC())
+			s.Require().NoError(err)
+			sched := s.pendingPlanChange()
+			s.Require().NotNil(sched)
+			config, err := sched.GetPlanChangeV2Config()
+			s.Require().NoError(err)
+
+			s.rollPeriodTo(s.td.periodEnd, s.td.periodEnd.AddDate(0, 0, 30))
+			s.Require().NoError(s.svc.ExecuteScheduledPlanChangeV2(ctx, sched, config, s.currentSub()))
+
+			s.Equal(s.td.pro.ID, s.currentSub().PlanID)
+			s.ElementsMatch(tt.want, s.livePriceIDs())
+		})
+	}
+}
+
+func (s *SubscriptionChangeV2Suite) livePriceIDs() []string {
+	return lo.Map(s.liveLineItems(), func(item *subscription.SubscriptionLineItem, _ int) string { return item.PriceID })
+}
+
+// The list is checked against the target plan, so a price from the plan being left is unknown there.
+func (s *SubscriptionChangeV2Suite) TestPlanChange_IncludePriceIDsRejectsAPriceFromTheOutgoingPlan() {
+	ctx := s.GetContext()
+	req := s.changeRequest(s.td.pro.ID, types.ProrationBehaviorNone)
+	req.IncludePriceIDs = &[]string{s.td.proBase.ID, s.td.starterBase.ID}
+
+	_, err := s.svc.PreviewPlanChange(ctx, s.td.sub.ID, req)
+	s.Require().Error(err)
+	s.True(ierr.IsValidation(err))
+
+	for _, changeAt := range []types.ScheduleType{types.ScheduleTypeImmediate, types.ScheduleTypePeriodEnd} {
+		req.ChangeAt = lo.ToPtr(changeAt)
+		_, err := s.svc.ExecutePlanChange(ctx, s.td.sub.ID, req, time.Now().UTC())
+		s.Require().Error(err)
+		s.True(ierr.IsValidation(err))
+		s.Contains(err.Error(), s.td.starterBase.ID)
+	}
+
+	s.Equal(s.td.starter.ID, s.currentSub().PlanID)
+	s.Nil(s.pendingPlanChange(), "a rejected list must not leave a schedule behind")
+}
+
+// A listed price already set to end by the switch would fail the schedule at the boundary and renew the
+// old plan, so the request that names it is refused.
+func (s *SubscriptionChangeV2Suite) TestPlanChange_IncludePriceIDsRejectsAPriceEndingBeforeTheSwitch() {
+	ctx := s.GetContext()
+	tests := []struct {
+		name     string
+		endDate  time.Time
+		changeAt types.ScheduleType
+		rejected bool
+	}{
+		{"ends a day before the switch", s.td.periodEnd.AddDate(0, 0, -1), types.ScheduleTypePeriodEnd, true},
+		{"ends exactly at the switch", s.td.periodEnd, types.ScheduleTypePeriodEnd, true},
+		{"ends a day after the switch", s.td.periodEnd.AddDate(0, 0, 1), types.ScheduleTypePeriodEnd, false},
+		{"still running for an immediate switch", s.td.periodEnd.AddDate(0, 0, -1), types.ScheduleTypeImmediate, false},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.td.sub = s.paritySubscription()
+			ending := s.createFixedPrice(s.td.pro.ID, "ending", 10)
+			ending.EndDate = &tt.endDate
+			s.Require().NoError(s.GetStores().PriceRepo.Update(ctx, ending, true))
+
+			req := s.changeRequest(s.td.pro.ID, types.ProrationBehaviorNone)
+			req.ChangeAt = lo.ToPtr(tt.changeAt)
+			req.IncludePriceIDs = &[]string{s.td.proBase.ID, ending.ID}
+
+			_, previewErr := s.svc.PreviewPlanChange(ctx, s.td.sub.ID, req)
+			_, executeErr := s.svc.ExecutePlanChange(ctx, s.td.sub.ID, req, time.Now().UTC())
+
+			if !tt.rejected {
+				s.Require().NoError(previewErr)
+				s.Require().NoError(executeErr)
+				return
+			}
+			for _, err := range []error{previewErr, executeErr} {
+				s.Require().Error(err)
+				s.True(ierr.IsValidation(err))
+				s.Contains(err.Error(), ending.ID)
+				s.NotContains(err.Error(), s.td.proBase.ID)
+			}
+			s.Nil(s.pendingPlanChange(), "a rejected list must not leave a schedule behind")
+		})
+	}
+}
+
+// A price ended after the change was scheduled cannot be attached any more. Dropping it would bill a plan the
+// customer was never quoted, so the change fails and the subscription stays where it is.
+func (s *SubscriptionChangeV2Suite) TestExecuteScheduledV2_ListedPriceEndedSinceMarksFailed() {
+	ctx := s.GetContext()
+	support := s.createFixedPrice(s.td.pro.ID, "support", 10)
+	req := s.deferredRequest(s.td.pro.ID)
+	req.IncludePriceIDs = &[]string{s.td.proBase.ID, support.ID}
+
+	_, err := s.svc.ExecutePlanChange(ctx, s.td.sub.ID, req, time.Now().UTC())
+	s.Require().NoError(err)
+	sched := s.pendingPlanChange()
+	s.Require().NotNil(sched)
+	config, err := sched.GetPlanChangeV2Config()
+	s.Require().NoError(err)
+
+	support.EndDate = lo.ToPtr(time.Now().UTC().Add(-time.Hour))
+	s.Require().NoError(s.GetStores().PriceRepo.Update(ctx, support, true))
+	s.rollPeriodTo(s.td.periodEnd, s.td.periodEnd.AddDate(0, 0, 30))
+
+	err = s.svc.ExecuteScheduledPlanChangeV2(ctx, sched, config, s.currentSub())
+	s.Require().Error(err)
+	s.True(IsTerminalPlanChangeError(err))
+
+	stored, err := s.GetStores().SubscriptionScheduleRepo.Get(ctx, sched.ID)
+	s.Require().NoError(err)
+	s.Equal(types.ScheduleStatusFailed, stored.Status)
+	s.Require().NotNil(stored.ErrorMessage)
+	s.Contains(*stored.ErrorMessage, support.ID)
+	s.Equal(s.td.starter.ID, s.currentSub().PlanID)
+	s.Equal([]string{s.td.starterBase.ID}, s.livePriceIDs())
+}

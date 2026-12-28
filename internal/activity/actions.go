@@ -87,3 +87,12 @@ const (
 const (
 	FeatureArchived Action = "feature.archived"
 )
+
+// Contract
+const (
+	ContractArchived  Action = "contract.archived"
+	ContractCancelled Action = "contract.cancelled"
+	ContractEnded     Action = "contract.ended"
+	ContractActivated Action = "contract.activated"
+	ContractDrafted   Action = "contract.drafted"
+)

@@ -64,6 +64,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/usagerollup"
 	"github.com/flexprice/flexprice/internal/domain/user"
 	"github.com/flexprice/flexprice/internal/domain/wallet"
+	"github.com/flexprice/flexprice/internal/domain/workflow"
 	"github.com/flexprice/flexprice/internal/domain/workflowexecution"
 	"github.com/flexprice/flexprice/internal/ee/service/billingjournal"
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
@@ -188,6 +189,9 @@ type ServiceParams struct {
 	EventDeletionRequestRepo     events.DeletionRequestRepository
 	EventDeletionLogRepo         events.DeletedEventsLogRepository
 	CustomerDeletionRepo         customerdeletion.Repository
+	WorkflowDefinitionRepo       workflow.Repository
+	WorkflowVersionRepo          workflow.VersionRepository
+	WorkflowRunRepo              workflow.RunRepository
 
 	// Publishers
 	EventPublisher   publisher.EventPublisher
@@ -214,6 +218,7 @@ type ServiceParams struct {
 	WalletBalanceAlertPubSub types.WalletBalanceAlertPubSub
 	WebhookPubSub            pubsub.PubSub
 	EmailEventsPubSub        types.EmailEventsPubSub
+	ARREventsPubSub          types.ARREventsPubSub
 	UsageBenchmarkPubSub     types.UsageBenchmarkPubSub
 
 	// RevenueFacts is the revenue_facts service the invoice hooks call after
@@ -304,6 +309,7 @@ func NewServiceParams(
 	walletBalanceAlertPubSub types.WalletBalanceAlertPubSub,
 	webhookPubSub pubsub.PubSub,
 	emailEventsPubSub types.EmailEventsPubSub,
+	arrEventsPubSub types.ARREventsPubSub,
 	usageBenchmarkPubSub types.UsageBenchmarkPubSub,
 	planPriceSyncRepo planpricesync.Repository,
 	addonPriceSyncRepo addonpricesync.Repository,
@@ -334,6 +340,9 @@ func NewServiceParams(
 	eventDeletionLogRepo events.DeletedEventsLogRepository,
 	customerDeletionRepo customerdeletion.Repository,
 	arrFactRepo arrfactRepo.Repository,
+	workflowDefinitionRepo workflow.Repository,
+	workflowDefinitionVersionRepo workflow.VersionRepository,
+	workflowRunRepo workflow.RunRepository,
 ) ServiceParams {
 	return ServiceParams{
 		Logger:                       logger,
@@ -411,6 +420,7 @@ func NewServiceParams(
 		WalletBalanceAlertPubSub:     walletBalanceAlertPubSub,
 		WebhookPubSub:                webhookPubSub,
 		EmailEventsPubSub:            emailEventsPubSub,
+		ARREventsPubSub:              arrEventsPubSub,
 		UsageBenchmarkPubSub:         usageBenchmarkPubSub,
 		PlanPriceSyncRepo:            planPriceSyncRepo,
 		AddonPriceSyncRepo:           addonPriceSyncRepo,
@@ -439,5 +449,8 @@ func NewServiceParams(
 		EventDeletionRequestRepo:     eventDeletionRequestRepo,
 		EventDeletionLogRepo:         eventDeletionLogRepo,
 		CustomerDeletionRepo:         customerDeletionRepo,
+		WorkflowDefinitionRepo:       workflowDefinitionRepo,
+		WorkflowVersionRepo:          workflowDefinitionVersionRepo,
+		WorkflowRunRepo:              workflowRunRepo,
 	}
 }

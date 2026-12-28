@@ -15,6 +15,8 @@ type Repository interface {
 
 	GetForUpdate(ctx context.Context, id string) (*Subscription, error)
 	Update(ctx context.Context, subscription *Subscription) error
+	// Activate saves the subscription as active and dates its first activation.
+	Activate(ctx context.Context, subscription *Subscription) error
 	UpdatePlan(ctx context.Context, id string, planID string) error
 	Delete(ctx context.Context, id string) error
 	List(ctx context.Context, filter *types.SubscriptionFilter) ([]*Subscription, error)
@@ -54,4 +56,8 @@ type Repository interface {
 	// renewal invoice due within their grace period before asOf to incomplete and returns their IDs.
 	// graceDays is the environment value; subscription and customer overrides take precedence.
 	MarkOverdueGatedSubscriptionsIncomplete(ctx context.Context, asOf time.Time, graceDays int) ([]string, error)
+
+	// ListIDsForARRScope returns keyset-paginated subscription IDs (id > cursor, ordered by id ASC)
+	// within the ctx tenant and environment matching the given ARR compute scope.
+	ListIDsForARRScope(ctx context.Context, scope types.ARRComputeScope, scopeID, cursor string, limit int) ([]string, error)
 }

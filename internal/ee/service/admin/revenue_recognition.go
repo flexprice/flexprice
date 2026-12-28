@@ -16,11 +16,9 @@ import (
 // RevenueRecognitionService rebuilds an environment's revenue recognition from history and runs recognition on demand.
 type RevenueRecognitionService interface {
 	// StartBackfill starts the environment's backfill; one runs at a time, and only while revenue recognition is on.
-	StartBackfill(ctx context.Context, req admindto.StartRevenueRecognitionBackfillRequest) (*admindto.RevenueRecognitionRun, error)
+	StartBackfill(ctx context.Context, req admindto.StartRevenueRecognitionBackfillRequest) (*admindto.WorkflowRun, error)
 	// StartRun starts a recognition run, limited to a tenant or environment when given; one runs at a time per scope.
-	StartRun(ctx context.Context, req admindto.StartRevenueRecognitionRunRequest) (*admindto.RevenueRecognitionRun, error)
-	// GetRun reports a backfill's or recognition run's state.
-	GetRun(ctx context.Context, workflowID, runID string) (*admindto.RevenueRecognitionRun, error)
+	StartRun(ctx context.Context, req admindto.StartRevenueRecognitionRunRequest) (*admindto.WorkflowRun, error)
 }
 
 // backfillRuns is the slice of Temporal the revenue recognition jobs need; like the DLQ replay it uses the raw client.
@@ -39,7 +37,7 @@ func NewRevenueRecognitionService(params service.ServiceParams, settings service
 	return &revenueRecognitionService{ServiceParams: params, settings: settings, runs: &temporalBackfillRuns{temporalReplayRuns{client: client}}}
 }
 
-func (s *revenueRecognitionService) StartBackfill(ctx context.Context, req admindto.StartRevenueRecognitionBackfillRequest) (*admindto.RevenueRecognitionRun, error) {
+func (s *revenueRecognitionService) StartBackfill(ctx context.Context, req admindto.StartRevenueRecognitionBackfillRequest) (*admindto.WorkflowRun, error) {
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
@@ -62,7 +60,7 @@ func (s *revenueRecognitionService) StartBackfill(ctx context.Context, req admin
 		tmodels.RevenueRecognitionBackfillInput{TenantID: req.TenantID, EnvironmentID: req.EnvironmentID})
 }
 
-func (s *revenueRecognitionService) StartRun(ctx context.Context, req admindto.StartRevenueRecognitionRunRequest) (*admindto.RevenueRecognitionRun, error) {
+func (s *revenueRecognitionService) StartRun(ctx context.Context, req admindto.StartRevenueRecognitionRunRequest) (*admindto.WorkflowRun, error) {
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
@@ -84,23 +82,8 @@ func (s *revenueRecognitionService) StartRun(ctx context.Context, req admindto.S
 		tmodels.RevenueRecognitionInput{Since: req.Since, TenantID: req.TenantID, EnvironmentID: req.EnvironmentID})
 }
 
-func (s *revenueRecognitionService) GetRun(ctx context.Context, workflowID, runID string) (*admindto.RevenueRecognitionRun, error) {
-	state, err := s.runs.describe(ctx, workflowID, runID)
-	if _, ok := stderrors.AsType[*serviceerror.NotFound](err); ok {
-		return nil, ierr.WithError(err).WithHint("No run found with this workflow ID").Mark(ierr.ErrNotFound)
-	}
-	if err != nil {
-		return nil, ierr.WithError(err).WithHint("Could not read the workflow").Mark(ierr.ErrInternal)
-	}
-
-	return &admindto.RevenueRecognitionRun{
-		WorkflowID: workflowID, RunID: state.runID, Status: runStatus(state),
-		Attempt: state.attempt, LastError: state.lastFailure, StartedAt: state.startedAt, ClosedAt: state.closedAt,
-	}, nil
-}
-
 // startRun starts workflow under workflowID; while a run is open there, another is refused.
-func (s *revenueRecognitionService) startRun(ctx context.Context, workflowID string, workflow types.TemporalWorkflowType, input any) (*admindto.RevenueRecognitionRun, error) {
+func (s *revenueRecognitionService) startRun(ctx context.Context, workflowID string, workflow types.TemporalWorkflowType, input any) (*admindto.WorkflowRun, error) {
 	runID, err := s.runs.start(ctx, workflowID, workflow, input)
 	if _, ok := stderrors.AsType[*serviceerror.WorkflowExecutionAlreadyStarted](err); ok {
 		return nil, ierr.WithError(err).WithHint("This job is already running; wait for it to finish").
@@ -111,7 +94,7 @@ func (s *revenueRecognitionService) startRun(ctx context.Context, workflowID str
 	}
 
 	s.Logger.Info(ctx, "revenue recognition job started", "workflow", workflow, "workflow_id", workflowID, "run_id", runID)
-	return &admindto.RevenueRecognitionRun{WorkflowID: workflowID, RunID: runID, Status: admindto.ReplayStatusQueued}, nil
+	return &admindto.WorkflowRun{WorkflowID: workflowID, RunID: runID, Status: admindto.ReplayStatusQueued}, nil
 }
 
 // environmentContext is ctx scoped to the environment, once the tenant exists and owns it.

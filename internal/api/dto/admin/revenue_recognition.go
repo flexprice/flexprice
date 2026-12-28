@@ -41,17 +41,6 @@ func (r *StartRevenueRecognitionRunRequest) Validate() error {
 	return nil
 }
 
-// RevenueRecognitionRun reports a background backfill or recognition run.
-type RevenueRecognitionRun struct {
-	WorkflowID string       `json:"workflow_id"`
-	RunID      string       `json:"run_id"`
-	Status     ReplayStatus `json:"status"`
-	Attempt    int32        `json:"attempt,omitempty"`
-	LastError  string       `json:"last_error,omitempty"`
-	StartedAt  *time.Time   `json:"started_at,omitempty"`
-	ClosedAt   *time.Time   `json:"closed_at,omitempty"`
-}
-
 // validateEnvironmentTarget trims and requires the tenant and environment IDs.
 func validateEnvironmentTarget(tenantID, environmentID *string) error {
 	*tenantID, *environmentID = strings.TrimSpace(*tenantID), strings.TrimSpace(*environmentID)

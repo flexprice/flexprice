@@ -31,6 +31,7 @@ type EntryLineSum struct {
 	Account          types.LedgerAccountKey
 	POBID            string
 	Net              decimal.Decimal // credit − debit
+	Debit            decimal.Decimal // the debit lines alone
 }
 
 // Repository persists immutable journal entries and their lines.

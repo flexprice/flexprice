@@ -163,5 +163,3 @@ Treat markdown under `docs/` as **living state**:
 3. **New risk / large edits** → update `HOTSPOTS.md`.
 4. Major architecture shifts → update this file FIRST to avoid conflicting agent guidance.
 5. **Graphify present** → run `graphify update .` after material structural edits so query/path/explain stay accurate.
-
-The Cursor rule at `.cursor/rules/architecture.mdc` reinforces this lifecycle.

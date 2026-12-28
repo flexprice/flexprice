@@ -79,11 +79,14 @@ type Configuration struct {
 	Assets                 AssetsConfig                 `mapstructure:"assets" validate:"omitempty"`
 	BillingEntities        BillingEntitiesConfig        `mapstructure:"billing_entities" validate:"omitempty"`
 	FeatureConfigs         FeatureConfigs               `mapstructure:"feature_configs" validate:"omitempty"`
+	Workflows              WorkflowsConfig              `mapstructure:"workflows" validate:"omitempty"`
+	ARR                    ARRConfig                    `mapstructure:"arr" validate:"omitempty"`
 	Redis                  RedisConfig                  `mapstructure:"redis" validate:"required"`
 	RawEventsReprocessing  RawEventsReprocessingConfig  `mapstructure:"raw_events_reprocessing" validate:"required"`
 	RawEventConsumption    RawEventConsumptionConfig    `mapstructure:"raw_event_consumption" validate:"required"`
 	IntegrationEvents      IntegrationEventsConfig      `mapstructure:"integration_events" validate:"omitempty"`
 	EmailEvents            EmailEventsConfig            `mapstructure:"email_events" validate:"omitempty"`
+	ARREvents              ARREventsConfig              `mapstructure:"arr_events" validate:"omitempty"`
 	OnboardingEvents       OnboardingEventsConfig       `mapstructure:"onboarding_events" validate:"omitempty"`
 	WebhookRetryJob        WebhookRetryJobConfig        `mapstructure:"webhook_retry_job" validate:"omitempty"`
 	Gemini                 GeminiConfig                 `mapstructure:"gemini" validate:"omitempty"`
@@ -222,8 +225,6 @@ type ExportsConfig struct {
 	MaxEmailsPerHour int    `mapstructure:"max_emails_per_hour" validate:"omitempty"`
 	// Overrides email.from_address for exports.
 	FromAddress string `mapstructure:"from_address" validate:"omitempty"`
-	// Enable after workers understand customer filters.
-	CustomerFilterEnabled bool `mapstructure:"customer_filter_enabled"`
 	// Allows several export destinations.
 	MultiDestinationEnabled bool `mapstructure:"multi_destination_enabled"`
 }
@@ -767,8 +768,7 @@ type LoggingConfig struct {
 	Level   types.LogLevel `mapstructure:"level" validate:"required"`
 	DBLevel types.LogLevel `mapstructure:"db_level" validate:"required"`
 
-	// Service identity fields added to every log line
-	ServiceName string `mapstructure:"service_name" validate:"omitempty"`
+	// Deployment identity, exported as OTel resource attributes
 	Environment string `mapstructure:"environment" validate:"omitempty"`
 	Region      string `mapstructure:"region" validate:"omitempty"`
 
@@ -819,7 +819,7 @@ type APIKeyDetails struct {
 // as defaults; per-signal fields override when non-empty.
 type OtelConfig struct {
 	Enabled     bool              `mapstructure:"enabled" default:"false"`
-	ServiceName string            `mapstructure:"service_name" validate:"omitempty"` // falls back to logging.service_name, then deployment.mode
+	ServiceName string            `mapstructure:"service_name" validate:"omitempty"` // default flexprice-<deployment.mode>
 	Protocol    string            `mapstructure:"protocol" default:"grpc"`           // grpc (default) or http
 	Insecure    bool              `mapstructure:"insecure" default:"false"`          // true for local collector without TLS
 	Headers     map[string]string `mapstructure:"headers" validate:"omitempty"`      // applied to every signal unless that signal supplies its own non-empty map
@@ -928,16 +928,14 @@ func mergeAuthHeader(headers map[string]string, authHeader, authValue string) ma
 	return out
 }
 
-// ResolveServiceName returns the service name for the OTel resource.
-// Precedence: otel.service_name → logging.service_name → deployment.mode.
+// ResolveServiceName returns the OTel service.name: otel.service_name if set,
+// else flexprice-<deployment.mode> (e.g. flexprice-temporal-worker), so every
+// deployment reports the same names.
 func (c OtelConfig) ResolveServiceName(cfg *Configuration) string {
 	if c.ServiceName != "" {
 		return c.ServiceName
 	}
-	if cfg.Logging.ServiceName != "" {
-		return cfg.Logging.ServiceName
-	}
-	return string(cfg.Deployment.Mode)
+	return "flexprice-" + strings.ReplaceAll(string(cfg.Deployment.Mode), "_", "-")
 }
 
 // ResolveProtocol picks a per-signal protocol, falling back to otel.protocol,
@@ -1489,6 +1487,13 @@ type EmailEventsConfig struct {
 	RateLimit     int64  `mapstructure:"rate_limit" default:"10"`
 }
 
+// ARREventsConfig is the consumer group that updates arr_facts from webhook.topic events.
+type ARREventsConfig struct {
+	Enabled       bool   `mapstructure:"enabled" default:"true"`
+	ConsumerGroup string `mapstructure:"consumer_group" default:"arr-events-consumer"`
+	RateLimit     int64  `mapstructure:"rate_limit" default:"50"`
+}
+
 type ResendEmailConfig struct {
 	APIKey        string `mapstructure:"api_key" validate:"omitempty"`
 	WebhookSecret string `mapstructure:"webhook_secret" validate:"omitempty"`
@@ -1510,6 +1515,11 @@ type BillingEntitiesConfig struct {
 
 type FeatureConfigs map[types.FeatureFlag]types.FeatureConfig
 
+// ARRConfig holds global ARR waterfall settings; calc_version can be overridden per tenant x env via arr_config.
+type ARRConfig struct {
+	CalcVersion int `mapstructure:"calc_version" default:"1"`
+}
+
 func (c FeatureConfigs) IsEnabled(flag types.FeatureFlag) bool {
 	return c[flag].Enabled
 }
@@ -1521,6 +1531,11 @@ func (c FeatureConfigs) Validate() error {
 		}
 	}
 	return nil
+}
+
+// WorkflowsConfig gates workflows in this region; off rejects every workflow request and aborts running workflows.
+type WorkflowsConfig struct {
+	Enabled bool `mapstructure:"enabled"`
 }
 
 // HostedInvoiceConfig holds the hosted invoice page base; empty returns no Flexprice hosted links.
@@ -1597,7 +1612,6 @@ func NewConfig() (*Configuration, error) {
 	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
 
 	// Bind bare env vars (no FLEXPRICE_ prefix) for service identity fields
-	_ = v.BindEnv("logging.service_name", "SERVICE_NAME")
 	_ = v.BindEnv("logging.environment", "ENVIRONMENT")
 	_ = v.BindEnv("logging.region", "REGION")
 
@@ -1626,6 +1640,12 @@ func NewConfig() (*Configuration, error) {
 	v.SetDefault("email_events.enabled", true)
 	v.SetDefault("email_events.consumer_group", "email-events-consumer")
 	v.SetDefault("email_events.rate_limit", 10)
+	v.SetDefault("workflows.enabled", false)
+	// ARR defaults, for deploys whose config.yaml predates these keys.
+	v.SetDefault("arr_events.enabled", true)
+	v.SetDefault("arr_events.consumer_group", "arr-events-consumer")
+	v.SetDefault("arr_events.rate_limit", 50)
+	v.SetDefault("arr.calc_version", 1)
 
 	// Step 5: Read the YAML file
 	if err := v.ReadInConfig(); err != nil {

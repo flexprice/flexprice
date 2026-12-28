@@ -572,14 +572,10 @@ func (r *invoiceLineItemRepository) GetBilledAmountsBySubscriptionLineItem(
 	subscriptionLineItemIDs []string,
 	asOf time.Time,
 ) (map[string]*domaininvoice.BilledAmounts, error) {
-	if len(subscriptionLineItemIDs) == 0 {
-		return map[string]*domaininvoice.BilledAmounts{}, nil
-	}
-
 	tenantID := types.GetTenantID(ctx)
 	envID := types.GetEnvironmentID(ctx)
 
-	span := StartRepositorySpan(ctx, "invoice_line_item", "get_billed_amounts_by_subscription_line_item", map[string]interface{}{
+	span, ctx := startRepositorySpanWithContext(ctx, "invoice_line_item", "get_billed_amounts_by_subscription_line_item", map[string]interface{}{
 		"tenant_id":       tenantID,
 		"environment_id":  envID,
 		"as_of":           asOf,
@@ -587,6 +583,10 @@ func (r *invoiceLineItemRepository) GetBilledAmountsBySubscriptionLineItem(
 	})
 	defer FinishSpan(span)
 
+	if len(subscriptionLineItemIDs) == 0 {
+		SetSpanSuccess(span)
+		return map[string]*domaininvoice.BilledAmounts{}, nil
+	}
 	args := []interface{}{tenantID, envID, asOf}
 	placeholders := make([]string, len(subscriptionLineItemIDs))
 	for i, id := range subscriptionLineItemIDs {
@@ -602,6 +602,8 @@ func (r *invoiceLineItemRepository) GetBilledAmountsBySubscriptionLineItem(
 		FROM invoice_line_items ili
 		INNER JOIN invoices inv
 			ON inv.id = ili.invoice_id
+			AND inv.tenant_id = $1
+			AND inv.environment_id = $2
 			AND inv.invoice_status IN ('DRAFT', 'FINALIZED')
 			AND inv.status = 'published'
 		WHERE ili.tenant_id = $1

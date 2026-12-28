@@ -12,6 +12,7 @@ const (
 	SystemEntityTypeFeature         SystemEntityType = "feature"
 	SystemEntityTypeCustomer        SystemEntityType = "customer"
 	SystemEntityTypePlan            SystemEntityType = "plan"
+	SystemEntityTypeAddon           SystemEntityType = "addon"
 	SystemEntityTypeSubscription    SystemEntityType = "subscription"
 	SystemEntityTypeInvoice         SystemEntityType = "invoice"
 	SystemEntityTypePayment         SystemEntityType = "payment"
@@ -29,6 +30,9 @@ const (
 
 	SystemEntityTypeBillingTerm       SystemEntityType = "billing_term"
 	SystemEntityTypeBillingInstalment SystemEntityType = "billing_instalment"
+	SystemEntityTypeContract          SystemEntityType = "contract"
+
+	SystemEntityTypeWorkflowRun SystemEntityType = "workflow_run"
 )
 
 func (t SystemEntityType) ValidateEmailAutoSend() error {

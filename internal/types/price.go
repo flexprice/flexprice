@@ -4,6 +4,7 @@ import (
 	"time"
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/invopop/jsonschema"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 )
@@ -206,6 +207,12 @@ const (
 
 	// DEFAULT_BATCH_SIZE is the default batch size for fetching subscriptions
 	DEFAULT_BATCH_SIZE = 100
+
+	daysPerYear      = 365
+	weeksPerYear     = 52
+	monthsPerYear    = 12
+	quartersPerYear  = 4
+	halfYearsPerYear = 2
 )
 
 func (b BillingModel) Validate() error {
@@ -242,21 +249,29 @@ func (b BillingCadence) Validate() error {
 	return nil
 }
 
+var BillingPeriodValues = []BillingPeriod{
+	BILLING_PERIOD_MONTHLY,
+	BILLING_PERIOD_ANNUAL,
+	BILLING_PERIOD_WEEKLY,
+	BILLING_PERIOD_DAILY,
+	BILLING_PERIOD_QUARTER,
+	BILLING_PERIOD_HALF_YEAR,
+	BILLING_PERIOD_ONETIME,
+}
+
+// SubscriptionBillingPeriodValues leaves out ONETIME, which a subscription can't use.
+var SubscriptionBillingPeriodValues = lo.Without(BillingPeriodValues, BILLING_PERIOD_ONETIME)
+
+func (BillingPeriod) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "string", Enum: enumValues(BillingPeriodValues)}
+}
+
 func (b BillingPeriod) Validate() error {
 	if b == "" {
 		return nil
 	}
 
-	allowed := []BillingPeriod{
-		BILLING_PERIOD_MONTHLY,
-		BILLING_PERIOD_ANNUAL,
-		BILLING_PERIOD_WEEKLY,
-		BILLING_PERIOD_DAILY,
-		BILLING_PERIOD_QUARTER,
-		BILLING_PERIOD_HALF_YEAR,
-		BILLING_PERIOD_ONETIME,
-	}
-	if !lo.Contains(allowed, b) {
+	if !lo.Contains(BillingPeriodValues, b) {
 		return ierr.NewError("invalid billing period").
 			WithHint("Invalid billing period").
 			WithReportableDetails(map[string]interface{}{
@@ -269,6 +284,41 @@ func (b BillingPeriod) Validate() error {
 
 func (b BillingPeriod) String() string {
 	return string(b)
+}
+
+// PeriodsPerYear returns the number of billing periods in a year, or 0 for one-time/unknown periods.
+// e.g. MONTHLY → 12, QUARTERLY → 4, DAILY → 365, ONETIME → 0.
+func (b BillingPeriod) PeriodsPerYear() decimal.Decimal {
+	switch b {
+	case BILLING_PERIOD_DAILY:
+		return decimal.NewFromInt(daysPerYear)
+	case BILLING_PERIOD_WEEKLY:
+		return decimal.NewFromInt(weeksPerYear)
+	case BILLING_PERIOD_MONTHLY:
+		return decimal.NewFromInt(monthsPerYear)
+	case BILLING_PERIOD_QUARTER:
+		return decimal.NewFromInt(quartersPerYear)
+	case BILLING_PERIOD_HALF_YEAR:
+		return decimal.NewFromInt(halfYearsPerYear)
+	case BILLING_PERIOD_ANNUAL:
+		return decimal.NewFromInt(1)
+	default:
+		return decimal.Zero
+	}
+}
+
+// Annualize converts a per-cadence amount into an annualized rate using period and count.
+// e.g. Annualize(100, MONTHLY, 1) → 1200; Annualize(300, MONTHLY, 3) → 1200.
+func Annualize(amount decimal.Decimal, period BillingPeriod, count int) decimal.Decimal {
+	periods := period.PeriodsPerYear()
+	if periods.IsZero() || amount.IsZero() {
+		return decimal.Zero
+	}
+	annual := amount.Mul(periods)
+	if count > 1 {
+		return annual.Div(decimal.NewFromInt(int64(count)))
+	}
+	return annual
 }
 
 // BillingPeriodOrder returns a numeric ordering for BillingPeriod (smaller = shorter cadence).

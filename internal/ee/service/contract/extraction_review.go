@@ -33,7 +33,8 @@ func (c *contractIngestService) countToCheck(r *extraction.Result, threshold int
 	}
 	tc := &extraction.ToCheck{}
 	c.eachTerm(r, func(path string, t *extraction.Term) {
-		if settled(path) || !c.needsCheck(*t, threshold) {
+		// billing_address is the address parts joined, and each part is counted itself.
+		if path == "customer.billing_address" || settled(path) || !c.needsCheck(*t, threshold) {
 			return
 		}
 		switch c.stepFor(path) {
@@ -89,6 +90,12 @@ func (c *contractIngestService) eachTerm(r *extraction.Result, fn func(path stri
 	fn("contract_value", &r.ContractValue)
 
 	fn("customer.legal_name", &r.Customer.LegalName)
+	fn("customer.address_line1", &r.Customer.Line1)
+	fn("customer.address_line2", &r.Customer.Line2)
+	fn("customer.address_city", &r.Customer.City)
+	fn("customer.address_state", &r.Customer.State)
+	fn("customer.address_postal_code", &r.Customer.PostalCode)
+	fn("customer.address_country", &r.Customer.Country)
 	fn("customer.billing_address", &r.Customer.BillingAddress)
 	fn("customer.primary_contact", &r.Customer.PrimaryContact)
 	fn("customer.billing_email", &r.Customer.BillingEmail)
@@ -116,6 +123,7 @@ func (c *contractIngestService) eachTerm(r *extraction.Result, fn func(path stri
 		ch, p := &r.Charges[i], "charges["+strconv.Itoa(i)+"]."
 		fn(p+"name", &ch.Name)
 		fn(p+"amount", &ch.Amount)
+		fn(p+"list_amount", &ch.ListAmount)
 		fn(p+"amount_period", &ch.AmountPeriod)
 		fn(p+"billing_period", &ch.BillingPeriod)
 		fn(p+"billing_timing", &ch.BillingTiming)

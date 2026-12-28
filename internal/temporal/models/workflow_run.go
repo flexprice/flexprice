@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/types"
 	enumspb "go.temporal.io/api/enums/v1"
 	"go.temporal.io/sdk/client"
 )
@@ -45,6 +46,12 @@ func (w *workflowRun) Get(ctx context.Context, valuePtr interface{}) error {
 	return w.run.Get(ctx, valuePtr)
 }
 
+// WorkflowExecutionState is an execution's run ID and status.
+type WorkflowExecutionState struct {
+	RunID  string
+	Status types.WorkflowExecutionStatus
+}
+
 // StartWorkflowOptions represents options for starting a workflow
 type StartWorkflowOptions struct {
 	// ID is the workflow ID
@@ -67,6 +74,9 @@ type StartWorkflowOptions struct {
 	// WorkflowExecutionErrorWhenAlreadyStarted returns WorkflowExecutionAlreadyStarted when a run
 	// with this ID is still open. Without it the SDK silently hands back the running workflow.
 	WorkflowExecutionErrorWhenAlreadyStarted bool
+
+	// Memo is stored with the execution and returned by describe.
+	Memo map[string]interface{}
 }
 
 // ToSDKOptions converts StartWorkflowOptions to Temporal SDK client.StartWorkflowOptions
@@ -80,6 +90,7 @@ func (o *StartWorkflowOptions) ToSDKOptions() client.StartWorkflowOptions {
 		WorkflowIDReusePolicy:    o.WorkflowIDReusePolicy,
 
 		WorkflowExecutionErrorWhenAlreadyStarted: o.WorkflowExecutionErrorWhenAlreadyStarted,
+		Memo:                                     o.Memo,
 	}
 
 	if o.StartDelay.Seconds() > 0 {

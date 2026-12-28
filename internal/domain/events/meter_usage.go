@@ -8,6 +8,16 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+// MeterUsageExportCursor is the last row of an export page. Rows sharing
+// id and timestamp differ by customer or meter (one event yields a row per
+// matching meter; event ids are caller-supplied), so both are in the key.
+type MeterUsageExportCursor struct {
+	Timestamp          time.Time
+	ID                 string
+	ExternalCustomerID string
+	MeterID            string
+}
+
 // MeterUsage represents a meter-level usage record in the meter_usage ClickHouse table.
 // It embeds Event for shared fields and adds meter-specific columns:
 // meter_id, qty_total, unique_hash. ingested_at (on the embedded Event) is
@@ -298,9 +308,10 @@ type MeterUsageRepository interface {
 	// GetDetailedAnalytics provides comprehensive analytics with filtering, grouping, and time-series data
 	GetDetailedAnalytics(ctx context.Context, params *MeterUsageDetailedAnalyticsParams) ([]*MeterUsageDetailedResult, error)
 
-	// GetMeterUsageForExport retrieves meter usage data for export in batches.
+	// GetMeterUsageForExport returns one page of [startTime, endTime), newest
+	// first by (timestamp, id, external_customer_id, meter_id), after `after`.
 	// Non-empty externalCustomerIDs limits rows to those customers.
-	GetMeterUsageForExport(ctx context.Context, startTime, endTime time.Time, externalCustomerIDs []string, batchSize int, offset int) ([]*MeterUsage, error)
+	GetMeterUsageForExport(ctx context.Context, startTime, endTime time.Time, externalCustomerIDs []string, batchSize int, after *MeterUsageExportCursor) ([]*MeterUsage, error)
 
 	// CountMeterUsageForExport returns an approximate row count for the export
 	// window. Implementations should avoid FINAL so the check stays cheap.

@@ -33,6 +33,7 @@ func typedDefaults() map[types.SettingKey]any {
 		types.SettingKeySubscriptionConfig: SubscriptionConfig{
 			GracePeriodDays:         3,
 			AutoCancellationEnabled: false,
+			RenewalInvoiceLeadDays:  0,
 		},
 		types.SettingKeyInvoicePDFConfig: InvoicePDFConfig{
 			TemplateName: types.TemplateInvoiceDefault,
@@ -150,7 +151,7 @@ func rawDefaults() map[types.SettingKey]map[string]interface{} {
 		},
 		types.SettingKeyCollectionsConfig:  {"enabled": false},
 		types.SettingKeyTransactionsConfig: {"enabled": false},
-		types.SettingKeyARRConfig:          {"enabled": false},
+		types.SettingKeyARRConfig:          {},
 		types.SettingKeyBrandingConfig:     {},
 	}
 }

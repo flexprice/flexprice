@@ -2,6 +2,7 @@ package utils
 
 import (
 	"encoding/json"
+	"math"
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
 )
@@ -55,4 +56,26 @@ func ToMap[T any](value T) (map[string]interface{}, error) {
 	}
 
 	return result, nil
+}
+
+// MapInt reads an integer value from a string-keyed map, accepting int, int64, and whole float64
+// (as produced by encoding/json unmarshaling into map[string]interface{}).
+func MapInt(m map[string]interface{}, key string) (int, bool) {
+	v, ok := m[key]
+	if !ok || v == nil {
+		return 0, false
+	}
+	switch n := v.(type) {
+	case int:
+		return n, true
+	case int64:
+		return int(n), true
+	case float64:
+		if math.IsNaN(n) || math.IsInf(n, 0) || math.Trunc(n) != n || n < math.MinInt || n >= float64(math.MaxInt) {
+			return 0, false
+		}
+		return int(n), true
+	default:
+		return 0, false
+	}
 }

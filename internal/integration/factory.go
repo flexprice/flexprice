@@ -1650,6 +1650,12 @@ func (f *Factory) GetPaymentMethodProvider(ctx context.Context, gateway types.Pa
 			return nil, err
 		}
 		return razorpay.NewPaymentMethodAdapter(i.Client, i.CustomerSvc, customerSvc), nil
+	case types.PaymentGatewayTypeMoyasar:
+		i, err := f.GetMoyasarIntegration(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return moyasar.NewPaymentMethodAdapter(i.PaymentMethodRepo), nil
 	default:
 		return nil, ierr.NewError("saved payment methods are not supported for this provider").
 			WithHintf("%s cannot manage saved payment methods", gateway).

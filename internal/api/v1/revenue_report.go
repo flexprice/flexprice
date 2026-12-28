@@ -1,22 +1,27 @@
 package v1
 
 import (
+	"errors"
+	"io"
 	"net/http"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	revenuereportsvc "github.com/flexprice/flexprice/internal/ee/service/revenuereport"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/rest/middleware"
 	"github.com/gin-gonic/gin"
 )
 
 type RevenueReportHandler struct {
-	service revenuereportsvc.RevenueReportService
-	log     *logger.Logger
+	service    revenuereportsvc.RevenueReportService
+	arrService service.ARRService
+	log        *logger.Logger
 }
 
-func NewRevenueReportHandler(service revenuereportsvc.RevenueReportService, log *logger.Logger) *RevenueReportHandler {
-	return &RevenueReportHandler{service: service, log: log}
+func NewRevenueReportHandler(svc revenuereportsvc.RevenueReportService, arrService service.ARRService, log *logger.Logger) *RevenueReportHandler {
+	return &RevenueReportHandler{service: svc, arrService: arrService, log: log}
 }
 
 // @Summary Get revenue rollforward
@@ -104,6 +109,37 @@ func (h *RevenueReportHandler) GetInvoicingSchedule(c *gin.Context) {
 	}
 
 	resp, err := h.service.GetInvoicingSchedule(c.Request.Context(), &req)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+
+	c.JSON(http.StatusOK, resp)
+}
+
+// @Summary Get ARR waterfall
+// @ID getArrWaterfall
+// @Description Use when showing ARR or MRR movement across periods (month, week, or day): opening, new, expansion, contraction, churn, closing, unit counts, and NDR, with optional paged per-customer or per-customer-product items.
+// @Tags Revenue Reports
+// @Accept json
+// @Produce json
+// @Security ApiKeyAuth
+// @x-scope "read"
+// @Param request body dto.ArrWaterfallRequest false "ARR waterfall request"
+// @Success 200 {object} dto.ArrWaterfallResponse
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /revenue_reports/arr_waterfall [post]
+func (h *RevenueReportHandler) GetArrWaterfall(c *gin.Context) {
+	var req dto.ArrWaterfallRequest
+	if err := middleware.BindJSONWithLimit(c, &req); err != nil && !errors.Is(err, io.EOF) {
+		c.Error(ierr.WithError(err).
+			WithHint("Invalid request format").
+			Mark(ierr.ErrValidation))
+		return
+	}
+
+	resp, err := h.arrService.GetARRWaterfall(c.Request.Context(), &req)
 	if err != nil {
 		c.Error(err)
 		return

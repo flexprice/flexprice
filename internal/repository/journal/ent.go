@@ -487,10 +487,24 @@ func (r *repository) SumEntryLines(ctx context.Context, f *EntrySumFilter) ([]*E
 	if len(f.SourceEntityIDs) > 0 {
 		where = append(where, "e.source_entity_id = ANY("+arg(pq.Array(f.SourceEntityIDs))+")")
 	}
+	if f.Currency != "" {
+		where = append(where, "e.currency = "+arg(f.Currency))
+	}
+	if len(f.CustomerIDs) > 0 {
+		where = append(where, "e.customer_id = ANY("+arg(pq.Array(f.CustomerIDs))+")")
+	}
+	if len(f.SubscriptionIDs) > 0 {
+		var sources strings.Builder
+		subscriptionSources(ctx, "e.source_entity_id", f.SubscriptionIDs, func(s string) { sources.WriteString(s) }, func(v any) {
+			sources.WriteString(arg(v))
+		})
+		where = append(where, sources.String())
+	}
 
 	query := fmt.Sprintf(`
 		SELECT e.id, e.event_type, e.entry_status, e.source_entity_type, e.source_entity_id, e.business_date, l.account,
-			COALESCE(l.pob_id, ''), SUM(CASE WHEN l.direction = $4 THEN l.amount ELSE -l.amount END)
+			COALESCE(l.pob_id, ''), SUM(CASE WHEN l.direction = $4 THEN l.amount ELSE -l.amount END),
+			SUM(CASE WHEN l.direction = $4 THEN 0 ELSE l.amount END)
 		FROM journal_lines l
 		JOIN journal_entries e
 			ON e.id = l.journal_entry_id AND e.tenant_id = l.tenant_id AND e.environment_id = l.environment_id
@@ -511,7 +525,7 @@ func (r *repository) SumEntryLines(ctx context.Context, f *EntrySumFilter) ([]*E
 			s                                           EntryLineSum
 			eventType, entryStatus, sourceType, account string
 		)
-		if err := rows.Scan(&s.EntryID, &eventType, &entryStatus, &sourceType, &s.SourceEntityID, &s.BusinessDate, &account, &s.POBID, &s.Net); err != nil {
+		if err := rows.Scan(&s.EntryID, &eventType, &entryStatus, &sourceType, &s.SourceEntityID, &s.BusinessDate, &account, &s.POBID, &s.Net, &s.Debit); err != nil {
 			entRepo.SetSpanError(span, err)
 			return nil, ierr.WithError(err).WithHint("Failed to scan journal entry line sum").Mark(ierr.ErrDatabase)
 		}

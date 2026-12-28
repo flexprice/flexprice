@@ -16,6 +16,8 @@ type TemporalService interface {
 
 	// Workflow operations
 	StartWorkflow(ctx context.Context, options models.StartWorkflowOptions, workflow types.TemporalWorkflowType, args ...interface{}) (models.WorkflowRun, error)
+	// StartUniqueWorkflow starts a workflow whose ID must not be in use; an ID already started returns ErrAlreadyExists.
+	StartUniqueWorkflow(ctx context.Context, options models.StartWorkflowOptions, workflowType types.TemporalWorkflowType, input interface{}) (models.WorkflowRun, error)
 	SignalWorkflow(ctx context.Context, workflowID, runID, signalName string, arg interface{}) error
 	QueryWorkflow(ctx context.Context, workflowID, runID, queryType string, args ...interface{}) (interface{}, error)
 	CancelWorkflow(ctx context.Context, workflowID, runID string) error
@@ -35,6 +37,8 @@ type TemporalService interface {
 	// Utility operations
 	GetWorkflowHistory(ctx context.Context, workflowID, runID string) (interface{}, error)
 	DescribeWorkflowExecution(ctx context.Context, workflowID, runID string) (interface{}, error)
+	// GetWorkflowExecutionState returns an execution's run ID and status; a missing execution returns ErrNotFound.
+	GetWorkflowExecutionState(ctx context.Context, workflowID, runID string) (*models.WorkflowExecutionState, error)
 
 	// Unified workflow execution - handles everything internally
 	ExecuteWorkflow(ctx context.Context, workflowType types.TemporalWorkflowType, params interface{}) (models.WorkflowRun, error)

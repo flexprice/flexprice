@@ -1,6 +1,10 @@
 package types
 
-import "time"
+import (
+	"time"
+
+	"github.com/samber/lo"
+)
 
 // ToNillableString returns a pointer to the string if not empty, nil otherwise
 func ToNillableString(s string) *string {
@@ -32,4 +36,9 @@ func FromNillableTime(t *time.Time) time.Time {
 		return time.Time{}
 	}
 	return *t
+}
+
+// enumValues lists an enum's values for a JSON Schema enum.
+func enumValues[T any](values []T) []any {
+	return lo.Map(values, func(v T, _ int) any { return v })
 }

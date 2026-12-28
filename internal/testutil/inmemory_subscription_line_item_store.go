@@ -2,9 +2,11 @@ package testutil
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
@@ -13,6 +15,8 @@ import (
 
 // InMemorySubscriptionLineItemStore implements subscription.LineItemRepository
 type InMemorySubscriptionLineItemStore struct {
+	prices        *InMemoryPriceStore
+	subscriptions *InMemorySubscriptionStore
 	*InMemoryStore[*subscription.SubscriptionLineItem]
 }
 
@@ -93,6 +97,11 @@ func lineItemFilterFn(ctx context.Context, item *subscription.SubscriptionLineIt
 		return false
 	}
 
+	committed := item.PriceType == "" || item.CommitmentAmount != nil || item.CommitmentQuantity != nil || item.HasCommitmentTimeBuckets()
+	if len(f.PriceTypes) > 0 && !lo.Contains(f.PriceTypes, item.PriceType) && !(f.IncludeCommitted && committed) {
+		return false
+	}
+
 	// Filter by currencies
 	if len(f.Currencies) > 0 && !lo.Contains(f.Currencies, item.Currency) {
 		return false
@@ -164,8 +173,43 @@ func (s *InMemorySubscriptionLineItemStore) Create(ctx context.Context, item *su
 	return nil
 }
 
+func (s *InMemorySubscriptionLineItemStore) matchesStoredLine(ctx context.Context, item *subscription.SubscriptionLineItem, filter any) bool {
+	if !lineItemFilterFn(ctx, item, filter) {
+		return false
+	}
+	if s.subscriptions == nil {
+		return true
+	}
+
+	owner, err := s.subscriptions.InMemoryStore.Get(ctx, item.SubscriptionID)
+	return err != nil || owner.PricingMode != types.SubscriptionPricingLatest
+}
+
 // Get retrieves a subscription line item by ID
 func (s *InMemorySubscriptionLineItemStore) Get(ctx context.Context, id string) (*subscription.SubscriptionLineItem, error) {
+	if owner := subscription.ProjectedLineItemOwnerID(id); owner != "" && s.subscriptions != nil {
+		sub, err := s.subscriptions.Get(ctx, owner)
+		if err != nil {
+			return nil, err
+		}
+		if sub.PricingMode != types.SubscriptionPricingLatest {
+			return nil, ierr.NewError("subscription line item not found").Mark(ierr.ErrNotFound)
+		}
+
+		lines, err := s.lineItemsFromPlanPrices(ctx, sub)
+		if err != nil {
+			return nil, err
+		}
+
+		for _, line := range lines {
+			if line.ID == id {
+				return line, nil
+			}
+		}
+
+		return nil, ierr.NewError("subscription line item not found").Mark(ierr.ErrNotFound)
+	}
+
 	item, err := s.InMemoryStore.Get(ctx, id)
 	if err != nil {
 		if ierr.IsNotFound(err) {
@@ -183,12 +227,21 @@ func (s *InMemorySubscriptionLineItemStore) Get(ctx context.Context, id string) 
 			}).
 			Mark(ierr.ErrDatabase)
 	}
+
+	if !s.matchesStoredLine(ctx, item, nil) {
+		return nil, ierr.NewError("subscription line item not found").Mark(ierr.ErrNotFound)
+	}
+
 	return item, nil
 }
 
 // GetForUpdate has no lock to take: the in-memory store already serializes access. It returns a copy, as the
 // database returns a fresh row, so the caller's edits reach the store only through Update.
 func (s *InMemorySubscriptionLineItemStore) GetForUpdate(ctx context.Context, id string) (*subscription.SubscriptionLineItem, error) {
+	if subscription.ProjectedLineItemOwnerID(id) != "" {
+		return nil, types.SubscriptionPricingLatest.RequireManual(types.ManualLineChanges)
+	}
+
 	item, err := s.Get(ctx, id)
 	if err != nil {
 		return nil, err
@@ -227,7 +280,9 @@ func (s *InMemorySubscriptionLineItemStore) Update(ctx context.Context, item *su
 
 // BulkTerminate terminates all subscription line items for a subscription up to a given date
 func (s *InMemorySubscriptionLineItemStore) BulkTerminate(ctx context.Context, subscriptionID string, effectiveDate time.Time) (int, error) {
-	items, err := s.ListBySubscription(ctx, &subscription.Subscription{ID: subscriptionID})
+	f := types.NewNoLimitSubscriptionLineItemFilter()
+	f.SubscriptionIDs = []string{subscriptionID}
+	items, err := s.InMemoryStore.List(ctx, f, lineItemFilterFn, nil)
 	if err != nil {
 		return 0, ierr.WithError(err).
 			WithHint("Failed to list subscription line items").
@@ -301,8 +356,30 @@ func (s *InMemorySubscriptionLineItemStore) CreateBulk(ctx context.Context, item
 	return nil
 }
 
+func (s *InMemorySubscriptionLineItemStore) lineItemsFromPlanPrices(ctx context.Context, sub *subscription.Subscription) ([]*subscription.SubscriptionLineItem, error) {
+	filter := types.NewNoLimitPriceFilter().
+		WithEntityType(types.PRICE_ENTITY_TYPE_PLAN).
+		WithEntityIDs([]string{sub.PlanID}).
+		WithAllowExpiredPrices(true)
+	prices, err := s.prices.List(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+
+	return sub.LineItemsFromPlanPrices(prices, "", nil)
+}
+
 // ListBySubscription retrieves all line items for a subscription
 func (s *InMemorySubscriptionLineItemStore) ListBySubscription(ctx context.Context, sub *subscription.Subscription) ([]*subscription.SubscriptionLineItem, error) {
+	if sub.PricingMode == types.SubscriptionPricingLatest {
+		lines, err := s.lineItemsFromPlanPrices(ctx, sub)
+		if err != nil {
+			return nil, err
+		}
+
+		return sub.LineItemsSincePeriodStart(lines), nil
+	}
+
 	filter := &types.SubscriptionLineItemFilter{
 		SubscriptionIDs: []string{sub.ID},
 	}
@@ -361,11 +438,32 @@ func (s *InMemorySubscriptionLineItemStore) ListLineage(ctx context.Context, id 
 
 // List retrieves subscription line items based on filter
 func (s *InMemorySubscriptionLineItemStore) List(ctx context.Context, filter *types.SubscriptionLineItemFilter) ([]*subscription.SubscriptionLineItem, error) {
+	derived, err := s.projectedLineItems(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	if len(derived) > 0 {
+		copyFilter := *filter
+		copyFilter.QueryFilter = types.NewNoLimitQueryFilter()
+		if filter.QueryFilter != nil {
+			copyFilter.Status = filter.Status
+		}
+
+		stored, err := s.InMemoryStore.List(ctx, &copyFilter, s.matchesStoredLine, lineItemSortFn)
+		if err != nil {
+			return nil, err
+		}
+
+		items := append(stored, derived...)
+		return subscription.PaginateLineItems(items, filter), nil
+	}
+
 	sortFn := lineItemSortFn
 	if filter != nil && filter.QueryFilter != nil && filter.GetSort() == "id" {
 		sortFn = func(i, j *subscription.SubscriptionLineItem) bool { return i.ID < j.ID }
 	}
-	items, err := s.InMemoryStore.List(ctx, filter, lineItemFilterFn, sortFn)
+
+	items, err := s.InMemoryStore.List(ctx, filter, s.matchesStoredLine, sortFn)
 	if err != nil {
 		return nil, ierr.WithError(err).
 			WithHint("Failed to list subscription line items").
@@ -433,15 +531,30 @@ func (s *InMemorySubscriptionLineItemStore) GetDistinctCustomerIDsWithCommitment
 	return customerIDs, nil
 }
 
-// Count counts subscription line items based on filter
+func (s *InMemorySubscriptionLineItemStore) ListWithCount(ctx context.Context, filter *types.SubscriptionLineItemFilter) ([]*subscription.SubscriptionLineItem, int, error) {
+	items, err := s.List(ctx, filter)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	count, err := s.Count(ctx, filter)
+	return items, count, err
+}
+
 func (s *InMemorySubscriptionLineItemStore) Count(ctx context.Context, filter *types.SubscriptionLineItemFilter) (int, error) {
-	count, err := s.InMemoryStore.Count(ctx, filter, lineItemFilterFn)
+	derived, err := s.projectedLineItems(ctx, filter)
+	if err != nil {
+		return 0, err
+	}
+
+	count, err := s.InMemoryStore.Count(ctx, filter, s.matchesStoredLine)
 	if err != nil {
 		return 0, ierr.WithError(err).
 			WithHint("Failed to count subscription line items").
 			Mark(ierr.ErrDatabase)
 	}
-	return count, nil
+
+	return count + len(derived), nil
 }
 
 // Clear clears all subscription line items from the store
@@ -471,4 +584,84 @@ func (s *InMemorySubscriptionLineItemStore) GetByPlanID(ctx context.Context, pla
 		EntityIDs: []string{planID},
 	}
 	return s.List(ctx, filter)
+}
+
+func (s *InMemorySubscriptionLineItemStore) listLatestSubscriptions(ctx context.Context, f *types.SubscriptionLineItemFilter) ([]*subscription.Subscription, error) {
+	if s.subscriptions == nil || f == nil || !f.IncludesProjectedLineItems() {
+		return nil, nil
+	}
+
+	var ratesByPlan map[string][]*price.Price
+	if f.FiltersSubscriptionsByPrice() {
+		prices, err := s.prices.List(ctx, &types.PriceFilter{
+			QueryFilter:        types.NewNoLimitPublishedQueryFilter(),
+			EntityType:         lo.ToPtr(types.PRICE_ENTITY_TYPE_PLAN),
+			PriceIDs:           f.PriceIDs,
+			MeterIDs:           f.MeterIDs,
+			AllowExpiredPrices: true,
+		})
+		if err != nil || len(prices) == 0 {
+			return nil, err
+		}
+		ratesByPlan = lo.GroupBy(prices, func(rate *price.Price) string { return rate.EntityID })
+	}
+
+	owners, err := s.subscriptions.List(ctx, &types.SubscriptionFilter{
+		QueryFilter:     types.NewNoLimitPublishedQueryFilter(),
+		PricingMode:     types.SubscriptionPricingLatest,
+		SubscriptionIDs: f.SubscriptionIDs,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	periods := f.SubscriptionBillingPeriods()
+	ownerIDs := make(map[string]bool)
+	for _, id := range f.SubscriptionLineItemIDs {
+		ownerIDs[subscription.ProjectedLineItemOwnerID(id)] = true
+	}
+
+	owners = slices.DeleteFunc(owners, func(owner *subscription.Subscription) bool {
+		return ratesByPlan != nil && !slices.ContainsFunc(ratesByPlan[owner.PlanID], owner.MatchesPlanPrice) ||
+			len(ownerIDs) > 0 && !ownerIDs[owner.ID] ||
+			len(periods) > 0 && !slices.Contains(periods, owner.BillingPeriod) ||
+			len(f.CustomerIDs) > 0 && !slices.Contains(f.CustomerIDs, owner.CustomerID) ||
+			len(f.EntityIDs) > 0 && !slices.Contains(f.EntityIDs, owner.PlanID) ||
+			len(f.Currencies) > 0 && !slices.Contains(f.Currencies, owner.Currency)
+	})
+	return owners, types.ValidateLineItemProjectionScope(len(owners))
+}
+
+func (s *InMemorySubscriptionLineItemStore) projectedLineItems(ctx context.Context, f *types.SubscriptionLineItemFilter) ([]*subscription.SubscriptionLineItem, error) {
+	owners, err := s.listLatestSubscriptions(ctx, f)
+	if err != nil || len(owners) == 0 {
+		return nil, err
+	}
+
+	planIDs := lo.Map(owners, func(sub *subscription.Subscription, _ int) string { return sub.PlanID })
+	filter := types.NewNoLimitPriceFilter().
+		WithEntityType(types.PRICE_ENTITY_TYPE_PLAN).
+		WithEntityIDs(lo.Uniq(planIDs)).
+		WithAllowExpiredPrices(true)
+	rates, err := s.prices.List(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+
+	ratesByPlan := lo.GroupBy(rates, func(rate *price.Price) string { return rate.EntityID })
+	var result []*subscription.SubscriptionLineItem
+	for _, owner := range owners {
+		items, err := owner.LineItemsFromPlanPrices(ratesByPlan[owner.PlanID], "", nil)
+		if err != nil {
+			return nil, err
+		}
+
+		for _, item := range items {
+			if lineItemFilterFn(ctx, item, f) && item.MatchesProjectionFilter(f) {
+				result = append(result, item)
+			}
+		}
+	}
+
+	return result, nil
 }

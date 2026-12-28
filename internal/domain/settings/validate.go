@@ -65,7 +65,7 @@ var validatorsByKey = map[types.SettingKey]func(value map[string]interface{}) er
 	types.SettingKeyEmailNotificationConfig:  acceptPartialValue,
 	types.SettingKeyCollectionsConfig:        decodeAndValidate[CollectionsConfig],
 	types.SettingKeyTransactionsConfig:       decodeAndValidate[TransactionsConfig],
-	types.SettingKeyARRConfig:                decodeAndValidate[types.FeatureConfig],
+	types.SettingKeyARRConfig:                decodeAndValidate[ARRConfig],
 	types.SettingKeyBrandingConfig:           decodeAndValidate[types.BrandingConfig],
 }
 

@@ -274,25 +274,10 @@ func (s *scheduledTaskService) checkRunWindow(ctx context.Context, entity types.
 	return nil
 }
 
-func (s *scheduledTaskService) requireCustomerFilterEnabled(req dto.CreateScheduledTaskRequest) error {
-	if req.SourceConfig.GetCustomerFilter() == nil && req.EntityType != types.ScheduledTaskEntityTypeCustomers {
-		return nil
-	}
-	if s.config != nil && s.config.Exports.CustomerFilterEnabled {
-		return nil
-	}
-	return ierr.NewError("customer filtered exports are not enabled").
-		WithHint("Exports limited to customers are not available yet.").
-		Mark(ierr.ErrValidation)
-}
-
 // CreateScheduledTask creates a new scheduled task
 func (s *scheduledTaskService) CreateScheduledTask(ctx context.Context, req dto.CreateScheduledTaskRequest) (*dto.ScheduledTaskResponse, error) {
 	// Validate request
 	if err := req.Validate(); err != nil {
-		return nil, err
-	}
-	if err := s.requireCustomerFilterEnabled(req); err != nil {
 		return nil, err
 	}
 	if err := s.rbac.RequireExportSource(types.GetRoles(ctx), req.EntityType); err != nil {
@@ -925,7 +910,7 @@ func (s *scheduledTaskService) GetCapabilities(_ context.Context) *dto.Scheduled
 			Available:     s.config.ExportEmailAvailable(),
 			MaxRecipients: types.MaxExportEmailRecipients,
 		},
-		CustomerFilter:   s.config.Exports.CustomerFilterEnabled,
+		CustomerFilter:   true,
 		MultiDestination: s.config.Exports.MultiDestinationEnabled,
 	}
 }

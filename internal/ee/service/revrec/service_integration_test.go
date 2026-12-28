@@ -66,7 +66,7 @@ func newTestStack(t *testing.T, ctx context.Context, src testSources) *testStack
 	customers := testutil.NewInMemoryCustomerStore()
 
 	ist := "Asia/Kolkata"
-	require.NoError(t, subs.Create(ctx, &subscription.Subscription{ID: testSubscriptionID, Timezone: ist, BaseModel: types.GetDefaultBaseModel(ctx)}))
+	require.NoError(t, subs.Create(ctx, &subscription.Subscription{SubscriptionStatus: types.SubscriptionStatusActive, ID: testSubscriptionID, Timezone: ist, BaseModel: types.GetDefaultBaseModel(ctx)}))
 	require.NoError(t, customers.Create(ctx, &customer.Customer{ID: "cust_1", Timezone: ist, BaseModel: types.GetDefaultBaseModel(ctx)}))
 	c := domainContract.NewBuilder(nil).WithDocument(&types.ContractDocument{Key: "contract.pdf"}).WithID("contract_1").WithCustomerID("cust_1").WithCurrency("usd").
 		WithContractStatus(types.ContractStatusActive).WithStatus(types.StatusPublished).Build()
@@ -181,7 +181,7 @@ func TestRecognizeExample1(t *testing.T) {
 	require.NoError(t, st.billing.PostInvoice(ctx, annual))
 
 	recognize := func(m time.Month, day int) []*domainJournal.Entry {
-		_, err := st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", inIST(m, day).Add(2*time.Hour))
+		_, err := st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", inIST(m, day).Add(2*time.Hour), "")
 		require.NoError(t, err)
 		saved, err := st.store.List(ctx, &journalRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter(),
 			EventTypes: []types.JournalEventType{types.JournalEventRevenueEarned, types.JournalEventRevenueOffset}})
@@ -262,7 +262,7 @@ func TestRecognizeDryRun(t *testing.T) {
 			st := newTestStack(t, ctx, testSources{invoices: []*invoice.Invoice{annual}})
 			require.NoError(t, st.billing.PostInvoice(ctx, annual))
 			if tt.recognized != nil {
-				_, err := st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", tt.recognized.Add(2*time.Hour))
+				_, err := st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", tt.recognized.Add(2*time.Hour), "")
 				require.NoError(t, err)
 			}
 			before, err := st.store.Count(ctx, journalRepo.NewFilter())
@@ -296,13 +296,13 @@ func TestRecognizeExample2(t *testing.T) {
 			if invoicesFirst {
 				postInvoices()
 			}
-			_, err := st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", inIST(time.February, 1).Add(2*time.Hour))
+			_, err := st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", inIST(time.February, 1).Add(2*time.Hour), "")
 			require.NoError(t, err)
-			_, err = st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", inIST(time.March, 1).Add(2*time.Hour))
+			_, err = st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", inIST(time.March, 1).Add(2*time.Hour), "")
 			require.NoError(t, err)
 			if !invoicesFirst {
 				postInvoices()
-				_, err := st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", inIST(time.March, 2).Add(2*time.Hour))
+				_, err := st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", inIST(time.March, 2).Add(2*time.Hour), "")
 				require.NoError(t, err)
 			}
 
@@ -557,9 +557,10 @@ func TestRecognizeStandaloneInvoices(t *testing.T) {
 	}
 
 	tests := []struct {
-		name        string
-		invoice     func(context.Context) *invoice.Invoice
-		wantRevenue map[string]string
+		name         string
+		invoice      func(context.Context) *invoice.Invoice
+		amortization types.AmortizationMethod
+		wantRevenue  map[string]string
 	}{
 		{
 			name: "annual prepaid earns period_even_prorated by default from January",
@@ -567,6 +568,14 @@ func TestRecognizeStandaloneInvoices(t *testing.T) {
 				return standaloneInvoice(ctx, "inv_annual", 1200, inIST(time.January, 1), inIST(time.January, 1), inIST(time.January, 1).AddDate(1, 0, 0))
 			},
 			wantRevenue: map[string]string{"2026-01-31": "100", "2026-02-28": "100", "2026-03-31": "100", "2026-04-01": "3.33"},
+		},
+		{
+			name: "annual prepaid earns by the environment's amortization setting",
+			invoice: func(ctx context.Context) *invoice.Invoice {
+				return standaloneInvoice(ctx, "inv_annual", 1200, inIST(time.January, 1), inIST(time.January, 1), inIST(time.January, 1).AddDate(1, 0, 0))
+			},
+			amortization: types.AmortizationDaily,
+			wantRevenue:  map[string]string{"2026-01-31": "101.92", "2026-02-28": "92.05", "2026-03-31": "101.92", "2026-04-01": "3.29"},
 		},
 		{
 			name: "arrears catch up in the month billed",
@@ -590,7 +599,12 @@ func TestRecognizeStandaloneInvoices(t *testing.T) {
 			ctx := testutil.SetupContext()
 			inv := tt.invoice(ctx)
 			st := newTestStack(t, ctx, testSources{invoices: []*invoice.Invoice{inv}})
-			require.NoError(t, st.subs.Create(ctx, &subscription.Subscription{ID: "subs_standalone", Timezone: "Asia/Kolkata", BaseModel: types.GetDefaultBaseModel(ctx)}))
+			require.NoError(t, st.subs.Create(ctx, &subscription.Subscription{SubscriptionStatus: types.SubscriptionStatusActive, ID: "subs_standalone", Timezone: "Asia/Kolkata", BaseModel: types.GetDefaultBaseModel(ctx)}))
+			if tt.amortization != "" {
+				require.NoError(t, st.settingsStore.Create(ctx, &settings.Setting{ID: "setting_revrec", Key: types.SettingKeyRevenueRecognitionConfig,
+					Value:         map[string]any{"enabled": true, "amortization_method": string(tt.amortization)},
+					EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx)}))
+			}
 
 			run := func() []*domainJournal.Entry {
 				require.NoError(t, st.billing.Reconcile(ctx, time.Time{}, domainJournal.Scope{}))
@@ -653,7 +667,7 @@ func TestRecognizeAllocationNotBilling(t *testing.T) {
 		prices: []*price.Price{{ID: "price_sli_b", ProductID: "prod_b", Type: types.PRICE_TYPE_FIXED, BillingPeriod: types.BILLING_PERIOD_QUARTER, BaseModel: types.GetDefaultBaseModel(ctx)}},
 	})
 	require.NoError(t, st.billing.PostInvoice(ctx, q1))
-	_, err := st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", inIST(time.May, 1).Add(2*time.Hour))
+	_, err := st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", inIST(time.May, 1).Add(2*time.Hour), "")
 	require.NoError(t, err)
 
 	balances := func(pobID string) map[types.LedgerAccountKey]string {
@@ -702,7 +716,7 @@ func TestRecognizeScoped(t *testing.T) {
 			broken := standalone("inv_broken", "cust_3")
 			broken.SubscriptionID = lo.ToPtr("subs_missing")
 			st := newTestStack(t, ctx, testSources{invoices: []*invoice.Invoice{annual, standalone("inv_cust_1", "cust_1"), standalone("inv_cust_2", "cust_2"), broken}})
-			require.NoError(t, st.subs.Create(ctx, &subscription.Subscription{ID: "subs_standalone", Timezone: "Asia/Kolkata", BaseModel: types.GetDefaultBaseModel(ctx)}))
+			require.NoError(t, st.subs.Create(ctx, &subscription.Subscription{SubscriptionStatus: types.SubscriptionStatusActive, ID: "subs_standalone", Timezone: "Asia/Kolkata", BaseModel: types.GetDefaultBaseModel(ctx)}))
 			require.NoError(t, st.customers.Create(ctx, &customer.Customer{ID: "cust_2", Timezone: "Asia/Kolkata", BaseModel: types.GetDefaultBaseModel(ctx)}))
 
 			billingErr := st.billing.Reconcile(ctx, time.Time{}, tt.scope)
@@ -738,7 +752,7 @@ func TestPreviewLifecycle(t *testing.T) {
 	}
 
 	// Jan 15: writes open-month preview entry.
-	_, err := st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", inIST(time.January, 15).Add(2*time.Hour))
+	_, err := st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", inIST(time.January, 15).Add(2*time.Hour), "")
 	require.NoError(t, err)
 	entries := listRec()
 	require.Len(t, entries, 1)
@@ -746,7 +760,7 @@ func TestPreviewLifecycle(t *testing.T) {
 	jan15ID := entries[0].ID()
 
 	// Jan 20: replaces Jan 15 preview entry with updated amount.
-	_, err = st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", inIST(time.January, 20).Add(2*time.Hour))
+	_, err = st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", inIST(time.January, 20).Add(2*time.Hour), "")
 	require.NoError(t, err)
 	entries = listRec()
 	require.Len(t, entries, 1)
@@ -755,14 +769,14 @@ func TestPreviewLifecycle(t *testing.T) {
 	jan20ID := entries[0].ID()
 
 	// Jan 20 rerun: unchanged preview entry keeps its ID.
-	_, err = st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", inIST(time.January, 20).Add(2*time.Hour))
+	_, err = st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", inIST(time.January, 20).Add(2*time.Hour), "")
 	require.NoError(t, err)
 	entries = listRec()
 	require.Len(t, entries, 1)
 	require.Equal(t, jan20ID, entries[0].ID())
 
 	// Feb 1: Jan ends; preview is deleted and replaced by Jan draft (100).
-	_, err = st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", inIST(time.February, 1).Add(2*time.Hour))
+	_, err = st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", inIST(time.February, 1).Add(2*time.Hour), "")
 	require.NoError(t, err)
 	entries = listRec()
 	require.Len(t, entries, 1)
@@ -772,7 +786,7 @@ func TestPreviewLifecycle(t *testing.T) {
 	janDraftID := entries[0].ID()
 
 	// Feb 15: Jan draft is untouched; Feb preview is written.
-	_, err = st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", inIST(time.February, 15).Add(2*time.Hour))
+	_, err = st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", inIST(time.February, 15).Add(2*time.Hour), "")
 	require.NoError(t, err)
 	entries = listRec()
 	require.Len(t, entries, 2)
@@ -791,14 +805,14 @@ func TestRecalculate(t *testing.T) {
 		require.NoError(t, st.billing.PostInvoice(ctx, annual))
 
 		// Recognize Jan (draft), finalize Jan, then recognize Feb (draft) and Mar 15 (preview).
-		_, err := st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", inIST(time.February, 1).Add(2*time.Hour))
+		_, err := st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", inIST(time.February, 1).Add(2*time.Hour), "")
 		require.NoError(t, err)
 		janPeriod, err := st.periods.PeriodFor(ctx, time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC))
 		require.NoError(t, err)
 		require.NoError(t, st.journal.MarkFinalized(ctx, janPeriod.ID()))
 
 		mar15 := inIST(time.March, 15).Add(2 * time.Hour)
-		_, err = st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", mar15)
+		_, err = st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", mar15, "")
 		require.NoError(t, err)
 
 		beforeRecalc, err := st.store.List(ctx, &journalRepo.Filter{
@@ -872,7 +886,7 @@ func TestRecalculate(t *testing.T) {
 		inv := subscriptionInvoice(ctx, "inv_standalone", types.InvoiceTypeSubscription, 1200, inIST(time.January, 1), inIST(time.January, 1), inIST(time.January, 1).AddDate(1, 0, 0))
 		inv.CustomerID, inv.SubscriptionID = "cust_standalone", lo.ToPtr("subs_standalone")
 		st := newTestStack(t, ctx, testSources{invoices: []*invoice.Invoice{inv}})
-		require.NoError(t, st.subs.Create(ctx, &subscription.Subscription{ID: "subs_standalone", Timezone: "Asia/Kolkata", BaseModel: types.GetDefaultBaseModel(ctx)}))
+		require.NoError(t, st.subs.Create(ctx, &subscription.Subscription{SubscriptionStatus: types.SubscriptionStatusActive, ID: "subs_standalone", Timezone: "Asia/Kolkata", BaseModel: types.GetDefaultBaseModel(ctx)}))
 		require.NoError(t, st.customers.Create(ctx, &customer.Customer{ID: "cust_standalone", Timezone: "Asia/Kolkata", BaseModel: types.GetDefaultBaseModel(ctx)}))
 
 		// Recognize Jan (draft), finalize Jan, then recognize Mar 15 (Feb draft + Mar preview).

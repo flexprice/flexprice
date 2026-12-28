@@ -92,6 +92,7 @@ func (s *environmentService) CreateEnvironment(ctx context.Context, req dto.Crea
 	if err := s.repo.Create(ctx, env); err != nil {
 		return nil, err
 	}
+	StartARRBackfillIfEnabled(types.SetEnvironmentID(ctx, env.ID), s.ServiceParams)
 
 	return dto.NewEnvironmentResponse(env), nil
 }

@@ -398,6 +398,80 @@ in "flexprice.env".
 {{- end }}
 
 {{/*
+Env for migration containers. Identical to flexprice.env unless
+migration.postgres.user / migration.clickhouse.user is set AND the container
+needs that database (dict keys "pg" / "ch"). Overrides replace the app's
+credential entries in place, so $(VAR) references keep their ordering, and take
+the password from the same chart secret.
+Usage: include "flexprice.migrationEnv" (dict "ctx" . "pg" true "ch" false)
+*/}}
+{{- define "flexprice.migrationEnv" -}}
+{{- $ctx := .ctx -}}
+{{- $pg := dict -}}
+{{- if .pg }}{{- $pg = ($ctx.Values.migration.postgres | default dict) }}{{- end -}}
+{{- $ch := dict -}}
+{{- if .ch }}{{- $ch = ($ctx.Values.migration.clickhouse | default dict) }}{{- end -}}
+{{- if or $pg.user $ch.user -}}
+{{- if not $ctx.Values.secrets.existingSecret }}{{- fail "migration.postgres/clickhouse credentials need secrets.existingSecret: the chart-managed Secret only has fixed keys" }}{{- end -}}
+{{- $repl := dict -}}
+{{- if $pg.user -}}
+{{- $_ := set $repl "FLEXPRICE_POSTGRES_USER" (dict "name" "FLEXPRICE_POSTGRES_USER" "value" $pg.user) -}}
+{{- $_ := set $repl "FLEXPRICE_POSTGRES_PASSWORD" (dict "name" "FLEXPRICE_POSTGRES_PASSWORD" "valueFrom" (dict "secretKeyRef" (dict "name" (include "flexprice.secretName" $ctx) "key" (required "migration.postgres.passwordSecretKey is required when migration.postgres.user is set" $pg.passwordSecretKey)))) -}}
+{{- end -}}
+{{- if $ch.user -}}
+{{- $_ := set $repl "FLEXPRICE_CLICKHOUSE_USERNAME" (dict "name" "FLEXPRICE_CLICKHOUSE_USERNAME" "value" $ch.user) -}}
+{{- $_ := set $repl "FLEXPRICE_CLICKHOUSE_PASSWORD" (dict "name" "FLEXPRICE_CLICKHOUSE_PASSWORD" "valueFrom" (dict "secretKeyRef" (dict "name" (include "flexprice.secretName" $ctx) "key" (required "migration.clickhouse.passwordSecretKey is required when migration.clickhouse.user is set" $ch.passwordSecretKey)))) -}}
+{{- end -}}
+{{- $out := list -}}
+{{- $seen := dict -}}
+{{- range (include "flexprice.env" $ctx | fromYamlArray) -}}
+{{- if hasKey $repl .name }}{{- $out = append $out (get $repl .name) }}{{- $_ := set $seen .name true }}{{- else }}{{- $out = append $out . }}{{- end -}}
+{{- end -}}
+{{- range $name, $e := $repl -}}
+{{- if not (hasKey $seen $name) }}{{- $out = append $out $e }}{{- end -}}
+{{- end -}}
+{{- toYaml $out -}}
+{{- else -}}
+{{- include "flexprice.env" $ctx -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+flexprice.env with a workload's extraEnv values written over matching names in
+place, so each name appears once and earlier $(NAME) references still resolve.
+Pair with flexprice.extraEnvRest. Usage:
+  include "flexprice.envWith" (dict "ctx" $ "extra" .Values.consumer.extraEnv)
+*/}}
+{{- define "flexprice.envWith" -}}
+{{- $repl := dict -}}
+{{- range (.extra | default list) }}{{- $_ := set $repl .name . }}{{- end -}}
+{{- $shared := include "flexprice.env" .ctx -}}
+{{- $hit := false -}}
+{{- $out := list -}}
+{{- if $repl -}}
+{{- range ($shared | fromYamlArray) -}}
+{{- if hasKey $repl .name }}{{- $hit = true }}{{- $out = append $out (get $repl .name) }}{{- else }}{{- $out = append $out . }}{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if $hit }}{{ toYaml $out }}{{ else }}{{ $shared }}{{ end -}}
+{{- end -}}
+
+{{/*
+A workload's extraEnv minus names flexprice.envWith already placed.
+*/}}
+{{- define "flexprice.extraEnvRest" -}}
+{{- $seen := dict -}}
+{{- if .extra -}}
+{{- range (include "flexprice.env" .ctx | fromYamlArray) }}{{- $_ := set $seen .name true }}{{- end -}}
+{{- end -}}
+{{- $rest := list -}}
+{{- range (.extra | default list) -}}
+{{- if not (hasKey $seen .name) }}{{- $rest = append $rest . }}{{- end -}}
+{{- end -}}
+{{- if $rest }}{{ toYaml $rest }}{{ end -}}
+{{- end -}}
+
+{{/*
 Create environment variables from configuration.
 All service addresses are resolved via named templates above so this block stays clean.
 */}}

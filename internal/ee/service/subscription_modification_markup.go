@@ -181,7 +181,7 @@ func (s *subscriptionModificationService) resolveMarkupChange(
 	effective time.Time,
 ) ([]*subscription.SubscriptionLineItem, map[string]*dto.PriceResponse, *subscription.Subscription, error) {
 	sp := s.serviceParams
-	sub, err := loadActiveSubscription(ctx, sp, subscriptionID)
+	sub, err := loadSubscriptionForLineChange(ctx, sp, subscriptionID)
 	if err != nil {
 		return nil, nil, nil, err
 	}

@@ -9,8 +9,8 @@ import (
 	"github.com/flexprice/flexprice/internal/types"       // pragma: allowlist secret
 )
 
-// maxExportRows caps events exports. Workers buffer the full CSV in memory.
-const maxExportRows = 500_000
+// maxExportRows caps events exports to bound run time.
+const maxExportRows = 1_000_000
 
 func enforceExportVolume(
 	ctx context.Context,

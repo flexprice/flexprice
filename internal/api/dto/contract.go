@@ -275,7 +275,7 @@ type SaveContractReviewRequest struct {
 	// Omit it to keep them.
 	Products map[string]ContractReviewProduct `json:"products,omitempty" validate:"omitempty,dive"`
 	// AddCharges appends a blank charge of each kind after the existing ones; charges step only.
-	AddCharges []string `json:"add_charges,omitempty" validate:"omitempty,dive,oneof=recurring_fixed one_time" enums:"recurring_fixed,one_time"`
+	AddCharges []types.ContractChargeKind `json:"add_charges,omitempty" validate:"omitempty,dive,oneof=recurring_fixed one_time"`
 	// RemovedCharges replaces the removed charge paths, e.g. "charges[1]"; charges step only. Omit it to keep them.
 	RemovedCharges []string `json:"removed_charges,omitempty"`
 	// Promises replaces the performance obligations; promises step only. Omit it to keep them.
