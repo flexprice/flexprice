@@ -59,18 +59,20 @@ func TestInMemoryEmailLogWritesKeepTheirScope(t *testing.T) {
 	require.True(t, ierr.IsAlreadyExists(logs.Create(ctx, dup)), "the key is taken whatever the direction")
 
 	moved := *e
-	moved.Provider = types.EmailProviderNylas
+	moved.Provider, moved.DeliveryStatus = types.EmailProviderNylas, types.EmailDeliveryStatusSent
 	require.True(t, ierr.IsNotFound(logs.Update(types.SetEnvironmentID(ctx, "env_other"), &moved)))
 	require.True(t, ierr.IsNotFound(logs.Update(context.Background(), &moved)), "an unscoped ctx sees nothing")
 	stored, err := logs.Get(ctx, e.ID)
 	require.NoError(t, err)
-	require.Equal(t, types.EmailProviderResend, stored.Provider)
+	require.Equal(t, e.DeliveryStatus, stored.DeliveryStatus)
 
 	moved.ProviderMessageID = nil
 	require.NoError(t, logs.Update(ctx, &moved))
 	stored, err = logs.Get(ctx, e.ID)
 	require.NoError(t, err)
-	require.Equal(t, types.EmailProviderNylas, stored.Provider)
+	require.Equal(t, types.EmailDeliveryStatusSent, stored.DeliveryStatus)
+	require.Equal(t, types.EmailProviderResend, stored.Provider, "the provider is fixed once queued")
+	require.Equal(t, types.EmailDirectionInbound, stored.Direction)
 }
 
 // The conversation filters select a thread's messages in both directions and any status, and the cross-tenant flag
