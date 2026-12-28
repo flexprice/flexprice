@@ -30,13 +30,6 @@ type addonAttachParams struct {
 	isReplay bool
 }
 
-func (p *addonAttachParams) getSubscription() *subscription.Subscription {
-	if p == nil {
-		return nil
-	}
-	return p.subscription
-}
-
 func (p *addonAttachParams) getRequest() *dto.AddAddonToSubscriptionRequest {
 	if p == nil {
 		return nil
@@ -119,13 +112,6 @@ type addonDetachParams struct {
 	effectiveDate time.Time
 	behavior      types.ProrationBehavior
 	reason        string
-}
-
-func (p *addonDetachParams) getSubscription() *subscription.Subscription {
-	if p == nil {
-		return nil
-	}
-	return p.subscription
 }
 
 func (p *addonDetachParams) getAssociation() *addonassociation.AddonAssociation {

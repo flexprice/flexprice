@@ -189,6 +189,8 @@ func (c *Client) upstreamError(method, endpoint string, status int, body []byte)
 		return b.WithHint("The document service rejected the server credentials.").Mark(ierr.ErrServiceUnavailable)
 	case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity:
 		return b.WithHint("The document service could not process this document.").Mark(ierr.ErrInvalidOperation)
+	case http.StatusUnsupportedMediaType:
+		return b.WithHint("This file can't be read. It may be damaged. Upload another copy.").Mark(ierr.ErrInvalidOperation)
 	default:
 		return b.WithHintf("The document service returned status %d", status).Mark(ierr.ErrHTTPClient)
 	}

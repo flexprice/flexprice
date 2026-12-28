@@ -17,6 +17,7 @@ const (
 	ARRComputeScopePlan        ARRComputeScope = "plan"
 	ARRComputeScopeAddon       ARRComputeScope = "addon"
 	ARRComputeScopePrice       ARRComputeScope = "price"
+	ARRComputeScopeProduct     ARRComputeScope = "product"
 	ARRComputeScopeEnvironment ARRComputeScope = "environment"
 	ARRComputeScopeReplay      ARRComputeScope = "replay"
 )
@@ -26,6 +27,7 @@ var allowedARRComputeScopes = []ARRComputeScope{
 	ARRComputeScopePlan,
 	ARRComputeScopeAddon,
 	ARRComputeScopePrice,
+	ARRComputeScopeProduct,
 	ARRComputeScopeEnvironment,
 	ARRComputeScopeReplay,
 }
@@ -38,9 +40,10 @@ func (s ARRComputeScope) Validate() error {
 	return validateARREnum(s, allowedARRComputeScopes, "ARR compute scope")
 }
 
-// RequiresScopeID reports whether the scope targets a specific entity ID (customer, plan, addon, or price).
+// RequiresScopeID reports whether the scope targets a specific entity ID (customer, plan, addon, price, or product).
 func (s ARRComputeScope) RequiresScopeID() bool {
-	return s == ARRComputeScopeCustomer || s == ARRComputeScopePlan || s == ARRComputeScopeAddon || s == ARRComputeScopePrice
+	return s == ARRComputeScopeCustomer || s == ARRComputeScopePlan || s == ARRComputeScopeAddon ||
+		s == ARRComputeScopePrice || s == ARRComputeScopeProduct
 }
 
 // ARRWaterfallStatus is the readiness state returned by the ARR waterfall report.
@@ -165,6 +168,25 @@ func (c ARRWaterfallClassifyBy) String() string { return string(c) }
 
 func (c ARRWaterfallClassifyBy) Validate() error {
 	return validateARREnum(c, allowedARRWaterfallClassifyBy, "ARR waterfall classify_by")
+}
+
+// ARRWaterfallCustomerView selects whether grouped-invoicing children count under their parent's customer.
+type ARRWaterfallCustomerView string
+
+const (
+	ARRWaterfallCustomerViewSubscription ARRWaterfallCustomerView = "subscription"
+	ARRWaterfallCustomerViewBilling      ARRWaterfallCustomerView = "billing"
+)
+
+var allowedARRWaterfallCustomerViews = []ARRWaterfallCustomerView{
+	ARRWaterfallCustomerViewSubscription,
+	ARRWaterfallCustomerViewBilling,
+}
+
+func (v ARRWaterfallCustomerView) String() string { return string(v) }
+
+func (v ARRWaterfallCustomerView) Validate() error {
+	return validateARREnum(v, allowedARRWaterfallCustomerViews, "ARR waterfall customer_view")
 }
 
 // ARRWaterfallMovement classifies a unit's period-over-period ARR change.

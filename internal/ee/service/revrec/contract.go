@@ -8,6 +8,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 
+	"github.com/flexprice/flexprice/internal/api/dto"
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
@@ -159,7 +160,11 @@ func (r *contractRecognizer) Recognize(ctx context.Context, id string, asOf time
 		return nil, err
 	}
 
-	earned, err := r.pobService.EarnedToDate(ctx, id, lo.Map(ends, func(m time.Time, _ int) time.Time { return localMidnight(m, loc) }))
+	earned, err := r.pobService.EarnedToDate(ctx, dto.EarnedToDateRequest{
+		ContractID: id,
+		AsOfs:      lo.Map(ends, func(m time.Time, _ int) time.Time { return localMidnight(m, loc) }),
+		Today:      today,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -199,7 +204,12 @@ func (r *contractRecognizer) Recognize(ctx context.Context, id string, asOf time
 		for i, monthEnd := range ends {
 			lastDay := monthEnd.AddDate(0, 0, -1)
 			status := entryStatusForDate(lastDay, openMonthStart)
-			for ; next < len(pobSums) && !pobSums[next].BusinessDate.After(lastDay); next++ {
+			// The open month's preview counts billing posted today, so a void or credit note shows at once.
+			billingBy := lastDay
+			if status == types.JournalEntryStatusPreview {
+				billingBy = today
+			}
+			for ; next < len(pobSums) && !pobSums[next].BusinessDate.After(billingBy); next++ {
 				pos.add(pobSums[next])
 			}
 			toRecognize, toOffset := computeMonth(pos, earned[i][p.ID()].Round(precision))
@@ -207,12 +217,12 @@ func (r *contractRecognizer) Recognize(ctx context.Context, id string, asOf time
 			// e.g. arrears Feb 28: [revenue_earned Dr unbilled 250, revenue_offset Dr deferred 300 / Cr unbilled 300]
 			month := []*domainJournal.Entry{
 				entry(types.JournalEventRevenueEarned, lastDay, status, []domainJournal.Posting{
-					{Account: types.LedgerAccountUnbilledReceivable, Amount: toRecognize.Neg(), POBID: p.ID()},
-					{Account: types.LedgerAccountRevenue, Amount: toRecognize, POBID: p.ID()},
+					{Account: types.LedgerAccountUnbilledReceivable, Amount: toRecognize.Neg(), POBID: p.ID(), ProductID: p.ProductID()},
+					{Account: types.LedgerAccountRevenue, Amount: toRecognize, POBID: p.ID(), ProductID: p.ProductID()},
 				}),
 				entry(types.JournalEventRevenueOffset, lastDay, status, []domainJournal.Posting{
-					{Account: types.LedgerAccountDeferredRevenue, Amount: toOffset.Neg(), POBID: p.ID()},
-					{Account: types.LedgerAccountUnbilledReceivable, Amount: toOffset, POBID: p.ID()},
+					{Account: types.LedgerAccountDeferredRevenue, Amount: toOffset.Neg(), POBID: p.ID(), ProductID: p.ProductID()},
+					{Account: types.LedgerAccountUnbilledReceivable, Amount: toOffset, POBID: p.ID(), ProductID: p.ProductID()},
 				}),
 			}
 			// Billed ahead and fully earned with nothing in unbilled: unbilled would rise and fall by the same amount, so
@@ -220,8 +230,8 @@ func (r *contractRecognizer) Recognize(ctx context.Context, id string, asOf time
 			if toOffset.Equal(toRecognize) && pos.revenue.Equal(pos.offset) {
 				month = []*domainJournal.Entry{
 					entry(types.JournalEventRevenueEarned, lastDay, status, []domainJournal.Posting{
-						{Account: types.LedgerAccountDeferredRevenue, Amount: toRecognize.Neg(), POBID: p.ID()},
-						{Account: types.LedgerAccountRevenue, Amount: toRecognize, POBID: p.ID()},
+						{Account: types.LedgerAccountDeferredRevenue, Amount: toRecognize.Neg(), POBID: p.ID(), ProductID: p.ProductID()},
+						{Account: types.LedgerAccountRevenue, Amount: toRecognize, POBID: p.ID(), ProductID: p.ProductID()},
 					}),
 				}
 			}

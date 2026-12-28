@@ -25,11 +25,13 @@ const (
 	SystemEntityTypeCheckoutSession SystemEntityType = "checkout_session"
 	SystemEntityTypePaymentMethod   SystemEntityType = "payment_method"
 	SystemEntityTypePrice           SystemEntityType = "price"
+	SystemEntityTypeProduct         SystemEntityType = "product"
 	SystemEntityTypeEvent           SystemEntityType = "event"
 	SystemEntityTypeCommitment      SystemEntityType = "commitment"
 
 	SystemEntityTypeBillingTerm       SystemEntityType = "billing_term"
 	SystemEntityTypeBillingInstalment SystemEntityType = "billing_instalment"
+	SystemEntityTypeContract          SystemEntityType = "contract"
 
 	SystemEntityTypeWorkflowRun SystemEntityType = "workflow_run"
 )

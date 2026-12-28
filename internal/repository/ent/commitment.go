@@ -272,7 +272,7 @@ func (r *commitmentRepository) List(ctx context.Context, filter *domain.Filter) 
 		return nil, err
 	}
 
-	q, err := applyCommitmentFilter(r.scoped(ctx), filter)
+	q, err := applyCommitmentFilter(ctx, r.scoped(ctx), filter)
 	if err != nil {
 		SetSpanError(span, err)
 		return nil, err
@@ -347,7 +347,7 @@ func (r *commitmentRepository) Count(ctx context.Context, filter *domain.Filter)
 	span := StartRepositorySpan(ctx, "commitment", "count", map[string]interface{}{})
 	defer FinishSpan(span)
 
-	q, err := applyCommitmentFilter(r.scoped(ctx), filter)
+	q, err := applyCommitmentFilter(ctx, r.scoped(ctx), filter)
 	if err != nil {
 		SetSpanError(span, err)
 		return 0, err
@@ -365,7 +365,54 @@ func (r *commitmentRepository) Count(ctx context.Context, filter *domain.Filter)
 	return n, nil
 }
 
-func applyCommitmentFilter(q *ent.CommitmentQuery, f *domain.Filter) (*ent.CommitmentQuery, error) {
+func (r *commitmentRepository) CountBy(ctx context.Context, filter *domain.Filter, column string) (map[string]int, error) {
+	if err := filter.Validate(); err != nil {
+		return nil, err
+	}
+
+	span := StartRepositorySpan(ctx, "commitment", "count_by", map[string]interface{}{
+		"column": column,
+	})
+	defer FinishSpan(span)
+
+	if !entcommitment.ValidColumn(column) {
+		return nil, ierr.NewErrorf("unknown column '%s' in commitment count", column).
+			Mark(ierr.ErrValidation)
+	}
+
+	q, err := applyCommitmentFilter(ctx, r.scoped(ctx), filter)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, err
+	}
+
+	var rows []struct {
+		Value *string `json:"value"`
+		Count int     `json:"count"`
+	}
+	groupByColumn := func(s *sql.Selector) string {
+		s.GroupBy(s.C(column))
+		return sql.As(s.C(column), "value")
+	}
+	if err := q.Aggregate(groupByColumn, ent.As(ent.Count(), "count")).Scan(ctx, &rows); err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to count commitments").
+			Mark(ierr.ErrDatabase)
+	}
+
+	countByValue := make(map[string]int, len(rows))
+	for _, row := range rows {
+		if row.Value != nil && *row.Value != "" {
+			countByValue[*row.Value] = row.Count
+		}
+	}
+
+	SetSpanSuccess(span)
+	return countByValue, nil
+}
+
+func applyCommitmentFilter(ctx context.Context, q *ent.CommitmentQuery, f *domain.Filter) (*ent.CommitmentQuery, error) {
 	preds := []predicate.Commitment{}
 	if len(f.IDs) > 0 {
 		preds = append(preds, entcommitment.IDIn(f.IDs...))
@@ -389,6 +436,20 @@ func applyCommitmentFilter(q *ent.CommitmentQuery, f *domain.Filter) (*ent.Commi
 
 	if len(f.ScopeIDs) > 0 {
 		preds = append(preds, entcommitment.ScopeEntityIDIn(f.ScopeIDs...))
+	}
+
+	if len(f.ProductIDs) > 0 {
+		preds = append(preds, entcommitment.ProductIDIn(f.ProductIDs...))
+	}
+
+	if f.NoProduct {
+		preds = append(preds, entcommitment.ProductIDIsNil())
+	}
+
+	if f.ExcludeContractCharges {
+		preds = append(preds, func(s *sql.Selector) {
+			s.Where(sql.NotIn(s.C(entcommitment.FieldSubscriptionID), contractSubscriptionIDs(ctx)))
+		})
 	}
 
 	if f.ActiveFrom != nil {

@@ -2,6 +2,7 @@ package journal
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -203,11 +204,127 @@ func TestReplaceNonFinalized(t *testing.T) {
 		bySource := lo.KeyBy(saved, func(e *domainJournal.Entry) string { return e.SourceEntityID() })
 		require.Equal(t, unchangedID, bySource["pob_keep"].ID())
 		require.Equal(t, changedID, bySource["pob_change"].ID(), "a changed preview keeps its row")
-		require.True(t, bySource["pob_change"].Lines()[0].Amount().Equal(decimal.NewFromInt(250)))
+		require.Len(t, bySource["pob_change"].Lines(), 2)
+		for _, l := range bySource["pob_change"].Lines() {
+			require.True(t, l.Amount().Equal(decimal.NewFromInt(250)), "%s takes the new amount", l.Account())
+		}
 		require.Contains(t, bySource, "pob_new")
 		require.NotContains(t, bySource, "pob_remove")
 		_, err = store.Get(ctx, removedID)
 		require.True(t, ierr.IsNotFound(err))
+	})
+
+	t.Run("a preview with two invoice lines of one product takes new amounts in place, line by line", func(t *testing.T) {
+		svc, store, _ := setup(t)
+		filter := &journalRepo.Filter{SourceEntityIDs: []string{"inv_1"}, EventTypes: []types.JournalEventType{types.JournalEventRevenueEarned}}
+		preview := func(amountA, amountB int64, productB string) *domainJournal.Entry {
+			a, b := decimal.NewFromInt(amountA), decimal.NewFromInt(amountB)
+			return domainJournal.NewBuilder(nil).
+				WithEventType(types.JournalEventRevenueEarned).
+				WithSource(types.RevRecEntityTypeInvoice, "inv_1").
+				WithBusinessDate(oct31).
+				WithCustomerID("cust_1").
+				WithCurrency("usd").
+				WithEntryStatus(types.JournalEntryStatusPreview).
+				WithLines(domainJournal.LinesFrom([]domainJournal.Posting{
+					{Account: types.LedgerAccountDeferredRevenue, Amount: a.Neg(), ProductID: "prod_a", InvoiceLineItemID: "line_a"},
+					{Account: types.LedgerAccountRevenue, Amount: a, ProductID: "prod_a", InvoiceLineItemID: "line_a"},
+					{Account: types.LedgerAccountDeferredRevenue, Amount: b.Neg(), ProductID: productB, InvoiceLineItemID: "line_b"},
+					{Account: types.LedgerAccountRevenue, Amount: b, ProductID: productB, InvoiceLineItemID: "line_b"},
+				})).
+				Build()
+		}
+		amounts := func(e *domainJournal.Entry) map[string]string {
+			return lo.SliceToMap(e.Lines(), func(l *domainJournal.Line) (string, string) {
+				return string(l.Account()) + ":" + l.InvoiceLineItemID() + ":" + l.ProductID(), l.Amount().String()
+			})
+		}
+
+		id, err := svc.Post(ctx, preview(100, 50, "prod_a"))
+		require.NoError(t, err)
+
+		require.NoError(t, svc.ReplaceNonFinalized(ctx, filter, []*domainJournal.Entry{preview(120, 30, "prod_a")}))
+		saved, err := store.List(ctx, filter)
+		require.NoError(t, err)
+		require.Len(t, saved, 1)
+		require.Equal(t, id, saved[0].ID(), "the preview keeps its row")
+		require.Equal(t, map[string]string{
+			"deferred_revenue:line_a:prod_a": "120", "revenue:line_a:prod_a": "120",
+			"deferred_revenue:line_b:prod_a": "30", "revenue:line_b:prod_a": "30",
+		}, amounts(saved[0]))
+		lineIDs := lo.Map(saved[0].Lines(), func(l *domainJournal.Line, _ int) string { return l.ID() })
+
+		require.NoError(t, svc.ReplaceNonFinalized(ctx, filter, []*domainJournal.Entry{preview(120, 30, "prod_a")}))
+		saved, err = store.List(ctx, filter)
+		require.NoError(t, err)
+		require.Len(t, saved, 1)
+		require.Equal(t, id, saved[0].ID())
+		require.Equal(t, lineIDs, lo.Map(saved[0].Lines(), func(l *domainJournal.Line, _ int) string { return l.ID() }), "a second run writes nothing")
+
+		require.NoError(t, svc.ReplaceNonFinalized(ctx, filter, []*domainJournal.Entry{preview(30, 120, "prod_a")}))
+		saved, err = store.List(ctx, filter)
+		require.NoError(t, err)
+		require.Len(t, saved, 1)
+		require.Equal(t, id, saved[0].ID())
+		require.Equal(t, "30", amounts(saved[0])["revenue:line_a:prod_a"], "amounts swapped between the lines are a change")
+		require.Equal(t, "120", amounts(saved[0])["revenue:line_b:prod_a"])
+
+		require.NoError(t, svc.ReplaceNonFinalized(ctx, filter, []*domainJournal.Entry{preview(30, 120, "prod_c")}))
+		saved, err = store.List(ctx, filter)
+		require.NoError(t, err)
+		require.Len(t, saved, 1)
+		require.NotEqual(t, id, saved[0].ID(), "a line that changes product is written again, not updated")
+		require.Equal(t, "120", amounts(saved[0])["revenue:line_b:prod_c"])
+	})
+
+	t.Run("a preview with one changed line among many writes only that line's rows", func(t *testing.T) {
+		periodStore := testutil.NewInMemoryAccountingPeriodStore()
+		store := &previewWrites{InMemoryJournalStore: testutil.NewInMemoryJournalStore(periodStore)}
+		svc := NewJournalService(store, accountingperiodsvc.NewAccountingPeriodService(periodStore))
+		filter := &journalRepo.Filter{SourceEntityIDs: []string{"inv_1"}, EventTypes: []types.JournalEventType{types.JournalEventRevenueEarned}}
+		preview := func(amountOfLine3 int64) *domainJournal.Entry {
+			var postings []domainJournal.Posting
+			for i := 0; i < 5; i++ {
+				amount := decimal.NewFromInt(100)
+				if i == 3 {
+					amount = decimal.NewFromInt(amountOfLine3)
+				}
+				lineID := fmt.Sprintf("line_%d", i)
+				postings = append(postings,
+					domainJournal.Posting{Account: types.LedgerAccountDeferredRevenue, Amount: amount.Neg(), InvoiceLineItemID: lineID},
+					domainJournal.Posting{Account: types.LedgerAccountRevenue, Amount: amount, InvoiceLineItemID: lineID},
+				)
+			}
+			return domainJournal.NewBuilder(nil).
+				WithEventType(types.JournalEventRevenueEarned).
+				WithSource(types.RevRecEntityTypeInvoice, "inv_1").
+				WithBusinessDate(oct31).
+				WithCustomerID("cust_1").
+				WithCurrency("usd").
+				WithEntryStatus(types.JournalEntryStatusPreview).
+				WithLines(domainJournal.LinesFrom(postings)).
+				Build()
+		}
+
+		id, err := svc.Post(ctx, preview(100))
+		require.NoError(t, err)
+		require.NoError(t, svc.ReplaceNonFinalized(ctx, filter, []*domainJournal.Entry{preview(100)}))
+		require.Empty(t, store.written, "an unchanged preview writes nothing")
+
+		require.NoError(t, svc.ReplaceNonFinalized(ctx, filter, []*domainJournal.Entry{preview(40)}))
+		require.ElementsMatch(t, []string{"debit deferred_revenue line_3 40", "credit revenue line_3 40"}, store.written)
+
+		saved, err := store.Get(ctx, id)
+		require.NoError(t, err)
+		require.Len(t, saved.Lines(), 10, "the other lines stay on the entry")
+		for _, l := range saved.Lines() {
+			want := lo.Ternary(l.InvoiceLineItemID() == "line_3", "40", "100")
+			require.Equal(t, want, l.Amount().String(), "%s %s", l.Account(), l.InvoiceLineItemID())
+		}
+
+		store.written = nil
+		require.NoError(t, svc.ReplaceNonFinalized(ctx, filter, []*domainJournal.Entry{preview(-40)}))
+		require.ElementsMatch(t, []string{"credit deferred_revenue line_3 40", "debit revenue line_3 40"}, store.written, "a line that only changes side is written")
 	})
 
 	t.Run("replaces a changed draft rather than updating it", func(t *testing.T) {
@@ -320,6 +437,19 @@ func TestReplaceNonFinalized(t *testing.T) {
 		require.Len(t, saved, 1)
 		require.Equal(t, existingID, saved[0].ID())
 	})
+}
+
+// previewWrites records the lines handed to UpdatePreviewLines, which is each row the repository writes.
+type previewWrites struct {
+	*testutil.InMemoryJournalStore
+	written []string
+}
+
+func (p *previewWrites) UpdatePreviewLines(ctx context.Context, entryID string, lines []*domainJournal.Line) error {
+	for _, l := range lines {
+		p.written = append(p.written, string(l.Direction())+" "+string(l.Account())+" "+l.InvoiceLineItemID()+" "+l.Amount().String())
+	}
+	return p.InMemoryJournalStore.UpdatePreviewLines(ctx, entryID, lines)
 }
 
 func TestMarkFinalized(t *testing.T) {

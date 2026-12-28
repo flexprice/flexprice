@@ -38,6 +38,17 @@ func (s PaymentStatus) IsCollectable() bool {
 	return s == PaymentStatusPending || s == PaymentStatusFailed
 }
 
+// IsSettled reports whether an invoice in this status has nothing left to pay. Refunded invoices
+// count, because a refund returns money that was already paid.
+func (s PaymentStatus) IsSettled() bool {
+	switch s {
+	case PaymentStatusSucceeded, PaymentStatusOverpaid, PaymentStatusRefunded, PaymentStatusPartiallyRefunded:
+		return true
+	default:
+		return false
+	}
+}
+
 // BlocksDraftChanges reports whether a payment is underway or has already paid part of a draft invoice.
 func (s PaymentStatus) BlocksDraftChanges() bool {
 	return s == PaymentStatusPending || s == PaymentStatusProcessing || s == PaymentStatusSucceeded

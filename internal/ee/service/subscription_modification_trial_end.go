@@ -115,8 +115,6 @@ func (s *subscriptionModificationService) executeTrialEndNow(
 		return nil, err
 	}
 
-	s.publishSystemEvent(ctx, types.WebhookEventSubscriptionUpdated, sub.ID)
-
 	changedSubs := []dto.ChangedSubscription{{
 		ID:               sub.ID,
 		Action:           dto.ChangedSubscriptionActionUpdated,

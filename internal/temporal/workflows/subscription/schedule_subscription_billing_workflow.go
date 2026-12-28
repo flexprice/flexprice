@@ -12,8 +12,11 @@ const (
 	// Workflow name - must match the function name
 	WorkflowScheduleSubscriptionBilling = "ScheduleSubscriptionBillingWorkflow"
 	// Activity names - must match the registered method names
-	ActivityScheduleBilling = "ScheduleBillingActivity"
+	ActivityScheduleBilling            = "ScheduleBillingActivity"
+	ActivityScheduleEarlyCycleInvoices = "ScheduleEarlyCycleInvoicesActivity"
 )
+
+const scheduleEarlyCycleInvoicesChangeID = "schedule-early-cycle-invoices"
 
 // ScheduleSubscriptionBillingWorkflow schedules subscription billing workflows
 func ScheduleSubscriptionBillingWorkflow(ctx workflow.Context, input subscriptionModels.ScheduleSubscriptionBillingWorkflowInput) (*subscriptionModels.ScheduleSubscriptionBillingWorkflowResult, error) {
@@ -47,6 +50,13 @@ func ScheduleSubscriptionBillingWorkflow(ctx workflow.Context, input subscriptio
 	if err != nil {
 		logger.Error("Schedule subscription billing workflow failed", "error", err)
 		return nil, err
+	}
+
+	// Best effort: the next run picks up the early cycle invoices this one leaves.
+	if workflow.GetVersion(ctx, scheduleEarlyCycleInvoicesChangeID, workflow.DefaultVersion, 1) == 1 {
+		if err := workflow.ExecuteActivity(ctx, ActivityScheduleEarlyCycleInvoices).Get(ctx, nil); err != nil {
+			logger.Error("Failed to schedule early cycle invoices", "error", err)
+		}
 	}
 
 	return &result, nil
