@@ -160,4 +160,5 @@ def main():
     print("clickhouse parity: %d tables identical across %d sets" % (len(base), len(sets)))
 
 
-main()
+if __name__ == "__main__":
+    main()
