@@ -253,3 +253,15 @@ func TestWebhookLoggingMiddleware_Redaction(t *testing.T) {
 		})
 	}
 }
+
+// The OAuth return carries no tenant, so nothing is stored for it and the handler still runs.
+func TestWebhookLoggingMiddleware_SkipsRoutesWithoutATenant(t *testing.T) {
+	repo := &captureRepo{}
+	handled := false
+	r := gin.New()
+	r.GET("/v1/webhooks/nylas/oauth/callback", WebhookLoggingMiddleware(nil, repo), func(c *gin.Context) { handled = true })
+	r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/v1/webhooks/nylas/oauth/callback?code=c&state=s", nil))
+
+	assert.True(t, handled)
+	assert.Nil(t, repo.got)
+}

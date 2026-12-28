@@ -799,8 +799,8 @@ func NewRouter(
 			connections.DELETE("/:id", write(types.EntityConnection, types.ActionWrite), handlers.Connection.DeleteConnection)
 			connections.POST("/search", read(types.EntityConnection, types.ActionRead), handlers.Connection.QueryConnections)
 			// A mailbox is connected through its provider's sign-in, not POST "", and only by a super_admin.
-			connections.POST("/nylas/oauth/start", write(types.EntityConnection, types.ActionWrite, superAdminOnly), handlers.Connection.StartEmailSenderOAuth)
-			connections.POST("/nylas/oauth/complete", write(types.EntityConnection, types.ActionWrite, superAdminOnly), handlers.Connection.CompleteEmailSenderOAuth)
+			connections.POST("/email-sender/oauth/start", write(types.EntityConnection, types.ActionWrite, superAdminOnly), handlers.Connection.StartEmailSenderOAuth)
+			connections.POST("/email-sender/oauth/complete", write(types.EntityConnection, types.ActionWrite, superAdminOnly), handlers.Connection.CompleteEmailSenderOAuth)
 		}
 
 		marketplace := v1Private.Group("/marketplace")
@@ -1032,6 +1032,8 @@ func NewRouter(
 		webhooks.POST("/zoho_books/:tenant_id/:environment_id", handlers.Webhook.HandleZohoBooksWebhook)
 		// Whop webhook endpoint: POST /v1/webhooks/whop/{tenant_id}/{environment_id}
 		webhooks.POST("/whop/:tenant_id/:environment_id", handlers.Webhook.HandleWhopWebhook)
+		// Nylas sends the browser back here after a mailbox sign-in, so it is a GET with the code in the query.
+		webhooks.GET("/nylas/oauth/callback", handlers.Connection.EmailSenderOAuthCallback)
 	}
 
 	// Email delivery events: POST /v1/webhooks/email/{provider}. One URL per deployment serves every
@@ -1046,8 +1048,6 @@ func NewRouter(
 		middleware.WebhookBodyLimitMiddleware(middleware.MaxWebhookBodyBytes),
 		middleware.WebhookActorMiddleware,
 		handlers.Webhook.HandleNylasWebhook)
-	// Outside the webhooks group, whose logging middleware would store the authorization code.
-	v1Public.GET("/webhooks/nylas/oauth/callback", handlers.Connection.EmailSenderOAuthCallback)
 
 	// Settings routes.
 	//

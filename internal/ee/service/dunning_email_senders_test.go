@@ -128,10 +128,10 @@ func TestStoreEmailSender_ReplacesTheGrantOfAConnectedMailboxOnlyWhenItDiffers(t
 
 	for name, tc := range map[string]struct {
 		authorized string
-		wantResult string
+		wantResult types.MailboxConnectResult
 	}{
-		"same grant":      {authorized: "grant-old", wantResult: "already_connected"},
-		"different grant": {authorized: "grant-new", wantResult: "connected"},
+		"same grant":      {authorized: "grant-old", wantResult: types.MailboxAlreadyConnected},
+		"different grant": {authorized: "grant-new", wantResult: types.MailboxConnected},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, repo := emailSenderStoreTestService(t)
@@ -143,7 +143,7 @@ func TestStoreEmailSender_ReplacesTheGrantOfAConnectedMailboxOnlyWhenItDiffers(t
 				EnvironmentID:       types.GetEnvironmentID(ctx),
 				EncryptedSecretData: types.ConnectionMetadata{Nylas: &types.NylasConnectionMetadata{GrantID: encrypted}},
 				Metadata: map[string]interface{}{
-					"email_address": "ar@flex.test", "sender_status": "connected",
+					"email_address": "ar@flex.test", types.MailboxMetaSenderStatus: string(types.MailboxStatusConnected),
 					"grant_hash": s.EncryptionService.Hash("grant-old"),
 				},
 				BaseModel: types.GetDefaultBaseModel(ctx),
@@ -182,7 +182,7 @@ func storedMailbox(ctx context.Context, t *testing.T, s *reminderService, repo *
 	t.Helper()
 	encrypted, err := s.EncryptionService.Encrypt(grantID)
 	require.NoError(t, err)
-	metadata := map[string]interface{}{"email_address": email, "sender_status": "connected", "grant_hash": s.EncryptionService.Hash(grantID)}
+	metadata := map[string]interface{}{"email_address": email, types.MailboxMetaSenderStatus: string(types.MailboxStatusConnected), "grant_hash": s.EncryptionService.Hash(grantID)}
 	for k, v := range meta {
 		metadata[k] = v
 	}
@@ -224,7 +224,7 @@ func TestDeleteEmailSender_KeepsTheMailboxWhenTheRevokeFails(t *testing.T) {
 	require.Error(t, s.DeleteEmailSender(ctx, mailbox.ID))
 	kept, err := repo.Get(ctx, mailbox.ID)
 	require.NoError(t, err, "the mailbox is still there to remove again")
-	require.Equal(t, senderDisconnected, kept.Metadata["sender_status"], "nothing sends from it meanwhile")
+	require.Equal(t, string(types.MailboxStatusDisconnected), kept.Metadata[types.MailboxMetaSenderStatus], "nothing sends from it meanwhile")
 
 	status = http.StatusOK
 	require.NoError(t, s.DeleteEmailSender(ctx, mailbox.ID))
@@ -316,7 +316,7 @@ func TestDeleteEmailSender_AnArchiveFailedAfterTheRevokeLeavesNoConnectedMailbox
 	require.Equal(t, 1, *revokes)
 	stored, err := repo.Get(ctx, mailbox.ID)
 	require.NoError(t, err)
-	require.Equal(t, senderDisconnected, stored.Metadata["sender_status"])
+	require.Equal(t, string(types.MailboxStatusDisconnected), stored.Metadata[types.MailboxMetaSenderStatus])
 
 	store.fail = false
 	require.NoError(t, s.DeleteEmailSender(ctx, mailbox.ID))
@@ -332,7 +332,7 @@ func TestDeleteEmailSender_RevokesTheGrantOfAMailboxAwaitingReconnection(t *test
 	srv, revokes := fakeNylas(t, &status)
 	s.Config.Email.Nylas.BaseURL = srv.URL
 	ctx := testutil.SetupContext()
-	mailbox := storedMailbox(ctx, t, s, repo, "ar@flex.test", "grant-1", map[string]interface{}{"sender_status": "reauth_required"})
+	mailbox := storedMailbox(ctx, t, s, repo, "ar@flex.test", "grant-1", map[string]interface{}{types.MailboxMetaSenderStatus: string(types.MailboxStatusReauthRequired)})
 
 	require.NoError(t, s.DeleteEmailSender(ctx, mailbox.ID))
 	require.Equal(t, 1, *revokes)
@@ -347,13 +347,13 @@ func TestStoreEmailSender_RefusesAMailboxBeingRemoved(t *testing.T) {
 	defer nylasAPI.Close()
 	s, repo := emailSenderStoreTestService(t)
 	ctx := testutil.SetupContext()
-	mailbox := storedMailbox(ctx, t, s, repo, "ar@flex.test", "grant-1", map[string]interface{}{"sender_status": senderDisconnected})
+	mailbox := storedMailbox(ctx, t, s, repo, "ar@flex.test", "grant-1", map[string]interface{}{types.MailboxMetaSenderStatus: string(types.MailboxStatusDisconnected)})
 
 	_, err := s.storeEmailSender(ctx, nylasAPI.URL, "grant-1", emailOAuthState{Provider: "google"})
 	require.True(t, ierr.IsVersionConflict(err), "refused: %v", err)
 	kept, err := repo.Get(ctx, mailbox.ID)
 	require.NoError(t, err)
-	require.Equal(t, senderDisconnected, kept.Metadata["sender_status"])
+	require.Equal(t, string(types.MailboxStatusDisconnected), kept.Metadata[types.MailboxMetaSenderStatus])
 }
 
 // reconnectsAfterMark plays a reconnect that commits between the removal's two transactions: once the mailbox is
@@ -363,11 +363,11 @@ type reconnectsAfterMark struct {
 }
 
 func (r reconnectsAfterMark) Update(ctx context.Context, c *connection.Connection) error {
-	if err := r.InMemoryConnectionStore.Update(ctx, c); err != nil || c.Metadata["sender_status"] != senderDisconnected {
+	if err := r.InMemoryConnectionStore.Update(ctx, c); err != nil || c.Metadata[types.MailboxMetaSenderStatus] != string(types.MailboxStatusDisconnected) {
 		return err
 	}
 	again := *c
-	again.Metadata = lo.Assign(map[string]interface{}{}, c.Metadata, map[string]interface{}{"sender_status": "connected"})
+	again.Metadata = lo.Assign(map[string]interface{}{}, c.Metadata, map[string]interface{}{types.MailboxMetaSenderStatus: string(types.MailboxStatusConnected)})
 	return r.InMemoryConnectionStore.Update(ctx, &again)
 }
 
@@ -386,7 +386,7 @@ func TestDeleteEmailSender_LeavesAMailboxReconnectedMidRemoval(t *testing.T) {
 	require.Zero(t, *revokes, "the reconnected grant stays live")
 	kept, err := repo.Get(ctx, mailbox.ID)
 	require.NoError(t, err)
-	require.Equal(t, "connected", kept.Metadata["sender_status"])
+	require.Equal(t, "connected", kept.Metadata[types.MailboxMetaSenderStatus])
 }
 
 // DELETE /connections/:id removes a mailbox the way its own removal does, revoking the grant, for a super_admin.

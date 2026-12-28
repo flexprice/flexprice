@@ -26,7 +26,7 @@ func TestDefaultNylasSender_NeverUsesAnotherEntitysMailbox(t *testing.T) {
 		c := &connection.Connection{
 			ID: id, ProviderType: types.SecretProviderNylas, EnvironmentID: "env_a",
 			EncryptedSecretData: types.ConnectionMetadata{Nylas: &types.NylasConnectionMetadata{GrantID: "enc"}},
-			Metadata:            map[string]interface{}{"sender_status": "connected"},
+			Metadata:            map[string]interface{}{types.MailboxMetaSenderStatus: string(types.MailboxStatusConnected)},
 			BaseModel:           types.GetDefaultBaseModel(ctx),
 		}
 		if owner != "" {
@@ -64,13 +64,13 @@ func TestDefaultNylasSender_UsesTheFirstConnectedMailbox(t *testing.T) {
 		require.NoError(t, repo.Create(ctx, &connection.Connection{
 			ID: id, ProviderType: types.SecretProviderNylas, EnvironmentID: "env_a",
 			EncryptedSecretData: types.ConnectionMetadata{Nylas: &types.NylasConnectionMetadata{GrantID: "enc"}},
-			Metadata:            map[string]interface{}{"sender_status": status}, BaseModel: base,
+			Metadata:            map[string]interface{}{types.MailboxMetaSenderStatus: status}, BaseModel: base,
 		}))
 	}
 	mailbox("conn_second", "connected", start.Add(2*time.Minute))
 	mailbox("conn_first", "connected", start.Add(time.Minute))
 	mailbox("conn_expired", "reauth_required", start)
-	mailbox("conn_removing", senderDisconnected, start)
+	mailbox("conn_removing", string(types.MailboxStatusDisconnected), start)
 	p := ServiceParams{ConnectionRepo: repo, Config: &config.Configuration{}}
 	p.Config.Email.Nylas.APIKey = "key"
 	p.Config.Email.Nylas.WebhookSecret = "whsec"
@@ -86,7 +86,7 @@ func TestDefaultNylasSender_NeedsAWebhookSecretToReceiveReplies(t *testing.T) {
 	require.NoError(t, repo.Create(ctx, &connection.Connection{
 		ID: "conn_shared", ProviderType: types.SecretProviderNylas, EnvironmentID: "env_a",
 		EncryptedSecretData: types.ConnectionMetadata{Nylas: &types.NylasConnectionMetadata{GrantID: "enc"}},
-		Metadata:            map[string]interface{}{"sender_status": "connected"},
+		Metadata:            map[string]interface{}{types.MailboxMetaSenderStatus: string(types.MailboxStatusConnected)},
 		BaseModel:           types.GetDefaultBaseModel(ctx),
 	}))
 	p := ServiceParams{ConnectionRepo: repo, Config: &config.Configuration{}}
@@ -181,7 +181,7 @@ func TestMarkGrantDisconnected_TriesEveryMailboxOfTheGrant(t *testing.T) {
 		ctx := reminderCtxFor("tenant_a", env)
 		require.NoError(t, conns.Create(ctx, &connection.Connection{
 			ID: "conn_" + env, ProviderType: types.SecretProviderNylas, EnvironmentID: env,
-			Metadata:  map[string]interface{}{"grant_hash": enc.Hash("grant-expired"), "sender_status": "connected"},
+			Metadata:  map[string]interface{}{"grant_hash": enc.Hash("grant-expired"), types.MailboxMetaSenderStatus: string(types.MailboxStatusConnected)},
 			BaseModel: types.GetDefaultBaseModel(ctx),
 		}))
 	}
@@ -196,7 +196,7 @@ func TestMarkGrantDisconnected_TriesEveryMailboxOfTheGrant(t *testing.T) {
 	for _, env := range []string{"env_a", "env_b"} {
 		c, err := conns.Get(reminderCtxFor("tenant_a", env), "conn_"+env)
 		require.NoError(t, err)
-		statuses = append(statuses, metadataString(c.Metadata, "sender_status"))
+		statuses = append(statuses, metadataString(c.Metadata, types.MailboxMetaSenderStatus))
 	}
 	require.ElementsMatch(t, []string{"connected", "reauth_required"}, statuses, "the mailbox after the failed one is still marked")
 }
@@ -208,10 +208,10 @@ func TestMarkGrantDisconnected_LeavesAMailboxBeingRemoved(t *testing.T) {
 	require.NoError(t, err)
 	conns := testutil.NewInMemoryConnectionStore()
 	ctx := reminderCtxFor("tenant_a", "env_a")
-	for id, status := range map[string]string{"conn_live": "connected", "conn_removing": senderDisconnected} {
+	for id, status := range map[string]string{"conn_live": "connected", "conn_removing": string(types.MailboxStatusDisconnected)} {
 		require.NoError(t, conns.Create(ctx, &connection.Connection{
 			ID: id, ProviderType: types.SecretProviderNylas, EnvironmentID: "env_a",
-			Metadata:  map[string]interface{}{"grant_hash": enc.Hash("grant-expired"), "sender_status": status},
+			Metadata:  map[string]interface{}{"grant_hash": enc.Hash("grant-expired"), types.MailboxMetaSenderStatus: status},
 			BaseModel: types.GetDefaultBaseModel(ctx),
 		}))
 	}
@@ -221,10 +221,10 @@ func TestMarkGrantDisconnected_LeavesAMailboxBeingRemoved(t *testing.T) {
 
 	require.NoError(t, svc.markGrantDisconnected(context.Background(), "grant-expired"))
 
-	for id, want := range map[string]string{"conn_live": "reauth_required", "conn_removing": senderDisconnected} {
+	for id, want := range map[string]string{"conn_live": "reauth_required", "conn_removing": string(types.MailboxStatusDisconnected)} {
 		c, err := conns.Get(ctx, id)
 		require.NoError(t, err)
-		require.Equal(t, want, metadataString(c.Metadata, "sender_status"), id)
+		require.Equal(t, want, metadataString(c.Metadata, types.MailboxMetaSenderStatus), id)
 	}
 }
 
@@ -246,7 +246,7 @@ func TestNylasGrant_ReadsTheReconnectedMailboxPastAStaleCopy(t *testing.T) {
 	ctx := testutil.SetupContext()
 	conn := storedMailbox(ctx, t, s, repo, "ar@flex.test", "grant-new", nil)
 	expired := *conn
-	expired.Metadata = lo.Assign(map[string]interface{}{}, conn.Metadata, map[string]interface{}{"sender_status": "reauth_required"})
+	expired.Metadata = lo.Assign(map[string]interface{}{}, conn.Metadata, map[string]interface{}{types.MailboxMetaSenderStatus: string(types.MailboxStatusReauthRequired)})
 	s.ConnectionRepo = &staleConnectionReads{InMemoryConnectionStore: repo, stale: map[string]*connection.Connection{conn.ID: &expired}}
 
 	_, grantID, err := nylasGrant(ctx, s.ServiceParams, conn.ID)

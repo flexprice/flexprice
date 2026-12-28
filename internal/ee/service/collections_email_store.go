@@ -149,7 +149,7 @@ func primaryConnection(ctx context.Context, p ServiceParams, connectionID string
 
 // mailboxSendable reports a mailbox that is connected: not awaiting reconnection and not being removed.
 func mailboxSendable(conn *connection.Connection) bool {
-	return metadataString(conn.Metadata, "sender_status") == "connected"
+	return mailboxStatus(conn) == types.MailboxStatusConnected
 }
 
 // nylasGrant loads a connected mailbox and its decrypted grant id. A mailbox that reads as lost is read again from the

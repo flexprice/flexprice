@@ -2887,7 +2887,7 @@ definitions:
   CompleteEmailSenderOAuthResponse:
     properties:
       result:
-        type: string
+        $ref: '#/definitions/types.MailboxConnectResult'
     type: object
   ComputeInvoiceResponse:
     properties:
@@ -20532,6 +20532,14 @@ definitions:
       pagination:
         $ref: '#/definitions/types.PaginationResponse'
     type: object
+  types.MailboxConnectResult:
+    enum:
+    - connected
+    - already_connected
+    type: string
+    x-enum-varnames:
+    - MailboxConnected
+    - MailboxAlreadyConnected
   types.MarketplaceFailureReason:
     enum:
     - auth_failed
@@ -24510,7 +24518,7 @@ paths:
       tags:
       - Commitments
       x-scope: read
-  /connections/nylas/oauth/complete:
+  /connections/email-sender/oauth/complete:
     post:
       consumes:
       - application/json
@@ -24543,7 +24551,7 @@ paths:
       tags:
       - Connections
       x-scope: write
-  /connections/nylas/oauth/start:
+  /connections/email-sender/oauth/start:
     post:
       consumes:
       - application/json
