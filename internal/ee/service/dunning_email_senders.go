@@ -249,7 +249,6 @@ func (s *emailSenderService) storeEmailSender(ctx context.Context, client *nylas
 	return types.MailboxConnected, nil
 }
 
-
 func (s *emailSenderService) DeleteEmailSender(ctx context.Context, id string) error {
 	conn, err := s.ConnectionRepo.Get(ctx, id)
 	if err != nil {
