@@ -77,6 +77,8 @@ const (
 	RecognitionMethodStraightLine RecognitionMethod = "straight_line"
 	// RecognitionMethodAsConsumed recognizes as usage is delivered.
 	RecognitionMethodAsConsumed RecognitionMethod = "as_consumed"
+	// RecognitionMethodAsInvoiced recognizes each invoice line in full on the invoice's date.
+	RecognitionMethodAsInvoiced RecognitionMethod = "as_invoiced"
 )
 
 func (m RecognitionMethod) Validate() error {
