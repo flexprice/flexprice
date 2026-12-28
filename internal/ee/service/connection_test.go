@@ -860,3 +860,28 @@ func TestDeleteConnection_RemoveConnection(t *testing.T) {
 		})
 	}
 }
+
+// A mailbox's address and grant come from its provider's sign-in, so the generic update refuses it, and only a
+// super_admin may delete it.
+func TestMailboxConnectionIsNotChangedThroughTheGenericRoutes(t *testing.T) {
+	svc, connRepo := newConnectionServiceForTest(t)
+	ctx := testutil.SetupContext()
+	created := &connection.Connection{
+		ID: types.GenerateUUIDWithPrefix("conn"), Name: "AR mailbox", ProviderType: types.SecretProviderNylas,
+		EnvironmentID:       types.GetEnvironmentID(ctx),
+		EncryptedSecretData: types.ConnectionMetadata{Nylas: &types.NylasConnectionMetadata{GrantID: "grant-1"}},
+		Metadata:            map[string]interface{}{"email_address": "ar@flex.test"},
+		BaseModel:           types.GetDefaultBaseModel(ctx),
+	}
+	require.NoError(t, connRepo.Create(ctx, created))
+
+	_, err := svc.UpdateConnection(ctx, created.ID, dto.UpdateConnectionRequest{
+		Metadata: map[string]interface{}{"email_address": "someone@else.test"},
+	})
+	require.True(t, ierr.IsValidation(err), "update refused: %v", err)
+	require.True(t, ierr.IsPermissionDenied(svc.DeleteConnection(ctx, created.ID)), "delete refused to a non super_admin")
+
+	stored, err := connRepo.Get(ctx, created.ID)
+	require.NoError(t, err, "still connected")
+	require.Equal(t, "ar@flex.test", stored.Metadata["email_address"], "address unchanged")
+}

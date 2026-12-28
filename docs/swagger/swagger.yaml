@@ -2868,6 +2868,23 @@ definitions:
     - term_end
     - term_start
     type: object
+  CompleteEmailSenderOAuthRequest:
+    properties:
+      code:
+        maxLength: 2048
+        type: string
+      state:
+        maxLength: 4096
+        type: string
+    required:
+    - code
+    - state
+    type: object
+  CompleteEmailSenderOAuthResponse:
+    properties:
+      result:
+        $ref: '#/definitions/types.MailboxConnectResult'
+    type: object
   ComputeInvoiceResponse:
     properties:
       invoice:
@@ -10275,6 +10292,22 @@ definitions:
           additional context)
         type: string
     type: object
+  StartEmailSenderOAuthRequest:
+    properties:
+      provider:
+        allOf:
+        - $ref: '#/definitions/types.MailboxProvider'
+        enum:
+        - google
+        - microsoft
+    required:
+    - provider
+    type: object
+  StartEmailSenderOAuthResponse:
+    properties:
+      authorization_url:
+        type: string
+    type: object
   StatementImportProgressResponse:
     properties:
       classifications:
@@ -15659,8 +15692,8 @@ definitions:
   types.Duration:
     enum:
     - 3600000000000
-    - 7200000000000
     - 604800000000000
+    - 7200000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -15669,8 +15702,8 @@ definitions:
     type: object
     x-enum-varnames:
     - EntitlementGrantMinDuration
-    - ExportWorkflowTimeout
     - CollectionsPaidWindow
+    - ExportWorkflowTimeout
   types.DurationUnit:
     enum:
     - second
@@ -17694,6 +17727,7 @@ definitions:
     - paddle
     - whop
     - tabs
+    - nylas
     - aws_marketplace
     - gcp_marketplace
     - azure_marketplace
@@ -17719,6 +17753,7 @@ definitions:
     - SecretProviderPaddle
     - SecretProviderWhop
     - SecretProviderTabs
+    - SecretProviderNylas
     - SecretProviderAWSMarketplace
     - SecretProviderGCPMarketplace
     - SecretProviderAzureMarketplace
@@ -20398,6 +20433,22 @@ definitions:
       pagination:
         $ref: '#/definitions/types.PaginationResponse'
     type: object
+  types.MailboxConnectResult:
+    enum:
+    - connected
+    - already_connected
+    type: string
+    x-enum-varnames:
+    - MailboxConnected
+    - MailboxAlreadyConnected
+  types.MailboxProvider:
+    enum:
+    - google
+    - microsoft
+    type: string
+    x-enum-varnames:
+    - MailboxProviderGoogle
+    - MailboxProviderMicrosoft
   types.MarketplaceFailureReason:
     enum:
     - auth_failed
@@ -24178,6 +24229,72 @@ paths:
       tags:
       - Commitments
       x-scope: read
+  /connections/email-sender/oauth/complete:
+    post:
+      consumes:
+      - application/json
+      operationId: completeEmailSenderOAuth
+      parameters:
+      - description: Code and state returned by Nylas
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/CompleteEmailSenderOAuthRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/CompleteEmailSenderOAuthResponse'
+        "400":
+          description: Invalid or expired authorization
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Authorization started by another session
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Complete a Nylas mailbox connection
+      tags:
+      - Connections
+      x-scope: write
+  /connections/email-sender/oauth/start:
+    post:
+      consumes:
+      - application/json
+      operationId: startEmailSenderOAuth
+      parameters:
+      - description: Mailbox provider
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/StartEmailSenderOAuthRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/StartEmailSenderOAuthResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Start a Nylas mailbox connection
+      tags:
+      - Connections
+      x-scope: write
   /contracts/{id}:
     get:
       description: Use when you need to load a single revenue recognition contract

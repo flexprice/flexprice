@@ -3502,6 +3502,110 @@ const docTemplate = `{
                 "x-scope": "delete"
             }
         },
+        "/connections/email-sender/oauth/complete": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Connections"
+                ],
+                "summary": "Complete a Nylas mailbox connection",
+                "operationId": "completeEmailSenderOAuth",
+                "parameters": [
+                    {
+                        "description": "Code and state returned by Nylas",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/CompleteEmailSenderOAuthRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/CompleteEmailSenderOAuthResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid or expired authorization",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Authorization started by another session",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
+            }
+        },
+        "/connections/email-sender/oauth/start": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Connections"
+                ],
+                "summary": "Start a Nylas mailbox connection",
+                "operationId": "startEmailSenderOAuth",
+                "parameters": [
+                    {
+                        "description": "Mailbox provider",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/StartEmailSenderOAuthRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/StartEmailSenderOAuthResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
+            }
+        },
         "/contracts/search": {
             "post": {
                 "security": [
@@ -26356,6 +26460,31 @@ const docTemplate = `{
                 }
             }
         },
+        "CompleteEmailSenderOAuthRequest": {
+            "type": "object",
+            "required": [
+                "code",
+                "state"
+            ],
+            "properties": {
+                "code": {
+                    "type": "string",
+                    "maxLength": 2048
+                },
+                "state": {
+                    "type": "string",
+                    "maxLength": 4096
+                }
+            }
+        },
+        "CompleteEmailSenderOAuthResponse": {
+            "type": "object",
+            "properties": {
+                "result": {
+                    "$ref": "#/definitions/types.MailboxConnectResult"
+                }
+            }
+        },
         "ComputeInvoiceResponse": {
             "type": "object",
             "properties": {
@@ -36584,6 +36713,33 @@ const docTemplate = `{
                 }
             }
         },
+        "StartEmailSenderOAuthRequest": {
+            "type": "object",
+            "required": [
+                "provider"
+            ],
+            "properties": {
+                "provider": {
+                    "enum": [
+                        "google",
+                        "microsoft"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.MailboxProvider"
+                        }
+                    ]
+                }
+            }
+        },
+        "StartEmailSenderOAuthResponse": {
+            "type": "object",
+            "properties": {
+                "authorization_url": {
+                    "type": "string"
+                }
+            }
+        },
         "StatementImportProgressResponse": {
             "type": "object",
             "properties": {
@@ -44085,8 +44241,8 @@ const docTemplate = `{
             "type": "object",
             "enum": [
                 3600000000000,
-                7200000000000,
-                604800000000000
+                604800000000000,
+                7200000000000
             ],
             "properties": {
                 "unit": {
@@ -44098,8 +44254,8 @@ const docTemplate = `{
             },
             "x-enum-varnames": [
                 "EntitlementGrantMinDuration",
-                "ExportWorkflowTimeout",
-                "CollectionsPaidWindow"
+                "CollectionsPaidWindow",
+                "ExportWorkflowTimeout"
             ]
         },
         "types.DurationUnit": {
@@ -46720,6 +46876,7 @@ const docTemplate = `{
                 "paddle",
                 "whop",
                 "tabs",
+                "nylas",
                 "aws_marketplace",
                 "gcp_marketplace",
                 "azure_marketplace"
@@ -46745,6 +46902,7 @@ const docTemplate = `{
                 "SecretProviderPaddle",
                 "SecretProviderWhop",
                 "SecretProviderTabs",
+                "SecretProviderNylas",
                 "SecretProviderAWSMarketplace",
                 "SecretProviderGCPMarketplace",
                 "SecretProviderAzureMarketplace"
@@ -50310,6 +50468,28 @@ const docTemplate = `{
                     "$ref": "#/definitions/types.PaginationResponse"
                 }
             }
+        },
+        "types.MailboxConnectResult": {
+            "type": "string",
+            "enum": [
+                "connected",
+                "already_connected"
+            ],
+            "x-enum-varnames": [
+                "MailboxConnected",
+                "MailboxAlreadyConnected"
+            ]
+        },
+        "types.MailboxProvider": {
+            "type": "string",
+            "enum": [
+                "google",
+                "microsoft"
+            ],
+            "x-enum-varnames": [
+                "MailboxProviderGoogle",
+                "MailboxProviderMicrosoft"
+            ]
         },
         "types.MarketplaceFailureReason": {
             "type": "string",

@@ -4169,6 +4169,124 @@
         "x-codegen-request-body-name": "request"
       }
     },
+    "/connections/email-sender/oauth/complete": {
+      "post": {
+        "tags": [
+          "Connections"
+        ],
+        "summary": "Complete a Nylas mailbox connection",
+        "operationId": "completeEmailSenderOAuth",
+        "requestBody": {
+          "description": "Code and state returned by Nylas",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteEmailSenderOAuthRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompleteEmailSenderOAuthResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or expired authorization",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authorization started by another session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "write",
+        "x-codegen-request-body-name": "request"
+      }
+    },
+    "/connections/email-sender/oauth/start": {
+      "post": {
+        "tags": [
+          "Connections"
+        ],
+        "summary": "Start a Nylas mailbox connection",
+        "operationId": "startEmailSenderOAuth",
+        "requestBody": {
+          "description": "Mailbox provider",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartEmailSenderOAuthRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartEmailSenderOAuthResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "write",
+        "x-codegen-request-body-name": "request"
+      }
+    },
     "/contracts/search": {
       "post": {
         "tags": [
@@ -28680,6 +28798,31 @@
           }
         }
       },
+      "CompleteEmailSenderOAuthRequest": {
+        "required": [
+          "code",
+          "state"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "state": {
+            "maxLength": 4096,
+            "type": "string"
+          }
+        }
+      },
+      "CompleteEmailSenderOAuthResponse": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "$ref": "#/components/schemas/types.MailboxConnectResult"
+          }
+        }
+      },
       "ComputeInvoiceResponse": {
         "type": "object",
         "properties": {
@@ -38403,6 +38546,25 @@
           }
         }
       },
+      "StartEmailSenderOAuthRequest": {
+        "required": [
+          "provider"
+        ],
+        "type": "object",
+        "properties": {
+          "provider": {
+            "$ref": "#/components/schemas/types.MailboxProvider"
+          }
+        }
+      },
+      "StartEmailSenderOAuthResponse": {
+        "type": "object",
+        "properties": {
+          "authorization_url": {
+            "type": "string"
+          }
+        }
+      },
       "StatementImportProgressResponse": {
         "type": "object",
         "properties": {
@@ -45628,13 +45790,13 @@
         },
         "enum": [
           "3600000000000",
-          "7200000000000",
-          "604800000000000"
+          "604800000000000",
+          "7200000000000"
         ],
         "x-enum-varnames": [
           "EntitlementGrantMinDuration",
-          "ExportWorkflowTimeout",
-          "CollectionsPaidWindow"
+          "CollectionsPaidWindow",
+          "ExportWorkflowTimeout"
         ],
         "x-speakeasy-name-override": "Duration"
       },
@@ -48363,6 +48525,7 @@
           "paddle",
           "whop",
           "tabs",
+          "nylas",
           "aws_marketplace",
           "gcp_marketplace",
           "azure_marketplace"
@@ -48388,6 +48551,7 @@
           "SecretProviderPaddle",
           "SecretProviderWhop",
           "SecretProviderTabs",
+          "SecretProviderNylas",
           "SecretProviderAWSMarketplace",
           "SecretProviderGCPMarketplace",
           "SecretProviderAzureMarketplace"
@@ -51988,6 +52152,30 @@
           }
         },
         "x-speakeasy-name-override": "ListResponse-dto_WalletResponse"
+      },
+      "types.MailboxConnectResult": {
+        "type": "string",
+        "enum": [
+          "connected",
+          "already_connected"
+        ],
+        "x-enum-varnames": [
+          "MailboxConnected",
+          "MailboxAlreadyConnected"
+        ],
+        "x-speakeasy-name-override": "MailboxConnectResult"
+      },
+      "types.MailboxProvider": {
+        "type": "string",
+        "enum": [
+          "google",
+          "microsoft"
+        ],
+        "x-enum-varnames": [
+          "MailboxProviderGoogle",
+          "MailboxProviderMicrosoft"
+        ],
+        "x-speakeasy-name-override": "MailboxProvider"
       },
       "types.MarketplaceFailureReason": {
         "type": "string",

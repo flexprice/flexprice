@@ -675,6 +675,10 @@ type GenericConnectionMetadata struct {
 	Data map[string]interface{} `json:"data"`
 }
 
+type NylasConnectionMetadata struct {
+	GrantID string `json:"grant_id"`
+}
+
 // Validate validates the generic connection metadata
 func (g *GenericConnectionMetadata) Validate() error {
 	if g.Data == nil {
@@ -703,12 +707,18 @@ type ConnectionMetadata struct {
 	GCPMarketplace   *GCPMarketplaceConnectionSecrets   `json:"gcp_marketplace,omitempty"`
 	AzureMarketplace *AzureMarketplaceConnectionSecrets `json:"azure_marketplace,omitempty"`
 	Generic          *GenericConnectionMetadata         `json:"generic,omitempty"`
+	Nylas            *NylasConnectionMetadata           `json:"nylas,omitempty"`
 	Settings         *ConnectionSettings                `json:"settings,omitempty"`
 }
 
 // Validate validates the connection metadata based on provider type
 func (c *ConnectionMetadata) Validate(providerType SecretProvider) error {
 	switch providerType {
+	case SecretProviderNylas:
+		if c.Nylas == nil || c.Nylas.GrantID == "" {
+			return ierr.NewError("nylas grant is required").WithHint("Nylas connection requires a grant id").Mark(ierr.ErrValidation)
+		}
+		return nil
 	case SecretProviderStripe:
 		if c.Stripe == nil {
 			return ierr.NewError("stripe metadata is required").
@@ -819,6 +829,45 @@ func (c *ConnectionMetadata) Validate(providerType SecretProvider) error {
 }
 
 // ConnectionFilter represents filters for connection queries
+// MailboxMetaSenderStatus is the Nylas connection metadata key holding its MailboxStatus.
+const MailboxMetaSenderStatus = "sender_status"
+
+// MailboxStatus says whether a Nylas mailbox can send.
+type MailboxStatus string
+
+const (
+	MailboxStatusConnected      MailboxStatus = "connected"
+	MailboxStatusReauthRequired MailboxStatus = "reauth_required"
+	// MailboxStatusDisconnected marks a mailbox whose removal has begun; it ends with the mailbox archived.
+	MailboxStatusDisconnected MailboxStatus = "disconnected"
+)
+
+// MailboxConnectResult says whether completing a mailbox authorization connected it or found it already connected.
+type MailboxConnectResult string
+
+const (
+	MailboxConnected        MailboxConnectResult = "connected"
+	MailboxAlreadyConnected MailboxConnectResult = "already_connected"
+)
+
+// MailboxProvider is the email provider a Nylas mailbox signs in with.
+type MailboxProvider string
+
+const (
+	MailboxProviderGoogle    MailboxProvider = "google"
+	MailboxProviderMicrosoft MailboxProvider = "microsoft"
+)
+
+// Validate refuses a provider connected mailboxes do not support.
+func (p MailboxProvider) Validate() error {
+	if !lo.Contains([]MailboxProvider{MailboxProviderGoogle, MailboxProviderMicrosoft}, p) {
+		return ierr.NewError("unsupported mailbox provider").
+			WithHint("provider must be google or microsoft").
+			Mark(ierr.ErrValidation)
+	}
+	return nil
+}
+
 type ConnectionFilter struct {
 	*QueryFilter
 	*TimeRangeFilter
@@ -830,6 +879,14 @@ type ConnectionFilter struct {
 	ProviderType  SecretProvider     `json:"provider_type,omitempty" form:"provider_type" validate:"omitempty"`
 	// BillingEntityID keeps only connections owned by this billing entity
 	BillingEntityID string `json:"billing_entity_id,omitempty" form:"billing_entity_id" validate:"omitempty"`
+
+	// The fields below are set by services only; requests never bind them.
+
+	// GrantHash keeps connections whose metadata holds this grant hash.
+	GrantHash string `json:"-" form:"-"`
+	// AcrossTenants drops the tenant and environment scope from Count only; List ignores it. It counts a Nylas
+	// grant's holders before the grant is revoked, so no other tenant's row is read.
+	AcrossTenants bool `json:"-" form:"-"`
 }
 
 // NewConnectionFilter creates a new ConnectionFilter with default values
