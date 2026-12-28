@@ -466,20 +466,21 @@ func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_RejectsMissingQuotedU
 func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_PauseRemainsRetriable() {
 	ctx := s.GetContext()
 	sessionID, _ := s.startUpgradeCheckout()
-	sub := s.currentSub()
-	sub.PauseStatus = types.PauseStatusActive
-	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+	subSvc := s.payFirstService()
+	_, err := subSvc.PauseSubscription(ctx, s.td.sub.ID, &dto.PauseSubscriptionRequest{})
+	s.Require().NoError(err)
 	checkoutSvc := &checkoutSessionService{ServiceParams: s.payFirstParams()}
 	result := &types.CheckoutProviderResult{ProviderPaymentIntentID: "pi_pause"}
 
-	err := checkoutSvc.CompleteCheckoutSession(ctx, sessionID, result)
+	err = checkoutSvc.CompleteCheckoutSession(ctx, sessionID, result)
 
 	s.True(ierr.IsValidation(err), "pause is recoverable: %v", err)
 	session, err := s.GetStores().CheckoutSessionRepo.Get(ctx, sessionID)
 	s.Require().NoError(err)
 	s.False(session.CheckoutStatus.IsTerminal())
-	sub.PauseStatus = types.PauseStatusNone
-	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+	s.Equal(s.td.starter.ID, s.subPlanID())
+	_, err = subSvc.ResumeSubscription(ctx, s.td.sub.ID, &dto.ResumeSubscriptionRequest{})
+	s.Require().NoError(err)
 	s.Require().NoError(checkoutSvc.CompleteCheckoutSession(ctx, sessionID, result))
 	s.Equal(s.td.pro.ID, s.subPlanID())
 }
