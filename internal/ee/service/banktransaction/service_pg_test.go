@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/lib/pq"
 	"github.com/samber/lo"
@@ -17,11 +18,14 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/flexprice/flexprice/internal/cache"
+	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/config"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
+	"github.com/flexprice/flexprice/internal/domain/suggestion"
+	invoicesuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/invoice"
 	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
@@ -288,4 +292,75 @@ func TestRetryMatchingPG_RestoresAfterCancel(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, types.MatchClassificationSuggestionFailed, line.Classification, id)
 	}
+}
+
+// Rematch on Postgres updates stale suggestions, suppresses no-op writes across JSONB round-trips, and detects
+// invoices updated at or after the pass started.
+func TestRematchPG(t *testing.T) {
+	f := newPGFixture(t)
+	past := clock.Now().Add(-time.Hour)
+	base := types.GetDefaultBaseModel(f.ctx)
+	base.CreatedAt, base.UpdatedAt = past, past
+
+	customerID := "cust_rematch_" + f.run
+	invAID, invBID := "inv_rm_a_"+f.run, "inv_rm_b_"+f.run
+	require.NoError(t, f.params.CustomerRepo.Create(f.ctx, &customer.Customer{
+		ID: customerID, Name: "Acme", ExternalID: "acme_" + f.run, TaxTreatment: types.TaxTreatmentTaxable, BaseModel: base,
+	}))
+	for _, spec := range []struct {
+		id     string
+		number string
+		status types.InvoiceStatus
+	}{
+		{invAID, "INV-RM-A", types.InvoiceStatusVoided},
+		{invBID, "INV-RM-B", types.InvoiceStatusFinalized},
+	} {
+		require.NoError(t, f.params.InvoiceRepo.Create(f.ctx, &invoice.Invoice{
+			ID: spec.id, InvoiceNumber: lo.ToPtr(spec.number), CustomerID: customerID, Currency: "usd",
+			InvoiceType: types.InvoiceTypeOneOff, InvoiceStatus: spec.status, PaymentStatus: types.PaymentStatusPending,
+			AmountDue: decimal.NewFromInt(100), AmountRemaining: decimal.NewFromInt(100), BaseModel: base,
+		}))
+	}
+
+	lineID := "btxn_rm_" + f.run
+	require.NoError(t, f.params.BankTransactionRepo.CreateBulk(f.ctx, []*bankline.BankTransaction{{
+		ID: lineID, IdempotencyKey: "key_" + lineID, FileSHA256: "sha", FileName: "a.csv",
+		Amount: decimal.NewFromInt(100), Currency: "usd",
+		Classification: types.MatchClassificationExactMatch, ClassifiedAt: &past,
+		Suggestions: []*suggestion.Suggestion{
+			customerSuggestionFor(customerID),
+			staleInvoiceSuggestion(invAID, 100),
+		},
+		Source: types.BankTransactionSourceStatementUpload, ReconciliationStatus: types.BankTransactionStatusPending, BaseModel: base,
+	}}))
+
+	svc := NewBankTransactionService(f.params, nil, invoicesuggestion.NewInvoiceSuggestionService())
+	moreWork, err := svc.Rematch(f.ctx)
+	require.NoError(t, err)
+	require.False(t, moreWork)
+
+	afterFirst, err := f.params.BankTransactionRepo.Get(f.ctx, lineID)
+	require.NoError(t, err)
+	require.Equal(t, types.MatchClassificationExactMatch, afterFirst.Classification)
+	invSug := invoiceSuggestionOf(afterFirst)
+	require.NotNil(t, invSug)
+	require.Len(t, invSug.Invoices, 1)
+	require.Equal(t, invBID, invSug.Invoices[0].InvoiceID)
+	firstClassifiedAt := *afterFirst.ClassifiedAt
+
+	// Second pass must suppress writes across the Postgres JSONB round-trip and preserve ClassifiedAt.
+	moreWork, err = svc.Rematch(f.ctx)
+	require.NoError(t, err)
+	require.False(t, moreWork)
+	afterSecond, err := f.params.BankTransactionRepo.Get(f.ctx, lineID)
+	require.NoError(t, err)
+	require.True(t, firstClassifiedAt.Equal(*afterSecond.ClassifiedAt))
+
+	// An invoice updated at or after the pass started must be detected via UpdatedAtGTE on Postgres.
+	_, err = f.params.DB.Writer(f.ctx).ExecContext(f.ctx,
+		"UPDATE invoices SET updated_at = $1 WHERE id = $2", clock.Now().Add(time.Minute), invBID)
+	require.NoError(t, err)
+	moreWork, err = svc.Rematch(f.ctx)
+	require.NoError(t, err)
+	require.True(t, moreWork)
 }

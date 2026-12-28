@@ -29,6 +29,9 @@ type BankTransactionService interface {
 	ImportStatement(ctx context.Context, req *bankline.StatementImportRequest) (*bankline.StatementImport, error)
 	// ClassifyFile suggests a customer and a split for every pending, unclassified line of a statement file.
 	ClassifyFile(ctx context.Context, fileSHA256 string) error
+	// Rematch suggests the split again for every classified pending line in the environment, and reports whether any
+	// invoice changed while the pass ran.
+	Rematch(ctx context.Context) (bool, error)
 	// MarkSuggestionFailed classifies the pending, unclassified lines of a statement file as suggestion_failed, with
 	// no suggestion, when suggesting for them failed: a person matches them from Needs review.
 	MarkSuggestionFailed(ctx context.Context, fileSHA256 string) error

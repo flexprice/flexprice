@@ -50,3 +50,15 @@ func (a *ClassificationActivities) MarkBankStatementSuggestionFailed(ctx context
 	ctx = types.WithForceWriter(types.SetUserID(ctx, input.UserID))
 	return a.bankTransactions.MarkSuggestionFailed(ctx, input.FileSHA256)
 }
+
+// RematchBankTransactions rematches the environment's pending classified bank lines and reports whether an invoice
+// changed while the pass ran so the workflow can run a follow-up pass.
+func (a *ClassificationActivities) RematchBankTransactions(ctx context.Context, input models.BankTransactionRematchWorkflowInput) (bool, error) {
+	if err := input.Validate(); err != nil {
+		return false, temporal.NewNonRetryableApplicationError(err.Error(), errTypeBankStatementClassification, err)
+	}
+	ctx = types.SetTenantID(ctx, input.TenantID)
+	ctx = types.WithForceWriter(types.SetEnvironmentID(ctx, input.EnvironmentID))
+	defer heartbeat.Start(ctx, 10*time.Second)()
+	return a.bankTransactions.Rematch(ctx)
+}
