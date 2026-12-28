@@ -7,6 +7,8 @@ CREATE TABLE IF NOT EXISTS analytics_rollup_configs (
     tenant_id varchar(50) NOT NULL,
     environment_id varchar(50) DEFAULT '',
     property_slots jsonb NOT NULL,
+    live_ingestion_from timestamptz,
+    backfill_complete boolean NOT NULL DEFAULT false,
     version bigint NOT NULL DEFAULT 1,
     status varchar(20) NOT NULL DEFAULT 'published',
     created_at timestamptz NOT NULL,
@@ -14,8 +16,6 @@ CREATE TABLE IF NOT EXISTS analytics_rollup_configs (
     created_by varchar,
     updated_by varchar
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_analytics_rollup_configs_scope
-    ON analytics_rollup_configs (tenant_id, environment_id);
 
 -- migrate:down
--- Retain mappings because reassigning a slot would reinterpret historical usage.
+-- Retain historical property mappings and activation state on rollback.
