@@ -327,12 +327,16 @@ func replyTriageFields(ctx context.Context, p ServiceParams, invoiceIDs []string
 			out[invoiceID] = f
 		}
 	}
-	// Newest first: the first open promise of an invoice is its current one.
+	// Newest first: the first open promise of an invoice is its current one; its open instalments are counted.
+	current := map[string]*promise.Promise{}
 	for _, pr := range promises {
-		if f := out[pr.InvoiceID]; f.Promise == nil {
-			f.Promise = dto.NewPromiseSummary(pr)
-			out[pr.InvoiceID] = f
+		f := out[pr.InvoiceID]
+		if f.Promise == nil {
+			current[pr.InvoiceID], f.Promise = pr, dto.NewPromiseSummary(pr)
+		} else if g := lo.FromPtr(current[pr.InvoiceID].TrancheGroupID); g != "" && g == lo.FromPtr(pr.TrancheGroupID) {
+			f.Promise.Tranches++
 		}
+		out[pr.InvoiceID] = f
 	}
 	return out, nil
 }

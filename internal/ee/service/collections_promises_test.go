@@ -63,6 +63,9 @@ func TestPromise_AcceptRecordsAndHolds(t *testing.T) {
 			groups := lo.Uniq(lo.Map(got.Promises, func(p dto.PromiseResponse, _ int) string { return lo.FromPtr(p.TrancheGroupID) }))
 			require.Equal(t, tt.wantGroup, len(groups) == 1 && groups[0] != "")
 			require.Equal(t, types.ReminderStatusHeld, f.reminderStatus(ctx, t, "a1"))
+			rows, err := replyTriageFields(ctx, f.params(f.reminders), []string{"a1"})
+			require.NoError(t, err)
+			require.Equal(t, len(tt.wantStates), rows["a1"].Promise.Tranches, "the row counts the open instalments")
 
 			f.accept(ctx, t, "a1", promiseOn(dayFromNow(20)))
 			open, err := listInvoicePromises(ctx, f.params(f.reminders), []string{"a1"}, types.OpenPromiseStates()...)

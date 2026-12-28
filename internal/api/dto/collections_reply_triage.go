@@ -86,13 +86,15 @@ type PromiseSummary struct {
 	State        types.PromiseState `json:"state"`
 	PromisedDate *string            `json:"promised_date,omitempty"`
 	GraceUntil   *time.Time         `json:"grace_until,omitempty"`
+	// Tranches is how many open instalments the promise has; 1 for a single date.
+	Tranches int `json:"tranches"`
 }
 
 func NewPromiseSummary(p *promise.Promise) *PromiseSummary {
 	if p == nil {
 		return nil
 	}
-	return &PromiseSummary{State: p.State, PromisedDate: calendarDate(p.PromisedDate), GraceUntil: p.GraceUntil}
+	return &PromiseSummary{State: p.State, PromisedDate: calendarDate(p.PromisedDate), GraceUntil: p.GraceUntil, Tranches: 1}
 }
 
 func calendarDate(t *time.Time) *string {
