@@ -3,7 +3,6 @@ package testutil
 import (
 	"context"
 	"sort"
-	"sync"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
@@ -16,24 +15,17 @@ import (
 // InMemoryEmailLogStore implements emaillog.Repository for tests.
 type InMemoryEmailLogStore struct {
 	*InMemoryStore[*emaillog.EmailLog]
-	mu sync.Mutex
-	// order records the sequence in which emails were stored, standing in for created_at ties.
-	order map[string]int
 }
 
 func NewInMemoryEmailLogStore() *InMemoryEmailLogStore {
 	return &InMemoryEmailLogStore{
 		InMemoryStore: NewInMemoryStore[*emaillog.EmailLog](),
-		order:         map[string]int{},
 	}
 }
 
 // Clear removes every email log.
 func (s *InMemoryEmailLogStore) Clear() {
 	s.InMemoryStore.Clear()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.order = map[string]int{}
 }
 
 // isOutbound treats a log stored without a direction as outbound, as the column default does.
@@ -44,13 +36,6 @@ func isOutbound(e *emaillog.EmailLog) bool {
 // emailLogInScope reports a log of the tenant and environment in ctx.
 func emailLogInScope(ctx context.Context, e *emaillog.EmailLog) bool {
 	return e.TenantID == types.GetTenantID(ctx) && e.EnvironmentID == types.GetEnvironmentID(ctx)
-}
-
-// storedBefore reports whether a was stored before b.
-func (s *InMemoryEmailLogStore) storedBefore(a, b *emaillog.EmailLog) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.order[a.ID] < s.order[b.ID]
 }
 
 func (s *InMemoryEmailLogStore) all(ctx context.Context) []*emaillog.EmailLog {
@@ -71,13 +56,7 @@ func (s *InMemoryEmailLogStore) Create(ctx context.Context, e *emaillog.EmailLog
 		return ierr.NewError("email log already exists").Mark(ierr.ErrAlreadyExists)
 	}
 	stored := *e
-	if err := s.InMemoryStore.Create(ctx, e.ID, &stored); err != nil {
-		return err
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.order[e.ID] = len(s.order)
-	return nil
+	return s.InMemoryStore.Create(ctx, e.ID, &stored)
 }
 
 func emailLogConflicts(x, e *emaillog.EmailLog) bool {
@@ -158,7 +137,7 @@ func (s *InMemoryEmailLogStore) List(ctx context.Context, filter *types.EmailLog
 		if !a.Equal(b) {
 			return a.After(b) == desc
 		}
-		return s.storedBefore(matched[i], matched[j]) != desc
+		return (matched[i].ID > matched[j].ID) == desc // ties by id, as the repository orders them
 	})
 	if !filter.IsUnlimited() {
 		matched = lo.Slice(matched, filter.GetOffset(), filter.GetOffset()+filter.GetLimit())

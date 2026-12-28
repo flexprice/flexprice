@@ -138,6 +138,12 @@ func TestEmailThreadCreateGetUpdate(t *testing.T) {
 	require.NoError(t, f.repo.Create(f.ctx, &dup), "an archived thread frees its provider thread")
 	_, err = f.repo.GetForUpdate(f.other, thr.ID)
 	require.True(t, ierr.IsNotFound(err))
+
+	got.Status = types.StatusPublished
+	require.True(t, ierr.IsAlreadyExists(f.repo.Update(f.ctx, got)), "restoring it while another live thread holds the provider thread")
+	sameID := dup
+	sameID.ProviderThreadID = "pthread-other"
+	require.True(t, ierr.IsAlreadyExists(f.repo.Create(f.ctx, &sameID)), "a second thread with the same id")
 }
 
 // List and Count select by entity, connection, provider thread and thread status, published only, within the tenant
@@ -175,7 +181,7 @@ func TestEmailThreadListFilters(t *testing.T) {
 }
 
 // Update saves every mutable field as given, so the sender move, retry wait and pending provider thread can be set
-// and cleared; it sees only the tenant and environment in ctx.
+// and cleared, and leaves the immutable template and trigger as created; it sees only the tenant and environment.
 func TestEmailLogUpdateSavesAndClears(t *testing.T) {
 	f := newEmailThreadFixture(t)
 	thr := f.thread(f.ctx, t, "inv_thread", "pthread-update")
@@ -194,7 +200,9 @@ func TestEmailLogUpdateSavesAndClears(t *testing.T) {
 	require.True(t, wait.Equal(lo.FromPtr(got.NextAttemptAt)))
 	require.Equal(t, "pt-1", lo.FromPtr(got.PendingProviderThreadID))
 	require.Equal(t, "cursor-1", lo.FromPtr(got.PendingProviderThreadCursor))
-	require.Equal(t, types.EmailTemplateMailboxMessage, got.TemplateKey)
+	require.Equal(t, types.EmailTemplateCustomerReply, got.TemplateKey, "template_key is immutable")
+	require.Equal(t, types.EmailTriggerInbound, got.Trigger, "trigger is immutable")
+	require.Equal(t, types.EmailDirectionOutbound, got.Direction)
 
 	got.NextAttemptAt, got.PendingProviderThreadID, got.PendingProviderThreadCursor = nil, nil, nil
 	got.ProviderMessageID, got.ConnectionID, got.Status = nil, nil, types.StatusArchived
