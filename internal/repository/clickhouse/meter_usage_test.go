@@ -24,6 +24,21 @@ func (s *MeterUsageQuerySuite) SetupTest() {
 	s.qb = NewMeterUsageQueryBuilder()
 }
 
+// GetUsage and GetUsageMultiMeter build the clause for the query and again for its arguments.
+func (s *MeterUsageQuerySuite) TestPropertyFilters_KeepTheirOrder() {
+	params := &events.MeterUsageQueryParams{
+		TenantID:        "tenant",
+		EnvironmentID:   "env",
+		MeterID:         "meter",
+		PropertyFilters: map[string][]string{"region": {"us"}, "model": {"a", "b"}},
+	}
+	for range 50 {
+		where, args := s.qb.BuildWhereClause(params)
+		s.Require().Contains(where, "JSONExtractString(properties, ?) IN (?,?) AND JSONExtractString(properties, ?) = ?")
+		s.Require().Equal([]interface{}{"model", "a", "b", "region", "us"}, args[len(args)-5:])
+	}
+}
+
 // --- Aggregator + getMeterUsageAggExpr tests ---
 
 func (s *MeterUsageQuerySuite) TestAggregation_SUM() {

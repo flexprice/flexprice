@@ -949,7 +949,6 @@ func (s *subscriptionService) executePlanChangeAt(
 		s.attemptPlanChangePayment(notifyCtx, resp)
 
 		// After commit so webhook failure cannot roll back a completed change.
-		NotifySubscriptionChanged(notifyCtx, s.ServiceParams, subscriptionID)
 		s.publishSystemEvent(notifyCtx, types.WebhookEventSubscriptionPlanChanged, subscriptionID)
 		s.publishSystemEvent(notifyCtx, types.WebhookEventSubscriptionUpdated, subscriptionID)
 	}

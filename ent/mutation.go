@@ -70868,26 +70868,27 @@ func (m *JournalLineMutation) ResetEdge(name string) error {
 // MeterMutation represents an operation that mutates the Meter nodes in the graph.
 type MeterMutation struct {
 	config
-	op             Op
-	typ            string
-	id             *string
-	tenant_id      *string
-	status         *string
-	created_at     *time.Time
-	updated_at     *time.Time
-	created_by     *string
-	updated_by     *string
-	environment_id *string
-	event_name     *string
-	name           *string
-	aggregation    *schema.MeterAggregation
-	filters        *[]schema.MeterFilter
-	appendfilters  []schema.MeterFilter
-	reset_usage    *string
-	clearedFields  map[string]struct{}
-	done           bool
-	oldValue       func(context.Context) (*Meter, error)
-	predicates     []predicate.Meter
+	op                Op
+	typ               string
+	id                *string
+	tenant_id         *string
+	status            *string
+	created_at        *time.Time
+	updated_at        *time.Time
+	created_by        *string
+	updated_by        *string
+	environment_id    *string
+	event_name        *string
+	name              *string
+	aggregation       *schema.MeterAggregation
+	filters           *[]schema.MeterFilter
+	appendfilters     []schema.MeterFilter
+	filter_expression *string
+	reset_usage       *string
+	clearedFields     map[string]struct{}
+	done              bool
+	oldValue          func(context.Context) (*Meter, error)
+	predicates        []predicate.Meter
 }
 
 var _ ent.Mutation = (*MeterMutation)(nil)
@@ -71444,6 +71445,55 @@ func (m *MeterMutation) ResetFilters() {
 	m.appendfilters = nil
 }
 
+// SetFilterExpression sets the "filter_expression" field.
+func (m *MeterMutation) SetFilterExpression(s string) {
+	m.filter_expression = &s
+}
+
+// FilterExpression returns the value of the "filter_expression" field in the mutation.
+func (m *MeterMutation) FilterExpression() (r string, exists bool) {
+	v := m.filter_expression
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldFilterExpression returns the old "filter_expression" field's value of the Meter entity.
+// If the Meter object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MeterMutation) OldFilterExpression(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldFilterExpression is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldFilterExpression requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldFilterExpression: %w", err)
+	}
+	return oldValue.FilterExpression, nil
+}
+
+// ClearFilterExpression clears the value of the "filter_expression" field.
+func (m *MeterMutation) ClearFilterExpression() {
+	m.filter_expression = nil
+	m.clearedFields[meter.FieldFilterExpression] = struct{}{}
+}
+
+// FilterExpressionCleared returns if the "filter_expression" field was cleared in this mutation.
+func (m *MeterMutation) FilterExpressionCleared() bool {
+	_, ok := m.clearedFields[meter.FieldFilterExpression]
+	return ok
+}
+
+// ResetFilterExpression resets all changes to the "filter_expression" field.
+func (m *MeterMutation) ResetFilterExpression() {
+	m.filter_expression = nil
+	delete(m.clearedFields, meter.FieldFilterExpression)
+}
+
 // SetResetUsage sets the "reset_usage" field.
 func (m *MeterMutation) SetResetUsage(s string) {
 	m.reset_usage = &s
@@ -71514,7 +71564,7 @@ func (m *MeterMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *MeterMutation) Fields() []string {
-	fields := make([]string, 0, 12)
+	fields := make([]string, 0, 13)
 	if m.tenant_id != nil {
 		fields = append(fields, meter.FieldTenantID)
 	}
@@ -71547,6 +71597,9 @@ func (m *MeterMutation) Fields() []string {
 	}
 	if m.filters != nil {
 		fields = append(fields, meter.FieldFilters)
+	}
+	if m.filter_expression != nil {
+		fields = append(fields, meter.FieldFilterExpression)
 	}
 	if m.reset_usage != nil {
 		fields = append(fields, meter.FieldResetUsage)
@@ -71581,6 +71634,8 @@ func (m *MeterMutation) Field(name string) (ent.Value, bool) {
 		return m.Aggregation()
 	case meter.FieldFilters:
 		return m.Filters()
+	case meter.FieldFilterExpression:
+		return m.FilterExpression()
 	case meter.FieldResetUsage:
 		return m.ResetUsage()
 	}
@@ -71614,6 +71669,8 @@ func (m *MeterMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldAggregation(ctx)
 	case meter.FieldFilters:
 		return m.OldFilters(ctx)
+	case meter.FieldFilterExpression:
+		return m.OldFilterExpression(ctx)
 	case meter.FieldResetUsage:
 		return m.OldResetUsage(ctx)
 	}
@@ -71702,6 +71759,13 @@ func (m *MeterMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetFilters(v)
 		return nil
+	case meter.FieldFilterExpression:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetFilterExpression(v)
+		return nil
 	case meter.FieldResetUsage:
 		v, ok := value.(string)
 		if !ok {
@@ -71748,6 +71812,9 @@ func (m *MeterMutation) ClearedFields() []string {
 	if m.FieldCleared(meter.FieldEnvironmentID) {
 		fields = append(fields, meter.FieldEnvironmentID)
 	}
+	if m.FieldCleared(meter.FieldFilterExpression) {
+		fields = append(fields, meter.FieldFilterExpression)
+	}
 	return fields
 }
 
@@ -71770,6 +71837,9 @@ func (m *MeterMutation) ClearField(name string) error {
 		return nil
 	case meter.FieldEnvironmentID:
 		m.ClearEnvironmentID()
+		return nil
+	case meter.FieldFilterExpression:
+		m.ClearFilterExpression()
 		return nil
 	}
 	return fmt.Errorf("unknown Meter nullable field %s", name)
@@ -71811,6 +71881,9 @@ func (m *MeterMutation) ResetField(name string) error {
 		return nil
 	case meter.FieldFilters:
 		m.ResetFilters()
+		return nil
+	case meter.FieldFilterExpression:
+		m.ResetFilterExpression()
 		return nil
 	case meter.FieldResetUsage:
 		m.ResetResetUsage()
@@ -116355,6 +116428,7 @@ type UsageRecordMutation struct {
 	currency             *string
 	period_start         *time.Time
 	period_end           *time.Time
+	reporting_timestamp  *time.Time
 	synced               *bool
 	syncs                *map[string]types.UsageRecordSyncEntry
 	clearedFields        map[string]struct{}
@@ -117095,6 +117169,42 @@ func (m *UsageRecordMutation) ResetPeriodEnd() {
 	m.period_end = nil
 }
 
+// SetReportingTimestamp sets the "reporting_timestamp" field.
+func (m *UsageRecordMutation) SetReportingTimestamp(t time.Time) {
+	m.reporting_timestamp = &t
+}
+
+// ReportingTimestamp returns the value of the "reporting_timestamp" field in the mutation.
+func (m *UsageRecordMutation) ReportingTimestamp() (r time.Time, exists bool) {
+	v := m.reporting_timestamp
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldReportingTimestamp returns the old "reporting_timestamp" field's value of the UsageRecord entity.
+// If the UsageRecord object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UsageRecordMutation) OldReportingTimestamp(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldReportingTimestamp is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldReportingTimestamp requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldReportingTimestamp: %w", err)
+	}
+	return oldValue.ReportingTimestamp, nil
+}
+
+// ResetReportingTimestamp resets all changes to the "reporting_timestamp" field.
+func (m *UsageRecordMutation) ResetReportingTimestamp() {
+	m.reporting_timestamp = nil
+}
+
 // SetSynced sets the "synced" field.
 func (m *UsageRecordMutation) SetSynced(b bool) {
 	m.synced = &b
@@ -117214,7 +117324,7 @@ func (m *UsageRecordMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *UsageRecordMutation) Fields() []string {
-	fields := make([]string, 0, 18)
+	fields := make([]string, 0, 19)
 	if m.tenant_id != nil {
 		fields = append(fields, usagerecord.FieldTenantID)
 	}
@@ -117263,6 +117373,9 @@ func (m *UsageRecordMutation) Fields() []string {
 	if m.period_end != nil {
 		fields = append(fields, usagerecord.FieldPeriodEnd)
 	}
+	if m.reporting_timestamp != nil {
+		fields = append(fields, usagerecord.FieldReportingTimestamp)
+	}
 	if m.synced != nil {
 		fields = append(fields, usagerecord.FieldSynced)
 	}
@@ -117309,6 +117422,8 @@ func (m *UsageRecordMutation) Field(name string) (ent.Value, bool) {
 		return m.PeriodStart()
 	case usagerecord.FieldPeriodEnd:
 		return m.PeriodEnd()
+	case usagerecord.FieldReportingTimestamp:
+		return m.ReportingTimestamp()
 	case usagerecord.FieldSynced:
 		return m.Synced()
 	case usagerecord.FieldSyncs:
@@ -117354,6 +117469,8 @@ func (m *UsageRecordMutation) OldField(ctx context.Context, name string) (ent.Va
 		return m.OldPeriodStart(ctx)
 	case usagerecord.FieldPeriodEnd:
 		return m.OldPeriodEnd(ctx)
+	case usagerecord.FieldReportingTimestamp:
+		return m.OldReportingTimestamp(ctx)
 	case usagerecord.FieldSynced:
 		return m.OldSynced(ctx)
 	case usagerecord.FieldSyncs:
@@ -117478,6 +117595,13 @@ func (m *UsageRecordMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetPeriodEnd(v)
+		return nil
+	case usagerecord.FieldReportingTimestamp:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetReportingTimestamp(v)
 		return nil
 	case usagerecord.FieldSynced:
 		v, ok := value.(bool)
@@ -117622,6 +117746,9 @@ func (m *UsageRecordMutation) ResetField(name string) error {
 		return nil
 	case usagerecord.FieldPeriodEnd:
 		m.ResetPeriodEnd()
+		return nil
+	case usagerecord.FieldReportingTimestamp:
+		m.ResetReportingTimestamp()
 		return nil
 	case usagerecord.FieldSynced:
 		m.ResetSynced()
