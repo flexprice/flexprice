@@ -2838,6 +2838,131 @@ const docTemplate = `{
                 "x-scope": "read"
             }
         },
+        "/collections/reminders/{id}/threads": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Collections"
+                ],
+                "summary": "List email conversations for a reminder",
+                "operationId": "listReminderEmailThreads",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Invoice ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/EmailThreadsResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Collections is not enabled for this environment",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            }
+        },
+        "/collections/reminders/{id}/threads/{thread_id}/messages": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Collections"
+                ],
+                "summary": "Reply to a reminder email thread",
+                "operationId": "replyToReminderThread",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Invoice ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Email thread ID",
+                        "name": "thread_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Stable key for this reply attempt; or idempotency_key in the body",
+                        "name": "Idempotency-Key",
+                        "in": "header"
+                    },
+                    {
+                        "description": "Reply text",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/SendEmailThreadReplyRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/EmailMessageResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Thread not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
+            }
+        },
         "/commitments": {
             "post": {
                 "security": [
@@ -8963,6 +9088,221 @@ const docTemplate = `{
                         }
                     }
                 }
+            }
+        },
+        "/integrations/email-senders": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Integrations"
+                ],
+                "summary": "List connected email senders",
+                "operationId": "listEmailSenders",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ListEmailSendersResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            }
+        },
+        "/integrations/email-senders/oauth/callback": {
+            "get": {
+                "produces": [
+                    "text/plain"
+                ],
+                "tags": [
+                    "Integrations"
+                ],
+                "summary": "Return from Nylas mailbox authorization",
+                "operationId": "emailSenderOAuthCallback",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Nylas authorization code",
+                        "name": "code",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Signed connection state",
+                        "name": "state",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Provider error when authorization was declined",
+                        "name": "error",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "302": {
+                        "description": "Redirects to the console Integrations page",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "/integrations/email-senders/oauth/complete": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Integrations"
+                ],
+                "summary": "Complete a Nylas mailbox connection",
+                "operationId": "completeEmailSenderOAuth",
+                "parameters": [
+                    {
+                        "description": "Code and state returned by Nylas",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/CompleteEmailSenderOAuthRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/CompleteEmailSenderOAuthResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid or expired authorization",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Authorization started by another session",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
+            }
+        },
+        "/integrations/email-senders/oauth/start": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Integrations"
+                ],
+                "summary": "Start a Nylas mailbox connection",
+                "operationId": "startEmailSenderOAuth",
+                "parameters": [
+                    {
+                        "description": "Mailbox provider",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/StartEmailSenderOAuthRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/StartEmailSenderOAuthResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
+            }
+        },
+        "/integrations/email-senders/{id}": {
+            "delete": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Integrations"
+                ],
+                "summary": "Disconnect an email sender",
+                "operationId": "deleteEmailSender",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Connection ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "404": {
+                        "description": "Sender not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
             }
         },
         "/integrations/link": {
@@ -25985,6 +26325,9 @@ const docTemplate = `{
                 "invoice_number": {
                     "type": "string"
                 },
+                "last_reply_at": {
+                    "type": "string"
+                },
                 "paid_at": {
                     "type": "string"
                 },
@@ -25996,6 +26339,9 @@ const docTemplate = `{
                 },
                 "reminder_tone": {
                     "$ref": "#/definitions/types.ReminderTone"
+                },
+                "reply_count": {
+                    "type": "integer"
                 }
             }
         },
@@ -26352,6 +26698,31 @@ const docTemplate = `{
                 },
                 "timezone": {
                     "description": "Timezone is the IANA timezone the contract, its customer and subscription bill in.\nOmit to use the customer's timezone, else UTC.",
+                    "type": "string"
+                }
+            }
+        },
+        "CompleteEmailSenderOAuthRequest": {
+            "type": "object",
+            "required": [
+                "code",
+                "state"
+            ],
+            "properties": {
+                "code": {
+                    "type": "string",
+                    "maxLength": 2048
+                },
+                "state": {
+                    "type": "string",
+                    "maxLength": 4096
+                }
+            }
+        },
+        "CompleteEmailSenderOAuthResponse": {
+            "type": "object",
+            "properties": {
+                "result": {
                     "type": "string"
                 }
             }
@@ -30533,11 +30904,29 @@ const docTemplate = `{
         "EmailLogResponse": {
             "type": "object",
             "properties": {
+                "answered_email_log_id": {
+                    "description": "AnsweredEmailLogID is the thread message a console reply answers.",
+                    "type": "string"
+                },
+                "attachments": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "body_text": {
+                    "description": "BodyText is what the sender wrote, without the quoted history.",
+                    "type": "string"
+                },
                 "cc_addresses": {
                     "type": "array",
                     "items": {
                         "type": "string"
                     }
+                },
+                "connection_id": {
+                    "description": "ConnectionID is the connected mailbox that sent or received the email.",
+                    "type": "string"
                 },
                 "created_at": {
                     "type": "string"
@@ -30554,6 +30943,12 @@ const docTemplate = `{
                 "delivery_status": {
                     "$ref": "#/definitions/types.EmailDeliveryStatus"
                 },
+                "direction": {
+                    "$ref": "#/definitions/types.EmailDirection"
+                },
+                "email_thread_id": {
+                    "type": "string"
+                },
                 "entity_id": {
                     "type": "string"
                 },
@@ -30566,6 +30961,9 @@ const docTemplate = `{
                 "from_address": {
                     "type": "string"
                 },
+                "from_name": {
+                    "type": "string"
+                },
                 "id": {
                     "type": "string"
                 },
@@ -30574,6 +30972,17 @@ const docTemplate = `{
                 },
                 "metadata": {
                     "$ref": "#/definitions/types.Metadata"
+                },
+                "next_attempt_at": {
+                    "description": "NextAttemptAt is when a queued email waiting out a provider rate limit may be tried again.",
+                    "type": "string"
+                },
+                "pending_provider_thread_cursor": {
+                    "type": "string"
+                },
+                "pending_provider_thread_id": {
+                    "description": "PendingProviderThreadID is the provider thread of a sent email whose thread is not yet fully recorded, and\nPendingProviderThreadCursor the page of it to read next.",
+                    "type": "string"
                 },
                 "provider": {
                     "$ref": "#/definitions/types.EmailProvider"
@@ -30616,6 +31025,102 @@ const docTemplate = `{
                 },
                 "updated_by": {
                     "type": "string"
+                }
+            }
+        },
+        "EmailMessageResponse": {
+            "type": "object",
+            "properties": {
+                "attachments": {
+                    "description": "Attachments names the files the email carried, such as the invoice PDF.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "body_text": {
+                    "type": "string"
+                },
+                "direction": {
+                    "type": "string"
+                },
+                "from_address": {
+                    "type": "string"
+                },
+                "from_name": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "sent_at": {
+                    "type": "string"
+                },
+                "subject": {
+                    "type": "string"
+                },
+                "to_addresses": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "EmailSender": {
+            "type": "object",
+            "properties": {
+                "display_name": {
+                    "type": "string"
+                },
+                "email_address": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "provider": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "EmailThreadResponse": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "last_message_at": {
+                    "type": "string"
+                },
+                "messages": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/EmailMessageResponse"
+                    }
+                },
+                "provider": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "subject": {
+                    "type": "string"
+                }
+            }
+        },
+        "EmailThreadsResponse": {
+            "type": "object",
+            "properties": {
+                "threads": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/EmailThreadResponse"
+                    }
                 }
             }
         },
@@ -32732,6 +33237,14 @@ const docTemplate = `{
                         }
                     ]
                 },
+                "email_extras": {
+                    "description": "EmailExtras is what the email adds around its text; only GET /collections/reminders/{id} returns it.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ReminderEmailExtras"
+                        }
+                    ]
+                },
                 "id": {
                     "type": "string"
                 },
@@ -32739,6 +33252,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "invoice_number": {
+                    "type": "string"
+                },
+                "last_reply_at": {
                     "type": "string"
                 },
                 "original_body": {
@@ -32750,6 +33266,9 @@ const docTemplate = `{
                 "original_tone": {
                     "$ref": "#/definitions/types.ReminderTone"
                 },
+                "reply_count": {
+                    "type": "integer"
+                },
                 "status": {
                     "$ref": "#/definitions/types.ReminderStatus"
                 },
@@ -32758,6 +33277,21 @@ const docTemplate = `{
                 },
                 "subject": {
                     "type": "string"
+                },
+                "suggested_reason": {
+                    "type": "string"
+                },
+                "suggested_tone": {
+                    "description": "SuggestedTone and SuggestedReason are the tone Ferry picks for the invoice's age and why, whatever was chosen since.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.ReminderTone"
+                        }
+                    ]
+                },
+                "text_edited": {
+                    "description": "TextEdited is true when a person typed in the subject or body: the text differs from its tone's template.",
+                    "type": "boolean"
                 },
                 "tone": {
                     "$ref": "#/definitions/types.ReminderTone"
@@ -33521,6 +34055,17 @@ const docTemplate = `{
                 },
                 "pagination": {
                     "$ref": "#/definitions/types.PaginationResponse"
+                }
+            }
+        },
+        "ListEmailSendersResponse": {
+            "type": "object",
+            "properties": {
+                "senders": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/EmailSender"
+                    }
                 }
             }
         },
@@ -35188,6 +35733,23 @@ const docTemplate = `{
                 }
             }
         },
+        "ReminderEmailExtras": {
+            "type": "object",
+            "properties": {
+                "attach_pdf": {
+                    "description": "AttachPDF is the environment's setting; a PDF that cannot be produced when sending is left out.",
+                    "type": "boolean"
+                },
+                "invoice_url": {
+                    "description": "InvoiceURL is the hosted invoice the email's button opens; empty when this deployment serves none.",
+                    "type": "string"
+                },
+                "payable": {
+                    "description": "Payable labels that button Pay invoice instead of View invoice.",
+                    "type": "boolean"
+                }
+            }
+        },
         "ReminderEmailStatus": {
             "type": "object",
             "properties": {
@@ -35228,6 +35790,13 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/CollectionsCurrencyTotal"
                     }
+                },
+                "replies": {
+                    "type": "integer"
+                },
+                "replies_answered": {
+                    "description": "RepliesAnswered counts the invoices whose customer replied and was answered since: Replies' progress.",
+                    "type": "integer"
                 },
                 "skipped": {
                     "type": "integer"
@@ -36457,6 +37026,23 @@ const docTemplate = `{
                 }
             }
         },
+        "SendEmailThreadReplyRequest": {
+            "type": "object",
+            "required": [
+                "body_text"
+            ],
+            "properties": {
+                "body_text": {
+                    "type": "string",
+                    "maxLength": 50000
+                },
+                "idempotency_key": {
+                    "description": "IdempotencyKey is stable across retries of one reply; the Idempotency-Key header may carry it instead.",
+                    "type": "string",
+                    "maxLength": 128
+                }
+            }
+        },
         "SendInvoiceEmailRequest": {
             "type": "object",
             "properties": {
@@ -36534,6 +37120,29 @@ const docTemplate = `{
                 },
                 "usage": {
                     "description": "usage is the total usage amount from this source (optional, for additional context)",
+                    "type": "string"
+                }
+            }
+        },
+        "StartEmailSenderOAuthRequest": {
+            "type": "object",
+            "required": [
+                "provider"
+            ],
+            "properties": {
+                "provider": {
+                    "type": "string",
+                    "enum": [
+                        "google",
+                        "microsoft"
+                    ]
+                }
+            }
+        },
+        "StartEmailSenderOAuthResponse": {
+            "type": "object",
+            "properties": {
+                "authorization_url": {
                     "type": "string"
                 }
             }
@@ -44030,9 +44639,9 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                604800000000000,
                 7200000000000,
-                3600000000000
+                3600000000000,
+                604800000000000
             ],
             "properties": {
                 "unit": {
@@ -44043,9 +44652,9 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "CollectionsPaidWindow",
                 "ExportWorkflowTimeout",
-                "EntitlementGrantMinDuration"
+                "EntitlementGrantMinDuration",
+                "CollectionsPaidWindow"
             ]
         },
         "types.DurationUnit": {
@@ -44074,7 +44683,8 @@ const docTemplate = `{
                 "complained",
                 "failed",
                 "suppressed",
-                "skipped"
+                "skipped",
+                "received"
             ],
             "x-enum-varnames": [
                 "EmailDeliveryStatusQueued",
@@ -44085,7 +44695,8 @@ const docTemplate = `{
                 "EmailDeliveryStatusComplained",
                 "EmailDeliveryStatusFailed",
                 "EmailDeliveryStatusSuppressed",
-                "EmailDeliveryStatusSkipped"
+                "EmailDeliveryStatusSkipped",
+                "EmailDeliveryStatusReceived"
             ]
         },
         "types.EmailLogFilter": {
@@ -44102,6 +44713,14 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/types.EmailDeliveryStatus"
                     }
+                },
+                "direction": {
+                    "description": "Direction selects emails sent to customers (outbound, the default) or received from them (inbound).",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.EmailDirection"
+                        }
+                    ]
                 },
                 "end_time": {
                     "type": "string"
@@ -44155,33 +44774,45 @@ const docTemplate = `{
             "type": "string",
             "enum": [
                 "resend",
-                "local"
+                "local",
+                "nylas"
             ],
             "x-enum-varnames": [
                 "EmailProviderResend",
-                "EmailProviderLocal"
+                "EmailProviderLocal",
+                "EmailProviderNylas"
             ]
         },
         "types.EmailTemplateKey": {
             "type": "string",
             "enum": [
                 "invoice_finalized",
-                "invoice_payment_reminder"
+                "invoice_payment_reminder",
+                "dunning_reply",
+                "customer_reply",
+                "mailbox_message"
             ],
             "x-enum-varnames": [
                 "EmailTemplateInvoiceFinalized",
-                "EmailTemplateInvoicePaymentReminder"
+                "EmailTemplateInvoicePaymentReminder",
+                "EmailTemplateDunningReply",
+                "EmailTemplateCustomerReply",
+                "EmailTemplateMailboxMessage"
             ]
         },
         "types.EmailTrigger": {
             "type": "string",
             "enum": [
                 "auto",
-                "manual"
+                "manual",
+                "inbound",
+                "external"
             ],
             "x-enum-varnames": [
                 "EmailTriggerAuto",
-                "EmailTriggerManual"
+                "EmailTriggerManual",
+                "EmailTriggerInbound",
+                "EmailTriggerExternal"
             ]
         },
         "types.EntitlementAggregationMode": {
@@ -46644,6 +47275,7 @@ const docTemplate = `{
                 "paddle",
                 "whop",
                 "tabs",
+                "nylas",
                 "aws_marketplace",
                 "gcp_marketplace",
                 "azure_marketplace"
@@ -46669,6 +47301,7 @@ const docTemplate = `{
                 "SecretProviderPaddle",
                 "SecretProviderWhop",
                 "SecretProviderTabs",
+                "SecretProviderNylas",
                 "SecretProviderAWSMarketplace",
                 "SecretProviderGCPMarketplace",
                 "SecretProviderAzureMarketplace"
@@ -49755,6 +50388,7 @@ const docTemplate = `{
                 "not_due",
                 "overdue",
                 "chasing",
+                "replied",
                 "held",
                 "paid_this_week"
             ],
@@ -49762,6 +50396,7 @@ const docTemplate = `{
                 "CollectionsColumnNotDue",
                 "CollectionsColumnOverdue",
                 "CollectionsColumnChasing",
+                "CollectionsColumnReplied",
                 "CollectionsColumnHeld",
                 "CollectionsColumnPaidThisWeek"
             ]
@@ -49976,6 +50611,17 @@ const docTemplate = `{
                 "CustomerDeletionStateCompleted",
                 "CustomerDeletionStateFailed",
                 "CustomerDeletionStateCancelled"
+            ]
+        },
+        "types.EmailDirection": {
+            "type": "string",
+            "enum": [
+                "outbound",
+                "inbound"
+            ],
+            "x-enum-varnames": [
+                "EmailDirectionOutbound",
+                "EmailDirectionInbound"
             ]
         },
         "types.EmailType": {

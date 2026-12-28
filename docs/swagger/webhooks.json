@@ -6684,6 +6684,7 @@
           "paddle",
           "whop",
           "tabs",
+          "nylas",
           "aws_marketplace",
           "gcp_marketplace",
           "azure_marketplace"
@@ -6709,6 +6710,7 @@
           "SecretProviderPaddle",
           "SecretProviderWhop",
           "SecretProviderTabs",
+          "SecretProviderNylas",
           "SecretProviderAWSMarketplace",
           "SecretProviderGCPMarketplace",
           "SecretProviderAzureMarketplace"

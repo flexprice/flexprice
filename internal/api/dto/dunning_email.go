@@ -5,9 +5,7 @@ type EmailSender struct {
 	Provider     string `json:"provider"`
 	EmailAddress string `json:"email_address"`
 	DisplayName  string `json:"display_name,omitempty"`
-	Purpose      string `json:"purpose"`
 	Status       string `json:"status"`
-	IsDefault    bool   `json:"is_default"`
 }
 
 type ListEmailSendersResponse struct {
@@ -20,11 +18,6 @@ type StartEmailSenderOAuthRequest struct {
 
 type StartEmailSenderOAuthResponse struct {
 	AuthorizationURL string `json:"authorization_url"`
-}
-
-type UpdateEmailSenderRequest struct {
-	Purpose   string `json:"purpose,omitempty"`
-	IsDefault *bool  `json:"is_default,omitempty"`
 }
 
 type SendEmailThreadReplyRequest struct {

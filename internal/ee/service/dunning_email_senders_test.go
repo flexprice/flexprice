@@ -143,7 +143,7 @@ func TestStoreEmailSender_ReplacesTheGrantOfAConnectedMailboxOnlyWhenItDiffers(t
 				EnvironmentID:       types.GetEnvironmentID(ctx),
 				EncryptedSecretData: types.ConnectionMetadata{Nylas: &types.NylasConnectionMetadata{GrantID: encrypted}},
 				Metadata: map[string]interface{}{
-					"email_address": "ar@flex.test", "sender_status": "connected", "purpose": escalationEmailPurpose,
+					"email_address": "ar@flex.test", "sender_status": "connected",
 					"grant_hash": s.EncryptionService.Hash("grant-old"),
 				},
 				BaseModel: types.GetDefaultBaseModel(ctx),
@@ -160,7 +160,6 @@ func TestStoreEmailSender_ReplacesTheGrantOfAConnectedMailboxOnlyWhenItDiffers(t
 			after, err := repo.Get(ctx, stored.ID)
 			require.NoError(t, err)
 			require.Equal(t, s.EncryptionService.Hash(tc.authorized), after.Metadata["grant_hash"])
-			require.Equal(t, escalationEmailPurpose, after.Metadata["purpose"], "purpose kept")
 		})
 	}
 }
@@ -225,7 +224,7 @@ func TestDeleteEmailSender_KeepsTheMailboxWhenTheRevokeFails(t *testing.T) {
 	require.Error(t, s.DeleteEmailSender(ctx, mailbox.ID))
 	kept, err := repo.Get(ctx, mailbox.ID)
 	require.NoError(t, err, "the mailbox is still there to remove again")
-	require.Equal(t, "reauth_required", kept.Metadata["sender_status"], "nothing sends from it meanwhile")
+	require.Equal(t, senderDisconnected, kept.Metadata["sender_status"], "nothing sends from it meanwhile")
 
 	status = http.StatusOK
 	require.NoError(t, s.DeleteEmailSender(ctx, mailbox.ID))
@@ -310,25 +309,6 @@ func TestListEmailSenders_ListsTheBuiltInSenderOnlyWhenResendSends(t *testing.T)
 	}
 }
 
-// Promoting a mailbox demotes the default of the owner it has when the promotion runs, not another owner's.
-func TestUpdateEmailSender_DemotesOnlyTheSameOwnersDefault(t *testing.T) {
-	s, repo := emailSenderStoreTestService(t)
-	s.SettingsRepo = testutil.NewInMemorySettingsStore()
-	ctx := testutil.SetupContext()
-	billing := storedMailbox(ctx, t, s, repo, "billing@flex.test", "grant-1", map[string]interface{}{"is_default": true})
-	owned := storedMailbox(ctx, t, s, repo, "entity@flex.test", "grant-2", map[string]interface{}{"is_default": true})
-	owned.BillingEntityID = lo.ToPtr("be_1")
-	require.NoError(t, repo.UpdateBillingEntity(ctx, owned))
-	collections := storedMailbox(ctx, t, s, repo, "collections@flex.test", "grant-3", nil)
-
-	require.NoError(t, s.UpdateEmailSender(ctx, collections.ID, &dto.UpdateEmailSenderRequest{IsDefault: lo.ToPtr(true)}))
-	for id, want := range map[string]bool{billing.ID: false, owned.ID: true, collections.ID: true} {
-		got, err := repo.Get(ctx, id)
-		require.NoError(t, err)
-		require.Equal(t, want, got.Metadata["is_default"], id)
-	}
-}
-
 // archiveFails is a connection store whose archive fails, as a commit lost after Nylas applied the revoke would.
 type archiveFails struct {
 	*testutil.InMemoryConnectionStore
@@ -343,7 +323,7 @@ func (a *archiveFails) Delete(ctx context.Context, c *connection.Connection) err
 }
 
 // A revoke cannot roll back with the database, so a removal whose archive fails after the revoke leaves a mailbox
-// that reads as needing reconnection, not one that reads as connected; removing it again finishes.
+// that reads as disconnected, not one that reads as connected; removing it again finishes.
 func TestDeleteEmailSender_AnArchiveFailedAfterTheRevokeLeavesNoConnectedMailbox(t *testing.T) {
 	s, repo := emailSenderStoreTestService(t)
 	store := &archiveFails{InMemoryConnectionStore: repo, fail: true}
@@ -359,7 +339,7 @@ func TestDeleteEmailSender_AnArchiveFailedAfterTheRevokeLeavesNoConnectedMailbox
 	resp, err := s.ListEmailSenders(ctx)
 	require.NoError(t, err)
 	require.Len(t, resp.Senders, 1)
-	require.Equal(t, "reauth_required", resp.Senders[0].Status)
+	require.Equal(t, senderDisconnected, resp.Senders[0].Status)
 
 	store.fail = false
 	require.NoError(t, s.DeleteEmailSender(ctx, mailbox.ID))
@@ -379,4 +359,55 @@ func TestDeleteEmailSender_RevokesTheGrantOfAMailboxAwaitingReconnection(t *test
 
 	require.NoError(t, s.DeleteEmailSender(ctx, mailbox.ID))
 	require.Equal(t, 1, *revokes)
+}
+
+// A sign-in finishing while a removal is under way would have its grant revoked by that removal, so it is refused and
+// the mailbox stays marked for removal.
+func TestStoreEmailSender_RefusesAMailboxBeingRemoved(t *testing.T) {
+	nylasAPI := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"data":{"email":"ar@flex.test","name":"AR"}}`))
+	}))
+	defer nylasAPI.Close()
+	s, repo := emailSenderStoreTestService(t)
+	ctx := testutil.SetupContext()
+	mailbox := storedMailbox(ctx, t, s, repo, "ar@flex.test", "grant-1", map[string]interface{}{"sender_status": senderDisconnected})
+
+	_, err := s.storeEmailSender(ctx, nylasAPI.URL, "grant-1", emailOAuthState{Provider: "google"})
+	require.True(t, ierr.IsVersionConflict(err), "refused: %v", err)
+	kept, err := repo.Get(ctx, mailbox.ID)
+	require.NoError(t, err)
+	require.Equal(t, senderDisconnected, kept.Metadata["sender_status"])
+}
+
+// reconnectsAfterMark plays a reconnect that commits between the removal's two transactions: once the mailbox is
+// marked disconnected, it reads as connected again.
+type reconnectsAfterMark struct {
+	*testutil.InMemoryConnectionStore
+}
+
+func (r reconnectsAfterMark) Update(ctx context.Context, c *connection.Connection) error {
+	if err := r.InMemoryConnectionStore.Update(ctx, c); err != nil || c.Metadata["sender_status"] != senderDisconnected {
+		return err
+	}
+	again := *c
+	again.Metadata = lo.Assign(map[string]interface{}{}, c.Metadata, map[string]interface{}{"sender_status": "connected"})
+	return r.InMemoryConnectionStore.Update(ctx, &again)
+}
+
+// A mailbox reconnected after the removal marked it is neither revoked nor archived: the removal is refused instead.
+func TestDeleteEmailSender_LeavesAMailboxReconnectedMidRemoval(t *testing.T) {
+	s, repo := emailSenderStoreTestService(t)
+	s.ConnectionRepo = reconnectsAfterMark{InMemoryConnectionStore: repo}
+	status := http.StatusOK
+	srv, revokes := fakeNylas(t, &status)
+	s.Config.Email.Nylas.BaseURL = srv.URL
+	ctx := testutil.SetupContext()
+	mailbox := storedMailbox(ctx, t, s, repo, "ar@flex.test", "grant-1", nil)
+
+	err := s.DeleteEmailSender(ctx, mailbox.ID)
+	require.True(t, ierr.IsVersionConflict(err), "refused: %v", err)
+	require.Zero(t, *revokes, "the reconnected grant stays live")
+	kept, err := repo.Get(ctx, mailbox.ID)
+	require.NoError(t, err)
+	require.Equal(t, "connected", kept.Metadata["sender_status"])
 }

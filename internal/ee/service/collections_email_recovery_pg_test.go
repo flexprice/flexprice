@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/cockroachdb/errors"
-	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
@@ -1405,26 +1404,6 @@ func TestFailedConsoleReplyDoesNotUndoAReopen(t *testing.T) {
 
 	f.svc.abandonThreadReply(sctx, failed, threadID, false, ierr.NewError("rejected").Mark(ierr.ErrValidation))
 	require.True(t, replied(), "the failed reply's settlement does not reapply the recorded console reply")
-}
-
-// Choosing the default mailbox holds the environment's default lock, which connecting a mailbox also takes, so two
-// concurrent changes cannot each find no default and both become it.
-func TestChangingTheDefaultMailboxTakesTheDefaultLock(t *testing.T) {
-	f := newRecoveryFixture(t)
-	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
-	wait := nylasGrantLockWait
-	nylasGrantLockWait = 50 * time.Millisecond
-	t.Cleanup(func() { nylasGrantLockWait = wait })
-	holder, err := f.raw.Begin()
-	require.NoError(t, err)
-	defer func() { _ = holder.Rollback() }()
-	_, err = holder.Exec(`SELECT pg_advisory_xact_lock(hashtext($1))`, "nylas_default:"+f.tenantID+":"+recoveryEnv)
-	require.NoError(t, err)
-
-	err = f.svc.UpdateEmailSender(ctx, f.connID, &dto.UpdateEmailSenderRequest{IsDefault: lo.ToPtr(true)})
-	require.True(t, ierr.IsServiceUnavailable(err), "waits for the default lock: %v", err)
-	require.NoError(t, holder.Rollback())
-	require.NoError(t, f.svc.UpdateEmailSender(ctx, f.connID, &dto.UpdateEmailSenderRequest{IsDefault: lo.ToPtr(true)}))
 }
 
 // A console reply whose request stopped mid-send is taken over once past the window: it is marked possibly sent, so

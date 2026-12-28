@@ -313,6 +313,10 @@ func (s *reminderService) markConnectionDisconnected(ctx context.Context, id, gr
 	if err != nil {
 		return err
 	}
+	// A mailbox being removed stays marked so; reauthorizing it is not offered.
+	if metadataString(conn.Metadata, "sender_status") == senderDisconnected {
+		return nil
+	}
 	if err := patchMailboxMetadata(ctx, s.ServiceParams, conn, map[string]interface{}{"sender_status": "reauth_required"}, nil); err != nil {
 		return err
 	}
