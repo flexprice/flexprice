@@ -441,7 +441,6 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 	if sub.PricingMode == types.SubscriptionPricingLatest {
 		sub = subscription.NewSubscriptionBuilder(sub).WithLineItems(lineItems).Build()
 	}
-	NotifySubscriptionChanged(ctx, s.ServiceParams, sub.ID)
 
 	// Inline fx_rates: create the subscription-scope rates now that the subscription id exists.
 	if err := s.handleFxOverride(ctx, sub, inlineFXTarget, req.FxRates); err != nil {
@@ -1081,7 +1080,6 @@ func (s *subscriptionService) ActivateDraftSubscription(ctx context.Context, sub
 	if err != nil {
 		return nil, err
 	}
-	NotifySubscriptionChanged(ctx, s.ServiceParams, sub.ID)
 
 	// Create response
 	response := &dto.SubscriptionResponse{Subscription: sub}
@@ -2601,10 +2599,6 @@ func (s *subscriptionService) CancelSubscription(
 		// inner mark (e.g. ErrAlreadyExists → 409) and the resolved status becomes random.
 		return nil, err
 	}
-	NotifySubscriptionChanged(ctx, s.ServiceParams, subscription.ID)
-	for _, childID := range cancelledGroupedChildIDs {
-		NotifySubscriptionChanged(ctx, s.ServiceParams, childID)
-	}
 
 	if !req.SuppressWebhook {
 		// Step 10: Publish events
@@ -4008,7 +4002,6 @@ func (s *subscriptionService) processSubscriptionPeriod(ctx context.Context, sub
 
 		if sub.SubscriptionStatus == types.SubscriptionStatusCancelled {
 			isSubscriptionCancelled = true
-			NotifySubscriptionChanged(ctx, s.ServiceParams, sub.ID)
 			if err := s.CascadeCancelToInheritedSubscriptions(ctx, sub); err != nil {
 				return err
 			}
@@ -4052,7 +4045,6 @@ func (s *subscriptionService) processSubscriptionPeriod(ctx context.Context, sub
 		s.PublishCancellationEvents(ctx, sub)
 		s.StartMarketplaceFlushOnCancellation(ctx, sub)
 		for _, child := range cancelledGroupedChildren {
-			NotifySubscriptionChanged(ctx, s.ServiceParams, child.ID)
 			s.PublishCancellationEvents(ctx, child)
 		}
 	}
@@ -5933,7 +5925,6 @@ func (s *subscriptionService) activateIncompleteSubscription(ctx context.Context
 			}).
 			Mark(ierr.ErrDatabase)
 	}
-	NotifySubscriptionChanged(ctx, s.ServiceParams, sub.ID)
 
 	s.Logger.Info(ctx, "successfully activated incomplete subscription",
 		"subscription_id", subscriptionID,
@@ -6130,7 +6121,6 @@ func (s *subscriptionService) completeTrialConversionToActive(ctx context.Contex
 
 	if activated {
 		s.publishSystemEvent(ctx, types.WebhookEventSubscriptionActivated, sub.ID)
-		NotifySubscriptionChanged(ctx, s.ServiceParams, sub.ID)
 		for _, childID := range activatedChildIDs {
 			s.publishSystemEvent(ctx, types.WebhookEventSubscriptionActivated, childID)
 		}

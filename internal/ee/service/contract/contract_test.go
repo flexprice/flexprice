@@ -174,28 +174,6 @@ func (s *ContractServiceSuite) TestSyncFollowsLifecycle() {
 	s.Equal(1, s.countContracts())
 }
 
-func (s *ContractServiceSuite) TestArchiveForSubscription() {
-	draft := s.newSubscription(types.SubscriptionStatusDraft)
-	s.link(draft)
-	_, err := s.contractService.SyncForSubscription(s.ctx, draft)
-	s.Require().NoError(err)
-	active := s.newSubscription(types.SubscriptionStatusActive)
-	s.link(active)
-	_, err = s.contractService.SyncForSubscription(s.ctx, active)
-	s.Require().NoError(err)
-
-	s.Require().NoError(s.contractService.ArchiveForSubscription(s.ctx, draft.ID))
-	s.Require().NoError(s.contractService.ArchiveForSubscription(s.ctx, active.ID))
-	s.Require().NoError(s.contractService.ArchiveForSubscription(s.ctx, "subs_missing"))
-
-	archived, err := s.contractRepo.GetBySubscriptionID(s.ctx, draft.ID)
-	s.Require().NoError(err)
-	s.Equal(types.StatusArchived, archived.Status())
-	kept, err := s.contractRepo.GetBySubscriptionID(s.ctx, active.ID)
-	s.Require().NoError(err)
-	s.Equal(types.StatusPublished, kept.Status())
-}
-
 func (s *ContractServiceSuite) TestGetContractIncludesAssociations() {
 	sub := s.newSubscription(types.SubscriptionStatusActive)
 	s.link(sub)

@@ -254,8 +254,6 @@ func (s *BillingActivities) UpdateCurrentPeriodActivity(
 	}
 	s.refreshEntitlementGrantsAfterRollover(ctx, append([]*subscription.Subscription{sub}, children...)...)
 
-	service.NotifySubscriptionChanged(ctx, s.serviceParams, sub.ID)
-
 	return &subscriptionModels.UpdateSubscriptionPeriodActivityOutput{
 		Success: true,
 	}, nil
@@ -543,10 +541,8 @@ func (s *BillingActivities) CheckCancellationActivity(
 
 		subscriptionService.PublishCancellationEvents(ctx, sub)
 		subscriptionService.StartMarketplaceFlushOnCancellation(ctx, sub)
-		service.NotifySubscriptionChanged(ctx, s.serviceParams, sub.ID)
 		for _, child := range cancelledGroupedChildren {
 			subscriptionService.PublishCancellationEvents(ctx, child)
-			service.NotifySubscriptionChanged(ctx, s.serviceParams, child.ID)
 		}
 
 		s.logger.Info(ctx, "subscription cancelled successfully",
