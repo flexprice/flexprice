@@ -1592,6 +1592,17 @@ func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_RefusesPaymentThatNoL
 			},
 		},
 		{
+			name: "plan changed and changed back",
+			meantime: func(ctx context.Context) {
+				middle := s.createPlan("Middle", "middle")
+				s.createFixedPrice(middle.ID, "base_fee", 30)
+				for _, planID := range []string{middle.ID, s.td.starter.ID} {
+					_, err := s.svc.ExecutePlanChange(ctx, s.td.sub.ID, s.changeRequest(planID, types.ProrationBehaviorCreateProrations), time.Now().UTC())
+					s.Require().NoError(err)
+				}
+			},
+		},
+		{
 			name: "billing period renewed",
 			meantime: func(ctx context.Context) {
 				sub := s.currentSub()
@@ -1642,4 +1653,118 @@ func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_RefusesPaymentThatNoL
 			s.Equal(types.CheckoutStatusFailed, session.CheckoutStatus)
 		})
 	}
+}
+
+func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_OpenCheckoutDoesNotReduceMerchantDowngradeCredit() {
+	for name, request := range map[string]func(string) dto.SubscriptionChangeV2Request{
+		"same billing period": func(planID string) dto.SubscriptionChangeV2Request {
+			return s.changeRequest(planID, types.ProrationBehaviorCreateProrations)
+		},
+		"billing period reset": s.resetRequest,
+	} {
+		s.Run(name, func() {
+			s.SetupTest()
+			ctx := s.GetContext()
+			s.recordBilled(s.td.baseLine.ID, s.td.starterBase.Amount)
+			basic := s.createPlan("Basic", "basic")
+			s.createFixedPrice(basic.ID, "base_fee", 5)
+			req := request(basic.ID)
+
+			before, err := s.payFirstService().PreviewPlanChange(ctx, s.td.sub.ID, req)
+			s.Require().NoError(err)
+			expected := s.walletCredit(before)
+
+			s.startUpgradeCheckout()
+
+			during, err := s.payFirstService().PreviewPlanChange(ctx, s.td.sub.ID, req)
+			s.Require().NoError(err)
+			s.InDelta(expected.InexactFloat64(), s.walletCredit(during).InexactFloat64(), 0.01, "preview credit moved")
+
+			applied, err := s.payFirstService().ExecutePlanChange(ctx, s.td.sub.ID, req, time.Now().UTC())
+			s.Require().NoError(err)
+			s.InDelta(expected.InexactFloat64(), s.walletCredit(applied).InexactFloat64(), 0.01, "applied credit moved")
+		})
+	}
+}
+
+func (s *SubscriptionChangeV2Suite) walletCredit(resp *dto.SubscriptionChangeV2Response) decimal.Decimal {
+	s.Require().Len(resp.ChangedResources.Invoices, 1)
+	changed := resp.ChangedResources.Invoices[0]
+	s.Require().Equal(dto.ChangedInvoiceActionWalletCredit, changed.Action)
+	s.Require().NotNil(changed.WalletTransaction)
+	return changed.WalletTransaction.Amount
+}
+
+func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_OnlyOpenPlanChangesLeaveCancellationCreditWhole() {
+	ctx := s.GetContext()
+	s.recordBilled(s.td.baseLine.ID, s.td.starterBase.Amount)
+	credit := func() decimal.Decimal {
+		result, err := NewProrationService(s.payFirstParams()).CalculateSubscriptionCancellationProration(
+			ctx, s.td.sub, []*subscription.SubscriptionLineItem{s.td.baseLine},
+			types.CancellationTypeImmediate, time.Now().UTC(), "cancelled", types.ProrationBehaviorCreateProrations)
+		s.Require().NoError(err)
+		return result.TotalProrationAmount.Abs()
+	}
+
+	before := credit()
+	s.Require().True(before.IsPositive())
+	sessionID, _ := s.startUpgradeCheckout()
+	s.InDelta(before.InexactFloat64(), credit().InexactFloat64(), 0.01, "an open plan change reduced the credit")
+
+	session, err := s.GetStores().CheckoutSessionRepo.Get(ctx, sessionID)
+	s.Require().NoError(err)
+	session.Action = types.CheckoutActionModifySubscription
+	s.Require().NoError(s.GetStores().CheckoutSessionRepo.Update(ctx, session))
+	s.True(credit().LessThan(before.Sub(decimal.NewFromInt(1))), "an open quantity change must keep its credit reserved")
+}
+
+func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_RemovingAChargeKeepsTheOpenCheckoutCreditReserved() {
+	ctx := s.GetContext()
+	s.recordBilled(s.td.baseLine.ID, s.td.starterBase.Amount)
+	_, invoiceID := s.startUpgradeCheckout()
+	reserved := decimal.Zero
+	lines, err := s.GetStores().InvoiceLineItemRepo.ListByInvoiceID(ctx, invoiceID)
+	s.Require().NoError(err)
+	for _, line := range lines {
+		if line.Amount.IsNegative() {
+			reserved = reserved.Add(line.Amount.Neg())
+		}
+	}
+	s.Require().True(reserved.IsPositive())
+
+	_, err = s.payFirstService().DeleteSubscriptionLineItem(ctx, s.td.baseLine.ID, dto.DeleteSubscriptionLineItemRequest{
+		ProrationBehavior: types.ProrationBehaviorCreateProrations,
+	})
+	s.Require().NoError(err)
+
+	wallets, err := s.GetStores().WalletRepo.GetWalletsByFilter(ctx, &types.WalletFilter{QueryFilter: types.NewNoLimitQueryFilter()})
+	s.Require().NoError(err)
+	s.Require().Len(wallets, 1)
+	s.True(reserved.Add(wallets[0].Balance).LessThanOrEqual(s.td.starterBase.Amount),
+		"%s reserved and %s credited exceed the %s billed", reserved, wallets[0].Balance, s.td.starterBase.Amount)
+}
+
+func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_OpenCheckoutDoesNotReducePrepaidCancellationCredit() {
+	ctx := s.GetContext()
+	s.recordBilled(s.td.baseLine.ID, s.td.starterBase.Amount)
+	sessionID, _ := s.startUpgradeCheckout()
+
+	line := *s.td.baseLine
+	line.Price = s.td.starterBase
+	prepaid := func() *invoice.BilledAmounts {
+		entries, err := (&prorationService{serviceParams: s.payFirstParams()}).prepaidPlanEntries(
+			ctx, s.td.sub, []*subscription.SubscriptionLineItem{&line}, time.Now().UTC())
+		s.Require().NoError(err)
+		s.Require().Len(entries, 1)
+		return entries[0].prepaid
+	}
+
+	open := prepaid()
+	s.True(open.Charged().Equal(s.td.starterBase.Amount))
+	s.True(open.Credited().IsZero(), "unpaid checkout counted as credit: %s", open.Credited())
+
+	completed, err := s.GetStores().CheckoutSessionRepo.MarkCompleted(ctx, sessionID, time.Now().UTC(), nil)
+	s.Require().NoError(err)
+	s.Require().True(completed)
+	s.True(prepaid().Credited().IsPositive(), "a paid checkout's credit must not be given twice")
 }
