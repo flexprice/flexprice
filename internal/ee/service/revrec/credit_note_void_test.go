@@ -636,6 +636,9 @@ func TestHandleRecalculatesRevenue(t *testing.T) {
 		fixed      = "fixed contract charge"
 		usage      = "contract usage"
 
+		fixedAsInvoiced = "yearly contract charge, as invoiced"
+		usageAsInvoiced = "contract usage, as invoiced"
+
 		creditNote       = "credit note on Feb 5"
 		duplicateCredit  = "credit note for a duplicate on Feb 5"
 		creditNoteVoided = "credit note on Feb 5, voided on Mar 10"
@@ -662,6 +665,15 @@ func TestHandleRecalculatesRevenue(t *testing.T) {
 		{charge: usage, event: invoiceVoided, wantDeferred: "0", wantUnbilled: "0", wantRevenue: "0"},
 		// A payment starts no run, so the Feb 1 invoice is not yet set against January's unbilled 100.
 		{charge: usage, event: paymentAndRefund, wantDeferred: "100", wantUnbilled: "100", wantRevenue: "100"},
+		// The whole year is January's revenue.
+		{charge: fixedAsInvoiced, event: paymentAndRefund, wantDeferred: "0", wantUnbilled: "0", wantRevenue: "120"},
+		{charge: fixedAsInvoiced, event: creditNote, wantDeferred: "0", wantUnbilled: "0", wantRevenue: "70"},
+		{charge: fixedAsInvoiced, event: creditNoteVoided, wantDeferred: "0", wantUnbilled: "0", wantRevenue: "120"},
+		{charge: fixedAsInvoiced, event: invoiceVoided, wantDeferred: "0", wantUnbilled: "0", wantRevenue: "0"},
+		// January's usage, invoiced on Feb 1, is no revenue of January's.
+		{charge: usageAsInvoiced, event: paymentAndRefund, wantDeferred: "100", wantUnbilled: "0", wantRevenue: "0"},
+		{charge: usageAsInvoiced, event: creditNote, wantDeferred: "0", wantUnbilled: "0", wantRevenue: "70"},
+		{charge: usageAsInvoiced, event: invoiceVoided, wantDeferred: "0", wantUnbilled: "0", wantRevenue: "0"},
 	}
 
 	for _, tt := range tests {
@@ -675,12 +687,14 @@ func TestHandleRecalculatesRevenue(t *testing.T) {
 			case standalone:
 				inv.SubscriptionID, inv.LineItems[0].SubscriptionLineItemID = lo.ToPtr("subs_standalone"), lo.ToPtr("sli_standalone")
 				pobID = ""
-			case usage:
+			case fixedAsInvoiced:
+				src.pob1 = domainPOB.NewBuilder(src.pob1).WithRecognitionMethod(types.RecognitionMethodAsInvoiced).Build()
+			case usage, usageAsInvoiced:
 				inv = subscriptionInvoice(ctx, "inv_1", types.InvoiceTypeSubscription, 100, feb1, jan1, feb1)
 				inv.LineItems[0].SubscriptionLineItemID, inv.LineItems[0].PriceID = lo.ToPtr("sli_usage"), lo.ToPtr("price_sli_usage")
 				src.prices = []*price.Price{{ID: "price_sli_usage", ProductID: "prod_api", Type: types.PRICE_TYPE_USAGE, BillingPeriod: types.BILLING_PERIOD_MONTHLY, BaseModel: base}}
 				src.pobs = []*domainPOB.PerformanceObligation{domainPOB.NewBuilder(nil).WithID("pob_usage").WithContractID("contract_1").WithProductID("prod_api").
-					WithRecognitionMethod(types.RecognitionMethodAsConsumed).WithServiceStart(jan1).WithServiceEnd(lo.ToPtr(jan1.AddDate(1, 0, 0))).
+					WithRecognitionMethod(lo.Ternary(tt.charge == usage, types.RecognitionMethodAsConsumed, types.RecognitionMethodAsInvoiced)).WithServiceStart(jan1).WithServiceEnd(lo.ToPtr(jan1.AddDate(1, 0, 0))).
 					WithPOBStatus(types.PerformanceObligationStatusActive).WithStatus(types.StatusPublished).Build()}
 				pobID, credited = "pob_usage", 30
 			}
