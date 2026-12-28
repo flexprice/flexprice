@@ -159,20 +159,17 @@ func (EmailLog) Fields() []ent.Field {
 		field.String("from_name").
 			SchemaType(varchar("320")).
 			Optional().
-			Nillable().
-			Immutable(),
+			Nillable(),
 
 		// body_text is what the sender wrote, without the quoted history.
 		field.Text("body_text").
 			Optional().
-			Nillable().
-			Immutable(),
+			Nillable(),
 
 		// attachments names the files the email carried.
 		field.Strings("attachments").
 			SchemaType(map[string]string{"postgres": "jsonb"}).
-			Optional().
-			Immutable(),
+			Optional(),
 
 		// answered_email_log_id is the thread message a console reply answers.
 		field.String("answered_email_log_id").
