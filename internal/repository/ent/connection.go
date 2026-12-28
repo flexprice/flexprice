@@ -892,10 +892,12 @@ func (r *connectionRepository) GetForUpdate(ctx context.Context, id string) (*do
 		SetSpanError(span, err)
 		return nil, ierr.WithError(err).WithHint("Failed to lock the connection").Mark(ierr.ErrDatabase)
 	}
+
 	if _, err := drainRows(rows); err != nil {
 		SetSpanError(span, err)
 		return nil, ierr.WithError(err).WithHint("Failed to lock the connection").Mark(ierr.ErrDatabase)
 	}
+
 	c, err := client.Connection.Query().
 		Where(
 			connection.ID(id),
@@ -909,8 +911,10 @@ func (r *connectionRepository) GetForUpdate(ctx context.Context, id string) (*do
 			return nil, ierr.WithError(err).WithHintf("Connection with ID %s was not found", id).
 				WithReportableDetails(map[string]any{"connection_id": id}).Mark(ierr.ErrNotFound)
 		}
+
 		return nil, ierr.WithError(err).WithHint("Failed to get connection").Mark(ierr.ErrDatabase)
 	}
+
 	SetSpanSuccess(span)
 	return domainConnection.FromEnt(c), nil
 }

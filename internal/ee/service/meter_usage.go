@@ -114,15 +114,17 @@ type MeterUsageService interface {
 
 type meterUsageService struct {
 	ServiceParams
-	repo   events.MeterUsageRepository
-	logger *logger.Logger
+	repo                 events.MeterUsageRepository
+	logger               *logger.Logger
+	eventFilterEvaluator *expression.EventFilterEvaluator
 }
 
 func NewMeterUsageService(params ServiceParams) MeterUsageService {
 	return &meterUsageService{
-		ServiceParams: params,
-		repo:          params.MeterUsageRepo,
-		logger:        params.Logger,
+		ServiceParams:        params,
+		repo:                 params.MeterUsageRepo,
+		logger:               params.Logger,
+		eventFilterEvaluator: expression.NewEventFilterEvaluator(),
 	}
 }
 

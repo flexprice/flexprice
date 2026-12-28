@@ -41,6 +41,8 @@ type Meter struct {
 	Aggregation schema.MeterAggregation `json:"aggregation,omitempty"`
 	// Filters holds the value of the "filters" field.
 	Filters []schema.MeterFilter `json:"filters,omitempty"`
+	// FilterExpression holds the value of the "filter_expression" field.
+	FilterExpression string `json:"filter_expression,omitempty"`
 	// ResetUsage holds the value of the "reset_usage" field.
 	ResetUsage   string `json:"reset_usage,omitempty"`
 	selectValues sql.SelectValues
@@ -53,7 +55,7 @@ func (*Meter) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case meter.FieldAggregation, meter.FieldFilters:
 			values[i] = new([]byte)
-		case meter.FieldID, meter.FieldTenantID, meter.FieldStatus, meter.FieldCreatedBy, meter.FieldUpdatedBy, meter.FieldEnvironmentID, meter.FieldEventName, meter.FieldName, meter.FieldResetUsage:
+		case meter.FieldID, meter.FieldTenantID, meter.FieldStatus, meter.FieldCreatedBy, meter.FieldUpdatedBy, meter.FieldEnvironmentID, meter.FieldEventName, meter.FieldName, meter.FieldFilterExpression, meter.FieldResetUsage:
 			values[i] = new(sql.NullString)
 		case meter.FieldCreatedAt, meter.FieldUpdatedAt:
 			values[i] = new(sql.NullTime)
@@ -148,6 +150,12 @@ func (_m *Meter) assignValues(columns []string, values []any) error {
 					return fmt.Errorf("unmarshal field filters: %w", err)
 				}
 			}
+		case meter.FieldFilterExpression:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field filter_expression", values[i])
+			} else if value.Valid {
+				_m.FilterExpression = value.String
+			}
 		case meter.FieldResetUsage:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field reset_usage", values[i])
@@ -222,6 +230,9 @@ func (_m *Meter) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("filters=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Filters))
+	builder.WriteString(", ")
+	builder.WriteString("filter_expression=")
+	builder.WriteString(_m.FilterExpression)
 	builder.WriteString(", ")
 	builder.WriteString("reset_usage=")
 	builder.WriteString(_m.ResetUsage)

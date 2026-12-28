@@ -575,6 +575,9 @@ func (s *connectionService) CreateConnection(ctx context.Context, req dto.Create
 
 	// Convert DTO to domain model
 	conn := req.ToConnection()
+	if _, err := conn.MarketplaceUsage(); err != nil {
+		return nil, err
+	}
 
 	// Set required fields
 	conn.ID = req.ID
@@ -986,6 +989,7 @@ func refuseMailboxConnection(conn *connection.Connection) error {
 	if conn.ProviderType != types.SecretProviderNylas {
 		return nil
 	}
+
 	return ierr.NewError("mailbox connections cannot be edited").
 		WithHint("Reconnect or disconnect a mailbox from Integrations > Email").
 		Mark(ierr.ErrValidation)
@@ -998,6 +1002,7 @@ func (s *connectionService) deleteMailbox(ctx context.Context, id string) error 
 			WithHint("Ask a tenant super_admin to disconnect this mailbox").
 			Mark(ierr.ErrPermissionDenied)
 	}
+
 	return NewEmailSenderService(s.ServiceParams).DeleteEmailSender(ctx, id)
 }
 
@@ -1025,7 +1030,11 @@ func (s *connectionService) UpdateConnection(ctx context.Context, id string, req
 	}
 
 	if req.Metadata != nil {
+		// TODO(FLE-3119): Prevent double billing when switching marketplace usage policies.
 		conn.Metadata = req.Metadata
+		if _, err := conn.MarketplaceUsage(); err != nil {
+			return nil, err
+		}
 		changed = true
 	}
 

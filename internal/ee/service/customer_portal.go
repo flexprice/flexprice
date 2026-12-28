@@ -556,7 +556,7 @@ func (s *customerPortalService) GetInvoicePDFUrl(ctx context.Context, invoiceID 
 }
 
 // GetPortalConfig returns the customer_portal_config setting for the current tenant/environment.
-// If no config is saved for the tenant, the hardcoded defaults from GetDefaultSettings() are returned.
+// If no config is saved for the tenant, the hardcoded defaults from GetDefaults() are returned.
 func (s *customerPortalService) GetPortalConfig(ctx context.Context) (*dto.SettingResponse, error) {
 	settingsService := NewSettingsService(s.ServiceParams)
 	return settingsService.GetSettingByKey(ctx, types.SettingKeyCustomerPortalConfig)

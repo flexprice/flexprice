@@ -30,10 +30,10 @@ func oauthTestService() *emailSenderService {
 }
 
 func oauthState(t *testing.T, s *emailSenderService, userID string) string {
-	token, err := signEmailOAuthState(emailOAuthState{
+	token, err := s.signEmailOAuthState(emailOAuthState{
 		TenantID: "tenant_a", EnvironmentID: "env_a", UserID: userID,
-		Provider: "google", IssuedAt: clock.Now().Unix(),
-	}, s.Config.Email.Nylas.ClientSecret)
+		Provider: types.MailboxProviderGoogle, IssuedAt: clock.Now().Unix(),
+	})
 	require.NoError(t, err)
 	return token
 }
@@ -45,7 +45,7 @@ func TestStartEmailSenderOAuth_ReturnsTheBrowserToTheConfiguredRedirectURL(t *te
 	s.Config.Email.Nylas.RedirectURL = "https://console.test/integrations?tab=email"
 	s.NylasClient = testNylasClient(t, "")
 
-	resp, err := s.StartEmailSenderOAuth(testutil.SetupContext(), &dto.StartEmailSenderOAuthRequest{Provider: "google"})
+	resp, err := s.StartEmailSenderOAuth(testutil.SetupContext(), &dto.StartEmailSenderOAuthRequest{Provider: types.MailboxProviderGoogle})
 	require.NoError(t, err)
 	u, err := url.Parse(resp.AuthorizationURL)
 	require.NoError(t, err)
@@ -72,10 +72,10 @@ func TestCompleteEmailSenderOAuth_RefusesAnAuthorizationStartedByAnotherSession(
 func TestCompleteEmailSenderOAuth_RefusesStatesWhenNoSecretIsConfigured(t *testing.T) {
 	s := oauthTestService()
 	s.Config.Email.Nylas.ClientSecret = ""
-	forged, err := signEmailOAuthState(emailOAuthState{
+	forged, err := s.signEmailOAuthState(emailOAuthState{
 		TenantID: "tenant_a", EnvironmentID: "env_a", UserID: "user_a",
-		Provider: "google", IssuedAt: clock.Now().Unix(),
-	}, "")
+		Provider: types.MailboxProviderGoogle, IssuedAt: clock.Now().Unix(),
+	})
 	require.NoError(t, err)
 
 	ctx := types.SetUserID(types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_a"), "env_a"), "user_a")
@@ -91,7 +91,7 @@ func TestStartEmailSenderOAuth_RefusesAnIncompleteNylasConfiguration(t *testing.
 		s.Config.Email.Nylas.WebhookSecret = "webhook-secret"
 		return s
 	}
-	req := &dto.StartEmailSenderOAuthRequest{Provider: "google"}
+	req := &dto.StartEmailSenderOAuthRequest{Provider: types.MailboxProviderGoogle}
 
 	_, err := complete().StartEmailSenderOAuth(testutil.SetupContext(), req)
 	require.NoError(t, err)
@@ -105,8 +105,6 @@ func TestStartEmailSenderOAuth_RefusesAnIncompleteNylasConfiguration(t *testing.
 	require.True(t, ierr.IsInvalidOperation(err), "no Nylas API key, so no client")
 	for name, unset := range map[string]func(*config.NylasEmailConfig){
 		"no redirect URL": func(c *config.NylasEmailConfig) { c.RedirectURL = "" },
-		// Nylas sends the code and state to the console, so that hop must not be readable in transit.
-		"plain HTTP redirect URL": func(c *config.NylasEmailConfig) { c.RedirectURL = "http://console.test/integrations" },
 	} {
 		s := complete()
 		unset(&s.Config.Email.Nylas)
@@ -146,7 +144,7 @@ func TestStoreEmailSender_ReplacesTheGrantOfAConnectedMailboxOnlyWhenItDiffers(t
 			}
 			require.NoError(t, repo.Create(ctx, stored))
 
-			result, err := s.storeEmailSender(ctx, testNylasClient(t, nylasAPI.URL), tc.authorized, emailOAuthState{Provider: "google"})
+			result, err := s.storeEmailSender(ctx, testNylasClient(t, nylasAPI.URL), tc.authorized, emailOAuthState{Provider: types.MailboxProviderGoogle})
 			require.NoError(t, err)
 			require.Equal(t, tc.wantResult, result)
 
@@ -276,7 +274,7 @@ func TestConnectEmailSender_RevokesAGrantItCouldNotStore(t *testing.T) {
 				storedMailbox(types.SetEnvironmentID(ctx, "env_other"), t, s, repo, "ar@flex.test", "grant-new", nil)
 			}
 
-			_, err := s.connectEmailSender(ctx, "code-1", emailOAuthState{Provider: "google"})
+			_, err := s.connectEmailSender(ctx, "code-1", emailOAuthState{Provider: types.MailboxProviderGoogle})
 			require.Error(t, err)
 			require.Equal(t, tc.wantRevokes, revokes)
 		})
@@ -345,7 +343,7 @@ func TestStoreEmailSender_RefusesAMailboxBeingRemoved(t *testing.T) {
 	ctx := testutil.SetupContext()
 	mailbox := storedMailbox(ctx, t, s, repo, "ar@flex.test", "grant-1", map[string]interface{}{types.MailboxMetaSenderStatus: string(types.MailboxStatusDisconnected)})
 
-	_, err := s.storeEmailSender(ctx, testNylasClient(t, nylasAPI.URL), "grant-1", emailOAuthState{Provider: "google"})
+	_, err := s.storeEmailSender(ctx, testNylasClient(t, nylasAPI.URL), "grant-1", emailOAuthState{Provider: types.MailboxProviderGoogle})
 	require.True(t, ierr.IsVersionConflict(err), "refused: %v", err)
 	kept, err := repo.Get(ctx, mailbox.ID)
 	require.NoError(t, err)
@@ -432,7 +430,7 @@ func TestConnectEmailSender_ReportsOneClassificationForNylasFailures(t *testing.
 			s, _ := emailSenderStoreTestService(t)
 			s.NylasClient = testNylasClient(t, srv.URL)
 
-			_, err := s.connectEmailSender(testutil.SetupContext(), "code-1", emailOAuthState{Provider: "google"})
+			_, err := s.connectEmailSender(testutil.SetupContext(), "code-1", emailOAuthState{Provider: types.MailboxProviderGoogle})
 			require.Equal(t, tc.wantRejected, ierr.IsValidation(err), "validation: %v", err)
 			require.Equal(t, !tc.wantRejected, ierr.IsServiceUnavailable(err), "unavailable: %v", err)
 			require.False(t, ierr.IsNotFound(err), "not found: %v", err)

@@ -164,11 +164,13 @@ func (h *ConnectionHandler) StartEmailSenderOAuth(c *gin.Context) {
 		c.Error(ierr.WithError(err).WithHint("Invalid request").Mark(ierr.ErrValidation))
 		return
 	}
+
 	resp, err := h.emailSenders.StartEmailSenderOAuth(c.Request.Context(), &req)
 	if err != nil {
 		c.Error(err)
 		return
 	}
+
 	c.JSON(http.StatusOK, resp)
 }
 
@@ -191,10 +193,12 @@ func (h *ConnectionHandler) CompleteEmailSenderOAuth(c *gin.Context) {
 		c.Error(ierr.WithError(err).WithHint("Send the code and state returned by the mailbox provider").Mark(ierr.ErrValidation))
 		return
 	}
+
 	resp, err := h.emailSenders.CompleteEmailSenderOAuth(c.Request.Context(), &req)
 	if err != nil {
 		c.Error(err)
 		return
 	}
+
 	c.JSON(http.StatusOK, resp)
 }

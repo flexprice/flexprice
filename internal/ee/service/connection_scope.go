@@ -67,6 +67,7 @@ func requireNewMailbox(ctx context.Context, p ServiceParams, address string) err
 			WithHint("A mailbox connection needs the mailbox's email address").
 			Mark(ierr.ErrValidation)
 	}
+
 	tenantID, envID := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
 	if err := p.DB.LockWithWait(ctx, postgres.LockRequest{Key: "nylas_mailbox:" + tenantID + ":" + envID + ":" + address}); err != nil {
 		return err
@@ -76,12 +77,14 @@ func requireNewMailbox(ctx context.Context, p ServiceParams, address string) err
 	if err != nil {
 		return err
 	}
+
 	existing, found := lo.Find(mailboxes, func(c *connection.Connection) bool {
 		return strings.EqualFold(utils.MapString(c.Metadata, "email_address"), address)
 	})
 	if !found {
 		return nil
 	}
+
 	return ierr.NewError("mailbox already connected").
 		WithHint("This mailbox is already connected in this environment").
 		WithReportableDetails(map[string]any{"existing_connection_id": existing.ID}).

@@ -14,6 +14,7 @@ import (
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/collections"
 	"github.com/flexprice/flexprice/internal/domain/customer"
+	"github.com/flexprice/flexprice/internal/domain/settings"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -169,7 +170,7 @@ func (s *reminderService) Get(ctx context.Context, invoiceID string) (*dto.Invoi
 
 // emailExtras reads what the reminder email would carry for the invoice if it were sent now.
 func (s *reminderService) emailExtras(ctx context.Context, invoiceID string) (*dto.ReminderEmailExtras, error) {
-	cfg, err := GetSetting[types.EmailNotificationConfig](NewSettingsService(s.ServiceParams).(*settingsService), ctx, types.SettingKeyEmailNotificationConfig)
+	cfg, err := GetSetting[settings.EmailNotificationConfig](NewSettingsService(s.ServiceParams).(*settingsService), ctx, types.SettingKeyEmailNotificationConfig)
 	if err != nil {
 		return nil, err
 	}

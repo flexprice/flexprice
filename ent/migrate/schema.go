@@ -2497,6 +2497,7 @@ var (
 		{Name: "name", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(255)"}},
 		{Name: "aggregation", Type: field.TypeJSON},
 		{Name: "filters", Type: field.TypeJSON},
+		{Name: "filter_expression", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(2048)"}},
 		{Name: "reset_usage", Type: field.TypeString, Default: "BILLING_PERIOD", SchemaType: map[string]string{"postgres": "varchar(20)"}},
 	}
 	// MetersTable holds the schema information for the "meters" table.
@@ -3968,6 +3969,7 @@ var (
 		{Name: "currency", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(10)"}},
 		{Name: "period_start", Type: field.TypeTime},
 		{Name: "period_end", Type: field.TypeTime},
+		{Name: "reporting_timestamp", Type: field.TypeTime},
 		{Name: "synced", Type: field.TypeBool, Default: false},
 		{Name: "syncs", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 	}
@@ -3980,12 +3982,12 @@ var (
 			{
 				Name:    "usagerecord_tenant_id_environment_id_synced",
 				Unique:  false,
-				Columns: []*schema.Column{UsageRecordsColumns[1], UsageRecordsColumns[7], UsageRecordsColumns[17]},
+				Columns: []*schema.Column{UsageRecordsColumns[1], UsageRecordsColumns[7], UsageRecordsColumns[18]},
 			},
 			{
-				Name:    "usagerecord_tenant_id_environment_id_subscription_id_period_start_period_end",
+				Name:    "usage_records_published_window_timestamp",
 				Unique:  true,
-				Columns: []*schema.Column{UsageRecordsColumns[1], UsageRecordsColumns[7], UsageRecordsColumns[10], UsageRecordsColumns[15], UsageRecordsColumns[16]},
+				Columns: []*schema.Column{UsageRecordsColumns[1], UsageRecordsColumns[7], UsageRecordsColumns[10], UsageRecordsColumns[15], UsageRecordsColumns[16], UsageRecordsColumns[17]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "((status)::text = 'published'::text)",
 				},

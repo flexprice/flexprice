@@ -281,6 +281,9 @@ func (r *MeterUsageRepository) executeWindowedQuery(ctx context.Context, query s
 		result.EventCount += point.EventCount
 		result.Points = append(result.Points, point)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, ierr.WithError(err).WithHint("Error iterating meter_usage window rows").Mark(ierr.ErrDatabase)
+	}
 
 	return result, nil
 }

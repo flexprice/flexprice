@@ -17,6 +17,7 @@ import (
 	"github.com/flexprice/flexprice/internal/auth"
 	"github.com/flexprice/flexprice/internal/config"
 	domainauth "github.com/flexprice/flexprice/internal/domain/auth"
+	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/types"
 )
 
@@ -45,7 +46,7 @@ func init() {
 	// decode: the generic path has no way to parse a certificate or judge a
 	// role, so an unvalidated identity provider would be stored and only fail
 	// at login, after a user has already authenticated.
-	types.RegisterSAMLConfigValidator(validateStoredConfig)
+	settings.RegisterSAMLConfigValidator(validateStoredConfig)
 }
 
 func newSAMLProvider(cfg *config.Configuration) *samlProvider {

@@ -12,6 +12,8 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/coupon_association"
 	"github.com/flexprice/flexprice/internal/domain/meter"
 	"github.com/flexprice/flexprice/internal/domain/price"
+	"github.com/flexprice/flexprice/internal/domain/settings"
+
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/postgres"
@@ -86,7 +88,7 @@ func (s *arrService) arrConfigCalcVersion(ctx context.Context) (int, error) {
 	if setting == nil {
 		return 0, nil
 	}
-	cfg, err := utils.ToStruct[types.ARRConfig](setting.Value)
+	cfg, err := utils.ToStruct[settings.ARRConfig](setting.Value)
 	if err != nil {
 		return 0, err
 	}
