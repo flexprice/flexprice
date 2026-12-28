@@ -335,12 +335,15 @@ func (s *eventService) getMeteredUsage(ctx context.Context, req *dto.GetUsageReq
 	}
 
 	result := &events.AggregationResult{
-		Value:      usage.TotalValue,
 		EventCount: usage.EventCount,
 		EventName:  req.EventName,
 		Type:       req.AggregationType,
 		MeterID:    req.MeterID,
 		PriceID:    req.PriceID,
+	}
+	// With windows the total is their sum, which is wrong for a maximum. Raw events return none either.
+	if req.WindowSize == "" {
+		result.Value = usage.TotalValue
 	}
 	for _, point := range usage.Points {
 		result.Results = append(result.Results, events.UsageResult{
