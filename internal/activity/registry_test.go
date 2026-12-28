@@ -17,6 +17,7 @@ import (
 	"github.com/flexprice/flexprice/ent/billinginstalment"
 	"github.com/flexprice/flexprice/ent/billingterm"
 	"github.com/flexprice/flexprice/ent/checkoutsession"
+	"github.com/flexprice/flexprice/ent/contract"
 	"github.com/flexprice/flexprice/ent/creditnote"
 	"github.com/flexprice/flexprice/ent/customer"
 	"github.com/flexprice/flexprice/ent/feature"
@@ -50,6 +51,7 @@ var entColumns = map[types.SystemEntityType][]string{
 	types.SystemEntityTypeFeature:           feature.Columns,
 	types.SystemEntityTypeBillingTerm:       billingterm.Columns,
 	types.SystemEntityTypeBillingInstalment: billinginstalment.Columns,
+	types.SystemEntityTypeContract:          contract.Columns,
 }
 
 // bareRow returns an empty ent row for the registration, as a RETURNING write produces (no edges).
@@ -62,6 +64,7 @@ func bareRow(t *testing.T, name string) any {
 		"Alias": &ent.Alias{ID: "x"}, "CheckoutSession": &ent.CheckoutSession{ID: "x"},
 		"Plan": &ent.Plan{ID: "x"}, "Price": &ent.Price{ID: "x"}, "Feature": &ent.Feature{ID: "x"},
 		"BillingTerm": &ent.BillingTerm{ID: "x"}, "BillingInstalment": &ent.BillingInstalment{ID: "x"},
+		"Contract": &ent.Contract{ID: "x"},
 	}
 	row, ok := rows[name]
 	require.True(t, ok, name)

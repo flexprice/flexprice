@@ -53,7 +53,7 @@ func NewARRService(params ServiceParams) ARRService {
 }
 
 // CalcVersion returns the effective ARR calculation version for the ctx tenant and environment:
-// per-environment arr_config.calc_version if set (> 0), otherwise global arr.calc_version (default 1).
+// per-environment arr_config.calc_version if set (> 0), otherwise global arr.calc_version.
 func (s *arrService) CalcVersion(ctx context.Context) (int, error) {
 	version, err := s.arrConfigCalcVersion(ctx)
 	if err != nil {
@@ -129,13 +129,17 @@ func (s *arrService) ComputeSubscription(ctx context.Context, subscriptionID str
 			return err
 		}
 
+		activated, err := s.wasEverActive(txCtx, sub)
+		if err != nil {
+			return err
+		}
+		if !activated {
+			return s.applyARRDiff(txCtx, existing, nil)
+		}
+
 		loc := types.LoadTimezone(sub.Timezone)
 		subWin, ok := subscriptionWindow(sub, loc)
 		if !ok {
-			return s.applyARRDiff(txCtx, existing, nil)
-		}
-		subWin, closed := clampIncompleteARRWindow(sub, subWin, existing)
-		if closed {
 			return s.applyARRDiff(txCtx, existing, nil)
 		}
 
@@ -409,39 +413,55 @@ func priceSpanByProduct(
 	return totalsByProduct
 }
 
-// clampIncompleteARRWindow preserves an already-closed cutoff on an incomplete subscription:
-// subscriptions have no incomplete_at column, so a later metadata edit bumping UpdatedAt must
-// not extend the window past the last closed segment. Returns true when every prior segment
-// already ends at or before the window start, i.e. the subscription was fully closed.
-func clampIncompleteARRWindow(sub *subscription.Subscription, subWin arrDaySpan, existing []*arrfact.ARRFact) (arrDaySpan, bool) {
-	if sub.SubscriptionStatus != types.SubscriptionStatusIncomplete || subWin.end == nil {
-		return subWin, false
+// wasEverActive tells a failed renewal or a real cancellation from a subscription whose first payment never went
+// through. Subscriptions activated before activated_at existed have no date, so their invoices decide.
+func (s *arrService) wasEverActive(ctx context.Context, sub *subscription.Subscription) (bool, error) {
+	cancelled := sub.SubscriptionStatus == types.SubscriptionStatusCancelled
+	if sub.ActivatedAt != nil || (!cancelled && sub.SubscriptionStatus != types.SubscriptionStatusIncomplete) {
+		return true, nil
 	}
-	prevEnd := latestClosedSegmentEnd(existing)
-	if prevEnd == nil || !prevEnd.Before(*subWin.end) {
-		return subWin, false
+	if cancelled && !types.PaymentBehavior(sub.PaymentBehavior).IsIncompleteType() {
+		return true, nil
 	}
-	if !prevEnd.After(subWin.start) {
-		return arrDaySpan{}, true
-	}
-	subWin.end = prevEnd
-	return subWin, false
-}
 
-func latestClosedSegmentEnd(existing []*arrfact.ARRFact) *time.Time {
-	var latest *time.Time
-	for _, f := range existing {
-		end := f.SegmentEnd()
-		if end == nil {
-			// An open segment means the subscription has not been closed yet; don't clamp to an earlier segment boundary.
-			return nil
+	cancelledAt := lo.FromPtr(sub.CancelledAt)
+	if sub.CancelAt != nil && sub.CancelAt.After(cancelledAt) {
+		cancelledAt = *sub.CancelAt
+	}
+
+	hasOpeningInvoice := false
+	subscriptionIDs := []string{sub.ID}
+	if sub.SubscriptionType == types.SubscriptionTypeInherited || sub.SubscriptionType == types.SubscriptionTypeGroupedInvoicing {
+		// A child is billed on its parent's invoice.
+		subscriptionIDs = append(subscriptionIDs, lo.FromPtr(sub.ParentSubscriptionID))
+	}
+	for _, subscriptionID := range lo.Compact(subscriptionIDs) {
+		filter := types.NewNoLimitInvoiceFilter()
+		filter.SubscriptionID = subscriptionID
+		filter.SkipLineItems = true
+		// Skipped invoices are left out unless asked for.
+		filter.InvoiceStatus = []types.InvoiceStatus{
+			types.InvoiceStatusDraft, types.InvoiceStatusFinalized, types.InvoiceStatusVoided, types.InvoiceStatusSkipped,
 		}
-		if latest == nil || end.After(*latest) {
-			t := *end
-			latest = &t
+		invoices, err := s.InvoiceRepo.List(ctx, filter)
+		if err != nil {
+			return false, err
+		}
+		for _, inv := range invoices {
+			reason := types.InvoiceBillingReason(inv.BillingReason)
+			opening := reason == types.InvoiceBillingReasonSubscriptionCreate || reason == types.InvoiceBillingReasonSubscriptionTrialEnd
+			// Paying a draft, or after the cancellation, activates nothing.
+			paid := inv.InvoiceStatus != types.InvoiceStatusDraft && inv.PaymentStatus.IsSettled() && (!cancelled || inv.PaidAt == nil || !inv.PaidAt.After(cancelledAt)) &&
+				(opening || reason == types.InvoiceBillingReasonSubscriptionUpdate || reason == types.InvoiceBillingReasonSubscriptionCycle)
+			nothingDue := opening && inv.InvoiceStatus == types.InvoiceStatusSkipped
+			if paid || nothingDue {
+				return true, nil
+			}
+			hasOpeningInvoice = hasOpeningInvoice || opening
 		}
 	}
-	return latest
+	// Older zero-amount openings left no invoice at all.
+	return cancelled && sub.TrialEnd == nil && !hasOpeningInvoice, nil
 }
 
 // segmentPlanID derives the plan ID active on day from published plan line items so in-place

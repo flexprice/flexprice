@@ -2883,26 +2883,6 @@ func (s *meterUsageService) ListUsageLineItems(ctx context.Context, sub *subscri
 	return s.SubscriptionLineItemRepo.List(ctx, filter)
 }
 
-// subscriptionStatusPriority returns a sort priority for subscription status.
-// Lower value = higher priority (active preferred over cancelled).
-func subscriptionStatusPriority(sub *subscription.Subscription) int {
-	if sub == nil {
-		return 99
-	}
-	switch sub.SubscriptionStatus {
-	case types.SubscriptionStatusActive:
-		return 0
-	case types.SubscriptionStatusTrialing:
-		return 1
-	case types.SubscriptionStatusPaused:
-		return 2
-	case types.SubscriptionStatusCancelled:
-		return 3
-	default:
-		return 10
-	}
-}
-
 // ---------------------------------------------------------------------------
 // Cost calculation (copied from feature_usage_tracking.go to remove dependency)
 // ---------------------------------------------------------------------------

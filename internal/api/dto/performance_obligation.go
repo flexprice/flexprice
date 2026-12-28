@@ -47,5 +47,13 @@ func NewPerformanceObligationResponse(p *pob.PerformanceObligation) *Performance
 	}
 }
 
+// EarnedToDateRequest asks what a contract's POBs earned before each of AsOfs. Today is the contract's local day, which
+// decides whether an asOf also counts the credit notes of its own day.
+type EarnedToDateRequest struct {
+	ContractID string
+	AsOfs      []time.Time
+	Today      time.Time
+}
+
 // ListPerformanceObligationsResponse represents the response for listing performance obligations
 type ListPerformanceObligationsResponse = types.ListResponse[*PerformanceObligationResponse] // @name ListPerformanceObligationsResponse

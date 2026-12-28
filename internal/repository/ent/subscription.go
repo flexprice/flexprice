@@ -67,6 +67,10 @@ func (r *subscriptionRepository) Create(ctx context.Context, sub *domainSub.Subs
 		return err
 	}
 
+	if sub.SubscriptionStatus == types.SubscriptionStatusActive && sub.ActivatedAt == nil {
+		sub.ActivatedAt = lo.ToPtr(clock.Now())
+	}
+
 	create := client.Subscription.Create().
 		SetID(sub.ID).
 		SetTenantID(sub.TenantID).
@@ -81,6 +85,7 @@ func (r *subscriptionRepository) Create(ctx context.Context, sub *domainSub.Subs
 		SetNillableEndDate(sub.EndDate).
 		SetCurrentPeriodStart(sub.CurrentPeriodStart).
 		SetCurrentPeriodEnd(sub.CurrentPeriodEnd).
+		SetNillableActivatedAt(sub.ActivatedAt).
 		SetNillableCancelledAt(sub.CancelledAt).
 		SetNillableCancelAt(sub.CancelAt).
 		SetCancelAtPeriodEnd(sub.CancelAtPeriodEnd).
@@ -264,6 +269,12 @@ func (r *subscriptionRepository) GetForUpdate(ctx context.Context, id string) (*
 	return domainSub.GetSubscriptionFromEnt(sub), nil
 }
 
+func (r *subscriptionRepository) Activate(ctx context.Context, sub *domainSub.Subscription) error {
+	sub.SubscriptionStatus = types.SubscriptionStatusActive
+	sub.ActivatedAt = lo.CoalesceOrEmpty(sub.ActivatedAt, lo.ToPtr(clock.Now()))
+	return r.Update(ctx, sub)
+}
+
 func (r *subscriptionRepository) Update(ctx context.Context, sub *domainSub.Subscription) error {
 	client := r.client.Writer(ctx)
 	now := clock.Now()
@@ -341,6 +352,10 @@ func (r *subscriptionRepository) Update(ctx context.Context, sub *domainSub.Subs
 		query.SetTrialEnd(*sub.TrialEnd)
 	} else {
 		query.ClearTrialEnd()
+	}
+
+	if sub.ActivatedAt != nil {
+		query.SetActivatedAt(*sub.ActivatedAt)
 	}
 
 	if sub.CancelledAt != nil {

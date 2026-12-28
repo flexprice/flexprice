@@ -1,6 +1,10 @@
 package contract
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"github.com/flexprice/flexprice/internal/types"
+)
 
 func (s *ContractExtractionService) responseSchema() json.RawMessage {
 	b, err := json.Marshal(s.buildSchema())
@@ -21,10 +25,15 @@ func (s *ContractExtractionService) buildSchema() map[string]any {
 		"contract_type":  s.enumString("What this contract does", contractTypes...),
 		"contract_value": s.str("Total value of the fixed fees over the initial term, as a plain decimal"),
 		"customer": s.object(map[string]any{
-			"legal_name":      s.str("Legal name of the party being billed, never the provider"),
-			"billing_address": s.str("Billing or registered address of the customer"),
-			"primary_contact": s.str("Customer's primary or signing contact"),
-			"billing_email":   s.str("Email address invoices go to"),
+			"legal_name":          s.str("Legal name of the party being billed, never the provider"),
+			"address_line1":       s.str("Customer's billing or registered address: street and number only"),
+			"address_line2":       s.str("Suite, floor, unit or building of that address"),
+			"address_city":        s.str("City of that address"),
+			"address_state":       s.str("State, province or region of that address, as written"),
+			"address_postal_code": s.str("Postal or ZIP code of that address"),
+			"address_country":     s.str("Country of that address as a two-letter ISO 3166-1 code, e.g. US"),
+			"primary_contact":     s.str("Customer's primary or signing contact"),
+			"billing_email":       s.str("Email address invoices go to"),
 		}),
 		"term": s.object(map[string]any{
 			"signed_date":          s.str("Date signed, YYYY-MM-DD"),
@@ -46,9 +55,11 @@ func (s *ContractExtractionService) buildSchema() map[string]any {
 			"tax":           s.str("Who pays which taxes"),
 		}),
 		"charges": s.array(s.object(map[string]any{
-			"kind":                s.enumString("Kind of charge", chargeKinds...),
+			"kind":                s.enumString("Kind of charge", string(types.ContractChargeKindRecurringFixed), string(types.ContractChargeKindOneTime)),
 			"name":                s.str("Name of the charge as written"),
 			"amount":              s.str("Fee as a plain decimal, 0 if waived"),
+			"list_amount":         s.str("Original price that is struck through or discounted from, as a plain decimal, for the same period as amount; empty when there is none"),
+			"waived":              map[string]any{"type": "boolean", "description": "true only when the contract says this fee is waived; false for a fee that is merely zero, free or included"},
 			"amount_period":       s.enumString("Period the fee is quoted for", billingPeriods...),
 			"billing_period":      s.enumString("How often it is invoiced", billingPeriods...),
 			"billing_timing":      s.enumString("Invoiced in advance or in arrears; empty unless the contract says", billingTimings...),
