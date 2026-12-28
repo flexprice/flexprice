@@ -19,7 +19,7 @@ import (
 )
 
 func TestInvoiceChargeGroups(t *testing.T) {
-	money := func(d decimal.Decimal) string { return formatMoney(d, "usd") }
+	money := func(d decimal.Decimal) string { return types.FormatMoney(d, "usd") }
 	line := func(name, plan, entityType, priceType string, amount, qty, discount int64) *dto.InvoiceLineItemResponse {
 		return &dto.InvoiceLineItemResponse{InvoiceLineItem: invoice.InvoiceLineItem{
 			DisplayName:      lo.EmptyableToPtr(name),
@@ -51,6 +51,11 @@ func TestInvoiceChargeGroups(t *testing.T) {
 	assert.Equal(t, "Support", groups[1].Name, "an add-on is its own group")
 	assert.Equal(t, "$50.00 × 3", groups[1].Lines[0].Detail)
 	assert.Equal(t, "Other charges", groups[2].Name)
+
+	repriced := line("Seats", "Growth", "plan", "FIXED", 125, 10, 0)
+	repriced.LineItemIDs = []string{"before", "after"}
+	groups, _, _ = invoiceChargeGroups([]*dto.InvoiceLineItemResponse{repriced}, money)
+	assert.Equal(t, "avg. $12.50 × 10", groups[0].Lines[0].Detail, "nobody was charged $12.50 a seat")
 
 	var many []*dto.InvoiceLineItemResponse
 	for range 12 {
@@ -90,13 +95,6 @@ func TestInvoiceEmailState(t *testing.T) {
 			assert.Equal(t, tt.want, invoiceEmailState(inv, now))
 		})
 	}
-}
-
-func TestFormatMoney(t *testing.T) {
-	assert.Equal(t, "$1,234,567.50", formatMoney(decimal.RequireFromString("1234567.5"), "usd"))
-	assert.Equal(t, "$0.00", formatMoney(decimal.Zero, "USD"))
-	assert.Equal(t, "-$12.00", formatMoney(decimal.NewFromInt(-12), "usd"))
-	assert.Equal(t, "XYZ 1,000.00", formatMoney(decimal.NewFromInt(1000), "XYZ"))
 }
 
 func TestRecipientsAndSender(t *testing.T) {

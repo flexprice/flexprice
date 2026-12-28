@@ -86,11 +86,14 @@ func (s *InMemoryJournalStore) SumEntryLines(ctx context.Context, f *journalRepo
 		EntryStatuses:    f.EntryStatuses,
 		SourceEntityType: f.SourceEntityType,
 		SourceEntityIDs:  f.SourceEntityIDs,
+		CustomerIDs:      f.CustomerIDs,
 	})
 	if err != nil {
 		return nil, err
 	}
-	entries = lo.Filter(entries, func(e *journal.Entry, _ int) bool { return s.owned(ctx, e.ID()) })
+	entries = lo.Filter(entries, func(e *journal.Entry, _ int) bool {
+		return s.owned(ctx, e.ID()) && (f.Currency == "" || e.Currency() == f.Currency)
+	})
 	slices.SortStableFunc(entries, func(a, b *journal.Entry) int { return a.BusinessDate().Compare(b.BusinessDate()) })
 
 	var sums []*journalRepo.EntryLineSum
@@ -100,16 +103,19 @@ func (s *InMemoryJournalStore) SumEntryLines(ctx context.Context, f *journalRepo
 			if (len(f.POBIDs) > 0 && !lo.Contains(f.POBIDs, l.POBID())) || (len(f.Accounts) > 0 && !lo.Contains(f.Accounts, l.Account())) {
 				continue
 			}
-			key := string(l.Account()) + ":" + l.POBID()
+			key := string(l.Account()) + ":" + l.POBID() + ":" + l.ProductID() + ":" + l.InvoiceLineItemID()
 			sum, ok := byKey[key]
 			if !ok {
 				sum = &journalRepo.EntryLineSum{EntryID: e.ID(), EventType: e.EventType(), EntryStatus: e.EntryStatus(),
 					SourceEntityType: e.SourceEntityType(), SourceEntityID: e.SourceEntityID(), BusinessDate: e.BusinessDate(),
-					Account: l.Account(), POBID: l.POBID()}
+					Account: l.Account(), POBID: l.POBID(), ProductID: l.ProductID(), InvoiceLineItemID: l.InvoiceLineItemID()}
 				byKey[key] = sum
 				sums = append(sums, sum)
 			}
 			sum.Net = sum.Net.Add(l.Net())
+			if l.Direction() == types.JournalDirectionDebit {
+				sum.Debit = sum.Debit.Add(l.Amount())
+			}
 		}
 	}
 	return sums, nil
@@ -133,6 +139,29 @@ func (s *InMemoryJournalStore) UpdatePreviewLines(ctx context.Context, entryID s
 		return l
 	})
 	return s.InMemoryStore.Update(ctx, entryID, journal.NewBuilder(e).WithLines(updated).Build())
+}
+
+func (s *InMemoryJournalStore) SetLineProduct(ctx context.Context, sourceIDs, invoiceLineItemIDs []string, productID string) error {
+	entries, err := s.InMemoryStore.List(ctx, nil, nil, nil)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if !s.owned(ctx, e.ID()) || !lo.Contains(sourceIDs, e.SourceEntityID()) {
+			continue
+		}
+		var lines []*journal.Line
+		for _, l := range e.Lines() {
+			if l.POBID() == "" && lo.Contains(invoiceLineItemIDs, l.InvoiceLineItemID()) {
+				l = journal.NewLineBuilder(l).WithProductID(productID).Build()
+			}
+			lines = append(lines, l)
+		}
+		if err := s.InMemoryStore.Update(ctx, e.ID(), journal.NewBuilder(e).WithLines(lines).Build()); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *InMemoryJournalStore) MarkFinalized(ctx context.Context, periodID string) error {

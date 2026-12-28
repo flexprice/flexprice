@@ -179,13 +179,13 @@
   let service-period-value = if service-period != none { 
     service-period 
   } else if items.len() > 0 {
-    // Extract period from first item that has period information
-    let first-item-with-period = items.find(item => 
+    // Items come sorted by name, so the first says nothing about the rest: cover every item's period.
+    let items-with-period = items.filter(item => 
       item.at("period_start", default: "") != "" and item.at("period_end", default: "") != ""
     )
-    if first-item-with-period != none {
-      let period-start = first-item-with-period.at("period_start")
-      let period-end = first-item-with-period.at("period_end")
+    if items-with-period.len() > 0 {
+      let period-start = items-with-period.map(item => item.period_start).sorted().first()
+      let period-end = items-with-period.map(item => item.period_end).sorted().last()
       format-date(parse-date(period-start)) + " - " + format-date(parse-date(period-end))
     } else {
       "--"

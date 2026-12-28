@@ -41,11 +41,8 @@ func NewHostedInvoice(inv *InvoiceResponse) *InvoiceResponse {
 		out.Customer = &CustomerResponse{Customer: &c}
 	}
 
-	out.LineItems = lo.Map(inv.LineItems, func(li *InvoiceLineItemResponse, _ int) *InvoiceLineItemResponse {
-		c := *li
-		c.Metadata = nil
-		return &c
-	})
+	out.LineItems = withoutLineItemMetadata(inv.LineItems)
+	out.GroupedLineItems = withoutLineItemMetadata(inv.GroupedLineItems)
 	out.Taxes = lo.Map(inv.Taxes, func(t *TaxAppliedResponse, _ int) *TaxAppliedResponse {
 		c := *t
 		c.Metadata = nil
@@ -61,6 +58,16 @@ func NewHostedInvoice(inv *InvoiceResponse) *InvoiceResponse {
 		return &CouponApplicationResponse{CouponApplication: &c}, true
 	})
 	return &out
+}
+
+func withoutLineItemMetadata(items []*InvoiceLineItemResponse) []*InvoiceLineItemResponse {
+	out := make([]*InvoiceLineItemResponse, 0, len(items))
+	for _, item := range items {
+		c := *item
+		c.Metadata = nil
+		out = append(out, &c)
+	}
+	return out
 }
 
 // HostedInvoicePayment is a payment on the invoice without gateway payloads or internal ids.

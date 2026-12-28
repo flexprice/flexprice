@@ -21,7 +21,7 @@ RUN --mount=type=cache,target=/root/.npm \
     tar -xzf "flexprice-mcp-server-${VERSION}.tgz" package/bin/mcp-server.js
 
 # Final stage
-FROM alpine:3.24
+FROM alpine:3.25
 
 RUN apk --no-cache upgrade && \
     apk --no-cache add nodejs ca-certificates && \

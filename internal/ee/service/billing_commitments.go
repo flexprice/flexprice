@@ -400,17 +400,6 @@ func (l *commitmentLoader) BillingLines(ctx context.Context) ([]dto.CreateInvoic
 	return b.lines, sumAmounts(b.lines), nil
 }
 
-// usageLines returns the commitment lines at usage value, with true-ups, before any billing terms cover them. Invoices
-// and usage analytics read BillingLines instead.
-func (l *commitmentLoader) usageLines(ctx context.Context) ([]dto.CreateInvoiceLineItemRequest, error) {
-	stacks, allocs, err := l.Stacks(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	return l.render(ctx, stacks, allocs), nil
-}
-
 // render prices allocated stacks as commitment lines at usage value.
 func (l *commitmentLoader) render(
 	ctx context.Context,

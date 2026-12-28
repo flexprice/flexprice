@@ -46,7 +46,7 @@ func TestErrorHandler_RecordsErrorCode(t *testing.T) {
 
 			spans := recorder.Ended()
 			require.Len(t, spans, 1)
-			require.Contains(t, spans[0].Attributes(), attribute.String("app.error_code", tt.wantCode))
+			require.Contains(t, spans[0].Attributes(), attribute.String("error_code", tt.wantCode))
 		})
 	}
 }

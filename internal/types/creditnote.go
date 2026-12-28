@@ -118,6 +118,7 @@ type CreditNoteFilter struct {
 	*TimeRangeFilter
 	CreditNoteIDs    []string           `json:"credit_note_ids,omitempty" form:"credit_note_ids"`
 	InvoiceID        string             `json:"invoice_id,omitempty" form:"invoice_id"`
+	InvoiceIDs       []string           `json:"-" form:"-"`
 	CreditNoteStatus []CreditNoteStatus `json:"credit_note_status,omitempty" form:"credit_note_status"`
 	CreditNoteType   CreditNoteType     `json:"credit_note_type,omitempty" form:"credit_note_type"`
 	// UpdatedAtGTE bounds updated_at, which every lifecycle change bumps.
@@ -151,61 +152,6 @@ func (f *CreditNoteFilter) Validate() error {
 		}
 	}
 	return nil
-}
-
-// GetLimit implements BaseFilter interface
-func (f *CreditNoteFilter) GetLimit() int {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetLimit()
-	}
-	return f.QueryFilter.GetLimit()
-}
-
-// GetOffset implements BaseFilter interface
-func (f *CreditNoteFilter) GetOffset() int {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetOffset()
-	}
-	return f.QueryFilter.GetOffset()
-}
-
-// GetSort implements BaseFilter interface
-func (f *CreditNoteFilter) GetSort() string {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetSort()
-	}
-	return f.QueryFilter.GetSort()
-}
-
-// GetOrder implements BaseFilter interface
-func (f *CreditNoteFilter) GetOrder() string {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetOrder()
-	}
-	return f.QueryFilter.GetOrder()
-}
-
-// GetStatus implements BaseFilter interface
-func (f *CreditNoteFilter) GetStatus() string {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetStatus()
-	}
-	return f.QueryFilter.GetStatus()
-}
-
-// GetExpand implements BaseFilter interface
-func (f *CreditNoteFilter) GetExpand() Expand {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetExpand()
-	}
-	return f.QueryFilter.GetExpand()
-}
-
-func (f *CreditNoteFilter) IsUnlimited() bool {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().IsUnlimited()
-	}
-	return f.QueryFilter.IsUnlimited()
 }
 
 // CreditNoteLineItemFilter defines filters for querying credit note line items
@@ -245,59 +191,4 @@ func (f *CreditNoteLineItemFilter) Validate() error {
 	}
 
 	return nil
-}
-
-// GetLimit implements BaseFilter interface
-func (f *CreditNoteLineItemFilter) GetLimit() int {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetLimit()
-	}
-	return f.QueryFilter.GetLimit()
-}
-
-// GetOffset implements BaseFilter interface
-func (f *CreditNoteLineItemFilter) GetOffset() int {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetOffset()
-	}
-	return f.QueryFilter.GetOffset()
-}
-
-// GetSort implements BaseFilter interface
-func (f *CreditNoteLineItemFilter) GetSort() string {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetSort()
-	}
-	return f.QueryFilter.GetSort()
-}
-
-// GetOrder implements BaseFilter interface
-func (f *CreditNoteLineItemFilter) GetOrder() string {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetOrder()
-	}
-	return f.QueryFilter.GetOrder()
-}
-
-// GetStatus implements BaseFilter interface
-func (f *CreditNoteLineItemFilter) GetStatus() string {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetStatus()
-	}
-	return f.QueryFilter.GetStatus()
-}
-
-// GetExpand implements BaseFilter interface
-func (f *CreditNoteLineItemFilter) GetExpand() Expand {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetExpand()
-	}
-	return f.QueryFilter.GetExpand()
-}
-
-func (f *CreditNoteLineItemFilter) IsUnlimited() bool {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().IsUnlimited()
-	}
-	return f.QueryFilter.IsUnlimited()
 }

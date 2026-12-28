@@ -420,6 +420,8 @@ func NewRouter(
 			product.GET("/:id", read(types.EntityProduct, types.ActionRead), handlers.Product.GetProduct)
 			product.PUT("/:id", write(types.EntityProduct, types.ActionWrite), handlers.Product.UpdateProduct)
 			product.DELETE("/:id", write(types.EntityProduct, types.ActionWrite), handlers.Product.DeleteProduct)
+			product.POST("/:id/assign", write(types.EntityProduct, types.ActionWrite), handlers.Product.AssignProduct)
+			product.POST("/:id/change", write(types.EntityProduct, types.ActionWrite), handlers.Product.ChangeProduct)
 		}
 
 		contract := v1Private.Group("/contracts")
@@ -427,8 +429,11 @@ func NewRouter(
 			contract.POST("/upload", write(types.EntityContract, types.ActionWrite), handlers.Contract.UploadContract)
 			contract.POST("/search", read(types.EntityContract, types.ActionRead), handlers.Contract.QueryContracts)
 			contract.GET("/:id", read(types.EntityContract, types.ActionRead), handlers.Contract.GetContract)
+			contract.GET("/:id/document", read(types.EntityContract, types.ActionRead), handlers.Contract.GetContractDocument)
 			contract.GET("/:id/review", read(types.EntityContract, types.ActionRead), handlers.Contract.GetContractReview)
 			contract.PUT("/:id/review/:step", write(types.EntityContract, types.ActionWrite), handlers.Contract.SaveContractReviewStep)
+			contract.GET("/:id/validations", read(types.EntityContract, types.ActionRead), handlers.Contract.GetContractValidations)
+			contract.GET("/:id/schedules", read(types.EntityContract, types.ActionRead), handlers.Contract.GetContractSchedules)
 			contract.POST("/:id/complete-draft", write(types.EntitySubscription, types.ActionWrite), handlers.Contract.CompleteDraft)
 			contract.POST("/:id/activate", write(types.EntitySubscription, types.ActionWrite), handlers.Contract.Activate)
 		}
