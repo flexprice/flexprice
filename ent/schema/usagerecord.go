@@ -112,11 +112,6 @@ func (UsageRecord) Indexes() []ent.Index {
 	return []ent.Index{
 		// The reporting cron's hot query: this tenant's unsynced rows.
 		index.Fields("tenant_id", "environment_id", "synced"),
-		// A legacy NULL and an explicit period-end timestamp identify the same window.
-		index.Fields("tenant_id", "environment_id", "subscription_id", "period_start", "period_end").
-			StorageKey("usage_records_published_standard_window").
-			Unique().
-			Annotations(entsql.IndexWhere("(((status)::text = 'published'::text) AND ((reporting_timestamp IS NULL) OR (reporting_timestamp = period_end)))")),
 		// Standard windows and cancellation retries have deterministic timestamps.
 		// Later daily increases can share a window with an earlier charge.
 		index.Fields("tenant_id", "environment_id", "subscription_id", "period_start", "period_end", "reporting_timestamp").

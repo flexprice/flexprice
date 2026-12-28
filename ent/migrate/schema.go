@@ -3982,14 +3982,6 @@ var (
 				Columns: []*schema.Column{UsageRecordsColumns[1], UsageRecordsColumns[7], UsageRecordsColumns[18]},
 			},
 			{
-				Name:    "usage_records_published_standard_window",
-				Unique:  true,
-				Columns: []*schema.Column{UsageRecordsColumns[1], UsageRecordsColumns[7], UsageRecordsColumns[10], UsageRecordsColumns[15], UsageRecordsColumns[16]},
-				Annotation: &entsql.IndexAnnotation{
-					Where: "(((status)::text = 'published'::text) AND ((reporting_timestamp IS NULL) OR (reporting_timestamp = period_end)))",
-				},
-			},
-			{
 				Name:    "usage_records_published_window_timestamp",
 				Unique:  true,
 				Columns: []*schema.Column{UsageRecordsColumns[1], UsageRecordsColumns[7], UsageRecordsColumns[10], UsageRecordsColumns[15], UsageRecordsColumns[16], UsageRecordsColumns[17]},

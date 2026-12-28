@@ -38,7 +38,8 @@ func TestUsageRecordReportingDuringRollout(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, want, count, id)
 	}
-	insert("legacy", "standard", recent, nil, 1)
+	insert("legacy", "legacy", recent, nil, 1)
+	insert("standard", "standard", recent, recent, 1)
 	insert("standard-retry", "standard", recent, recent, 0)
 	insert("expired", "daily", stale, nil, 1)
 	insert("daily", "daily", stale, recent, 1)
@@ -57,6 +58,6 @@ func TestUsageRecordReportingDuringRollout(t *testing.T) {
 			require.True(t, row.ReportingTimestamp.Equal(*recent))
 			ids = append(ids, row.ID)
 		}
-		require.ElementsMatch(t, []string{"legacy" + f.run, "daily" + f.run}, ids)
+		require.ElementsMatch(t, []string{"legacy" + f.run, "standard" + f.run, "daily" + f.run}, ids)
 	}
 }
