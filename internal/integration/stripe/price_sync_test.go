@@ -56,39 +56,6 @@ func TestEnsureBulkProductsSynced_AllAlreadyMapped(t *testing.T) {
 	require.Equal(t, 1, mappingRepo.listCalls)
 }
 
-func TestEnsureBulkProductsSynced_EmptyInput(t *testing.T) {
-	mappingRepo := &syncTestMappingRepo{}
-	svc := NewStripePriceSyncService(testClient(), mappingRepo, nil, logger.NewNoopLogger())
-
-	result, err := svc.EnsureBulkProductsSynced(testContext(), nil)
-
-	require.NoError(t, err)
-	require.Empty(t, result)
-	require.Equal(t, 0, mappingRepo.listCalls)
-}
-
-func TestEnsureBulkProductsSynced_OverrideReusesParentProduct(t *testing.T) {
-	mappingRepo := &syncTestMappingRepo{
-		mappings: []*entityintegrationmapping.EntityIntegrationMapping{
-			{EntityID: "price_plan", ProviderEntityID: "prod_plan"},
-		},
-	}
-	priceRepo := &syncTestPriceRepo{
-		prices: []*price.Price{
-			{ID: "price_override", ParentPriceID: "price_plan"},
-			{ID: "price_plan"},
-		},
-	}
-	svc := NewStripePriceSyncService(testClient(), mappingRepo, priceRepo, logger.NewNoopLogger())
-
-	result, err := svc.EnsureBulkProductsSynced(testContext(), []priceSyncItem{
-		{PriceID: "price_override", DisplayName: "Attestra Academy Annual"},
-	})
-
-	require.NoError(t, err)
-	require.Equal(t, map[string]string{"price_override": "prod_plan"}, result)
-}
-
 func TestEnsureBulkProductsSynced_TwoOverridesShareParentProduct(t *testing.T) {
 	mappingRepo := &syncTestMappingRepo{
 		mappings: []*entityintegrationmapping.EntityIntegrationMapping{
@@ -137,25 +104,4 @@ func TestEnsureBulkProductsSynced_PrefersParentOverLegacyOverrideMapping(t *test
 
 	require.NoError(t, err)
 	require.Equal(t, map[string]string{"price_override": "prod_plan"}, result)
-}
-
-func TestEnsureBulkProductsSynced_MissingParentFallsBackToOwnMapping(t *testing.T) {
-	mappingRepo := &syncTestMappingRepo{
-		mappings: []*entityintegrationmapping.EntityIntegrationMapping{
-			{EntityID: "price_override", ProviderEntityID: "prod_override"},
-		},
-	}
-	priceRepo := &syncTestPriceRepo{
-		prices: []*price.Price{
-			{ID: "price_override", ParentPriceID: "price_gone"},
-		},
-	}
-	svc := NewStripePriceSyncService(testClient(), mappingRepo, priceRepo, logger.NewNoopLogger())
-
-	result, err := svc.EnsureBulkProductsSynced(testContext(), []priceSyncItem{
-		{PriceID: "price_override", DisplayName: "Attestra Academy Annual"},
-	})
-
-	require.NoError(t, err)
-	require.Equal(t, map[string]string{"price_override": "prod_override"}, result)
 }

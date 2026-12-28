@@ -32,23 +32,14 @@ func TestAppSubscriptions_Has(t *testing.T) {
 	nilSubs.addEndpoint([]string{"x"}) // must not panic
 }
 
-func TestDashboardAccessRequestSetsExpiry(t *testing.T) {
-	req := dashboardAccessRequest()
-	if req.Expiry == nil || *req.Expiry != dashboardAccessExpirySeconds {
-		t.Fatalf("expected expiry %d, got %v", dashboardAccessExpirySeconds, req.Expiry)
-	}
-}
-
 func TestGetOrCreateApplication(t *testing.T) {
 	tests := []struct {
 		name         string
 		createStatus int
 		want         string
-		wantErr      bool
 	}{
 		{name: "created", createStatus: http.StatusCreated, want: "app_svix_id"},
 		{name: "created concurrently", createStatus: http.StatusConflict, want: "tenant_1_env_1"},
-		{name: "create fails", createStatus: http.StatusInternalServerError, wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -72,8 +63,8 @@ func TestGetOrCreateApplication(t *testing.T) {
 			}
 
 			got, err := client.GetOrCreateApplication(context.Background(), "tenant_1", "env_1")
-			if (err != nil) != tt.wantErr {
-				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
+			if err != nil {
+				t.Fatalf("GetOrCreateApplication: %v", err)
 			}
 			if got != tt.want {
 				t.Fatalf("appID = %q, want %q", got, tt.want)

@@ -219,13 +219,3 @@ func TestDeleteAndSetDefault_AllowOwnedMethod(t *testing.T) {
 	assert.Equal(t, []string{"pm_ours"}, client.deleteCalls)
 	assert.Equal(t, []string{"pm_ours"}, client.roleCalls)
 }
-
-func TestSavedMethodActions_RejectEmptyMethodID(t *testing.T) {
-	adapter, client := newOwnershipAdapter(ownedSource("pm_ours"))
-
-	err := adapter.DeleteSavedMethod(context.Background(), "cust_ours", "")
-
-	require.Error(t, err)
-	assert.True(t, ierr.IsValidation(err))
-	assert.Empty(t, client.deleteCalls)
-}

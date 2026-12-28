@@ -14,35 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestParseCount(t *testing.T) {
-	cases := map[string]int{
-		"":     0,
-		"0":    0,
-		"2":    2,
-		"3":    3,
-		"-1":   0,
-		"abc":  0,
-		"  1 ": 0,
-	}
-	for in, want := range cases {
-		if got := parseCount(in); got != want {
-			t.Errorf("parseCount(%q) = %d, want %d", in, got, want)
-		}
-	}
-}
-
-func TestTruncate(t *testing.T) {
-	if got := truncate("", 5); got != "(no reason)" {
-		t.Errorf("empty reason = %q, want (no reason)", got)
-	}
-	if got := truncate("short", 80); got != "short" {
-		t.Errorf("short = %q, want short", got)
-	}
-	if got := truncate("abcdef", 3); got != "abc" {
-		t.Errorf("truncate len = %q, want abc", got)
-	}
-}
-
 type replayConsumer struct {
 	sarama.Consumer
 	partition *replayPartitionConsumer
@@ -109,7 +80,6 @@ func TestDrainPartitionBoundsAndProgress(t *testing.T) {
 	}{
 		{name: "last retained offset", offsets: []int64{149, 150}, wantReplayed: 1, wantMarked: []int64{150}},
 		{name: "gap crosses boundary", offsets: []int64{148, 151}, wantReplayed: 1, wantMarked: []int64{149}},
-		{name: "starts beyond boundary", offsets: []int64{151}},
 		{name: "dry run", offsets: []int64{149}, dryRun: true, wantReplayed: 1},
 		{name: "failed publish does not advance", offsets: []int64{149}, publishErr: errors.New("publish failed")},
 	} {

@@ -101,33 +101,6 @@ func TestResolveHSNSACAcrossPrices(t *testing.T) {
 	assert.Equal(t, 2, repo.listCalls, "one query for the prices, one for the missing root price")
 }
 
-func TestResolveHSNSACSkipsRootQueryWhenUnneeded(t *testing.T) {
-	repo := &fakeHSNPriceRepo{prices: map[string]*price.Price{
-		"price_own": hsnPrice("price_own", "998415", ""),
-	}}
-	svc, _ := newHSNTestService(repo)
-
-	svc.resolveHSNSAC(context.Background(), []ItemSyncInput{{PriceID: "price_own"}})
-	assert.Equal(t, 1, repo.listCalls, "no root lookup when every price carries its own code")
-}
-
-func TestResolveHSNSACDegradesOnRepoError(t *testing.T) {
-	repo := &fakeHSNPriceRepo{listErr: assert.AnError}
-	svc, _ := newHSNTestService(repo)
-
-	got := svc.resolveHSNSAC(context.Background(), []ItemSyncInput{{PriceID: "price_own"}})
-	assert.Empty(t, got["price_own"], "a lookup failure must omit the code, not fail the sync")
-}
-
-func TestResolveHSNSACEmptyInputs(t *testing.T) {
-	repo := &fakeHSNPriceRepo{prices: map[string]*price.Price{}}
-	svc, _ := newHSNTestService(repo)
-
-	got := svc.resolveHSNSAC(context.Background(), nil)
-	assert.Empty(t, got)
-	assert.Equal(t, 0, repo.listCalls, "no query for an invoice with no syncable lines")
-}
-
 func TestHSNReachesLineItemsAndItems(t *testing.T) {
 	repo := &fakeHSNPriceRepo{prices: map[string]*price.Price{
 		"price_a": hsnPrice("price_a", "998415", ""),

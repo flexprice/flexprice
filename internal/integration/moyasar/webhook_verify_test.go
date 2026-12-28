@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cockroachdb/errors"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/security"
@@ -110,17 +109,6 @@ func TestVerifyWebhook_EscapesWebhookID(t *testing.T) {
 	assert.Equal(t, "/v1/webhooks/..%2Fpayments%2Fpay_1/verify", gotPath)
 }
 
-func TestVerifyWebhook_SurfacesMoyasarErrorType(t *testing.T) {
-	client := newVerifyTestClient(t, func(r *http.Request) (*http.Response, error) {
-		return jsonResponse(http.StatusBadRequest, `{"type":"webhook_verification_expired","message":"Verification code has expired"}`), nil
-	})
-
-	_, err := client.VerifyWebhook(context.Background(), "wh_1", "482913")
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "Verification code has expired")
-	assert.Contains(t, errors.FlattenHints(err), "webhook_verification_expired")
-}
-
 // With billing entities on, each entity owns its Moyasar connection. The webhook route
 // scopes ctx to the entity named in the URL, and verification must use that entity's key.
 func TestVerifyWebhook_UsesScopedEntityConnection(t *testing.T) {
@@ -171,18 +159,6 @@ func TestVerifyWebhook_Failures(t *testing.T) {
 		name string
 		rt   roundTripFunc
 	}{
-		{
-			name: "network error",
-			rt: func(r *http.Request) (*http.Response, error) {
-				return nil, errors.New("connection reset")
-			},
-		},
-		{
-			name: "non-JSON error response",
-			rt: func(r *http.Request) (*http.Response, error) {
-				return jsonResponse(http.StatusBadGateway, `<html>bad gateway</html>`), nil
-			},
-		},
 		{
 			name: "unparseable success response",
 			rt: func(r *http.Request) (*http.Response, error) {

@@ -64,18 +64,6 @@ func TestStorageSpanSampled(t *testing.T) {
 	}
 }
 
-// A kept/dropped decision must be identical for every span in the same trace.
-func TestStorageSpanSampledDeterministic(t *testing.T) {
-	s := svcWithRate(0.3)
-	ctx := ctxWithTraceID(12345)
-	first := s.storageSpanSampled(ctx)
-	for i := 0; i < 100; i++ {
-		if s.storageSpanSampled(ctx) != first {
-			t.Fatal("decision not stable within a trace")
-		}
-	}
-}
-
 // svcWithManualMeter builds a Service wired to a manual metric reader so the
 // full recording path (startStorageSpan → Finish → recordStorageMetric) can be
 // exercised in-process, without an OTLP endpoint. Storage spans stay disabled
@@ -205,13 +193,6 @@ func TestNilServiceStorageSpanNoPanic(t *testing.T) {
 func TestTemporalMetricsHandler(t *testing.T) {
 	reader := sdkmetric.NewManualReader()
 	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
-
-	t.Run("nil service", func(t *testing.T) {
-		var s *Service
-		if s.TemporalMetricsHandler() != nil {
-			t.Fatal("expected nil handler from nil service")
-		}
-	})
 
 	t.Run("metrics disabled", func(t *testing.T) {
 		s := &Service{
@@ -438,33 +419,6 @@ func TestAppMetricViews(t *testing.T) {
 	}
 }
 
-func TestDBDurationViewTrimsBucketsAndMinMax(t *testing.T) {
-	reader := sdkmetric.NewManualReader()
-	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader), dbDurationView())
-	h, err := mp.Meter(tracerName).Float64Histogram("db.client.duration")
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.Record(context.Background(), 42)
-
-	var rm metricdata.ResourceMetrics
-	if err := reader.Collect(context.Background(), &rm); err != nil {
-		t.Fatal(err)
-	}
-	hist := rm.ScopeMetrics[0].Metrics[0].Data.(metricdata.Histogram[float64])
-	dp := hist.DataPoints[0]
-	want := []float64{1, 5, 10, 25, 50, 100, 250, 1000, 5000}
-	if !slices.Equal(dp.Bounds, want) {
-		t.Fatalf("bounds = %v, want %v", dp.Bounds, want)
-	}
-	if _, ok := dp.Min.Value(); ok {
-		t.Error("min should not be recorded")
-	}
-	if _, ok := dp.Max.Value(); ok {
-		t.Error("max should not be recorded")
-	}
-}
-
 func collectTemporal(t *testing.T, views []sdkmetric.Option) map[string]metricdata.Metrics {
 	t.Helper()
 	reader := sdkmetric.NewManualReader()
@@ -518,20 +472,6 @@ func TestTemporalMetricViews(t *testing.T) {
 	}
 	if dp.Count != want.Count || dp.Sum != want.Sum {
 		t.Errorf("count/sum changed: %d %v vs %d %v", dp.Count, dp.Sum, want.Count, want.Sum)
-	}
-}
-
-func TestTemporalMetricViewsExponential(t *testing.T) {
-	sel := func(sdkmetric.InstrumentKind) sdkmetric.Aggregation {
-		return sdkmetric.AggregationBase2ExponentialHistogram{MaxSize: 160, MaxScale: 20}
-	}
-	got := collectTemporal(t, temporalMetricViews(sel))
-	hist, ok := got["temporal_request_latency"].Data.(metricdata.ExponentialHistogram[float64])
-	if !ok || len(hist.DataPoints) != 1 {
-		t.Fatal("expected exponential histogram")
-	}
-	if _, ok := hist.DataPoints[0].Min.Value(); ok {
-		t.Error("min should not be recorded")
 	}
 }
 

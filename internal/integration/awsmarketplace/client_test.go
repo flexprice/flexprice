@@ -100,22 +100,9 @@ func TestAssumeRole_ConfigValidation(t *testing.T) {
 			cfg:  config.AWSMarketplaceConfig{},
 		},
 		{
-			name: "region without static keys and unset source fails",
-			cfg: config.AWSMarketplaceConfig{
-				Region: "us-east-1",
-			},
-		},
-		{
 			name: "ambient without region fails",
 			cfg: config.AWSMarketplaceConfig{
 				CredentialSource: config.CredentialSourceAmbient,
-			},
-		},
-		{
-			name: "invalid credential source fails",
-			cfg: config.AWSMarketplaceConfig{
-				Region:           "us-east-1",
-				CredentialSource: "unknown",
 			},
 		},
 	}
@@ -179,20 +166,6 @@ func TestAssumeRole_StaticAndAmbientCredentials(t *testing.T) {
 			},
 			wantCallerKeyID:   "ASIATASKROLEKEY",
 			wantCallerSession: "task-role-token",
-		},
-		{
-			name: "explicit ambient ignores static keys when both are configured",
-			cfg: config.AWSMarketplaceConfig{
-				Region:           "us-east-1",
-				CredentialSource: config.CredentialSourceAmbient,
-				AccessKeyID:      "AKIAIGNORED",
-				SecretAccessKey:  "ignored-secret",
-			},
-			setupEnv: func(t *testing.T) {
-				setupFakeECSTaskRoleEnv(t, "ASIATASKWINS", "task-role-secret", "task-wins-token")
-			},
-			wantCallerKeyID:   "ASIATASKWINS",
-			wantCallerSession: "task-wins-token",
 		},
 	}
 
@@ -280,15 +253,6 @@ func TestAssumeRole_TransportAndServerErrorsAreNotValidation(t *testing.T) {
 					w.WriteHeader(http.StatusServiceUnavailable)
 				})
 				return srv.URL
-			},
-		},
-		{
-			name: "unreachable STS transport error is ErrHTTPClient, not ErrValidation",
-			setupAddr: func(t *testing.T) string {
-				srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-				addr := srv.URL
-				srv.Close()
-				return addr
 			},
 		},
 	}

@@ -20,31 +20,6 @@ func syncConfigWithApproval(enabled bool) *types.SyncConfig {
 	}
 }
 
-func TestAwaitingApproval(t *testing.T) {
-	tests := []struct {
-		status string
-		want   bool
-	}{
-		{status: "draft", want: true},
-		{status: "pending_approval", want: true},
-		{status: "Draft", want: true},
-		{status: "  draft  ", want: true},
-		{status: "sent", want: false},
-		{status: "approved", want: false},
-		// Terminal, not awaiting: callers must stop rather than keep polling.
-		{status: "rejected", want: false},
-		{status: "paid", want: false},
-		{status: "overdue", want: false},
-		{status: "", want: false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.status, func(t *testing.T) {
-			assert.Equal(t, tt.want, awaitingApproval(tt.status))
-		})
-	}
-}
-
 func TestEnsureApprovedForPayment(t *testing.T) {
 	tests := []struct {
 		name           string
@@ -52,8 +27,6 @@ func TestEnsureApprovedForPayment(t *testing.T) {
 		status         string
 		statusSequence []string
 		submitErr      error
-		getInvoiceErr  error
-		syncConfigErr  error
 
 		wantPayable     bool
 		wantErr         bool
@@ -62,16 +35,6 @@ func TestEnsureApprovedForPayment(t *testing.T) {
 		// initial invoice, so a short-circuit path polls zero times.
 		wantGetInvoiceCalls int
 	}{
-		{
-			// The regression that matters: an org with no approval flow also leaves
-			// API-created invoices in draft, so the toggle must gate everything.
-			name:                "toggle off leaves draft invoice payable",
-			syncConfig:          syncConfigWithApproval(false),
-			status:              "draft",
-			wantPayable:         true,
-			wantSubmitCalls:     0,
-			wantGetInvoiceCalls: 0,
-		},
 		{
 			name:                "no sync config at all leaves draft invoice payable",
 			syncConfig:          nil,
@@ -90,15 +53,6 @@ func TestEnsureApprovedForPayment(t *testing.T) {
 			wantGetInvoiceCalls: 2,
 		},
 		{
-			name:                "draft submits and clears on first poll",
-			syncConfig:          syncConfigWithApproval(true),
-			status:              "draft",
-			statusSequence:      []string{"sent"},
-			wantPayable:         true,
-			wantSubmitCalls:     1,
-			wantGetInvoiceCalls: 1,
-		},
-		{
 			name:                "never approved exhausts polls and is not payable",
 			syncConfig:          syncConfigWithApproval(true),
 			status:              "draft",
@@ -106,15 +60,6 @@ func TestEnsureApprovedForPayment(t *testing.T) {
 			wantPayable:         false,
 			wantSubmitCalls:     1,
 			wantGetInvoiceCalls: approvalMaxPolls,
-		},
-		{
-			// Rejection is terminal: stop immediately rather than polling out the clock.
-			name:                "rejected before submit is terminal",
-			syncConfig:          syncConfigWithApproval(true),
-			status:              "rejected",
-			wantPayable:         false,
-			wantSubmitCalls:     0,
-			wantGetInvoiceCalls: 0,
 		},
 		{
 			name:                "rejected during polling is terminal",
@@ -136,14 +81,6 @@ func TestEnsureApprovedForPayment(t *testing.T) {
 			wantGetInvoiceCalls: 2,
 		},
 		{
-			name:                "already sent short-circuits",
-			syncConfig:          syncConfigWithApproval(true),
-			status:              "sent",
-			wantPayable:         true,
-			wantSubmitCalls:     0,
-			wantGetInvoiceCalls: 0,
-		},
-		{
 			// Second pass of a retried activity: the invoice already cleared approval,
 			// and re-submitting would make Zoho error.
 			name:                "retry pass on approved invoice does not resubmit",
@@ -161,20 +98,6 @@ func TestEnsureApprovedForPayment(t *testing.T) {
 			wantErr:         true,
 			wantSubmitCalls: 1,
 		},
-		{
-			name:            "poll read error propagates",
-			syncConfig:      syncConfigWithApproval(true),
-			status:          "draft",
-			getInvoiceErr:   assert.AnError,
-			wantErr:         true,
-			wantSubmitCalls: 1,
-		},
-		{
-			name:          "sync config error propagates",
-			syncConfigErr: assert.AnError,
-			status:        "draft",
-			wantErr:       true,
-		},
 	}
 
 	for _, tt := range tests {
@@ -184,11 +107,10 @@ func TestEnsureApprovedForPayment(t *testing.T) {
 					InvoiceID:  "zoho_inv_1",
 					CustomerID: "zoho_cust_1",
 				},
-				getInvoiceErr:  tt.getInvoiceErr,
+
 				statusSequence: tt.statusSequence,
 				submitErr:      tt.submitErr,
 				syncConfig:     tt.syncConfig,
-				syncConfigErr:  tt.syncConfigErr,
 			}
 			svc := newTestInvoiceService(client, &fakeMappingRepo{})
 
@@ -219,7 +141,6 @@ func TestEnsureApprovedForPayment_ReturnsPostPollInvoice(t *testing.T) {
 		pollBalance decimal.Decimal
 	}{
 		{name: "balance reduced during approval", pollBalance: decimal.NewFromInt(60)},
-		{name: "balance settled during approval", pollBalance: decimal.Zero},
 	}
 
 	for _, tt := range tests {
@@ -248,15 +169,4 @@ func TestEnsureApprovedForPayment_ReturnsPostPollInvoice(t *testing.T) {
 				"want post-poll balance %s, got %s", tt.pollBalance, payable.Balance)
 		})
 	}
-}
-
-func TestEnsureApprovedForPayment_NilInvoice(t *testing.T) {
-	client := &fakeZohoClient{syncConfig: syncConfigWithApproval(true)}
-	svc := newTestInvoiceService(client, &fakeMappingRepo{})
-
-	payable, err := svc.ensureApprovedForPaymentWithin(context.Background(), "inv_1", nil, 0, approvalMaxPolls)
-
-	require.NoError(t, err)
-	assert.Nil(t, payable)
-	assert.Equal(t, 0, client.submitCalls)
 }

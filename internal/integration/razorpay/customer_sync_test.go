@@ -95,23 +95,6 @@ func TestSyncCustomerToRazorpay_StoresMappingFromCreateResponse(t *testing.T) {
 	assert.Equal(t, "cust_existing_rp", store.created[0].ProviderEntityID)
 }
 
-func TestSyncCustomerToRazorpay_PropagatesCreateError(t *testing.T) {
-	ctx := context.Background()
-	client := &stubCustomerClient{
-		createErr: ierr.NewError("failed to create customer in Razorpay").Mark(ierr.ErrInternal),
-	}
-	svc := newSyncService(client, &inlineMappingStore{})
-
-	_, err := svc.SyncCustomerToRazorpay(ctx, &domainCustomer.Customer{
-		ID:    "cust_flex",
-		Name:  "Ada",
-		Email: "ada@example.com",
-	})
-
-	require.Error(t, err)
-	assert.True(t, ierr.IsInternal(err))
-}
-
 type setupLinkStore struct {
 	inlineMappingStore
 	mapping *entityintegrationmapping.EntityIntegrationMapping

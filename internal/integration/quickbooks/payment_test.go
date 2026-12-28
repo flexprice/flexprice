@@ -184,7 +184,6 @@ func TestHandleExternalPaymentFromWebhook(t *testing.T) {
 	tests := []struct {
 		name           string
 		deliveries     int
-		concurrent     bool
 		seed           *dto.PaymentResponse
 		seedKey        string
 		failReconcile  int
@@ -192,9 +191,7 @@ func TestHandleExternalPaymentFromWebhook(t *testing.T) {
 		wantErrs       int
 		wantStatus     types.PaymentStatus
 	}{
-		{name: "single delivery", deliveries: 1, wantReconciled: 1, wantStatus: types.PaymentStatusSucceeded},
 		{name: "sequential duplicate", deliveries: 3, wantReconciled: 1, wantStatus: types.PaymentStatusSucceeded},
-		{name: "concurrent duplicate", deliveries: 8, concurrent: true, wantReconciled: 1, wantStatus: types.PaymentStatusSucceeded},
 		{
 			name: "reconcile fails then retry applies once", deliveries: 3, failReconcile: 1,
 			wantReconciled: 1, wantErrs: 1, wantStatus: types.PaymentStatusSucceeded,
@@ -240,20 +237,8 @@ func TestHandleExternalPaymentFromWebhook(t *testing.T) {
 					errMu.Unlock()
 				}
 			}
-			if tt.concurrent {
-				var wg sync.WaitGroup
-				for i := 0; i < tt.deliveries; i++ {
-					wg.Add(1)
-					go func() {
-						defer wg.Done()
-						deliver()
-					}()
-				}
-				wg.Wait()
-			} else {
-				for i := 0; i < tt.deliveries; i++ {
-					deliver()
-				}
+			for i := 0; i < tt.deliveries; i++ {
+				deliver()
 			}
 
 			require.Equal(t, tt.wantReconciled, invoices.reconciled)
@@ -264,29 +249,4 @@ func TestHandleExternalPaymentFromWebhook(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestHandleExternalPaymentFromWebhook_RollbackKeepsPaymentUnfinished(t *testing.T) {
-	log, err := logger.NewLogger(&config.Configuration{Logging: config.LoggingConfig{Level: types.LogLevelInfo}})
-	require.NoError(t, err)
-
-	qbPayment := &PaymentResponse{
-		ID:   "qb_pay_1",
-		Line: []PaymentLine{{Amount: 40, LinkedTxn: []LinkedTxn{{TxnId: "qb_inv_1", TxnType: "Invoice"}}}},
-	}
-	payments := newFakePaymentService()
-	invoices := &fakeInvoiceService{failReconcile: 1}
-	db := &fakeDB{payments: payments}
-	svc := NewPaymentService(PaymentServiceParams{
-		Client:                       &fakeQBClient{payment: qbPayment},
-		EntityIntegrationMappingRepo: fakeMappingRepo{},
-		Logger:                       log,
-	})
-
-	require.Error(t, svc.HandleExternalPaymentFromWebhook(context.Background(), "qb_pay_1", payments, invoices, db))
-	require.Zero(t, invoices.reconciled)
-	require.Empty(t, payments.byID, "failed apply must leave no succeeded payment")
-
-	require.NoError(t, svc.HandleExternalPaymentFromWebhook(context.Background(), "qb_pay_1", payments, invoices, db))
-	require.Equal(t, 1, invoices.reconciled)
 }

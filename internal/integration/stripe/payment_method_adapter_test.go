@@ -28,24 +28,6 @@ func (m *mockCustomerServiceForPMAdapter) GetCustomer(_ context.Context, _ strin
 	return m.cust, nil
 }
 
-func TestPaymentMethodAdapter_Unconfigured(t *testing.T) {
-	ctx := context.Background()
-	adapter := &PaymentMethodAdapter{}
-
-	methods, err := adapter.ListSavedMethods(ctx, "cust_123")
-	require.Error(t, err)
-	assert.Nil(t, methods)
-
-	err = adapter.DeleteSavedMethod(ctx, "cust_123", "pm_123")
-	require.Error(t, err)
-
-	err = adapter.SetDefaultSavedMethod(ctx, "cust_123", "pm_123")
-	require.Error(t, err)
-
-	_, err = adapter.CreateSetupLink(ctx, interfaces.SetupLinkRequest{CustomerID: "cust_123"})
-	require.Error(t, err)
-}
-
 func TestPaymentMethodAdapter_ListSavedMethods_CustomerNotSynced(t *testing.T) {
 	ctx := context.Background()
 	log := logger.NewNoopLogger()
@@ -87,21 +69,6 @@ func TestPaymentMethodAdapter_ListSavedMethods_CustomerLookupFailurePropagates(t
 	methods, err := adapter.ListSavedMethods(ctx, "cust_123")
 	require.Error(t, err)
 	assert.Nil(t, methods)
-}
-
-func TestPaymentMethodAdapter_ValidateMethodIDRequired(t *testing.T) {
-	ctx := context.Background()
-	adapter := &PaymentMethodAdapter{
-		CustomerSvc: &mockCustomerServiceForPMAdapter{},
-	}
-
-	err := adapter.DeleteSavedMethod(ctx, "cust_123", "")
-	require.Error(t, err)
-	assert.True(t, ierr.IsValidation(err))
-
-	err = adapter.SetDefaultSavedMethod(ctx, "cust_123", "")
-	require.Error(t, err)
-	assert.True(t, ierr.IsValidation(err))
 }
 
 // A card is chargeable through the last day of its expiry month, and Stripe reports

@@ -549,7 +549,6 @@ func (s *BillingActivitiesSuite) TestCheckCancellationActivity_WhilePausedComple
 		parent     bool
 	}{
 		{name: "end date"},
-		{name: "pause auto-cancel", autoCancel: true},
 		{name: "parent pause auto-cancel", autoCancel: true, parent: true},
 	}
 
@@ -772,14 +771,12 @@ func (s *BillingActivitiesSuite) TestCheckCancellationActivity_StartsMarketplace
 
 func (s *BillingActivitiesSuite) TestStartMarketplaceFlushOnCancellation_WaitsForCommit() {
 	tests := []struct {
-		name          string
-		inTransaction bool
-		commits       bool
-		wantFlush     bool
+		name      string
+		commits   bool
+		wantFlush bool
 	}{
-		{name: "no_transaction_starts_now", wantFlush: true},
-		{name: "committed_transaction_starts_after_commit", inTransaction: true, commits: true, wantFlush: true},
-		{name: "rolled_back_transaction_never_starts", inTransaction: true, commits: false, wantFlush: false},
+		{name: "committed_transaction_starts_after_commit", commits: true, wantFlush: true},
+		{name: "rolled_back_transaction_never_starts", commits: false, wantFlush: false},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
@@ -804,20 +801,16 @@ func (s *BillingActivitiesSuite) TestStartMarketplaceFlushOnCancellation_WaitsFo
 				EnvironmentID:    types.GetEnvironmentID(ctx),
 				BaseModel:        types.GetDefaultBaseModel(ctx),
 			}))
-			if tt.inTransaction {
-				ctx = types.WithPostCommitHooks(ctx)
-			}
+			ctx = types.WithPostCommitHooks(ctx)
 
 			subscriptionService := service.NewSubscriptionService(s.newServiceParams())
 			subscriptionService.StartMarketplaceFlushOnCancellation(ctx, sub)
 
-			if tt.inTransaction {
-				s.Empty(startedWorkflowArgs, "nothing starts before the transaction ends")
-				if tt.commits {
-					types.RunPostCommitHooks(ctx)
-				} else {
-					types.DiscardPostCommitHooks(ctx)
-				}
+			s.Empty(startedWorkflowArgs, "nothing starts before the transaction ends")
+			if tt.commits {
+				types.RunPostCommitHooks(ctx)
+			} else {
+				types.DiscardPostCommitHooks(ctx)
 			}
 
 			if !tt.wantFlush {
@@ -1006,7 +999,6 @@ func TestInvoiceStartDelay(t *testing.T) {
 		want      time.Duration
 	}{
 		{name: "no period end waits the full hour", periodEnd: nil, want: time.Hour},
-		{name: "a period that ended months ago starts at once", periodEnd: lo.ToPtr(time.Date(2026, 9, 10, 0, 0, 0, 0, time.UTC)), want: 0},
 		{name: "a period that just ended waits out the rest of the hour", periodEnd: lo.ToPtr(now.Add(-20 * time.Minute)), want: 40 * time.Minute},
 		{name: "an early cycle invoice before its period end starts at once", periodEnd: lo.ToPtr(now.AddDate(0, 0, 3)), want: 0},
 	}

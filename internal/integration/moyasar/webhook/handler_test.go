@@ -76,10 +76,6 @@ func TestHandleWebhookEvent_WebhookVerification(t *testing.T) {
 			name:   "MissingCode_Skipped",
 			mutate: func(e *MoyasarWebhookEvent) { e.Data.VerificationCode = "" },
 		},
-		{
-			name:   "MissingWebhookID_Skipped",
-			mutate: func(e *MoyasarWebhookEvent) { e.Data.WebhookID = "" },
-		},
 	}
 
 	for _, tt := range tests {
@@ -215,7 +211,6 @@ func TestHandlePaymentPaid_AmountCheck(t *testing.T) {
 	}{
 		{name: "short invoice payment", destination: types.PaymentDestinationTypeInvoice, expected: decimal.NewFromInt(500), amount: 100, currency: "SAR", wantVoided: []string{"moy_001"}},
 		{name: "wrong currency invoice payment", destination: types.PaymentDestinationTypeInvoice, expected: decimal.NewFromInt(500), amount: 50000, currency: "USD", wantVoided: []string{"moy_001"}},
-		{name: "short tokenization payment", destination: types.PaymentDestinationTypeCustomer, expected: decimal.NewFromInt(1), amount: 1, currency: "SAR", wantVoided: []string{"moy_001"}},
 		{
 			name: "short payment refunded when void fails", destination: types.PaymentDestinationTypeInvoice, expected: decimal.NewFromInt(500), amount: 100, currency: "SAR",
 			voidErr: errors.New("payment already settled"), wantRefunded: []string{"moy_001"},

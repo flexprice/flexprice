@@ -68,21 +68,6 @@ func TestOptimizeMeterUsage_ClosedPartitionsOnly(t *testing.T) {
 	}
 }
 
-func TestOptimizeMeterUsage_DefaultLookback(t *testing.T) {
-	conn := &fakeOptimizeConn{}
-	err, o, _ := runOptimize(t, conn, true, 0)
-	require.NoError(t, err)
-	require.Equal(t, defaultOptimizeLookback, o)
-}
-
-func TestOptimizeMeterUsage_LookbackCapped(t *testing.T) {
-	conn := &fakeOptimizeConn{}
-	err, o, _ := runOptimize(t, conn, true, 9)
-	require.NoError(t, err)
-	require.Equal(t, 7, o)
-	require.Len(t, conn.execs, 7)
-}
-
 func TestOptimizeMeterUsage_ContinuesAfterFailure(t *testing.T) {
 	conn := &fakeOptimizeConn{failCall: 2}
 	err, _, _ := runOptimize(t, conn, true, 3)

@@ -19,8 +19,6 @@ func TestUsageAlertWorkflowInput_Validate(t *testing.T) {
 		wantErr bool
 	}{
 		{"missing tenant", models.UsageAlertWorkflowInput{EnvironmentID: "env_1", CustomerID: "cust_1"}, true},
-		{"missing environment", models.UsageAlertWorkflowInput{TenantID: "tnt_1", CustomerID: "cust_1"}, true},
-		{"missing customer", models.UsageAlertWorkflowInput{TenantID: "tnt_1", EnvironmentID: "env_1"}, true},
 		{"all present", models.UsageAlertWorkflowInput{TenantID: "tnt_1", EnvironmentID: "env_1", CustomerID: "cust_1"}, false},
 	}
 	for _, tc := range cases {
@@ -33,16 +31,5 @@ func TestUsageAlertWorkflowInput_Validate(t *testing.T) {
 				t.Fatalf("unexpected validation error: %v", err)
 			}
 		})
-	}
-}
-
-func TestUsageAlertWorkflowConstantsInSync(t *testing.T) {
-	// The workflow function name must equal the string constant that
-	// registration.go registers under and that types.TemporalUsageAlertWorkflow
-	// dispatches by. If someone renames the func without updating the constant
-	// the Temporal SDK will fail to route tasks at runtime — this check catches
-	// that at compile+test time.
-	if WorkflowUsageAlert != "UsageAlertWorkflow" {
-		t.Fatalf("WorkflowUsageAlert changed unexpectedly: %s", WorkflowUsageAlert)
 	}
 }

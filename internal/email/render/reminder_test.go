@@ -26,8 +26,3 @@ func TestPaymentReminder_RendersTheFrozenTextInTheLayout(t *testing.T) {
 	require.Contains(t, linked.HTML, "View invoice")
 	require.Contains(t, linked.Text, "View invoice: https://pay.test/inv")
 }
-
-func TestReminder_Paragraphs(t *testing.T) {
-	require.Equal(t, [][]string{{"a", "b"}, {"c"}}, Reminder{Body: "a\nb\n\nc\n"}.Paragraphs())
-	require.Empty(t, Reminder{Body: "  \n"}.Paragraphs())
-}

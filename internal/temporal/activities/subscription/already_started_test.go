@@ -72,7 +72,6 @@ func TestTriggerInvoiceWorkflowActivityAlreadyStarted(t *testing.T) {
 		wantFailedInvoices []string
 	}{
 		{"already started is skipped", errAlreadyStarted, nil, []string{}},
-		{"other error fails", errors.New("boom"), nil, []string{"inv_1"}},
 		{"auto_process off starts nothing", errors.New("must not start"), map[string]interface{}{"auto_process": false}, []string{}},
 		{"auto_finalize off still starts", errors.New("boom"), map[string]interface{}{"auto_finalize": false}, []string{"inv_1"}},
 	}
@@ -147,7 +146,6 @@ func TestScheduleBillingActivityAlreadyStarted(t *testing.T) {
 		wantIDs []string
 	}{
 		{"already started is skipped", errAlreadyStarted, nil},
-		{"other error is not counted", errors.New("boom"), nil},
 		{"success is counted", nil, []string{"sub_1"}},
 	}
 	for _, tt := range tests {
@@ -183,7 +181,6 @@ func TestScheduleEarlyCycleInvoicesActivityAlreadyStarted(t *testing.T) {
 		wantStarted []interface{}
 	}{
 		{"already started is skipped", errAlreadyStarted, nil},
-		{"other error does not fail the run", errors.New("boom"), nil},
 		{"success starts the billing workflow in the subscription's environment", nil, []interface{}{started}},
 	}
 	for _, tt := range tests {

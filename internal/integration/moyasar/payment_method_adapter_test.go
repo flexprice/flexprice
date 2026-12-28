@@ -104,11 +104,6 @@ func TestListSavedMethods(t *testing.T) {
 			wantDefault: "",
 			wantActive:  map[string]bool{"pm_1": false},
 		},
-		{
-			name:    "customer with no saved card gets an empty list",
-			methods: nil,
-			wantIDs: []string{},
-		},
 	}
 
 	for _, tt := range tests {

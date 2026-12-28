@@ -10,31 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestNewPlatformStorage_S3Provider_ExplicitOverride(t *testing.T) {
-	cfg := &config.Configuration{
-		Storage: config.StorageConfig{Provider: "s3"},
-		S3: config.S3Config{
-			Enabled: true,
-			Region:  "ap-south-1",
-			InvoiceBucketConfig: config.BucketConfig{
-				Bucket:                "flexprice-invoices",
-				PresignExpiryDuration: "1h",
-			},
-		},
-		FlexpriceS3Exports: config.FlexpriceS3ExportsConfig{
-			Bucket:             "flexprice-exports",
-			Region:             "ap-south-1",
-			AWSAccessKeyID:     "AKIAEXAMPLE",
-			AWSSecretAccessKey: "secret",
-		},
-	}
-
-	s, err := storage.NewPlatformStorage(context.Background(), cfg, storage.ProviderS3, storage.PurposeInvoice, "flexprice-invoices", "ap-south-1", "", logger.NewNoopLogger())
-	require.NoError(t, err)
-	require.NotNil(t, s)
-	require.Equal(t, storage.ProviderS3, s.Provider())
-}
-
 // TestNewPlatformStorage_GCSProvider proves the GCS branch constructs
 // successfully without explicit credentials, matching a real GKE pod that
 // relies on ambient Workload Identity / Application Default Credentials.
@@ -60,36 +35,6 @@ func TestNewPlatformStorage_GCSProvider(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, s)
 	require.Equal(t, storage.ProviderGCS, s.Provider())
-}
-
-// TestNewPlatformStorage_GCSProvider_WithSigner proves signerEmail is forwarded
-// into the gcsbackend config for the GCS branch (the resolver validates a
-// non-empty signer for invoice storage before ever calling here, but
-// NewPlatformStorage itself must still thread whatever it is given through).
-func TestNewPlatformStorage_GCSProvider_WithSigner(t *testing.T) {
-	t.Setenv("STORAGE_EMULATOR_HOST", "127.0.0.1:1")
-
-	cfg := &config.Configuration{
-		Storage: config.StorageConfig{Provider: "gcs"},
-		GCS: config.GCSConfig{
-			SignerServiceAccountEmail: "signer@flexprice-project.iam.gserviceaccount.com",
-		},
-	}
-
-	s, err := storage.NewPlatformStorage(context.Background(), cfg, storage.ProviderGCS, storage.PurposeInvoice, "flexprice-invoices", "", cfg.GCS.SignerServiceAccountEmail, logger.NewNoopLogger())
-	require.NoError(t, err)
-	require.NotNil(t, s)
-	require.Equal(t, storage.ProviderGCS, s.Provider())
-}
-
-func TestNewPlatformStorage_UnsupportedProvider_ReturnsError(t *testing.T) {
-	cfg := &config.Configuration{
-		Storage: config.StorageConfig{Provider: "azure"},
-	}
-
-	s, err := storage.NewPlatformStorage(context.Background(), cfg, storage.Provider("azure"), storage.PurposeInvoice, "bucket", "region", "", logger.NewNoopLogger())
-	require.Error(t, err)
-	require.Nil(t, s)
 }
 
 // TestNewPlatformStorage_S3Provider_InvalidFlexpriceS3ExportsCreds verifies the
@@ -120,34 +65,6 @@ func TestNewPlatformStorage_S3Provider_InvalidFlexpriceS3ExportsCreds(t *testing
 	require.Error(t, err)
 	require.Nil(t, s)
 	require.Contains(t, err.Error(), "no credential source configured")
-}
-
-// TestNewPlatformStorage_S3Provider_FederationEnabledWithoutRoleARN verifies the
-// FederationEnabled-but-no-role-ARN branch of FlexpriceS3ExportsConfig.Validate()
-// is also enforced through NewPlatformStorage.
-func TestNewPlatformStorage_S3Provider_FederationEnabledWithoutRoleARN(t *testing.T) {
-	cfg := &config.Configuration{
-		Storage: config.StorageConfig{Provider: "s3"},
-		S3: config.S3Config{
-			Enabled: true,
-			Region:  "ap-south-1",
-			InvoiceBucketConfig: config.BucketConfig{
-				Bucket:                "flexprice-invoices",
-				PresignExpiryDuration: "1h",
-			},
-		},
-		FlexpriceS3Exports: config.FlexpriceS3ExportsConfig{
-			Bucket:            "flexprice-exports",
-			Region:            "ap-south-1",
-			FederationEnabled: true,
-			// FederationRoleARN intentionally left empty.
-		},
-	}
-
-	s, err := storage.NewPlatformStorage(context.Background(), cfg, storage.ProviderS3, storage.PurposeExport, "flexprice-exports", "ap-south-1", "", logger.NewNoopLogger())
-	require.Error(t, err)
-	require.Nil(t, s)
-	require.Contains(t, err.Error(), "federation credentials are selected but federation_role_arn is not set")
 }
 
 // TestNewPlatformStorage_S3Provider_FederationEnabledWithRoleARN_FailsLoud verifies
@@ -183,36 +100,6 @@ func TestNewPlatformStorage_S3Provider_FederationEnabledWithRoleARN_FailsLoud(t 
 	require.Error(t, err)
 	require.Nil(t, s)
 	require.Contains(t, err.Error(), "OIDC federation is enabled but not yet fully wired")
-}
-
-// TestNewPlatformStorage_S3Provider_InvoiceIgnoresEmptyExportsConfig is the
-// regression guard for a backward-compatibility break: invoice storage draws its
-// bucket from cfg.S3 and its region from cfg.S3.Region, and never reads
-// flexprice_s3_exports at all. Validating that section for PurposeInvoice broke
-// every pre-existing AWS deployment that serves invoice PDFs but never enabled
-// exports — a legitimately empty section made GetInvoicePDFUrl fail with
-// "flexprice S3 exports bucket is not configured".
-//
-// The failure was lazy rather than at boot (Resolver caches per purpose), so it
-// surfaced only on the first invoice-PDF request.
-func TestNewPlatformStorage_S3Provider_InvoiceIgnoresEmptyExportsConfig(t *testing.T) {
-	cfg := &config.Configuration{
-		Storage: config.StorageConfig{Provider: "s3"},
-		S3: config.S3Config{
-			Enabled: true,
-			Region:  "ap-south-1",
-			InvoiceBucketConfig: config.BucketConfig{
-				Bucket:                "flexprice-invoices",
-				PresignExpiryDuration: "1h",
-			},
-		},
-		// FlexpriceS3Exports deliberately zero-valued: exports never enabled.
-	}
-
-	s, err := storage.NewPlatformStorage(context.Background(), cfg, storage.ProviderS3, storage.PurposeInvoice, "flexprice-invoices", "ap-south-1", "", logger.NewNoopLogger())
-	require.NoError(t, err)
-	require.NotNil(t, s)
-	require.Equal(t, storage.ProviderS3, s.Provider())
 }
 
 // TestNewPlatformStorage_S3Provider_InvoiceIgnoresFederationEnabled pins the

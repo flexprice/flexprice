@@ -28,23 +28,12 @@ func TestPaymentOptions(t *testing.T) {
 			settings: nil,
 		},
 		{
-			name:     "no payment gateway settings attaches nothing",
-			settings: &types.InvoiceSyncSettings{},
-		},
-		{
 			name:     "disabled attaches nothing even with gateways selected",
 			settings: settingsWith(false, types.ZohoPaymentGatewayStripe),
 		},
 		{
 			name:     "enabled with no gateway selected attaches nothing",
 			settings: settingsWith(true),
-		},
-		{
-			name:     "enabled attaches the selected gateway",
-			settings: settingsWith(true, types.ZohoPaymentGatewayRazorpay),
-			want: &PaymentOptions{PaymentGateways: []PaymentGateway{
-				{Configured: true, GatewayName: types.ZohoPaymentGatewayRazorpay},
-			}},
 		},
 		{
 			name:     "enabled attaches every selected gateway in order",

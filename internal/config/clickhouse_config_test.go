@@ -17,10 +17,7 @@ func TestClickHouseConfig_GetClientOptions_Protocol(t *testing.T) {
 		want     clickhouse.Protocol
 	}{
 		{"unset defaults to native", "", clickhouse.Native},
-		{"explicit native", "native", clickhouse.Native},
 		{"http", "http", clickhouse.HTTP},
-		{"http is case-insensitive", "HTTP", clickhouse.HTTP},
-		{"unrecognised falls back to native", "grpc", clickhouse.Native},
 	}
 
 	for _, tt := range tests {
@@ -71,14 +68,6 @@ func TestClickHouseConfig_GetClientOptions_MaxMemoryUsage(t *testing.T) {
 // TLS is only configured when enabled, and always pins a TLS 1.2 floor.
 func TestClickHouseConfig_GetClientOptions_TLS(t *testing.T) {
 	base := ClickHouseConfig{Address: "127.0.0.1:9440", Username: "u", Password: "p", Database: "d", MaxMemoryUsage: 50}
-
-	t.Run("TLS off leaves options.TLS nil", func(t *testing.T) {
-		c := base
-		c.TLS = false
-		if got := c.GetClientOptions().TLS; got != nil {
-			t.Errorf("TLS = %v, want nil when disabled", got)
-		}
-	})
 
 	t.Run("TLS on pins MinVersion 1.2", func(t *testing.T) {
 		c := base

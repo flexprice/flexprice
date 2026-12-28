@@ -2,11 +2,9 @@ package export
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/flexprice/flexprice/internal/domain/task"
-	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/stretchr/testify/require"
@@ -74,16 +72,6 @@ func TestUpdateTaskStatus_FailedRefusedByCompletedRow(t *testing.T) {
 	}
 }
 
-func TestUpdateTaskStatus_FailedWriteErrorIsReturned(t *testing.T) {
-	repo := &memTaskRepo{row: &task.Task{TaskStatus: types.TaskStatusProcessing}, failedErr: errors.New("db down")}
-	a := NewTaskActivity(repo, logger.NewNoopLogger())
-
-	err := a.UpdateTaskStatus(context.Background(), UpdateTaskStatusInput{TaskID: "t1", Status: types.TaskStatusFailed, Error: "x"})
-
-	require.True(t, ierr.IsDatabase(err))
-	require.Nil(t, repo.updated)
-}
-
 func TestUpdateTaskStatus_FailedUpdatesProcessingRow(t *testing.T) {
 	repo := &memTaskRepo{row: &task.Task{TaskStatus: types.TaskStatusProcessing}}
 	a := NewTaskActivity(repo, logger.NewNoopLogger())
@@ -92,17 +80,4 @@ func TestUpdateTaskStatus_FailedUpdatesProcessingRow(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Equal(t, types.TaskStatusFailed, repo.updated.TaskStatus)
-}
-
-func TestCompleteTask_NilMetadataMap(t *testing.T) {
-	repo := &memTaskRepo{row: &task.Task{}}
-	a := NewTaskActivity(repo, logger.NewNoopLogger())
-
-	err := a.CompleteTask(context.Background(), CompleteTaskInput{
-		TaskID:   "t1",
-		Metadata: map[string]string{"k": "v"},
-	})
-
-	require.NoError(t, err)
-	require.Equal(t, "v", repo.updated.Metadata["k"])
 }

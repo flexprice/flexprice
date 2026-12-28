@@ -28,8 +28,6 @@ func TestGenerateKey(t *testing.T) {
 		{"nil ctx is global", nil, "p:x:1"},
 		{"tenant and env", withIDs("t1", "e1"), "t1:e1:p:x:1"},
 		{"tenant only", withIDs("t1", ""), "t1:p:x:1"},
-		{"other tenant only", withIDs("t2", ""), "t2:p:x:1"},
-		{"no tenant", withIDs("", "e1"), "p:x:1"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

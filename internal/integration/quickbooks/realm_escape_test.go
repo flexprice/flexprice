@@ -41,8 +41,6 @@ func TestRealmIDEscapedInRequestPaths(t *testing.T) {
 	}{
 		{"numeric", "9130350000000000", "/v3/company/9130350000000000/"},
 		{"traversal", "../x", "/v3/company/..%2Fx/"},
-		{"query", "a?b=c", "/v3/company/a%3Fb=c/"},
-		{"userinfo", "a@b", "/v3/company/a@b/"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

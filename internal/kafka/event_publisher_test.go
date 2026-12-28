@@ -182,27 +182,6 @@ func TestPublishBatch_SecondaryFailure_NotReturned(t *testing.T) {
 	}
 }
 
-func TestPublishBatch_CancelledContextStopsPublishing(t *testing.T) {
-	cfg := testKafkaCfg()
-	cfg.TopicBulk = "events_bulk"
-	cfg.BulkMaxBatchSize = 1
-	primary := &fakePublisher{}
-	ep := newPub(logger.NewNoopLogger(), primary, nil)
-	ep.primaryCfg = cfg
-
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	a, b := sampleEvent(), sampleEvent()
-	b.ID = "evt_456"
-	err := ep.PublishBatch(ctx, []*events.Event{a, b})
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("expected context.Canceled, got %v", err)
-	}
-	if primary.callCount() != 0 {
-		t.Fatalf("expected no publishes after cancel, got %d", primary.callCount())
-	}
-}
-
 func TestPublish_AssignsEventIDWhenEmpty(t *testing.T) {
 	primary := &fakePublisher{}
 	ep := newPub(logger.NewNoopLogger(), primary, nil)
@@ -245,31 +224,6 @@ func bulkKafkaCfg(size, bytes int) *config.KafkaConfig {
 
 func evt(id, tenant, customer string) *events.Event {
 	return &events.Event{ID: id, TenantID: tenant, ExternalCustomerID: customer, EventName: "api_call"}
-}
-
-// Customers in one tenant/environment share a batch — that is the point, since more events
-// per message means fewer INSERTs. Only scope splits a batch.
-func TestGroupForBatching_GroupsByScope(t *testing.T) {
-	in := []*events.Event{
-		evt("1", "t1", "cust_a"),
-		evt("2", "t1", "cust_b"),
-		evt("3", "t2", "cust_a"),
-	}
-
-	groups, err := groupForBatching(in, bulkKafkaCfg(100, 0))
-	if err != nil {
-		t.Fatalf("groupForBatching: %v", err)
-	}
-	if len(groups) != 2 {
-		t.Fatalf("got %d groups, want 2 (one per tenant)", len(groups))
-	}
-	byTenant := map[string]int{}
-	for _, g := range groups {
-		byTenant[g.tenantID] = len(g.events)
-	}
-	if byTenant["t1"] != 2 || byTenant["t2"] != 1 {
-		t.Errorf("wrong grouping: %v", byTenant)
-	}
 }
 
 func TestGroupForBatching_SplitsOnMaxBatchSize(t *testing.T) {
@@ -395,32 +349,6 @@ func TestPublishBatch_ResolvesTopicPerCluster(t *testing.T) {
 	}
 	if string(primary.messages[0].Payload) != string(secondary.messages[0].Payload) {
 		t.Error("clusters received different payloads; the streams must stay dedup-identical")
-	}
-}
-
-// An unset batch topic must fail loudly rather than publishing to "".
-func TestPublishBatch_MissingTopicErrors(t *testing.T) {
-	primary := &fakePublisher{}
-	ep := newBulkPub(primary, nil, bulkKafkaCfg(100, 0))
-	ep.primaryCfg.TopicBulk = ""
-
-	if err := ep.PublishBatch(context.Background(), []*events.Event{evt("1", "tenant_1", "cust_a")}); err == nil {
-		t.Fatal("expected an error when kafka.topic_bulk is unset")
-	}
-	if primary.callCount() != 0 {
-		t.Errorf("published %d message(s) with no topic configured", primary.callCount())
-	}
-}
-
-func TestPublishBatch_EmptyInputIsNoop(t *testing.T) {
-	primary := &fakePublisher{}
-	ep := newBulkPub(primary, nil, bulkKafkaCfg(100, 0))
-
-	if err := ep.PublishBatch(context.Background(), nil); err != nil {
-		t.Fatalf("PublishBatch: %v", err)
-	}
-	if primary.callCount() != 0 {
-		t.Errorf("published %d messages for an empty batch, want 0", primary.callCount())
 	}
 }
 

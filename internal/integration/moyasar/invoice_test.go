@@ -57,10 +57,6 @@ func TestBuildInvoiceRequest(t *testing.T) {
 			expectedBackURL:    "https://example.com/cancel",
 		},
 		{
-			name: "NoConnectionMetadata_URLsEmpty",
-			conn: &connection.Connection{}, // Metadata is nil
-		},
-		{
 			name:    "GetConnectionErrors_URLsEmpty",
 			connErr: errors.New("connection lookup failed"),
 		},

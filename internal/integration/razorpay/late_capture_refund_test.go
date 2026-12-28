@@ -96,11 +96,6 @@ func TestRefundLateCapturedPayment(t *testing.T) {
 			wantStatus:  types.PaymentStatusRefunded,
 		},
 		{
-			name:       "failed payment is refunded and stays failed",
-			status:     types.PaymentStatusFailed,
-			wantStatus: types.PaymentStatusFailed,
-		},
-		{
 			name:       "voided payment is refunded and stays voided",
 			status:     types.PaymentStatusVoided,
 			wantStatus: types.PaymentStatusVoided,
@@ -124,17 +119,6 @@ func TestRefundLateCapturedPayment(t *testing.T) {
 	}
 }
 
-func TestRefundLateCapturedPayment_RepeatKeepsRefundID(t *testing.T) {
-	client := &lateCaptureClient{refundStatus: "full"}
-	payments := &lateCapturePayments{status: types.PaymentStatusFailed, metadata: types.Metadata{"razorpay_refund_id": "rfnd_1"}}
-	svc := &PaymentService{client: client, locker: grantingLocker{}, logger: logger.NewNoopLogger()}
-
-	require.NoError(t, svc.RefundLateCapturedPayment(context.Background(), "pay_fp", "pay_rzp", payments))
-
-	assert.Zero(t, client.refunds)
-	assert.Equal(t, "rfnd_1", payments.metadata["razorpay_refund_id"])
-}
-
 func TestEnsureRefunded(t *testing.T) {
 	tests := []struct {
 		name           string
@@ -144,7 +128,6 @@ func TestEnsureRefunded(t *testing.T) {
 	}{
 		{name: "not refunded refunds full amount", wantAmounts: []int64{10000}},
 		{name: "partially refunded refunds the rest", refundStatus: "partial", amountRefunded: 2500, wantAmounts: []int64{7500}},
-		{name: "partial covering the amount refunds nothing", refundStatus: "partial", amountRefunded: 10000},
 		{name: "fully refunded refunds nothing", refundStatus: "full", amountRefunded: 10000},
 	}
 

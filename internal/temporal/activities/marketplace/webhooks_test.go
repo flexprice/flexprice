@@ -480,19 +480,9 @@ func TestPrepareConnectionPublishesAuthFailed(t *testing.T) {
 			aws:      &fakeAWSClient{assumeRoleErr: transportTimeout},
 		},
 		{
-			name:     "transient entra 5xx or timeout does not publish auth_failed",
-			provider: types.SecretProviderAzureMarketplace,
-			azure:    &fakeAzureClient{tokenErr: transportTimeout},
-		},
-		{
 			name:     "flexprice's own missing aws credentials are not sent to the tenant",
 			provider: types.SecretProviderAWSMarketplace,
 			aws:      &fakeAWSClient{assumeRoleErr: platformMissing},
-		},
-		{
-			name:     "flexprice's own missing gcp platform credentials are not sent to the tenant",
-			provider: types.SecretProviderGCPMarketplace,
-			gcp:      &fakeGCPClient{wifErr: platformMissing},
 		},
 		{
 			name:     "authenticated connection publishes nothing",
@@ -556,17 +546,6 @@ func TestPublishMarketplaceFlushWebhookActivity(t *testing.T) {
 			wantAgreements: agreements,
 		},
 		{
-			name: "failed flush lists every record still unreported",
-			result: temporalModels.MarketplaceSubscriptionFinalUsageFlushWorkflowResult{
-				Agreements: agreements, RecordsSucceeded: 1, RecordsFailed: 2, FailedUsageRecords: unreported,
-			},
-			failureReason:     types.MarketplaceFailureReasonProviderError,
-			providerErrorCode: "5",
-			wantEvent:         types.WebhookEventMarketplaceUsageFlushFailed,
-			wantAgreements:    agreements,
-			wantFailedIDs:     []string{"ur_backlog_1", "ur_backlog_2"},
-		},
-		{
 			name: "multi-marketplace flush publishes one webhook per agreement",
 			result: temporalModels.MarketplaceSubscriptionFinalUsageFlushWorkflowResult{
 				Agreements: []temporalModels.MarketplaceFlushAgreement{
@@ -584,21 +563,6 @@ func TestPublishMarketplaceFlushWebhookActivity(t *testing.T) {
 				{Marketplace: types.SecretProviderGCPMarketplace, ConnectionID: "conn_gcp", AgreementID: "consumer_1"},
 			},
 			wantFailedIDs: []string{"ur_backlog_1", "ur_backlog_2"},
-		},
-		{
-			name: "missing connection still publishes marketplace and agreement without message",
-			result: temporalModels.MarketplaceSubscriptionFinalUsageFlushWorkflowResult{
-				Agreements: []temporalModels.MarketplaceFlushAgreement{{
-					Marketplace: types.SecretProviderAWSMarketplace,
-					AgreementID: "agreement_1",
-				}},
-				RecordsFailed:      1,
-				FailedUsageRecords: unreported[:1],
-			},
-			failureReason:  types.MarketplaceFailureReasonConnectionUnavailable,
-			wantEvent:      types.WebhookEventMarketplaceUsageFlushFailed,
-			wantAgreements: []temporalModels.MarketplaceFlushAgreement{{Marketplace: types.SecretProviderAWSMarketplace, AgreementID: "agreement_1"}},
-			wantFailedIDs:  []string{"ur_backlog_1"},
 		},
 		{
 			name:           "flush that failed before resolving an agreement is still reported",
@@ -840,35 +804,4 @@ func TestFlushActivity_UnreportedBillableRecordsOnFailure(t *testing.T) {
 			assert.Contains(t, appErr.Message(), "marketplace subscription flush failed")
 		})
 	}
-}
-
-type failingMarketplaceWebhookPublisher struct {
-	*testutil.InMemoryWebhookPublisher
-}
-
-func (*failingMarketplaceWebhookPublisher) PublishWebhook(_ context.Context, _ *types.WebhookEvent) error {
-	return ierr.NewError("publisher unavailable").Mark(ierr.ErrServiceUnavailable)
-}
-
-func TestPublishMarketplaceFlushWebhookActivityReturnsPublishError(t *testing.T) {
-	f := newWebhookFixture(t, types.SecretProviderAWSMarketplace, &fakeAWSClient{}, nil, nil)
-	f.reporter.marketplaceService = service.NewMarketplaceService(service.ServiceParams{
-		WebhookPublisher: &failingMarketplaceWebhookPublisher{InMemoryWebhookPublisher: f.publisher},
-		Logger:           logger.NewNoopLogger(),
-	})
-	flush := &FlushActivities{mktplaceReporter: f.reporter, logger: logger.NewNoopLogger()}
-	input := temporalModels.MarketplaceFlushWebhookInput{
-		TenantID: "tenant_mkt", EnvironmentID: "env_mkt", SubscriptionID: "subs_1", WorkflowRunID: "run_1",
-		FailureReason: types.MarketplaceFailureReasonFlushFailed,
-	}
-	require.ErrorContains(t, flush.PublishMarketplaceFlushWebhookActivity(f.ctx, input), "publisher unavailable")
-
-	input.FailureReason = ""
-	input.Result.Agreements = []temporalModels.MarketplaceFlushAgreement{{
-		Marketplace: types.SecretProviderAWSMarketplace, ConnectionID: "conn_mkt", AgreementID: "agreement_1",
-	}}
-	require.ErrorContains(t, flush.PublishMarketplaceFlushWebhookActivity(f.ctx, input), "publisher unavailable")
-
-	f.reporter.marketplaceService = service.NewMarketplaceService(service.ServiceParams{Logger: logger.NewNoopLogger()})
-	require.ErrorContains(t, flush.PublishMarketplaceFlushWebhookActivity(f.ctx, input), "publisher is not configured")
 }

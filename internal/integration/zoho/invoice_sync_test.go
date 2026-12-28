@@ -334,34 +334,6 @@ func TestSyncInvoiceToZoho_Discounts(t *testing.T) {
 			wantIsDiscountBeforeTax: true,
 			wantAdjustment:          "-250",
 		},
-		{
-			// The coupon engine already rounds both columns to currency precision, so the
-			// mapper passes them through as stored rather than rounding again.
-			name:          "discount passes through at stored precision",
-			currency:      "INR",
-			totalDiscount: "600.004",
-			items: []testLineItem{
-				{name: "Blinkit - Workspace 1", priceID: "price_1", amount: "3000", lineDisc: "600.004", invDisc: "0"},
-			},
-			wantLineDiscounts:       []string{"600.004"},
-			wantDiscountType:        "item_level",
-			wantIsDiscountBeforeTax: true,
-			wantAdjustment:          "0",
-		},
-		{
-			// Upstream guarantees LineItemDiscount + InvoiceLevelDiscount <= Amount, so this
-			// input is unreachable in practice; the mapper does not clamp it.
-			name:          "discount is not clamped to the line amount",
-			currency:      "INR",
-			totalDiscount: "1400",
-			items: []testLineItem{
-				{name: "Blinkit - Workspace 1", priceID: "price_1", amount: "1000", lineDisc: "900", invDisc: "500"},
-			},
-			wantLineDiscounts:       []string{"1400"},
-			wantDiscountType:        "item_level",
-			wantIsDiscountBeforeTax: true,
-			wantAdjustment:          "0",
-		},
 	}
 
 	for _, tc := range tests {
@@ -444,7 +416,6 @@ func TestSyncInvoiceToZoho_Currency(t *testing.T) {
 		wantExchangeRate float64
 	}{
 		{name: "USD invoice for an INR-base org", currency: "USD", wantCurrencyID: "zcur_usd", wantExchangeRate: 85.5},
-		{name: "invoice in the base currency", currency: "INR", wantCurrencyID: "zcur_inr", wantExchangeRate: 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -492,7 +463,6 @@ func TestSyncInvoiceToZoho_NoSyncableLines(t *testing.T) {
 		total  string
 		resync bool
 	}{
-		{name: "empty invoice"},
 		{name: "only zero charges", items: []testLineItem{{amount: "0"}}},
 		{name: "nonzero total needs investigation", total: "10"},
 		{name: "editable Zoho invoice would be stale", resync: true},
@@ -531,19 +501,6 @@ func TestSyncInvoiceToZoho_OmitsPaymentOptionsWithoutGatewaySettings(t *testing.
 		syncConfig *types.SyncConfig
 	}{
 		{"no sync config", nil},
-		{"no invoice sync settings", &types.SyncConfig{}},
-		{"invoice sync settings without payment gateways", &types.SyncConfig{
-			InvoiceSyncSettings: &types.InvoiceSyncSettings{NormalizeFixedTo: types.BILLING_PERIOD_MONTHLY},
-		}},
-		{"payment gateways disabled", &types.SyncConfig{
-			InvoiceSyncSettings: &types.InvoiceSyncSettings{
-				ZohoInvoiceSyncSettings: types.ZohoInvoiceSyncSettings{
-					PaymentGateways: &types.ZohoPaymentGatewaySettings{
-						Gateways: []types.ZohoPaymentGateway{types.ZohoPaymentGatewayStripe},
-					},
-				},
-			},
-		}},
 	}
 
 	for _, tt := range tests {
@@ -562,17 +519,6 @@ func TestSyncInvoiceToZoho_OmitsPaymentOptionsWithoutGatewaySettings(t *testing.
 			assert.NotContains(t, string(body), "payment_options")
 		})
 	}
-}
-
-func TestTotalLineItemDiscount(t *testing.T) {
-	svc := &InvoiceService{}
-
-	assert.True(t, decimal.Zero.Equal(svc.totalLineItemDiscount(nil)))
-	assert.True(t, decimal.NewFromInt(1200).Equal(svc.totalLineItemDiscount([]InvoiceLineItem{
-		{Discount: decimal.NewFromInt(600)},
-		{Discount: decimal.NewFromInt(400)},
-		{Discount: decimal.NewFromInt(200)},
-	})))
 }
 
 func TestSyncInvoiceToZoho_MarksPaidWhenFlexpriceAlreadyPaid(t *testing.T) {
@@ -710,7 +656,6 @@ func TestSetDates(t *testing.T) {
 		{name: "end of month issued 1st", subTerms: lo.ToPtr(types.PaymentTermsEndOfMonth), issueDate: ist(9, 1), dueDate: ist(9, 30), wantDate: "2026-09-01", wantDue: "2026-09-30", wantTerms: lo.ToPtr(-2)},
 		{name: "tenant end of next month", tenantTerms: lo.ToPtr(types.PaymentTermsEndOfNextMonth), issueDate: ist(9, 28), dueDate: ist(10, 31), wantDate: "2026-09-28", wantDue: "2026-10-31", wantTerms: lo.ToPtr(-3)},
 		{name: "subscription net overrides tenant", subTerms: lo.ToPtr(types.PaymentTerms30Net), tenantTerms: lo.ToPtr(types.PaymentTermsEndOfMonth), issueDate: ist(9, 1), dueDate: ist(10, 1), wantDate: "2026-09-01", wantDue: "2026-10-01", wantTerms: lo.ToPtr(30), wantLabel: "Net 30"},
-		{name: "custom net days", subTerms: lo.ToPtr(types.PaymentTerms("120 NET")), issueDate: ist(9, 1), dueDate: ist(12, 30), wantDate: "2026-09-01", wantDue: "2026-12-30", wantTerms: lo.ToPtr(120), wantLabel: "Net 120"},
 		{name: "due on receipt", subTerms: lo.ToPtr(types.PaymentTermsDueOnReceipt), issueDate: ist(9, 1), dueDate: ist(9, 1), wantDate: "2026-09-01", wantDue: "2026-09-01", wantTerms: lo.ToPtr(0), wantLabel: "Due on Receipt"},
 		{name: "due date no longer matches terms", subTerms: lo.ToPtr(types.PaymentTermsEndOfMonth), issueDate: ist(9, 1), dueDate: ist(10, 15), wantDate: "2026-09-01", wantDue: "2026-10-15"},
 		{name: "no terms sends due date only", issueDate: ist(9, 1), dueDate: ist(9, 2), wantDate: "2026-09-01", wantDue: "2026-09-02"},

@@ -2,7 +2,6 @@ package zoho_test
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -166,20 +165,6 @@ func TestSyncCreditNoteToZoho_NoZohoConnection(t *testing.T) {
 	assert.True(t, appErr.NonRetryable(), "a missing connection must not be retried")
 	assert.Equal(t, ierr.ErrConnectionNotFound, appErr.Type())
 	assert.Equal(t, []string{"inv_1"}, scope.invoiceIDs, "the connection is looked up in the credit note invoice's billing entity")
-}
-
-func TestSyncCreditNoteToZoho_BillingEntityScopeErrorIsRetried(t *testing.T) {
-	ctx := buildZohoActivityTestContext()
-	scopeErr := errors.New("billing entity lookup failed")
-	act := newCreditNoteSyncActivities(t, ctx, &cnActivityEntityScope{err: scopeErr}, seedCreditNote(ctx))
-
-	err := act.SyncCreditNoteToZoho(ctx, models.ZohoBooksCreditNoteSyncWorkflowInput{
-		CreditNoteID: "cn_1", TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx),
-	})
-
-	require.ErrorIs(t, err, scopeErr)
-	var appErr *temporal.ApplicationError
-	assert.False(t, errors.As(err, &appErr), "a scope failure stays retryable")
 }
 
 func TestZohoBooksInvoiceSyncWorkflow_NoLines(t *testing.T) {

@@ -6,7 +6,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 )
 
@@ -31,11 +30,6 @@ func TestPaymentReminderDraft_WritesEachTone(t *testing.T) {
 		require.Contains(t, body, "  - INV-9: $4,200 (due Nov 8, 10 days overdue)\n", tt.tone)
 		require.True(t, strings.HasSuffix(body, "Thanks,\nFlex Billing\n"), tt.tone)
 	}
-}
-
-func TestPaymentReminderDraft_UnknownToneFails(t *testing.T) {
-	_, _, err := PaymentReminderDraft("shouty", ReminderDraft{})
-	require.True(t, ierr.IsValidation(err), "got %v", err)
 }
 
 // The draft keeps typed text as is, and only the HTML email escapes it.

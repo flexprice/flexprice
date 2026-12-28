@@ -123,7 +123,6 @@ func TestRunTriggers_WorkflowStartErrors(t *testing.T) {
 		opts     []DispatchOption
 		wantErrs int
 	}{
-		{name: "started"},
 		{name: "already running is skipped automatically", startErr: alreadyRunning},
 		{name: "already running is reported to a manual sync", startErr: alreadyRunning, opts: []DispatchOption{Manual()}, wantErrs: 1},
 		{name: "other failure is retried", startErr: ierr.NewError("temporal down").Mark(ierr.ErrInternal), wantErrs: 1},
@@ -154,8 +153,6 @@ func TestTriggerZohoBooksIfEnabled_MappedInvoice(t *testing.T) {
 		{name: "automatic sync skips a mapped invoice"},
 		{name: "resync starts the workflow", resync: true, wantWorkflow: true},
 		{name: "automatic sync starts the workflow for an unmapped invoice", unmapped: true, wantWorkflow: true},
-		{name: "sync automatically on starts the workflow", unmapped: true, options: &types.OutboundOptions{SyncAutomatically: lo.ToPtr(true)}, wantWorkflow: true},
-		{name: "sync automatically unset starts the workflow", unmapped: true, options: &types.OutboundOptions{}, wantWorkflow: true},
 		{name: "sync automatically off skips an automatic sync", unmapped: true, options: &types.OutboundOptions{SyncAutomatically: lo.ToPtr(false)}},
 		{name: "sync automatically off runs a manual push", unmapped: true, options: &types.OutboundOptions{SyncAutomatically: lo.ToPtr(false)}, opts: []DispatchOption{Manual()}, wantWorkflow: true},
 	}

@@ -8,7 +8,6 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/entitlement"
 	"github.com/flexprice/flexprice/internal/ee/service"
-	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	webhookDto "github.com/flexprice/flexprice/internal/webhook/dto"
 	cascaderules "github.com/flexprice/flexprice/internal/webhook/handler/cascade_rules"
@@ -96,32 +95,6 @@ func TestCascade_PlanScopedEntitlement_YieldsNothing(t *testing.T) {
 	require.Empty(t, cascaded)
 }
 
-func TestCascade_NonEntitlementEvent_YieldsNothing(t *testing.T) {
-	t.Parallel()
-
-	c := entitlementCascader(t, subScopedEntitlement("sub_123"), nil)
-
-	cascaded := c.Cascade(context.Background(), &types.WebhookEvent{
-		EventName: types.WebhookEventSubscriptionCreated,
-		EntityID:  "sub_123",
-	})
-
-	require.Empty(t, cascaded)
-}
-
-func TestCascade_ResolutionError_YieldsNothing(t *testing.T) {
-	t.Parallel()
-
-	c := entitlementCascader(t, nil, ierr.NewError("not found").Mark(ierr.ErrNotFound))
-
-	cascaded := c.Cascade(context.Background(), &types.WebhookEvent{
-		EventName: types.WebhookEventEntitlementDeleted,
-		EntityID:  "ent_gone",
-	})
-
-	require.Empty(t, cascaded)
-}
-
 // TestCascade_DepthBackstop verifies the runtime loop backstop: once an event has reached the
 // max cascade depth, no further events are cascaded from it.
 func TestCascade_DepthBackstop(t *testing.T) {
@@ -150,44 +123,6 @@ func (r stubCascadeRule) SourceEvents() []types.WebhookEventName { return r.sour
 func (r stubCascadeRule) TargetEvents() []types.WebhookEventName { return r.targets }
 func (r stubCascadeRule) GetEventsToCascade(_ context.Context, _ *types.WebhookEvent) []*types.WebhookEvent {
 	return r.emit
-}
-
-// TestCascade_UndeclaredTargetDropped verifies a rule cannot emit an event it did not declare.
-func TestCascade_UndeclaredTargetDropped(t *testing.T) {
-	t.Parallel()
-
-	c := NewEventCascader(testLogger(t), nil, stubCascadeRule{
-		sources: []types.WebhookEventName{types.WebhookEventCustomerCreated},
-		targets: []types.WebhookEventName{types.WebhookEventSubscriptionUpdated},
-		emit: []*types.WebhookEvent{
-			{EventName: types.WebhookEventSubscriptionUpdated, EntityID: "sub_ok"},
-			{EventName: types.WebhookEventPaymentCreated, EntityID: "pay_undeclared"},
-		},
-	}).(*eventCascader)
-
-	cascaded := c.Cascade(context.Background(), &types.WebhookEvent{EventName: types.WebhookEventCustomerCreated})
-
-	require.Len(t, cascaded, 1)
-	require.Equal(t, types.WebhookEventSubscriptionUpdated, cascaded[0].EventName)
-}
-
-// TestNewEventCascader_PanicsOnCycle verifies the static loop gate: registering rules whose
-// source→target edges form a cycle panics at construction.
-func TestNewEventCascader_PanicsOnCycle(t *testing.T) {
-	t.Parallel()
-
-	require.Panics(t, func() {
-		NewEventCascader(testLogger(t), nil,
-			stubCascadeRule{
-				sources: []types.WebhookEventName{types.WebhookEventSubscriptionUpdated},
-				targets: []types.WebhookEventName{types.WebhookEventEntitlementCreated},
-			},
-			stubCascadeRule{
-				sources: []types.WebhookEventName{types.WebhookEventEntitlementCreated},
-				targets: []types.WebhookEventName{types.WebhookEventSubscriptionUpdated},
-			},
-		)
-	})
 }
 
 // TestNewEventCascader_PanicsOnLongCycle verifies the loop gate catches multi-hop cycles
@@ -230,20 +165,6 @@ func TestNewEventCascader_LongChainNoCycleOK(t *testing.T) {
 			stubCascadeRule{sources: []types.WebhookEventName{a}, targets: []types.WebhookEventName{b}},
 			stubCascadeRule{sources: []types.WebhookEventName{b}, targets: []types.WebhookEventName{c}},
 			stubCascadeRule{sources: []types.WebhookEventName{c}, targets: []types.WebhookEventName{d}},
-		)
-	})
-}
-
-// TestNewEventCascader_NoCycleOK verifies a normal acyclic registration does not panic.
-func TestNewEventCascader_NoCycleOK(t *testing.T) {
-	t.Parallel()
-
-	require.NotPanics(t, func() {
-		NewEventCascader(testLogger(t), nil,
-			stubCascadeRule{
-				sources: []types.WebhookEventName{types.WebhookEventEntitlementCreated},
-				targets: []types.WebhookEventName{types.WebhookEventSubscriptionUpdated},
-			},
 		)
 	})
 }

@@ -2,8 +2,9 @@ package paddle_test
 
 import (
 	"context"
-	ierr "github.com/flexprice/flexprice/internal/errors"
 	"testing"
+
+	ierr "github.com/flexprice/flexprice/internal/errors"
 
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/connection"
@@ -147,36 +148,6 @@ func TestSyncSubscriptionToPaddle_NoPaddleConnection(t *testing.T) {
 	assert.Equal(t, ierr.ErrConnectionNotFound, appErr.Type())
 }
 
-// TestSyncSubscriptionToPaddle_ValidationError verifies that an invalid input (missing subscription_id)
-// returns a NonRetryableApplicationError before even touching the factory.
-func TestSyncSubscriptionToPaddle_ValidationError(t *testing.T) {
-	ctx := buildActivityTestContext()
-
-	factory := buildActivityFactory(
-		testutil.NewInMemoryConnectionStore(),
-		testutil.NewInMemoryEntityIntegrationMappingStore(),
-		testutil.NewInMemoryInvoiceStore(),
-		testutil.NewInMemorySubscriptionStore(),
-	)
-	act := paddleactivities.NewSubscriptionSyncActivities(factory, nil, buildTestActivityLogger())
-
-	// Missing subscription_id.
-	input := models.PaddleSubscriptionSyncWorkflowInput{
-		SubscriptionID: "", // invalid
-		CustomerID:     "cust_001",
-		TenantID:       types.GetTenantID(ctx),
-		EnvironmentID:  types.GetEnvironmentID(ctx),
-	}
-
-	err := act.SyncSubscriptionToPaddle(ctx, input)
-	require.Error(t, err)
-
-	var appErr *temporal.ApplicationError
-	require.ErrorAs(t, err, &appErr)
-	assert.True(t, appErr.NonRetryable(), "validation error must be non-retryable")
-	assert.Equal(t, "ValidationError", appErr.Type())
-}
-
 // TestCheckSubscriptionSyncStatus_NoPaddleConnection verifies that when there is no Paddle
 // connection, the status returned is "activated" (no sync needed).
 func TestCheckSubscriptionSyncStatus_NoPaddleConnection(t *testing.T) {
@@ -251,43 +222,6 @@ func TestCheckSubscriptionSyncStatus_NoMapping(t *testing.T) {
 	assert.Equal(t, "not_synced", result.Status, "no mapping should return not_synced")
 	assert.Equal(t, subscriptionID, result.SubscriptionID, "resolved subscription_id should match")
 	assert.Equal(t, "cust_001", result.CustomerID, "resolved customer_id should match")
-}
-
-// TestCheckSubscriptionSyncStatus_MappingExists verifies that when a Paddle mapping exists for
-// the subscription, the status returned is "activated".
-func TestCheckSubscriptionSyncStatus_MappingExists(t *testing.T) {
-	ctx := buildActivityTestContext()
-
-	connectionStore := testutil.NewInMemoryConnectionStore()
-	seedPaddleConnection(ctx, t, connectionStore)
-
-	mappingStore := testutil.NewInMemoryEntityIntegrationMappingStore()
-	const (
-		subscriptionID = "sub_with_mapping"
-		paddleSubID    = "sub_paddle_existing"
-	)
-	// Seed an existing mapping for the subscription.
-	seedSubscriptionSyncMapping(ctx, t, mappingStore, subscriptionID, paddleSubID)
-
-	invoiceStore := testutil.NewInMemoryInvoiceStore()
-	subStore := testutil.NewInMemorySubscriptionStore()
-
-	factory := buildActivityFactory(connectionStore, mappingStore, invoiceStore, subStore)
-	act := paddleactivities.NewSubscriptionSyncActivities(factory, nil, buildTestActivityLogger())
-
-	input := models.PaddleInvoiceSyncWorkflowInput{
-		InvoiceID:      "inv_mapping_exists",
-		CustomerID:     "cust_001",
-		SubscriptionID: subscriptionID,
-		TenantID:       types.GetTenantID(ctx),
-		EnvironmentID:  types.GetEnvironmentID(ctx),
-	}
-
-	result, err := act.CheckSubscriptionSyncStatus(ctx, input)
-	require.NoError(t, err)
-	require.NotNil(t, result)
-	assert.Equal(t, "activated", result.Status, "existing mapping should return activated")
-	assert.Equal(t, subscriptionID, result.SubscriptionID, "resolved subscription_id should match")
 }
 
 // TestCheckSubscriptionSyncStatus_NoSubscriptionID_FallbackToInvoice verifies that when

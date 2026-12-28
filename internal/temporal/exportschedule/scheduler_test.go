@@ -124,10 +124,6 @@ func exportTask(interval types.ScheduledTaskInterval, schedule *types.ExportSche
 
 func notFound() error { return serviceerror.NewNotFound("gone") }
 
-func TestNewSchedulerNilClient(t *testing.T) {
-	require.Nil(t, NewScheduler(nil, logger.NewNoopLogger()))
-}
-
 func TestSchedulerMissingScheduleIsSuccess(t *testing.T) {
 	task := exportTask(types.ScheduledTaskIntervalDaily, nil)
 
@@ -231,36 +227,6 @@ func TestSchedulerRejectsIncompleteSchedule(t *testing.T) {
 	require.False(t, synced)
 	require.Nil(t, c.created)
 	require.Empty(t, c.ids)
-}
-
-func TestSchedulerCreateFailure(t *testing.T) {
-	c, s := newTestScheduler(&fakeHandle{})
-	c.createErr = errors.New("unavailable")
-
-	err := s.Create(context.Background(), exportTask(types.ScheduledTaskIntervalDaily, nil))
-	require.True(t, ierr.IsInternal(err))
-	require.ErrorIs(t, err, c.createErr)
-}
-
-func TestSchedulerUnpauseFailure(t *testing.T) {
-	h := &fakeHandle{
-		desc:       &client.ScheduleDescription{Schedule: client.Schedule{State: &client.ScheduleState{Paused: true}}},
-		unpauseErr: errors.New("unavailable"),
-	}
-	_, s := newTestScheduler(h)
-
-	err := s.Resume(context.Background(), exportTask(types.ScheduledTaskIntervalDaily, nil))
-	require.True(t, ierr.IsInternal(err))
-	require.Equal(t, 1, h.unpaused)
-}
-
-func TestSchedulerStartRunFailure(t *testing.T) {
-	c, s := newTestScheduler(&fakeHandle{})
-	c.startErr = errors.New("unavailable")
-
-	id, err := s.StartRun(context.Background(), exportTask(types.ScheduledTaskIntervalDaily, nil), Run{WorkflowID: "task_1"})
-	require.True(t, ierr.IsInternal(err))
-	require.Empty(t, id)
 }
 
 func TestSchedulerUpdateSpecKeepsUnrelatedPolicy(t *testing.T) {

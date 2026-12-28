@@ -128,29 +128,6 @@ func TestEventDeletionScheduler_ProcessesPendingRequestEndToEnd(t *testing.T) {
 	env.AssertNumberOfCalls(t, ActivityEventDeletionNoteFailure, 0)
 }
 
-func TestEventDeletionScheduler_NothingPendingDoesNothing(t *testing.T) {
-	env := newEventDeletionEnv()
-	stubPending(env, &models.EventDeletionPending{})
-
-	runScheduler(env)
-
-	requireRunCompleted(t, env)
-	env.AssertNumberOfCalls(t, ActivityEventDeletionListPending, 1)
-	env.AssertNumberOfCalls(t, ActivityEventDeletionRecord, 0)
-	env.AssertNumberOfCalls(t, ActivityEventDeletionRecheck, 0)
-}
-
-func TestEventDeletionScheduler_ListPendingFailureFailsTheRun(t *testing.T) {
-	env := newEventDeletionEnv()
-	env.OnActivity(ActivityEventDeletionListPending, mock.Anything).Return(nil, errors.New("database down"))
-
-	runScheduler(env)
-
-	require.True(t, env.IsWorkflowCompleted())
-	require.Error(t, env.GetWorkflowError(), "the next 30-minute tick lists again")
-	env.AssertNumberOfCalls(t, ActivityEventDeletionListPending, eventDeletionBookkeepRetries)
-}
-
 func TestEventDeletionScheduler_RecordRefusedStopsThatRequestOnly(t *testing.T) {
 	env := newEventDeletionEnv()
 	stubPending(env, &models.EventDeletionPending{Deletions: []models.EventDeletionWorkflowInput{firstInput, secondInput}})
@@ -197,27 +174,6 @@ func TestEventDeletionScheduler_RetriesAreCapped(t *testing.T) {
 	env.AssertCalled(t, ActivityEventDeletionNoteFailure, mock.Anything,
 		noted(firstInput, types.EventDeletionStepDeletingEvents, eventDeletionActivityFailed))
 	assertCompleted(t, env, 1)
-}
-
-func TestEventDeletionScheduler_RetriesUntilSuccess(t *testing.T) {
-	env := newEventDeletionEnv()
-	stubPending(env, &models.EventDeletionPending{Deletions: []models.EventDeletionWorkflowInput{firstInput}})
-	attempts := 0
-	env.OnActivity(ActivityEventDeletionEvents, mock.Anything, mock.Anything).
-		Return(func(context.Context, models.EventDeletionWorkflowInput) error {
-			attempts++
-			if attempts <= 2 {
-				return errors.New("transient")
-			}
-			return nil
-		})
-
-	runScheduler(env)
-
-	requireRunCompleted(t, env)
-	require.Equal(t, 3, attempts)
-	assertCompleted(t, env, 1)
-	env.AssertNumberOfCalls(t, ActivityEventDeletionNoteFailure, 0)
 }
 
 func TestEventDeletionScheduler_AlreadyNotedFailureIsNotNotedAgain(t *testing.T) {

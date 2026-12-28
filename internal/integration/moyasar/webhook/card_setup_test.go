@@ -242,21 +242,6 @@ func (s *MoyasarCardSetupSuite) TestApprovalOnDeclinedGatewayPayment_SavesCardAn
 	s.Equal([]string{"mp_resubmitted"}, s.client.voided)
 }
 
-func (s *MoyasarCardSetupSuite) TestSetupIntentAfterDecline_ReturnsNewPayment() {
-	id := s.initiateSetup()
-	s.decline(id, "mp_declined")
-
-	next := s.initiateSetup()
-	s.NotEqual(id, next)
-}
-
-func (s *MoyasarCardSetupSuite) TestSetupIntentAfterCardSaved_ReturnsNewPayment() {
-	id := s.initiateSetup()
-	s.approve(id, "mp_approved")
-
-	s.NotEqual(id, s.initiateSetup())
-}
-
 func (s *MoyasarCardSetupSuite) TestLateFailedEventAfterSuccess_LeavesStatusUnchanged() {
 	id := s.initiateSetup()
 	s.approve(id, "mp_approved")

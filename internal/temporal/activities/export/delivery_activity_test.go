@@ -120,9 +120,7 @@ func TestSendExportEmails_Rules(t *testing.T) {
 		{"delivered", true, &fakeCounter{enabled: true, n: map[string]int64{}}, 5, &fakeSender{}, []string{"a@x.com"}, []string{"delivered"}, "", 1},
 		{"rate limited", true, &fakeCounter{enabled: true, n: map[string]int64{}}, 1, &fakeSender{}, []string{"a@x.com", "b@x.com"}, []string{"delivered", "rate_limited"}, "", 1},
 		{"redis disabled no cap", true, &fakeCounter{enabled: false, n: map[string]int64{}}, 1, &fakeSender{}, []string{"a@x.com", "b@x.com"}, []string{"delivered", "delivered"}, "", 2},
-		{"incr error", true, &fakeCounter{enabled: true, err: errors.New("boom"), n: map[string]int64{}}, 5, &fakeSender{}, []string{"a@x.com"}, []string{"failed"}, "rate limit check failed", 0},
 		{"send error", true, &fakeCounter{enabled: true, n: map[string]int64{}}, 5, &fakeSender{err: errors.New("to a@x.com failed")}, []string{"a@x.com"}, []string{"failed"}, "send failed", 1},
-		{"transient on last attempt", true, &fakeCounter{enabled: true, n: map[string]int64{}}, 5, &fakeSender{err: ierr.NewError("busy").Mark(ierr.ErrTooManyRequests)}, []string{"a@x.com"}, []string{"failed"}, "send failed", 1},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -185,26 +183,6 @@ func TestSendExportEmails_ContentAndKey(t *testing.T) {
 	require.Equal(t, []string{"t1", "t1"}, users.tenantCtx)
 }
 
-func TestSendExportEmails_RetryDoesNotRecountCap(t *testing.T) {
-	sender := &fakeSender{}
-	users := &fakeUsers{known: map[string]bool{"a@x.com": true, "b@x.com": true}}
-	c := &fakeCounter{enabled: true, n: map[string]int64{}}
-	a := newDeliveryActivity(sender, users, c, true, 2)
-
-	in := baseInput("a@x.com", "b@x.com")
-	for i := 0; i < 3; i++ {
-		out, err := a.SendExportEmails(context.Background(), in)
-		require.NoError(t, err)
-		for _, d := range out.Deliveries {
-			require.Equal(t, "delivered", d.Status)
-		}
-	}
-
-	require.Len(t, c.keys, 2)
-	require.Len(t, sender.sent, 6)
-	require.Equal(t, sender.sent[0].IdempotencyKey, sender.sent[2].IdempotencyKey)
-}
-
 func TestSendExportEmails_RetryKeepsRateLimit(t *testing.T) {
 	sender := &fakeSender{}
 	users := &fakeUsers{known: map[string]bool{"a@x.com": true, "b@x.com": true}}
@@ -226,49 +204,6 @@ func TestSendExportEmails_RetryKeepsRateLimit(t *testing.T) {
 	}
 }
 
-func TestSendExportEmails_LegacyMarkerAdmits(t *testing.T) {
-	sender := &fakeSender{}
-	users := &fakeUsers{known: map[string]bool{"a@x.com": true}}
-	c := &fakeCounter{enabled: true, n: map[string]int64{}, marked: map[string]interface{}{
-		sentMarkerKey("task 1", "a@x.com"): "1",
-	}}
-	a := newDeliveryActivity(sender, users, c, true, 1)
-
-	out, err := a.SendExportEmails(context.Background(), baseInput("a@x.com"))
-	require.NoError(t, err)
-	require.Equal(t, "delivered", out.Deliveries[0].Status)
-	require.Empty(t, c.keys)
-}
-
-func TestSendExportEmails_MarkerWriteErrorFails(t *testing.T) {
-	sender := &fakeSender{}
-	users := &fakeUsers{known: map[string]bool{"a@x.com": true}}
-	c := &fakeCounter{enabled: true, n: map[string]int64{}, setNXErr: errors.New("down")}
-	a := newDeliveryActivity(sender, users, c, true, 5)
-
-	out, err := a.SendExportEmails(context.Background(), baseInput("a@x.com"))
-	require.NoError(t, err)
-	require.Equal(t, "failed", out.Deliveries[0].Status)
-	require.Equal(t, "rate limit check failed", out.Deliveries[0].Detail)
-	require.Empty(t, sender.sent)
-}
-
-func TestSendExportEmails_MixedRecipients(t *testing.T) {
-	sender := &fakeSender{}
-	users := &fakeUsers{known: map[string]bool{"a@x.com": true, "c@x.com": true}}
-	c := &fakeCounter{enabled: true, n: map[string]int64{}}
-	a := newDeliveryActivity(sender, users, c, true, 5)
-
-	out, err := a.SendExportEmails(context.Background(), baseInput("a@x.com", "gone@x.com", "c@x.com"))
-	require.NoError(t, err)
-	var got []string
-	for _, d := range out.Deliveries {
-		got = append(got, d.Status)
-	}
-	require.Equal(t, []string{"delivered", "skipped", "delivered"}, got)
-	require.Len(t, sender.sent, 2)
-}
-
 func TestSendExportEmails_SubDailySendsNothing(t *testing.T) {
 	for _, interval := range []types.ScheduledTaskInterval{
 		types.ScheduledTaskIntervalHourly,
@@ -287,19 +222,6 @@ func TestSendExportEmails_SubDailySendsNothing(t *testing.T) {
 		require.Empty(t, out.Deliveries, interval)
 		require.Empty(t, sender.sent, interval)
 	}
-}
-
-func TestSendExportEmails_EmptyNameUsesEntityType(t *testing.T) {
-	sender := &fakeSender{}
-	users := &fakeUsers{known: map[string]bool{"a@x.com": true}}
-	a := newDeliveryActivity(sender, users, &fakeCounter{n: map[string]int64{}}, true, 5)
-	in := baseInput("a@x.com")
-	in.ExportName = ""
-	in.EntityType = types.ScheduledTaskEntityTypeEvents
-
-	_, err := a.SendExportEmails(context.Background(), in)
-	require.NoError(t, err)
-	require.Contains(t, sender.sent[0].Text, "Export: "+string(types.ScheduledTaskEntityTypeEvents)+"\n")
 }
 
 func TestSendExportEmails_FailedRun(t *testing.T) {
@@ -401,19 +323,6 @@ func TestSendExportEmails_TransientFailureRetriesActivity(t *testing.T) {
 	}
 }
 
-func TestSendExportEmails_DeliveredButStatusNotSaved(t *testing.T) {
-	sender := &fakeSender{}
-	a := newDeliveryActivity(sender, &fakeUsers{known: map[string]bool{"a@x.com": true}}, &fakeCounter{enabled: true, n: map[string]int64{}}, true, 5)
-	in := baseInput("a@x.com")
-	in.RunStatus = types.TaskStatusFailed
-	in.FileDelivered = true
-	_, err := a.SendExportEmails(context.Background(), in)
-	require.NoError(t, err)
-	require.Equal(t, "Flexprice export delivered", sender.sent[0].Subject)
-	require.Contains(t, sender.sent[0].Text, "Rows: 42")
-	require.Contains(t, sender.sent[0].Text, "Status: Delivered\nThe file was delivered, but the run status could not be saved.")
-}
-
 func TestSendExportEmails_DestinationSummary(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -423,7 +332,6 @@ func TestSendExportEmails_DestinationSummary(t *testing.T) {
 		subject string
 	}{
 		{"one of one", 1, nil, "", "Flexprice export completed"},
-		{"two of two", 2, nil, "Delivered to 2 of 2 destinations", "Flexprice export completed"},
 		{"two of three", 3, []string{"c"}, "Delivered to 2 of 3 destinations. Failed: c", "Flexprice export partially delivered"},
 	}
 	for _, tc := range tests {

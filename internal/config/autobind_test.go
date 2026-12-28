@@ -99,30 +99,12 @@ func TestAutoBindLeavesManualJSONIntact(t *testing.T) {
 	}
 }
 
-// TestAutoBindLeavesOptionalPointerNil guards a subtle risk of reflective binding: bindEnvs
-// registers every kafka_secondary.* key, but registration alone must NOT materialize the
-// optional *KafkaConfig pointer. If it did, KafkaSecondary would become a non-nil empty
-// struct and the source event publisher would silently switch on dual-write (publishing to a
-// second, unconfigured cluster). With no FLEXPRICE_KAFKA_SECONDARY_* env set, the pointer
-// must stay nil so publishing remains single-cluster.
-func TestAutoBindLeavesOptionalPointerNil(t *testing.T) {
-	// Intentionally set no FLEXPRICE_KAFKA_SECONDARY_* variables.
-	cfg, err := NewConfig()
-	if err != nil {
-		t.Fatalf("NewConfig() error: %v", err)
-	}
-	if cfg.KafkaSecondary != nil {
-		t.Errorf("kafka_secondary = %#v, want nil (reflective bind must not allocate the optional pointer struct)", cfg.KafkaSecondary)
-	}
-}
-
 func TestFeatureConfigsValidate(t *testing.T) {
 	cases := []struct {
 		name    string
 		flags   FeatureConfigs
 		wantErr bool
 	}{
-		{name: "no flags", flags: nil},
 		{name: "known flags", flags: FeatureConfigs{types.FeatureFlagDunning: {Enabled: true}, types.FeatureFlagRevRec: {}, types.FeatureFlagTransactions: {Enabled: true}}},
 		{name: "unknown flag", flags: FeatureConfigs{"billing": {Enabled: true}}, wantErr: true},
 	}

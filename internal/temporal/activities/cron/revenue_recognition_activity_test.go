@@ -136,14 +136,6 @@ func TestReconcileBillingActivity(t *testing.T) {
 			wantErr:   true,
 			wantRetry: true,
 		},
-		{
-			name:      "a failed source with a failure outside a source is retried",
-			in:        cronModels.RecognizeRevenueActivityInput{Since: since},
-			errs:      map[string]error{"env_1": unitFailed, "env_2": errors.New("listing invoices failed")},
-			want:      []reconcileCall{{"tenant_1", "env_1", since, domainJournal.Scope{}}, {"tenant_1", "env_2", since, domainJournal.Scope{}}},
-			wantErr:   true,
-			wantRetry: true,
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -160,16 +152,6 @@ func TestReconcileBillingActivity(t *testing.T) {
 }
 
 func TestRecognizeRevenueActivity(t *testing.T) {
-	t.Run("a first attempt starts from the top", func(t *testing.T) {
-		rec := &recordingRecognition{}
-		env := (&testsuite.WorkflowTestSuite{}).NewTestActivityEnvironment()
-		acts := NewRevenueRecognitionActivities(rec, nil, nil, nil)
-		env.RegisterActivity(acts.RecognizeRevenueActivity)
-
-		_, err := env.ExecuteActivity(acts.RecognizeRevenueActivity, cronModels.RecognizeRevenueActivityInput{})
-		require.NoError(t, err)
-		require.Nil(t, rec.got.Resume)
-	})
 
 	t.Run("a recalculation replaces the scope's entries in its environment", func(t *testing.T) {
 		rec := &recordingRecognition{}

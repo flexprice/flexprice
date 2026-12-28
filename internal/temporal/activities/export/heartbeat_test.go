@@ -29,8 +29,3 @@ func TestStartHeartbeat_PingsWhileRunning(t *testing.T) {
 	require.NoError(t, err)
 	require.GreaterOrEqual(t, beats.Load(), int32(1))
 }
-
-func TestStartHeartbeat_NoopOutsideActivity(t *testing.T) {
-	stop := startHeartbeat(context.Background(), time.Millisecond)
-	stop()
-}

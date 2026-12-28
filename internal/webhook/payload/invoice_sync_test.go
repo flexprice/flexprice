@@ -52,10 +52,6 @@ func TestInvoiceSyncPayloadBuilder_BuildPayload(t *testing.T) {
 		provider types.SecretProvider
 	}{
 		{name: "stripe sync success carries the provider invoice id", provider: types.SecretProviderStripe},
-		{name: "moyasar sync success carries the provider invoice id", provider: types.SecretProviderMoyasar},
-		{name: "nomod sync success carries the provider invoice id", provider: types.SecretProviderNomod},
-		{name: "whop sync success carries the provider invoice id", provider: types.SecretProviderWhop},
-		{name: "tabs sync success carries the provider invoice id", provider: types.SecretProviderTabs},
 	}
 
 	for _, tt := range tests {

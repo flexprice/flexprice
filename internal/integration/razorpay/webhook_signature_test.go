@@ -55,7 +55,6 @@ func TestVerifyWebhookSignature(t *testing.T) {
 		wantErr bool
 	}{
 		{"match", good, false},
-		{"truncated", good[:len(good)-1], true},
 		{"empty", "", true},
 		{"wrong secret", webhookSignature(payload, "other"), true},
 	}

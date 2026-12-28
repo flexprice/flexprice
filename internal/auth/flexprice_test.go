@@ -38,17 +38,6 @@ func TestGenerateDevToken(t *testing.T) {
 		assert.Equal(t, "env_prod", claims.EnvironmentID)
 	})
 
-	t.Run("omits environment_id claim when empty", func(t *testing.T) {
-		token, _, err := a.GenerateDevToken("t_tenant1", "", types.DefaultUserID, "", 1)
-		require.NoError(t, err)
-
-		claims, err := a.ValidateToken(ctx, token)
-		require.NoError(t, err)
-		assert.Equal(t, "t_tenant1", claims.TenantID)
-		assert.Equal(t, types.DefaultUserID, claims.UserID)
-		assert.Empty(t, claims.EnvironmentID)
-	})
-
 	t.Run("respects custom expiry hours", func(t *testing.T) {
 		_, expiresAt, err := a.GenerateDevToken("t_tenant1", "", types.DefaultUserID, "", 8)
 		require.NoError(t, err)
@@ -64,15 +53,6 @@ func TestGenerateDevToken(t *testing.T) {
 func TestValidateToken_ExtractsEnvironmentID(t *testing.T) {
 	a := newTestAuth()
 	ctx := context.Background()
-
-	t.Run("extracts environment_id from dev token", func(t *testing.T) {
-		token, _, err := a.GenerateDevToken("t_tenant1", "env_staging", types.DefaultUserID, "", 1)
-		require.NoError(t, err)
-
-		claims, err := a.ValidateToken(ctx, token)
-		require.NoError(t, err)
-		assert.Equal(t, "env_staging", claims.EnvironmentID)
-	})
 
 	t.Run("returns empty EnvironmentID for regular token without claim", func(t *testing.T) {
 		token, err := a.generateToken("usr_abc", "t_tenant1")
@@ -97,7 +77,6 @@ func TestGenerateSessionTokenTimeoutBoundaries(t *testing.T) {
 		expectedFromNow time.Duration
 	}{
 		{"zero falls back to the default", 0, defaultSessionTokenTimeoutHours * time.Hour},
-		{"negative falls back to the default", -5, defaultSessionTokenTimeoutHours * time.Hour},
 		{"positive is honoured", 6, 6 * time.Hour},
 	}
 

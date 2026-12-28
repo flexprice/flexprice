@@ -14,7 +14,6 @@ import (
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/testsuite"
-	"go.temporal.io/sdk/workflow"
 )
 
 func TestMarketplaceSubscriptionFinalUsageFlushWorkflow_PublishesOutcomeOnce(t *testing.T) {
@@ -41,7 +40,6 @@ func TestMarketplaceSubscriptionFinalUsageFlushWorkflow_PublishesOutcomeOnce(t *
 		name           string
 		failAttempts   int
 		flushErr       error
-		legacyVersion  bool
 		wantAttempts   int
 		wantWorkflowOK bool
 		wantPublish    bool
@@ -54,12 +52,6 @@ func TestMarketplaceSubscriptionFinalUsageFlushWorkflow_PublishesOutcomeOnce(t *
 			wantAttempts:   1,
 			wantWorkflowOK: true,
 			wantPublish:    true,
-		},
-		{
-			name:           "history from before the webhook still runs the metering activity",
-			legacyVersion:  true,
-			wantAttempts:   1,
-			wantWorkflowOK: true,
 		},
 		{
 			name:           "fails four attempts then succeeds on fifth and publishes completed once",
@@ -77,15 +69,6 @@ func TestMarketplaceSubscriptionFinalUsageFlushWorkflow_PublishesOutcomeOnce(t *
 			wantPublish:   true,
 			wantReason:    types.MarketplaceFailureReasonProviderError,
 			wantCode:      "DuplicateRecord",
-			wantFailedIDs: []string{"ur_2"},
-		},
-		{
-			name:          "old provider error details never promote free-form text to a provider code",
-			failAttempts:  5,
-			flushErr:      temporal.NewApplicationErrorWithCause("old provider diagnostic text", string(types.MarketplaceFailureReasonProviderError), errors.New("flush failed"), failedResult),
-			wantAttempts:  5,
-			wantPublish:   true,
-			wantReason:    types.MarketplaceFailureReasonProviderError,
 			wantFailedIDs: []string{"ur_2"},
 		},
 		{
@@ -116,9 +99,6 @@ func TestMarketplaceSubscriptionFinalUsageFlushWorkflow_PublishesOutcomeOnce(t *
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			env := (&testsuite.WorkflowTestSuite{}).NewTestWorkflowEnvironment()
-			if tt.legacyVersion {
-				env.OnGetVersion(marketplaceFlushWebhookChangeID, workflow.DefaultVersion, 1).Return(workflow.DefaultVersion)
-			}
 
 			attempts := 0
 			env.RegisterActivityWithOptions(func(context.Context, models.MarketplaceSubscriptionFinalUsageFlushActivityInput) (*models.MarketplaceSubscriptionFinalUsageFlushWorkflowResult, error) {

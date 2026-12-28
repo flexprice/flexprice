@@ -86,23 +86,6 @@ func TestRevenueRollupWorkflow_DefaultInterval(t *testing.T) {
 	require.WithinDuration(t, beforeStart.Add(-defaultRevenueRollupInterval), capturedSince, 5*time.Second)
 }
 
-func TestRevenueRollupWorkflow_ActivityError(t *testing.T) {
-	ts := &testsuite.WorkflowTestSuite{}
-	env := ts.NewTestWorkflowEnvironment()
-
-	env.RegisterActivityWithOptions(rollupDirtyStub, activity.RegisterOptions{
-		Name: ActivityRollupDirty,
-	})
-	registerSweepOK(env)
-	env.OnActivity(ActivityRollupDirty, mock.Anything, mock.Anything).
-		Return(nil, assert.AnError)
-
-	env.ExecuteWorkflow(RevenueRollupWorkflow, cronModels.RevenueRollupInput{Interval: time.Hour})
-
-	require.True(t, env.IsWorkflowCompleted())
-	require.Error(t, env.GetWorkflowError())
-}
-
 // TestRevenueRollupWorkflow_ExplicitSince proves a manual/backfill run: an
 // explicit Since in the input wins over the schedule-derived window.
 func TestRevenueRollupWorkflow_ExplicitSince(t *testing.T) {

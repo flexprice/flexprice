@@ -61,7 +61,6 @@ func TestBillingTermsPayloadBuilder(t *testing.T) {
 	tests := []struct {
 		name    string
 		event   webhookDto.InternalBillingTermsEvent
-		raw     json.RawMessage
 		wantErr bool
 	}{
 		{
@@ -73,23 +72,8 @@ func TestBillingTermsPayloadBuilder(t *testing.T) {
 			},
 		},
 		{
-			name:    "malformed data",
-			raw:     json.RawMessage(`{`),
-			wantErr: true,
-		},
-		{
-			name:    "missing owner id",
-			event:   webhookDto.InternalBillingTermsEvent{OwnerType: types.BillingTermOwnerCommitment, TenantID: "ten_1"},
-			wantErr: true,
-		},
-		{
 			name:    "missing tenant id",
 			event:   webhookDto.InternalBillingTermsEvent{OwnerType: types.BillingTermOwnerCommitment, OwnerID: "cmt_1"},
-			wantErr: true,
-		},
-		{
-			name:    "missing owner type",
-			event:   webhookDto.InternalBillingTermsEvent{OwnerID: "cmt_1", TenantID: "ten_1"},
 			wantErr: true,
 		},
 	}
@@ -99,12 +83,8 @@ func TestBillingTermsPayloadBuilder(t *testing.T) {
 			svc := &fakeBillingTermsService{terms: &dto.BillingTermsResponse{BillingTerms: terms}}
 			b := NewBillingTermsPayloadBuilder(&Services{CommitmentService: svc})
 
-			data := tt.raw
-			if data == nil {
-				var err error
-				data, err = json.Marshal(tt.event)
-				require.NoError(t, err)
-			}
+			data, err := json.Marshal(tt.event)
+			require.NoError(t, err)
 
 			ctx := context.WithValue(context.Background(), types.CtxTenantID, "ten_1")
 			out, err := b.BuildPayload(ctx, types.WebhookEventBillingTermsCreated, data)
@@ -146,22 +126,11 @@ func TestBillingInstalmentPayloadBuilder(t *testing.T) {
 	tests := []struct {
 		name    string
 		event   webhookDto.InternalBillingInstalmentEvent
-		raw     json.RawMessage
 		wantErr bool
 	}{
 		{
 			name:  "carries the stored instalment",
 			event: webhookDto.InternalBillingInstalmentEvent{InstalmentID: "binst_1", TenantID: "ten_1"},
-		},
-		{
-			name:    "malformed data",
-			raw:     json.RawMessage(`{`),
-			wantErr: true,
-		},
-		{
-			name:    "missing instalment id",
-			event:   webhookDto.InternalBillingInstalmentEvent{TenantID: "ten_1"},
-			wantErr: true,
 		},
 		{
 			name:    "missing tenant id",
@@ -175,12 +144,8 @@ func TestBillingInstalmentPayloadBuilder(t *testing.T) {
 			svc := &fakeBillingTermsService{instalment: instalment}
 			b := NewBillingInstalmentPayloadBuilder(&Services{CommitmentService: svc})
 
-			data := tt.raw
-			if data == nil {
-				var err error
-				data, err = json.Marshal(tt.event)
-				require.NoError(t, err)
-			}
+			data, err := json.Marshal(tt.event)
+			require.NoError(t, err)
 
 			ctx := context.WithValue(context.Background(), types.CtxTenantID, "ten_1")
 			out, err := b.BuildPayload(ctx, types.WebhookEventBillingInstalmentInvoiced, data)

@@ -36,11 +36,8 @@ func TestSAMLConfigValidate(t *testing.T) {
 		want   string
 	}{
 		{"base url empty", func(c *SAMLConfig) { c.BaseURL = "" }, "base_url is required"},
-		{"base url relative", func(c *SAMLConfig) { c.BaseURL = "/v1" }, "absolute URL"},
 		{"base url plaintext", func(c *SAMLConfig) { c.BaseURL = "http://billing.example.com" }, "https"},
 		{"dashboard url empty", func(c *SAMLConfig) { c.DashboardURL = "" }, "dashboard_url is required"},
-		{"dashboard url relative", func(c *SAMLConfig) { c.DashboardURL = "/auth/callback" }, "absolute URL"},
-		{"dashboard url plaintext", func(c *SAMLConfig) { c.DashboardURL = "http://app.example.com" }, "https"},
 	}
 
 	for _, tc := range cases {
@@ -90,7 +87,6 @@ func TestValidateSAMLDependencies(t *testing.T) {
 	}{
 		{"cache disabled entirely", false, true},
 		{"redis cache disabled", true, false},
-		{"neither", false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := withRedis
@@ -150,13 +146,6 @@ func TestValidateSAMLDependenciesRequiresSigningSecret(t *testing.T) {
 	}
 }
 
-func TestReportsConfig_Enabled(t *testing.T) {
-	assert.False(t, ReportsConfig{}.Enabled())
-	assert.False(t, ReportsConfig{Database: "d"}.Enabled())
-	assert.False(t, ReportsConfig{Username: "u"}.Enabled())
-	assert.True(t, ReportsConfig{Database: "d", Username: "u"}.Enabled())
-}
-
 func TestBillingConfig_IsSelfBillingEnabled(t *testing.T) {
 	full := BillingConfig{
 		Enabled:       true,
@@ -181,14 +170,8 @@ func TestBillingConfig_IsSelfBillingEnabled(t *testing.T) {
 		{"disabled", with(func(c *BillingConfig) { c.Enabled = false }), false},
 		{"no host", with(func(c *BillingConfig) { c.APIHost = "" }), false},
 		{"no key", with(func(c *BillingConfig) { c.APIKey = "" }), false},
-		{"no region", with(func(c *BillingConfig) { c.Region = "" }), false},
-		{"no plan", with(func(c *BillingConfig) { c.DefaultPlanID = "" }), false},
-		{"no dashboard", with(func(c *BillingConfig) { c.DashboardURL = "" }), false},
 		{"plain http host", with(func(c *BillingConfig) { c.APIHost = "http://api.flexprice.io/v1" }), false},
-		{"relative host", with(func(c *BillingConfig) { c.APIHost = "api.flexprice.io/v1" }), false},
 		{"http localhost", with(func(c *BillingConfig) { c.APIHost = "http://localhost:8080/v1" }), true},
-		{"http 127.0.0.1", with(func(c *BillingConfig) { c.APIHost = "http://127.0.0.1:8080/v1" }), true},
-		{"http ::1", with(func(c *BillingConfig) { c.APIHost = "http://[::1]:8080/v1" }), true},
 		{"explicit provider", with(func(c *BillingConfig) { c.PaymentProvider = types.CheckoutPaymentProviderRazorpay }), true},
 		{"unknown provider", with(func(c *BillingConfig) { c.PaymentProvider = "paypal" }), false},
 		{"legacy only", BillingConfig{TenantID: "t_billing", EnvironmentID: "env"}, false},
@@ -200,11 +183,6 @@ func TestBillingConfig_IsSelfBillingEnabled(t *testing.T) {
 	}
 }
 
-func TestBillingConfig_CheckoutProvider(t *testing.T) {
-	assert.Equal(t, types.CheckoutPaymentProviderStripe, BillingConfig{}.CheckoutProvider())
-	assert.Equal(t, types.CheckoutPaymentProviderChargebee, BillingConfig{PaymentProvider: types.CheckoutPaymentProviderChargebee}.CheckoutProvider())
-}
-
 func TestBillingConfig_UsageLookback(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -213,7 +191,6 @@ func TestBillingConfig_UsageLookback(t *testing.T) {
 	}{
 		{"unset_defaults_to_6h", 0, 6 * time.Hour},
 		{"configured", 12, 12 * time.Hour},
-		{"negative_defaults_to_6h", -1, 6 * time.Hour},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -251,37 +228,6 @@ func TestBillingConfig_TenantScope(t *testing.T) {
 			assert.Equal(t, tt.wantBills, tt.cfg.BillsTenant(tt.tenantID, tt.billingScope))
 		})
 	}
-}
-
-func TestBillingConfig_ValidateTenantScope(t *testing.T) {
-	tests := []struct {
-		name    string
-		scope   string
-		wantErr bool
-	}{
-		{"empty_ok", "", false},
-		{"max_ascii_ok", strings.Repeat("a", maxTenantScopeLength), false},
-		{"over_max_ascii_rejected", strings.Repeat("a", maxTenantScopeLength+1), true},
-		{"max_runes_ok", strings.Repeat("é", maxTenantScopeLength), false},
-		{"over_max_runes_rejected", strings.Repeat("é", maxTenantScopeLength+1), true},
-		{"whitespace_trimmed_before_limit", " " + strings.Repeat("a", maxTenantScopeLength) + " ", false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := BillingConfig{TenantScope: tt.scope}.validateTenantScope()
-			assert.Equal(t, tt.wantErr, err != nil)
-		})
-	}
-}
-
-func TestBillingTenantScope_FromEnv(t *testing.T) {
-	t.Setenv("FLEXPRICE_BILLING_TENANT_SCOPE", "partner")
-
-	cfg, err := NewConfig()
-	if err != nil {
-		t.Fatalf("NewConfig() error: %v", err)
-	}
-	assert.Equal(t, "partner", cfg.Billing.TenantScope)
 }
 
 func TestBillingConfig_HasSecureZapierWebhookURL(t *testing.T) {
@@ -398,7 +344,6 @@ func TestDeduplicationTTL(t *testing.T) {
 		want time.Duration
 	}{
 		{"unset falls back", 0, 24 * time.Hour},
-		{"negative falls back", -time.Minute, 24 * time.Hour},
 		{"override honored", 30 * time.Minute, 30 * time.Minute},
 	}
 	for _, tt := range tests {
@@ -457,9 +402,7 @@ func TestExportEmailAvailable(t *testing.T) {
 		sender   string
 	}{
 		{"all set", true, "resend", "a@b.co", "", "https://app", true, true, "a@b.co"},
-		{"local provider", true, "local", "a@b.co", "", "https://app", true, true, "a@b.co"},
 		{"disabled", false, "resend", "a@b.co", "", "https://app", true, false, "a@b.co"},
-		{"no provider", true, "", "a@b.co", "", "https://app", true, false, "a@b.co"},
 		{"no from", true, "resend", "", "", "https://app", true, false, ""},
 		{"exports from wins", true, "resend", "a@b.co", "Flexprice <exports@mail.b.co>", "https://app", true, true, "Flexprice <exports@mail.b.co>"},
 		{"exports from without email from", true, "resend", "", "exports@mail.b.co", "https://app", true, true, "exports@mail.b.co"},

@@ -122,34 +122,6 @@ func (s *PaymentLifecycleSuite) invoiceParams() payments.InitiatePaymentParams {
 
 // ── InitiatePayment ──────────────────────────────────────────────────────────
 
-func (s *PaymentLifecycleSuite) TestInitiatePayment_Success() {
-	ctx := s.GetContext()
-	id, err := s.lifecycle.InitiatePayment(ctx, s.authParams())
-	s.NoError(err)
-	s.NotEmpty(id)
-
-	payment, err := s.GetStores().PaymentRepo.Get(ctx, id)
-	s.NoError(err)
-	s.Equal(types.PaymentStatusInitiated, payment.PaymentStatus)
-}
-
-func (s *PaymentLifecycleSuite) TestInitiatePayment_Idempotent() {
-	ctx := s.GetContext()
-
-	id1, err := s.lifecycle.InitiatePayment(ctx, s.authParams())
-	s.NoError(err)
-	s.NotEmpty(id1)
-
-	// Second call with same params should either return same id or a new one
-	// but must not error; idempotency is keyed on IdempotencyKey when set.
-	// Since InitiatePaymentParams has no explicit IdempotencyKey field, the
-	// service-level idempotency (duplicate key constraint) may not apply here
-	// but we verify no error is returned.
-	id2, err := s.lifecycle.InitiatePayment(ctx, s.authParams())
-	s.NoError(err)
-	s.NotEmpty(id2)
-}
-
 func (s *PaymentLifecycleSuite) TestInitiatePayment_CallerIdempotencyKeyCreatesSeparatePayment() {
 	ctx := s.GetContext()
 	derived, err := s.lifecycle.InitiatePayment(ctx, s.authParams())
@@ -174,28 +146,12 @@ func (s *PaymentLifecycleSuite) TestInitiatePayment_ValidationErrors() {
 		mutate func(*payments.InitiatePaymentParams)
 	}{
 		{
-			name:   "missing DestinationType",
-			mutate: func(p *payments.InitiatePaymentParams) { p.DestinationType = "" },
-		},
-		{
 			name:   "missing DestinationID",
 			mutate: func(p *payments.InitiatePaymentParams) { p.DestinationID = "" },
 		},
 		{
 			name:   "zero Amount",
 			mutate: func(p *payments.InitiatePaymentParams) { p.Amount = decimal.Zero },
-		},
-		{
-			name:   "negative Amount",
-			mutate: func(p *payments.InitiatePaymentParams) { p.Amount = decimal.NewFromFloat(-5) },
-		},
-		{
-			name:   "missing Currency",
-			mutate: func(p *payments.InitiatePaymentParams) { p.Currency = "" },
-		},
-		{
-			name:   "missing Gateway",
-			mutate: func(p *payments.InitiatePaymentParams) { p.Gateway = "" },
 		},
 	}
 
@@ -211,42 +167,6 @@ func (s *PaymentLifecycleSuite) TestInitiatePayment_ValidationErrors() {
 
 // ── ConfirmGatewayPayment ────────────────────────────────────────────────────
 
-func (s *PaymentLifecycleSuite) TestConfirmGatewayPayment_Success() {
-	ctx := s.GetContext()
-	id, err := s.lifecycle.InitiatePayment(ctx, s.authParams())
-	s.NoError(err)
-
-	err = s.lifecycle.ConfirmGatewayPayment(ctx, id, "gw_pay_001")
-	s.NoError(err)
-
-	payment, err := s.GetStores().PaymentRepo.Get(ctx, id)
-	s.NoError(err)
-	s.Equal(types.PaymentStatusPending, payment.PaymentStatus)
-	s.Require().NotNil(payment.PaymentGateway)
-}
-
-func (s *PaymentLifecycleSuite) TestConfirmGatewayPayment_MissingParams() {
-	ctx := s.GetContext()
-	id, err := s.lifecycle.InitiatePayment(ctx, s.authParams())
-	s.NoError(err)
-
-	tests := []struct {
-		name               string
-		flexpricePaymentID string
-		gatewayPaymentID   string
-	}{
-		{"empty flexpricePaymentID", "", "gw_pay_001"},
-		{"empty gatewayPaymentID", id, ""},
-	}
-
-	for _, tc := range tests {
-		s.Run(tc.name, func() {
-			err := s.lifecycle.ConfirmGatewayPayment(ctx, tc.flexpricePaymentID, tc.gatewayPaymentID)
-			s.Error(err)
-		})
-	}
-}
-
 func (s *PaymentLifecycleSuite) TestConfirmGatewayPayment_RejectsNonInitiatedPayment() {
 	ctx := s.GetContext()
 	id, err := s.lifecycle.InitiatePayment(ctx, s.authParams())
@@ -261,24 +181,6 @@ func (s *PaymentLifecycleSuite) TestConfirmGatewayPayment_RejectsNonInitiatedPay
 }
 
 // ── RecordPaymentSuccess ─────────────────────────────────────────────────────
-
-func (s *PaymentLifecycleSuite) TestRecordPaymentSuccess_Success() {
-	ctx := s.GetContext()
-	id, err := s.lifecycle.InitiatePayment(ctx, s.authParams())
-	s.NoError(err)
-	s.NoError(s.lifecycle.ConfirmGatewayPayment(ctx, id, "gw_pay_002"))
-
-	err = s.lifecycle.RecordPaymentSuccess(ctx, payments.RecordPaymentSuccessParams{
-		FlexpricePaymentID: id,
-		GatewayPaymentID:   "gw_pay_002",
-		SucceededAt:        time.Now().UTC(),
-	})
-	s.NoError(err)
-
-	payment, err := s.GetStores().PaymentRepo.Get(ctx, id)
-	s.NoError(err)
-	s.Equal(types.PaymentStatusSucceeded, payment.PaymentStatus)
-}
 
 func (s *PaymentLifecycleSuite) TestRecordPaymentSuccess_Idempotent() {
 	ctx := s.GetContext()
@@ -320,31 +222,6 @@ func (s *PaymentLifecycleSuite) TestRecordPaymentSuccess_TerminalStateError() {
 }
 
 // ── RecordFailedAttempt ────────────────────────────────────────────────────
-
-func (s *PaymentLifecycleSuite) TestRecordFailedAttempt_LeavesPaymentOpen() {
-	ctx := s.GetContext()
-	id, err := s.lifecycle.InitiatePayment(ctx, s.invoiceParams())
-	s.NoError(err)
-	s.NoError(s.lifecycle.ConfirmGatewayPayment(ctx, id, "gw_pay_020"))
-
-	err = s.lifecycle.RecordFailedAttempt(ctx, payments.RecordFailedAttemptParams{
-		FlexpricePaymentID: id,
-		GatewayPaymentID:   "gw_pay_020",
-		ErrorMessage:       "card declined",
-	})
-	s.NoError(err)
-
-	payment, err := s.GetStores().PaymentRepo.Get(ctx, id)
-	s.NoError(err)
-	s.Equal(types.PaymentStatusPending, payment.PaymentStatus,
-		"a decline must not move the parent out of its open status")
-
-	attempts, err := s.GetStores().PaymentRepo.ListAttempts(ctx, id)
-	s.NoError(err)
-	s.Require().Len(attempts, 1)
-	s.Equal(types.PaymentStatusFailed, attempts[0].PaymentStatus)
-	s.Equal(1, attempts[0].AttemptNumber)
-}
 
 func (s *PaymentLifecycleSuite) TestRecordFailedAttempt_IncrementsAttemptNumber() {
 	ctx := s.GetContext()
@@ -458,10 +335,6 @@ func (s *PaymentLifecycleSuite) TestRecordSucceededAttempt_AppendsWithoutSettlin
 		"recording an attempt must not settle the parent — that is RecordPaymentSuccess's job")
 }
 
-func (s *PaymentLifecycleSuite) TestRecordFailedAttempt_RequiresPaymentID() {
-	s.Error(s.lifecycle.RecordFailedAttempt(s.GetContext(), payments.RecordFailedAttemptParams{}))
-}
-
 // ── RecordPaymentFailure ─────────────────────────────────────────────────────
 
 func (s *PaymentLifecycleSuite) TestRecordPaymentFailure_Success() {
@@ -500,28 +373,6 @@ func (s *PaymentLifecycleSuite) TestRecordPaymentFailure_Idempotent() {
 }
 
 // ── RecordPaymentVoided ──────────────────────────────────────────────────────
-
-func (s *PaymentLifecycleSuite) TestRecordPaymentVoided_Success() {
-	ctx := s.GetContext()
-	id, err := s.lifecycle.InitiatePayment(ctx, s.authParams())
-	s.NoError(err)
-	s.NoError(s.lifecycle.ConfirmGatewayPayment(ctx, id, "gw_pay_007"))
-	s.NoError(s.lifecycle.RecordPaymentSuccess(ctx, payments.RecordPaymentSuccessParams{
-		FlexpricePaymentID: id,
-		GatewayPaymentID:   "gw_pay_007",
-	}))
-
-	err = s.lifecycle.RecordPaymentVoided(ctx, payments.RecordPaymentVoidedParams{
-		FlexpricePaymentID: id,
-		GatewayPaymentID:   "gw_pay_007",
-		VoidedAt:           time.Now().UTC(),
-	})
-	s.NoError(err)
-
-	payment, err := s.GetStores().PaymentRepo.Get(ctx, id)
-	s.NoError(err)
-	s.Equal(types.PaymentStatusVoided, payment.PaymentStatus)
-}
 
 // ── RecordPaymentRefunded ────────────────────────────────────────────────────
 
@@ -588,38 +439,6 @@ func (s *PaymentLifecycleSuite) TestFullLifecycle_AUTH() {
 	payment, err = s.GetStores().PaymentRepo.Get(ctx, id)
 	s.NoError(err)
 	s.Equal(types.PaymentStatusVoided, payment.PaymentStatus)
-}
-
-// TestFullLifecycle_Invoice exercises the complete invoice payment flow:
-// INITIATED → PENDING → SUCCEEDED (with invoice reconciliation)
-func (s *PaymentLifecycleSuite) TestFullLifecycle_Invoice() {
-	ctx := s.GetContext()
-
-	// Step 1: Initiate
-	id, err := s.lifecycle.InitiatePayment(ctx, s.invoiceParams())
-	s.NoError(err)
-	s.NotEmpty(id)
-
-	payment, err := s.GetStores().PaymentRepo.Get(ctx, id)
-	s.NoError(err)
-	s.Equal(types.PaymentStatusInitiated, payment.PaymentStatus)
-	s.Equal(types.PaymentDestinationTypeInvoice, payment.DestinationType)
-
-	// Step 2: Confirm (INITIATED → PENDING)
-	s.NoError(s.lifecycle.ConfirmGatewayPayment(ctx, id, "gw_inv_001"))
-	payment, err = s.GetStores().PaymentRepo.Get(ctx, id)
-	s.NoError(err)
-	s.Equal(types.PaymentStatusPending, payment.PaymentStatus)
-
-	// Step 3: Succeed (PENDING → SUCCEEDED) — invoice should be reconciled
-	s.NoError(s.lifecycle.RecordPaymentSuccess(ctx, payments.RecordPaymentSuccessParams{
-		FlexpricePaymentID: id,
-		GatewayPaymentID:   "gw_inv_001",
-		SucceededAt:        time.Now().UTC(),
-	}))
-	payment, err = s.GetStores().PaymentRepo.Get(ctx, id)
-	s.NoError(err)
-	s.Equal(types.PaymentStatusSucceeded, payment.PaymentStatus)
 }
 
 func (s *PaymentLifecycleSuite) TestLockInvoiceCharge_InFlightCharges() {

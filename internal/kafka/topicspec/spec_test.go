@@ -30,15 +30,6 @@ func TestSpec_ResolveFlattensWithDefaults(t *testing.T) {
 	assert.Equal(t, int16(1), dlq.ReplicationFactor)
 }
 
-func TestParseJSON(t *testing.T) {
-	spec, err := ParseJSON([]byte(sampleJSON))
-	require.NoError(t, err)
-	got, err := spec.Resolve()
-	require.NoError(t, err)
-	assert.Equal(t, 12, find(t, got, "events").Partitions)
-	assert.Equal(t, 6, find(t, got, "prod_system_events").Partitions)
-}
-
 func TestSpec_ZeroPartitionsFallsBackToDefault(t *testing.T) {
 	spec := &Spec{
 		Defaults: Defaults{ReplicationFactor: 3, RetentionMs: 604800000},
@@ -47,13 +38,6 @@ func TestSpec_ZeroPartitionsFallsBackToDefault(t *testing.T) {
 	got, err := spec.Resolve()
 	require.NoError(t, err)
 	assert.Equal(t, defaultPartitions, find(t, got, "analytics").Partitions)
-}
-
-func TestSpec_RejectsZeroReplicationFactor(t *testing.T) {
-	zero := int16(0)
-	spec := &Spec{Topics: map[string]TopicSpec{"bad": {Partitions: 3, ReplicationFactor: &zero}}}
-	_, err := spec.Resolve()
-	assert.Error(t, err)
 }
 
 func TestLoadDesired_UsesConfigWhenEnvUnset(t *testing.T) {

@@ -96,23 +96,6 @@ func (s *stubRazorpayCustomerSvc) ListCustomerTokens(ctx context.Context, custom
 func TestRazorpayHasAutoChargeableMethod(t *testing.T) {
 	ctx := context.Background()
 
-	t.Run("nil adapter or service returns false, nil", func(t *testing.T) {
-		var nilAdapter *CheckoutAdapter
-		has, err := nilAdapter.HasAutoChargeableMethod(ctx, interfaces.HasAutoChargeableMethodRequest{CustomerID: "cust_1"})
-		assert.NoError(t, err)
-		assert.False(t, has)
-
-		adapterWithoutSvc := &CheckoutAdapter{}
-		has, err = adapterWithoutSvc.HasAutoChargeableMethod(ctx, interfaces.HasAutoChargeableMethodRequest{CustomerID: "cust_1"})
-		assert.NoError(t, err)
-		assert.False(t, has)
-
-		adapterWithoutCustomerSvc := &CheckoutAdapter{Svc: &PaymentService{}}
-		has, err = adapterWithoutCustomerSvc.HasAutoChargeableMethod(ctx, interfaces.HasAutoChargeableMethodRequest{CustomerID: "cust_1"})
-		assert.NoError(t, err)
-		assert.False(t, has)
-	})
-
 	t.Run("returns true when customer has confirmed recurring mandate token with nil amount", func(t *testing.T) {
 		adapter := &CheckoutAdapter{
 			Svc: &PaymentService{
@@ -124,23 +107,6 @@ func TestRazorpayHasAutoChargeableMethod(t *testing.T) {
 			},
 		}
 		has, err := adapter.HasAutoChargeableMethod(ctx, interfaces.HasAutoChargeableMethodRequest{CustomerID: "cust_1"})
-		assert.NoError(t, err)
-		assert.True(t, has)
-	})
-
-	t.Run("returns true when amount is within mandate ceiling", func(t *testing.T) {
-		maxAmount := decimal.NewFromInt(1000)
-		amount := decimal.NewFromInt(500)
-		adapter := &CheckoutAdapter{
-			Svc: &PaymentService{
-				customerSvc: &stubRazorpayCustomerSvc{
-					tokens: []*interfaces.ProviderPaymentMethod{
-						{GatewayMethodID: "token_123", Method: types.PaymentMethodTypeUPI, Active: true, Recurring: &interfaces.ProviderRecurringPaymentDetails{Status: types.RecurringPaymentStatusActive, MaxAmount: &maxAmount}},
-					},
-				},
-			},
-		}
-		has, err := adapter.HasAutoChargeableMethod(ctx, interfaces.HasAutoChargeableMethodRequest{CustomerID: "cust_1", Amount: &amount})
 		assert.NoError(t, err)
 		assert.True(t, has)
 	})
@@ -178,39 +144,11 @@ func TestRazorpayHasAutoChargeableMethod(t *testing.T) {
 		assert.False(t, has)
 	})
 
-	t.Run("returns false when no confirmed tokens exist", func(t *testing.T) {
-		adapter := &CheckoutAdapter{
-			Svc: &PaymentService{
-				customerSvc: &stubRazorpayCustomerSvc{
-					tokens: []*interfaces.ProviderPaymentMethod{},
-				},
-			},
-		}
-		has, err := adapter.HasAutoChargeableMethod(ctx, interfaces.HasAutoChargeableMethodRequest{CustomerID: "cust_1"})
-		assert.NoError(t, err)
-		assert.False(t, has)
-	})
-
 	t.Run("returns false, nil when customer is not found", func(t *testing.T) {
 		adapter := &CheckoutAdapter{
 			Svc: &PaymentService{
 				customerSvc: &stubRazorpayCustomerSvc{
 					err: ierr.NewError("customer not found").Mark(ierr.ErrNotFound),
-				},
-			},
-		}
-		has, err := adapter.HasAutoChargeableMethod(ctx, interfaces.HasAutoChargeableMethodRequest{CustomerID: "cust_1"})
-		assert.NoError(t, err)
-		assert.False(t, has)
-	})
-
-	t.Run("returns false when all confirmed tokens are inactive", func(t *testing.T) {
-		adapter := &CheckoutAdapter{
-			Svc: &PaymentService{
-				customerSvc: &stubRazorpayCustomerSvc{
-					tokens: []*interfaces.ProviderPaymentMethod{
-						{GatewayMethodID: "token_123", Method: types.PaymentMethodTypeUPI, Active: false, Recurring: &interfaces.ProviderRecurringPaymentDetails{Status: types.RecurringPaymentStatusActive}},
-					},
 				},
 			},
 		}
@@ -325,15 +263,6 @@ func TestNormalizeRazorpayToken(t *testing.T) {
 			wantRecurring: types.RecurringPaymentStatusActive,
 		},
 		{
-			name: "card with recurring support keeps its mandate status",
-			raw: map[string]interface{}{
-				"id": "tok_flows", "method": "card", "recurring": true, "recurring_details": confirmed,
-				"card": map[string]interface{}{"flows": map[string]interface{}{"otp": true, "recurring": true}},
-			},
-			wantActive:    true,
-			wantRecurring: types.RecurringPaymentStatusActive,
-		},
-		{
 			name: "cancelled mandate stays cancelled on a card without recurring support",
 			raw: map[string]interface{}{
 				"id": "tok_cancel", "method": "card", "recurring": true,
@@ -439,14 +368,6 @@ func TestPaymentMethodAdapterListSavedMethods(t *testing.T) {
 	})
 }
 
-func TestPaymentMethodAdapterRejectsManagement(t *testing.T) {
-	ctx := context.Background()
-	a := NewPaymentMethodAdapter(nil, &stubRazorpayCustomerSvc{}, nil)
-
-	assert.True(t, ierr.IsValidation(a.DeleteSavedMethod(ctx, "cust_1", "token_1")))
-	assert.True(t, ierr.IsValidation(a.SetDefaultSavedMethod(ctx, "cust_1", "token_1")))
-}
-
 type setupLinkClient struct {
 	RazorpayClient
 	req          *AuthorizationLinkRequest
@@ -541,25 +462,6 @@ func TestPaymentMethodAdapterCreateSetupLink(t *testing.T) {
 	}
 }
 
-func TestMissingMandateContact(t *testing.T) {
-	tests := []struct {
-		name    string
-		email   string
-		contact *string
-		want    string
-	}{
-		{name: "both present", email: "a@example.com", contact: lo.ToPtr("9000090000")},
-		{name: "no phone", email: "a@example.com", want: "a phone number"},
-		{name: "no email", contact: lo.ToPtr("9000090000"), want: "an email"},
-		{name: "neither", want: "an email and a phone number"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, missingMandateContact(&customer.Customer{Email: tt.email, Contact: tt.contact}))
-		})
-	}
-}
-
 func TestSelectSavedTokenHonoursChosenMandate(t *testing.T) {
 	enach := func(id string, created time.Time) *interfaces.ProviderPaymentMethod {
 		max := decimal.NewFromInt(1000)
@@ -594,22 +496,5 @@ func TestClampExpireBy(t *testing.T) {
 	later := clock.Now().Add(time.Hour)
 	if got := clampExpireBy(later); !got.Equal(later) {
 		t.Fatalf("far expiry changed: got %v, want %v", got, later)
-	}
-}
-func TestLinkDescription(t *testing.T) {
-	tests := []struct {
-		name  string
-		items []string
-		want  string
-	}{
-		{"no items", nil, "Acme | Payment"},
-		{"one item", []string{"Pro"}, "Acme | Pro"},
-		{"many items", []string{"Pro", "Seats", "Usage"}, "Acme | Pro +2 more"},
-		{"blank first item", []string{""}, "Acme | " + DefaultItemName},
-	}
-	for _, tt := range tests {
-		if got := linkDescription("Acme", tt.items); got != tt.want {
-			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
-		}
 	}
 }

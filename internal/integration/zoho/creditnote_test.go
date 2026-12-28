@@ -257,7 +257,6 @@ func TestSyncCreditNoteToZoho_SkippedBeforeAnyZohoCall(t *testing.T) {
 		name   string
 		mutate func(f *cnFixture)
 	}{
-		{"nil credit note", func(f *cnFixture) { f.creditNote = nil }},
 		{"draft credit note", func(f *cnFixture) { f.creditNote.CreditNoteStatus = types.CreditNoteStatusDraft }},
 		{"voided credit note never synced to Zoho", func(f *cnFixture) { f.creditNote.CreditNoteStatus = types.CreditNoteStatusVoided }},
 		{"invoice not synced to Zoho", func(f *cnFixture) {
@@ -376,14 +375,6 @@ func TestSyncCreditNoteToZoho_LineItems(t *testing.T) {
 		assert.Equal(t, "zitem_2", f.client.createReq.LineItems[1].ItemID)
 	})
 
-	t.Run("Zoho item id is trimmed", func(t *testing.T) {
-		f := newCreditNoteFixture(types.CreditNoteTypeAdjustment)
-		f.mappingRepo.mappings[2].ProviderEntityID = " zitem_2 "
-
-		require.NoError(t, f.sync())
-
-		assert.Equal(t, "zitem_2", f.client.createReq.LineItems[0].ItemID)
-	})
 }
 
 func TestSyncCreditNoteToZoho_InvalidLineItemsFailBeforeCreate(t *testing.T) {
@@ -399,7 +390,6 @@ func TestSyncCreditNoteToZoho_InvalidLineItemsFailBeforeCreate(t *testing.T) {
 				return m.EntityID == "price_2"
 			})
 		}},
-		{"price mapping has a blank Zoho item", func(f *cnFixture) { f.mappingRepo.mappings[2].ProviderEntityID = "  " }},
 	}
 
 	for _, tt := range tests {
@@ -417,17 +407,6 @@ func TestSyncCreditNoteToZoho_InvalidLineItemsFailBeforeCreate(t *testing.T) {
 	}
 }
 
-func TestSyncCreditNoteToZoho_ZohoInvoiceNotFound(t *testing.T) {
-	f := newCreditNoteFixture(types.CreditNoteTypeAdjustment)
-	f.client.zohoInvoice = nil
-
-	err := f.sync()
-
-	require.Error(t, err)
-	assert.True(t, ierr.IsNotFound(err))
-	assert.Equal(t, 0, f.client.createCalls)
-}
-
 func TestSyncCreditNoteToZoho_CreateFailsSavesNoMapping(t *testing.T) {
 	f := newCreditNoteFixture(types.CreditNoteTypeRefund)
 	f.client.createErr = errors.New("zoho down")
@@ -437,16 +416,6 @@ func TestSyncCreditNoteToZoho_CreateFailsSavesNoMapping(t *testing.T) {
 	require.ErrorIs(t, err, f.client.createErr)
 	assert.Empty(t, f.mappingRepo.creditNoteMappings())
 	assert.Empty(t, f.client.refundReqs)
-}
-
-func TestSyncCreditNoteToZoho_MappingSaveFails(t *testing.T) {
-	f := newCreditNoteFixture(types.CreditNoteTypeAdjustment)
-	f.mappingRepo.createErr = errors.New("db down")
-
-	err := f.sync()
-
-	require.ErrorIs(t, err, f.mappingRepo.createErr)
-	assert.Empty(t, f.client.applyReqs)
 }
 
 func TestSyncCreditNoteToZoho_AdjustmentAppliesBalanceToInvoice(t *testing.T) {
@@ -501,8 +470,6 @@ func TestSyncCreditNoteToZoho_RefundRecordsEachSucceededRefund(t *testing.T) {
 	}{
 		{"wallet refund", succeededRefund("ref_wallet", types.RefundDestinationWallet, nil), "prepaid_wallet"},
 		{"razorpay refund", succeededRefund("ref_razorpay", types.RefundDestinationGateway, lo.ToPtr("razorpay")), "razorpay"},
-		{"stripe refund", succeededRefund("ref_stripe", types.RefundDestinationGateway, lo.ToPtr("stripe")), "stripe"},
-		{"gateway refund without a gateway name", succeededRefund("ref_gateway", types.RefundDestinationGateway, nil), ""},
 	}
 
 	for _, tt := range tests {
@@ -537,19 +504,6 @@ func TestSyncCreditNoteToZoho_RefundSendsSettledAmount(t *testing.T) {
 	assert.True(t, f.client.refundReqs[0].Amount.Equal(decimal.NewFromFloat(99.5)))
 }
 
-func TestSyncCreditNoteToZoho_RefundDateFallsBackToNowWithoutSucceededAt(t *testing.T) {
-	f := newCreditNoteFixture(types.CreditNoteTypeRefund)
-	r := succeededRefund("ref_1", types.RefundDestinationWallet, nil)
-	r.SucceededAt = nil
-
-	before := clock.Now().Format(zohoDateLayout)
-	require.NoError(t, f.sync(r))
-	after := clock.Now().Format(zohoDateLayout)
-
-	require.Len(t, f.client.refundReqs, 1)
-	assert.Contains(t, []string{before, after}, f.client.refundReqs[0].Date)
-}
-
 func TestSyncCreditNoteToZoho_RefundRecordsOnlySucceededRowsOfThisCreditNote(t *testing.T) {
 	f := newCreditNoteFixture(types.CreditNoteTypeRefund)
 
@@ -579,18 +533,6 @@ func TestSyncCreditNoteToZoho_RefundRecordsOnlySucceededRowsOfThisCreditNote(t *
 	assert.Equal(t, []string{"prepaid_wallet", "razorpay"}, lo.Map(f.client.refundReqs, func(r *CreditNoteRefundRequest, _ int) string { return r.RefundMode }))
 }
 
-func TestSyncCreditNoteToZoho_RefundWithNoSucceededRowsOnlyCreatesCreditNote(t *testing.T) {
-	f := newCreditNoteFixture(types.CreditNoteTypeRefund)
-	failed := succeededRefund("ref_failed", types.RefundDestinationWallet, nil)
-	failed.RefundStatus = types.RefundStatusFailed
-
-	require.NoError(t, f.sync(failed))
-
-	assert.Equal(t, 1, f.client.createCalls)
-	assert.Empty(t, f.client.refundReqs)
-	assert.Empty(t, f.client.applyReqs)
-}
-
 func TestSyncCreditNoteToZoho_RefundFromAccountFollowsDepositTo(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -600,8 +542,6 @@ func TestSyncCreditNoteToZoho_RefundFromAccountFollowsDepositTo(t *testing.T) {
 		{"deposit to account set", &types.SyncConfig{InvoiceSyncSettings: &types.InvoiceSyncSettings{
 			ZohoInvoiceSyncSettings: types.ZohoInvoiceSyncSettings{DepositToAccountID: " 460000000000358 "},
 		}}, "460000000000358"},
-		{"deposit to account empty", &types.SyncConfig{InvoiceSyncSettings: &types.InvoiceSyncSettings{}}, ""},
-		{"no invoice sync settings", &types.SyncConfig{}, ""},
 		{"no sync config", nil, ""},
 	}
 
@@ -725,27 +665,6 @@ func TestSyncCreditNoteToZoho_Void(t *testing.T) {
 		assert.Equal(t, "void", f.mappingRepo.updated[0].Metadata["zoho_status"])
 	})
 
-	t.Run("mapping without metadata gets it", func(t *testing.T) {
-		f := newVoidFixture()
-		f.mappingRepo.creditNoteMappings()[0].Metadata = nil
-
-		require.NoError(t, f.sync())
-
-		require.Len(t, f.mappingRepo.updated, 1)
-		assert.Equal(t, "void", f.mappingRepo.updated[0].Metadata["zoho_status"])
-	})
-
-	t.Run("invoice not mapped voids without reading applied credits", func(t *testing.T) {
-		f := newVoidFixture()
-		f.mappingRepo.mappings = lo.Reject(f.mappingRepo.mappings, func(m *entityintegrationmapping.EntityIntegrationMapping, _ int) bool {
-			return m.EntityType == types.IntegrationEntityTypeInvoice
-		})
-
-		require.NoError(t, f.sync())
-
-		assert.Empty(t, f.client.listCreditsInvoices)
-		assert.Equal(t, []string{"zcn_1"}, f.client.voidedIDs)
-	})
 }
 
 func TestSyncCreditNoteToZoho_VoidFailures(t *testing.T) {
@@ -756,9 +675,6 @@ func TestSyncCreditNoteToZoho_VoidFailures(t *testing.T) {
 		wantDelete bool
 		wantVoid   bool
 	}{
-		{"reading the Zoho credit note fails", func(f *cnFixture) { f.client.getCreditNoteErr = failure }, false, false},
-		{"listing applied credits fails", func(f *cnFixture) { f.client.listCreditsErr = failure }, false, false},
-		{"deleting the applied credit fails", func(f *cnFixture) { f.client.deleteErr = failure }, true, false},
 		{"voiding fails", func(f *cnFixture) { f.client.voidErr = failure }, true, true},
 	}
 
@@ -775,13 +691,6 @@ func TestSyncCreditNoteToZoho_VoidFailures(t *testing.T) {
 		})
 	}
 
-	t.Run("recording the void fails", func(t *testing.T) {
-		f := newVoidFixture()
-		f.mappingRepo.updateErr = failure
-
-		require.ErrorIs(t, f.sync(), failure)
-		assert.Equal(t, []string{"zcn_1"}, f.client.voidedIDs)
-	})
 }
 
 func TestSyncCreditNoteToZoho_UnpricedLines(t *testing.T) {

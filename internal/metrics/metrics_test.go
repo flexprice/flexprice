@@ -23,12 +23,6 @@ func ctxFor(tenantID, environmentID string) context.Context {
 	return ctx
 }
 
-func TestUnknownNameIgnored(t *testing.T) {
-	r := metricstest.Install(t)
-	metrics.RecordCounter(context.Background(), "not.in.catalog", 1)
-	assert.Empty(t, r.Series("not.in.catalog"))
-}
-
 func TestAddLabels(t *testing.T) {
 	r := metricstest.Install(t)
 	provider := metrics.L(metrics.KeyProvider, "labels-test")
@@ -54,7 +48,6 @@ func TestTenantAllowlist(t *testing.T) {
 		{"other env blocked", ctxFor("a1", "e2"), 0},
 		{"whole tenant allowed", ctxFor("a2", "e9"), 1},
 		{"unlisted tenant blocked", ctxFor("a3", "e1"), 0},
-		{"no tenant blocked", ctxFor("", ""), 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

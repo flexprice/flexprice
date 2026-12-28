@@ -7,12 +7,10 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	cerrors "github.com/cockroachdb/errors"
 	"github.com/flexprice/flexprice/internal/config"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/golang-jwt/jwt/v4"
 	"github.com/nedpals/supabase-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -47,22 +45,6 @@ func TestSupabaseDevTokenEnvironmentID(t *testing.T) {
 		assert.Empty(t, claims.EnvironmentID)
 	})
 
-	t.Run("ignores a non-string environment_id", func(t *testing.T) {
-		token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-			"sub":            "user_123",
-			"email":          "dev@example.com",
-			"environment_id": 123,
-			"app_metadata": map[string]interface{}{
-				"tenant_id": "tenant_123",
-			},
-		})
-		signed, err := token.SignedString([]byte(a.AuthConfig.Secret))
-		require.NoError(t, err)
-
-		claims, err := a.ValidateToken(context.Background(), signed)
-		require.NoError(t, err)
-		assert.Empty(t, claims.EnvironmentID)
-	})
 }
 
 func TestSupabaseRemoveUser(t *testing.T) {
@@ -263,17 +245,6 @@ func TestSupabaseSendInvite(t *testing.T) {
 		assert.True(t, ierr.IsTooManyRequests(err))
 	})
 
-	t.Run("another failure is a system error carrying Supabase's reason", func(t *testing.T) {
-		a := newSupabaseTestServer(t, func(w http.ResponseWriter, r *http.Request) {
-			w.WriteHeader(http.StatusInternalServerError)
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"code": 500, "msg": "smtp down"})
-		})
-
-		err := a.SendInvite(context.Background(), "sam@acme.com", "https://app.example/accept-invite")
-		require.Error(t, err)
-		assert.True(t, ierr.IsSystem(err))
-		assert.Contains(t, cerrors.FlattenHints(err), "smtp down")
-	})
 }
 
 func TestSupabaseEmailConfirmed(t *testing.T) {

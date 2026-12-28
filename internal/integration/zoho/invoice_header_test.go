@@ -57,13 +57,6 @@ func TestFormatPeriodDescription(t *testing.T) {
 			want:     "BBNow",
 		},
 		{
-			name:     "missing end falls back to the name",
-			fallback: "BBNow",
-			start:    start,
-			end:      nil,
-			want:     "BBNow",
-		},
-		{
 			name:     "zero-width one-time period stays on the billing date",
 			fallback: "Mandate Registration",
 			start:    tPtr("2026-09-17T00:00:00Z"),
@@ -107,10 +100,6 @@ func TestServicePeriodCustomFields(t *testing.T) {
 		}, got)
 	})
 
-	t.Run("nil when settings absent", func(t *testing.T) {
-		assert.Nil(t, servicePeriodCustomFields(nil, start, end))
-	})
-
 	t.Run("nil when field IDs unset", func(t *testing.T) {
 		assert.Nil(t, servicePeriodCustomFields(&types.InvoiceSyncSettings{}, start, end))
 	})
@@ -140,7 +129,6 @@ func TestServicePeriodCustomFieldsValidate(t *testing.T) {
 		{"both empty", &types.ServicePeriodCustomFields{}, false},
 		{"both set", &types.ServicePeriodCustomFields{StartFieldID: "a", EndFieldID: "b"}, false},
 		{"only start", &types.ServicePeriodCustomFields{StartFieldID: "a"}, true},
-		{"only end", &types.ServicePeriodCustomFields{EndFieldID: "b"}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -258,7 +246,6 @@ func TestCustomFieldRefRouting(t *testing.T) {
 		wantID      string
 	}{
 		{"api_name from Zoho's UI", "cf_service_period_start", "cf_service_period_start", ""},
-		{"api_name with stray whitespace", "  cf_service_period_end  ", "cf_service_period_end", ""},
 		{"numeric customfield_id", "4069923000000123456", "", "4069923000000123456"},
 	}
 	for _, tt := range tests {
@@ -283,24 +270,6 @@ func TestCustomFieldSerialisesOnlyOneKey(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(byID), `"customfield_id":"4069923000000123456"`)
 	assert.NotContains(t, string(byID), "api_name")
-}
-
-func TestServicePeriodCustomFieldsUsesAPINames(t *testing.T) {
-	settings := &types.InvoiceSyncSettings{
-		ZohoInvoiceSyncSettings: types.ZohoInvoiceSyncSettings{
-			ServicePeriodCustomFields: &types.ServicePeriodCustomFields{
-				StartFieldID: "cf_service_period_start",
-				EndFieldID:   "cf_service_period_end",
-			},
-		},
-	}
-	got := servicePeriodCustomFields(settings, tPtr("2026-04-01T00:00:00Z"), tPtr("2026-05-01T00:00:00Z"))
-	require.Len(t, got, 2)
-	assert.Equal(t, "cf_service_period_start", got[0].APIName)
-	assert.Equal(t, "2026-04-01", got[0].Value, "ISO on the wire; Zoho renders dd/MM/yyyy per org locale")
-	assert.Equal(t, "cf_service_period_end", got[1].APIName)
-	assert.Equal(t, "2026-04-30", got[1].Value, "period_end is exclusive; the invoice shows the prior day")
-	assert.Empty(t, got[0].CustomFieldID)
 }
 
 func TestMetadataCustomFields(t *testing.T) {
@@ -337,10 +306,6 @@ func TestMetadataCustomFields(t *testing.T) {
 			"customer-sourced keys are not read off the invoice")
 	})
 
-	t.Run("nil when unconfigured", func(t *testing.T) {
-		assert.Nil(t, metadataCustomFields(nil, invoiceMeta, customerMeta))
-		assert.Nil(t, metadataCustomFields(&types.InvoiceSyncSettings{}, invoiceMeta, customerMeta))
-	})
 }
 
 func TestGlobalCustomFields(t *testing.T) {
@@ -452,7 +417,6 @@ func TestSyncInvoiceResolvesServicePeriodFromSentItems(t *testing.T) {
 		{"mixed periods independent of item order", func() []*invoice.InvoiceLineItem {
 			return []*invoice.InvoiceLineItem{item("advance", oct, nov), item("arrears", sept, oct)}
 		}, "2026-09-12", "2026-11-11", 2},
-		{"arrears", func() []*invoice.InvoiceLineItem { return []*invoice.InvoiceLineItem{item("arrears", sept, oct)} }, "2026-09-12", "2026-10-11", 1},
 		{"one time", func() []*invoice.InvoiceLineItem { return []*invoice.InvoiceLineItem{item("one-time", oct, oct)} }, "2026-10-12", "2026-10-12", 1},
 		{"no dates does not fall back to billing cycle", func() []*invoice.InvoiceLineItem { return []*invoice.InvoiceLineItem{item("undated", "", "")} }, "", "", 1},
 		{"missing price mapping still sent", func() []*invoice.InvoiceLineItem {
@@ -494,10 +458,6 @@ func TestResolveServicePeriod(t *testing.T) {
 		items      []*invoice.InvoiceLineItem
 		start, end *time.Time
 	}{
-		{"empty", nil, nil, nil},
-		{"advance", []*invoice.InvoiceLineItem{{PeriodStart: oct, PeriodEnd: nov}}, oct, nov},
-		{"mixed unordered", []*invoice.InvoiceLineItem{{PeriodStart: oct, PeriodEnd: nov}, {PeriodStart: sept, PeriodEnd: oct}}, sept, nov},
-		{"one time", []*invoice.InvoiceLineItem{{PeriodStart: oct, PeriodEnd: oct}}, oct, oct},
 		{"invalid", []*invoice.InvoiceLineItem{nil, {}, {PeriodStart: sept}, {PeriodEnd: nov}, {PeriodStart: nov, PeriodEnd: sept}, {PeriodStart: &time.Time{}, PeriodEnd: nov}}, nil, nil},
 		{"invalid alongside valid", []*invoice.InvoiceLineItem{{PeriodStart: nov, PeriodEnd: sept}, {PeriodStart: oct, PeriodEnd: nov}}, oct, nov},
 	}

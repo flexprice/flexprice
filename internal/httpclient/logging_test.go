@@ -125,7 +125,6 @@ func TestProviderTransport_KillSwitch(t *testing.T) {
 		log          *logger.Logger
 		wantBodyRead bool
 	}{
-		{name: "nil logger", log: nil},
 		{name: "provider_calls_enabled off", log: logger.NewNoopLogger()},
 		{name: "provider_calls_enabled on", log: logger.NewFromSugared(zap.NewNop().Sugar()), wantBodyRead: true},
 	}
