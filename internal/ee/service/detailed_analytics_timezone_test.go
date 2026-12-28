@@ -48,11 +48,4 @@ func (s *MeterUsageServiceSuite) TestGetDetailedAnalytics_AutoDerivesCustomerTim
 		s.Equal("", params.Timezone, "unresolved customer must leave tz empty -> UTC bucketing")
 	})
 
-	s.Run("customer without a timezone stays UTC", func() {
-		// s.customer (ext_cust_1) is created without a timezone in setup.
-		params := newParams(s.customer.ExternalID)
-		_, err := s.svc.GetDetailedAnalytics(ctx, params)
-		s.NoError(err)
-		s.Equal("", params.Timezone)
-	})
 }

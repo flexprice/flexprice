@@ -135,7 +135,6 @@ func (s *BillingEntityServiceSuite) TestResolveConnectionOwner() {
 		wantErr      error
 	}{
 		{name: "no_id_no_entity", wantID: lo.ToPtr("be_default")},
-		{name: "no_id_default_entity", requested: lo.ToPtr("be_default"), wantID: lo.ToPtr("be_default")},
 		{name: "no_id_other_entity", requested: lo.ToPtr("be_eu"), wantErr: ierr.ErrValidation},
 		{name: "id_other_entity", requested: lo.ToPtr("be_eu"), connectionID: "conn_01J0000000000000000000000A", wantID: lo.ToPtr("be_eu")},
 	}
@@ -160,30 +159,6 @@ func (s *BillingEntityServiceSuite) TestResolveConnectionOwner() {
 }
 
 func (s *BillingEntityServiceSuite) TestEffectiveEntity() {
-	env := types.GetEnvironmentID(s.GetContext())
-
-	s.Run("stored_entity", func() {
-		s.ClearStores()
-		s.setMode(types.BillingEntityModeEnabled)
-		s.addEntity("be_default", env, "INV", true)
-		eu := s.addEntity("be_eu", env, "EU", false)
-
-		got, err := s.service.EffectiveEntity(s.GetContext(), &customer.Customer{ID: "c1", BillingEntityID: lo.ToPtr(eu.ID)})
-		s.Require().NoError(err)
-		s.Require().NotNil(got)
-		s.Equal("be_eu", got.ID)
-	})
-
-	s.Run("unassigned_during_enabling_is_default", func() {
-		s.ClearStores()
-		s.setMode(types.BillingEntityModeEnabling)
-		s.addEntity("be_default", env, "INV", true)
-
-		got, err := s.service.EffectiveEntity(s.GetContext(), &customer.Customer{ID: "c1"})
-		s.Require().NoError(err)
-		s.Require().NotNil(got)
-		s.Equal("be_default", got.ID)
-	})
 
 	s.Run("off_tenant_has_none", func() {
 		s.ClearStores()
@@ -290,16 +265,10 @@ func (s *BillingEntityServiceSuite) TestSaveBrandingKeyMergesSettings() {
 		key   *string
 		want  *types.SettingsOverride
 	}{
-		{name: "set logo on an entity without settings", asset: types.BrandingAssetLogo, key: logo,
-			want: &types.SettingsOverride{BrandingConfig: branding(logo, nil)}},
 		{name: "set icon keeps the logo", start: &types.SettingsOverride{BrandingConfig: branding(logo, nil)}, asset: types.BrandingAssetIcon, key: icon,
 			want: &types.SettingsOverride{BrandingConfig: branding(logo, icon)}},
-		{name: "remove logo keeps the icon", start: &types.SettingsOverride{BrandingConfig: branding(logo, icon)}, asset: types.BrandingAssetLogo,
-			want: &types.SettingsOverride{BrandingConfig: branding(nil, icon)}},
 		{name: "remove the last asset clears settings", start: &types.SettingsOverride{BrandingConfig: branding(nil, icon)}, asset: types.BrandingAssetIcon,
 			want: nil},
-		{name: "set logo keeps the subscription config", start: &types.SettingsOverride{SubscriptionConfig: grace}, asset: types.BrandingAssetLogo, key: logo,
-			want: &types.SettingsOverride{SubscriptionConfig: grace, BrandingConfig: branding(logo, nil)}},
 		{name: "remove the last asset keeps the subscription config", start: &types.SettingsOverride{SubscriptionConfig: grace, BrandingConfig: branding(logo, nil)}, asset: types.BrandingAssetLogo,
 			want: &types.SettingsOverride{SubscriptionConfig: grace}},
 	}

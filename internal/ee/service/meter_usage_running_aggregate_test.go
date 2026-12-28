@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"testing"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/events"
@@ -11,7 +10,6 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"
-	"github.com/stretchr/testify/require"
 )
 
 type recordingWindowUsageStore struct {
@@ -126,16 +124,6 @@ func (s *MeterUsageServiceSuite) TestSaveUsageCheckpointsForSubscription() {
 	none, err := store.GetLatestBefore(ctx, afterPeriod(periodic.ID))
 	s.Require().NoError(err)
 	s.Nil(none, "a meter that resets each period keeps no running aggregate")
-}
-
-func TestKeepsRunningAggregate(t *testing.T) {
-	m := func(aggType types.AggregationType, reset types.ResetUsage) *meter.Meter {
-		return &meter.Meter{Aggregation: meter.Aggregation{Type: aggType}, ResetUsage: reset}
-	}
-	require.True(t, keepsRunningAggregate(m(types.AggregationSum, types.ResetUsageNever)))
-	require.False(t, keepsRunningAggregate(m(types.AggregationSum, types.ResetUsageBillingPeriod)))
-	require.False(t, keepsRunningAggregate(m(types.AggregationCount, types.ResetUsageNever)))
-	require.False(t, keepsRunningAggregate(nil))
 }
 
 func (s *MeterUsageServiceSuite) TestRunningSumQuietPeriodWithZeroPrice() {

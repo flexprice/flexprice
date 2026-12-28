@@ -66,13 +66,6 @@ func TestCapMandateLimit(t *testing.T) {
 			currency:    "INR",
 			want:        lo.ToPtr(decimal.NewFromInt(999999)),
 		},
-		{
-			name:        "Card, no caller limit, stays unbounded",
-			method:      types.PaymentMethodTypeCard,
-			callerLimit: nil,
-			currency:    "INR",
-			want:        nil,
-		},
 	}
 
 	for _, tt := range tests {

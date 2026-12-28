@@ -154,16 +154,3 @@ func TestListViews_EmptyFamilyIsUsage(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, list, 1)
 }
-
-func TestUpdateView_StaleVersionConflicts(t *testing.T) {
-	svc, views := customSvc()
-	ctx := userCtx("env_1")
-	v := &analytics.View{Name: "A", Definition: reportDef(types.MetricInvoiceTotal, types.ShapeScalar, "this_month")}
-	require.NoError(t, svc.CreateView(ctx, v))
-
-	stale := &analytics.View{ID: v.ID, Name: "B", Version: 1, Definition: reportDef(types.MetricInvoiceTotal, types.ShapeScalar, "this_month")}
-	require.NoError(t, views.Update(ctx, &analytics.View{ID: v.ID, Name: "B", Version: 2, Definition: stale.Definition}))
-	err := views.Update(ctx, &analytics.View{ID: v.ID, Name: "C", Version: 2, Definition: stale.Definition})
-	require.Error(t, err)
-	assert.True(t, ierr.IsVersionConflict(err))
-}

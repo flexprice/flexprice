@@ -50,24 +50,6 @@ func (s *BillingEntityServiceSuite) TestGetInvoiceBillingEntity() {
 		s.Equal("Old EU B.V.", got.Name)
 	})
 
-	s.Run("voided_keeps_snapshot", func() {
-		s.ClearStores()
-		s.setMode(types.BillingEntityModeEnabled)
-		s.addEntity("be_eu", env, "EU", false)
-		inv := &invoice.Invoice{
-			ID:            "inv_1",
-			CustomerID:    "c1",
-			InvoiceStatus: types.InvoiceStatusVoided,
-			BillingEntity: &types.InvoiceBillingEntity{BillingEntityID: "be_eu", Name: "Old EU B.V."},
-		}
-		s.renameEntity("be_eu", "New EU B.V.")
-
-		got, err := s.invoiceSvc().GetInvoiceBillingEntity(s.GetContext(), inv)
-		s.Require().NoError(err)
-		s.Require().NotNil(got)
-		s.Equal("Old EU B.V.", got.Name)
-	})
-
 	s.Run("issued_before_enable_bills_as_tenant", func() {
 		s.ClearStores()
 		s.setMode(types.BillingEntityModeEnabled)

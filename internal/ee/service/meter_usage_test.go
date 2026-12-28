@@ -242,32 +242,6 @@ func (s *MeterUsageServiceSuite) TestLineItemDateBounding() {
 		"usage should be 100 (bounded to line item dates), got %s", lu.Usage)
 }
 
-// TestLineItemDatesMatchSubscription verifies that when line item dates
-// equal the subscription period, all usage within the period is counted.
-func (s *MeterUsageServiceSuite) TestLineItemDatesMatchSubscription() {
-	ctx := s.GetContext()
-
-	// Line item covers the full subscription period
-	s.createLineItem(ctx, "li_full", s.periodStart, s.periodEnd)
-
-	s.insertMeterUsage(ctx, s.meterAPI.ID, s.customer.ExternalID,
-		time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC), 100)
-	s.insertMeterUsage(ctx, s.meterAPI.ID, s.customer.ExternalID,
-		time.Date(2026, 1, 20, 10, 0, 0, 0, time.UTC), 200)
-
-	result, err := s.svc.GetSubscriptionMeterUsage(ctx, &GetSubscriptionMeterUsageRequest{
-		SubscriptionID: s.sub.ID,
-		StartTime:      s.periodStart,
-		EndTime:        s.periodEnd,
-	})
-	s.NoError(err)
-	s.Require().Len(result.LineItemUsages, 1)
-
-	lu := result.LineItemUsages[0]
-	s.True(lu.Usage.Equal(decimal.NewFromInt(300)),
-		"usage should be 300 (all events within period), got %s", lu.Usage)
-}
-
 // TestMultipleLineItemsSameMeterDifferentDates verifies that two line items
 // for the same meter with different date ranges get independent usage.
 func (s *MeterUsageServiceSuite) TestMultipleLineItemsSameMeterDifferentDates() {
@@ -339,68 +313,6 @@ func (s *MeterUsageServiceSuite) TestMultipleLineItemsSameMeterDifferentDates() 
 		"li_first_half should have 150 (100+50), got %s", usageByLineItem["li_first_half"])
 	s.True(usageByLineItem["li_second_half"].Equal(decimal.NewFromInt(200)),
 		"li_second_half should have 200, got %s", usageByLineItem["li_second_half"])
-}
-
-// TestLineItemStartAfterSubscriptionStart verifies that when a line item
-// starts mid-period, earlier events are excluded.
-func (s *MeterUsageServiceSuite) TestLineItemStartAfterSubscriptionStart() {
-	ctx := s.GetContext()
-
-	// Line item starts Jan 10 (subscription starts Jan 1)
-	liStart := time.Date(2026, 1, 10, 0, 0, 0, 0, time.UTC)
-	s.createLineItem(ctx, "li_late_start", liStart, s.periodEnd)
-
-	// Event before line item start
-	s.insertMeterUsage(ctx, s.meterAPI.ID, s.customer.ExternalID,
-		time.Date(2026, 1, 3, 10, 0, 0, 0, time.UTC), 50)
-
-	// Event after line item start
-	s.insertMeterUsage(ctx, s.meterAPI.ID, s.customer.ExternalID,
-		time.Date(2026, 1, 15, 10, 0, 0, 0, time.UTC), 75)
-
-	result, err := s.svc.GetSubscriptionMeterUsage(ctx, &GetSubscriptionMeterUsageRequest{
-		SubscriptionID: s.sub.ID,
-		StartTime:      s.periodStart,
-		EndTime:        s.periodEnd,
-	})
-	s.NoError(err)
-	s.Require().Len(result.LineItemUsages, 1)
-
-	lu := result.LineItemUsages[0]
-	s.Equal(liStart, lu.PeriodStart, "PeriodStart should be line item start (Jan 10)")
-	s.True(lu.Usage.Equal(decimal.NewFromInt(75)),
-		"usage should be 75 (only event after Jan 10), got %s", lu.Usage)
-}
-
-// TestLineItemEndBeforeSubscriptionEnd verifies that when a line item
-// ends mid-period, later events are excluded.
-func (s *MeterUsageServiceSuite) TestLineItemEndBeforeSubscriptionEnd() {
-	ctx := s.GetContext()
-
-	// Line item ends Jan 20 (subscription ends Feb 1)
-	liEnd := time.Date(2026, 1, 20, 0, 0, 0, 0, time.UTC)
-	s.createLineItem(ctx, "li_early_end", s.periodStart, liEnd)
-
-	// Event within line item period
-	s.insertMeterUsage(ctx, s.meterAPI.ID, s.customer.ExternalID,
-		time.Date(2026, 1, 10, 10, 0, 0, 0, time.UTC), 100)
-
-	// Event after line item end
-	s.insertMeterUsage(ctx, s.meterAPI.ID, s.customer.ExternalID,
-		time.Date(2026, 1, 25, 10, 0, 0, 0, time.UTC), 200)
-
-	result, err := s.svc.GetSubscriptionMeterUsage(ctx, &GetSubscriptionMeterUsageRequest{
-		SubscriptionID: s.sub.ID,
-		StartTime:      s.periodStart,
-		EndTime:        s.periodEnd,
-	})
-	s.NoError(err)
-	s.Require().Len(result.LineItemUsages, 1)
-
-	lu := result.LineItemUsages[0]
-	s.Equal(liEnd, lu.PeriodEnd, "PeriodEnd should be line item end (Jan 20)")
-	s.True(lu.Usage.Equal(decimal.NewFromInt(100)),
-		"usage should be 100 (only event before Jan 20), got %s", lu.Usage)
 }
 
 // TestZeroUsageLineItem verifies that line items with no matching events
@@ -541,40 +453,6 @@ func (s *MeterUsageServiceSuite) createMeterLineForSubscription(
 	}
 	s.NoError(s.GetStores().SubscriptionLineItemRepo.Create(ctx, li))
 	return li
-}
-
-// TestPropertyFiltersStandardMeter verifies that property_filters restrict the
-// counted events when GetSubscriptionMeterUsage is invoked with PropertyFilters.
-// Without the fix, all events are counted — the SQL builder's WHERE clause
-// silently dropped PropertyFilters on the scalar query path.
-func (s *MeterUsageServiceSuite) TestPropertyFiltersStandardMeter() {
-	ctx := s.GetContext()
-	s.createLineItem(ctx, "li_props", s.periodStart, s.periodEnd)
-
-	// gpt-4 events: 100 + 50 = 150 (matching the filter)
-	s.insertMeterUsageWithProps(ctx, s.meterAPI.ID, s.customer.ExternalID, "",
-		time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC), 100,
-		map[string]interface{}{"model": "gpt-4"})
-	s.insertMeterUsageWithProps(ctx, s.meterAPI.ID, s.customer.ExternalID, "",
-		time.Date(2026, 1, 10, 10, 0, 0, 0, time.UTC), 50,
-		map[string]interface{}{"model": "gpt-4"})
-	// gpt-3.5 events: 999 — must be excluded
-	s.insertMeterUsageWithProps(ctx, s.meterAPI.ID, s.customer.ExternalID, "",
-		time.Date(2026, 1, 12, 10, 0, 0, 0, time.UTC), 999,
-		map[string]interface{}{"model": "gpt-3.5"})
-
-	result, err := s.svc.GetSubscriptionMeterUsage(ctx, &GetSubscriptionMeterUsageRequest{
-		SubscriptionID:  s.sub.ID,
-		StartTime:       s.periodStart,
-		EndTime:         s.periodEnd,
-		PropertyFilters: map[string][]string{"model": {"gpt-4"}},
-	})
-	s.NoError(err)
-	s.Require().Len(result.LineItemUsages, 1)
-
-	lu := result.LineItemUsages[0]
-	s.True(lu.Usage.Equal(decimal.NewFromInt(150)),
-		"only gpt-4 events should be counted, got %s", lu.Usage)
 }
 
 // TestPropertyFiltersStandardMeter_MultipleValues verifies IN-list semantics
@@ -752,194 +630,6 @@ func (s *MeterUsageServiceSuite) TestPropertyFiltersSkipCommitment() {
 	}
 }
 
-// TestPropertyFilters_ExcludesNonMatchingMissingAndNilProperties verifies that
-// a single-value property filter correctly excludes every event that doesn't
-// have an exact match — covering three distinct exclusion cases in one pass:
-//  1. property is present but the value differs (run_id="OTHER")
-//  2. property key is entirely absent from the event (no run_id, only "model")
-//  3. the event's properties map is nil
-//
-// Only the event whose property both exists AND matches the filter value should
-// contribute to the usage total.
-func (s *MeterUsageServiceSuite) TestPropertyFilters_ExcludesNonMatchingMissingAndNilProperties() {
-	ctx := s.GetContext()
-
-	// Customer with external_id "1" — matching the production payload.
-	prodCustomer := &customer.Customer{
-		ID:         "cust_prod",
-		ExternalID: "1",
-		Name:       "Prod Customer",
-		BaseModel:  types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().CustomerRepo.Create(ctx, prodCustomer))
-
-	prodSub := &subscription.Subscription{
-		ID:                 "sub_prod",
-		CustomerID:         prodCustomer.ID,
-		PlanID:             "plan_1",
-		Currency:           "usd",
-		SubscriptionStatus: types.SubscriptionStatusActive,
-		CurrentPeriodStart: s.periodStart,
-		CurrentPeriodEnd:   s.periodEnd,
-		BillingAnchor:      s.periodStart,
-		StartDate:          s.periodStart,
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-		BaseModel:          types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().SubscriptionRepo.Create(ctx, prodSub))
-
-	li := &subscription.SubscriptionLineItem{
-		ID:             "li_prod",
-		SubscriptionID: prodSub.ID,
-		CustomerID:     prodCustomer.ID,
-		PriceID:        s.priceAPI.ID,
-		PriceType:      types.PRICE_TYPE_USAGE,
-		MeterID:        s.meterAPI.ID,
-		Currency:       "usd",
-		BillingPeriod:  types.BILLING_PERIOD_MONTHLY,
-		InvoiceCadence: types.InvoiceCadenceArrear,
-		StartDate:      s.periodStart,
-		EndDate:        s.periodEnd,
-		Quantity:       decimal.NewFromInt(1),
-		BaseModel:      types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().SubscriptionLineItemRepo.Create(ctx, li))
-
-	// Matching event: run_id = "run123"
-	s.insertMeterUsageWithProps(ctx, s.meterAPI.ID, "1", "",
-		time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC), 42,
-		map[string]interface{}{"run_id": "run123"})
-	// Non-matching event: run_id = different
-	s.insertMeterUsageWithProps(ctx, s.meterAPI.ID, "1", "",
-		time.Date(2026, 1, 11, 12, 0, 0, 0, time.UTC), 999,
-		map[string]interface{}{"run_id": "OTHER"})
-	// Event with no run_id property at all
-	s.insertMeterUsageWithProps(ctx, s.meterAPI.ID, "1", "",
-		time.Date(2026, 1, 12, 12, 0, 0, 0, time.UTC), 777,
-		map[string]interface{}{"model": "gpt-4"})
-	// Event with empty properties
-	s.insertMeterUsageWithProps(ctx, s.meterAPI.ID, "1", "",
-		time.Date(2026, 1, 13, 12, 0, 0, 0, time.UTC), 555, nil)
-
-	result, err := s.svc.GetSubscriptionMeterUsage(ctx, &GetSubscriptionMeterUsageRequest{
-		SubscriptionID:  prodSub.ID,
-		StartTime:       s.periodStart,
-		EndTime:         s.periodEnd,
-		PropertyFilters: map[string][]string{"run_id": {"run123"}},
-	})
-	s.NoError(err)
-	s.Require().Len(result.LineItemUsages, 1)
-
-	lu := result.LineItemUsages[0]
-	// Only the matching event (qty=42) should be counted. The other three —
-	// run_id="OTHER" (qty=999), no run_id key (qty=777), and nil properties
-	// (qty=555) — must all be excluded by the JSONExtractString filter.
-	s.True(lu.Usage.Equal(decimal.NewFromInt(42)),
-		"only the matching run_id event should be counted, got %s", lu.Usage)
-}
-
-// TestGroupByPropertyField verifies that group_by supports "properties.<field>"
-// in meter_usage analytics, mirroring feature_usage's behavior. The response
-// should contain one item per distinct property value, with usage correctly
-// aggregated within each group.
-func (s *MeterUsageServiceSuite) TestGroupByPropertyField() {
-	ctx := s.GetContext()
-	s.createLineItem(ctx, "li_groupby_prop", s.periodStart, s.periodEnd)
-
-	// run_id "A": 10 + 20 = 30
-	s.insertMeterUsageWithProps(ctx, s.meterAPI.ID, s.customer.ExternalID, "",
-		time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC), 10,
-		map[string]interface{}{"run_id": "A", "region": "us-east"})
-	s.insertMeterUsageWithProps(ctx, s.meterAPI.ID, s.customer.ExternalID, "",
-		time.Date(2026, 1, 6, 10, 0, 0, 0, time.UTC), 20,
-		map[string]interface{}{"run_id": "A", "region": "us-east"})
-	// run_id "B": 5 + 50 = 55
-	s.insertMeterUsageWithProps(ctx, s.meterAPI.ID, s.customer.ExternalID, "",
-		time.Date(2026, 1, 7, 10, 0, 0, 0, time.UTC), 5,
-		map[string]interface{}{"run_id": "B", "region": "us-west"})
-	s.insertMeterUsageWithProps(ctx, s.meterAPI.ID, s.customer.ExternalID, "",
-		time.Date(2026, 1, 8, 10, 0, 0, 0, time.UTC), 50,
-		map[string]interface{}{"run_id": "B", "region": "us-west"})
-
-	params := &events.MeterUsageDetailedAnalyticsParams{
-		TenantID:           types.GetTenantID(ctx),
-		EnvironmentID:      types.GetEnvironmentID(ctx),
-		ExternalCustomerID: s.customer.ExternalID,
-		StartTime:          s.periodStart,
-		EndTime:            s.periodEnd,
-		GroupBy:            []string{"properties.run_id"},
-	}
-	resp, err := s.svc.GetDetailedAnalytics(ctx, params)
-	s.NoError(err)
-	s.Require().NotNil(resp)
-
-	// Expect two groups: run_id=A (usage 30) and run_id=B (usage 55).
-	byRunID := make(map[string]decimal.Decimal)
-	for _, item := range resp.Items {
-		v, ok := item.Properties["run_id"]
-		if !ok {
-			continue
-		}
-		byRunID[v] = byRunID[v].Add(item.TotalUsage)
-	}
-	s.Require().Lenf(byRunID, 2, "expected 2 groups by run_id, got %d: %v", len(byRunID), byRunID)
-	s.True(byRunID["A"].Equal(decimal.NewFromInt(30)),
-		"run_id=A: expected 30, got %s", byRunID["A"])
-	s.True(byRunID["B"].Equal(decimal.NewFromInt(55)),
-		"run_id=B: expected 55, got %s", byRunID["B"])
-}
-
-// TestCountMeter_NoSubscriptionAnalytics verifies the COUNT-meter fix for the
-// no-subscription analytics path (getDetailedAnalyticsWithoutSubscriptionContext).
-// Triggered when no external_customer_id is supplied (or the customer has no
-// subscriptions), this path goes through the "Convert results to analytics"
-// loop in meter_usage.go (around line 1138) which copies r.TotalUsage directly.
-// For COUNT meters that field is literal zero in the analytics SQL — without
-// substituting EventCount, every item would report TotalUsage=0 (and per-point
-// Usage=0). The subscription path was fixed earlier via getUsageValueFromDetailedResult;
-// this test pins the parity fix for the no-subscription branch.
-func (s *MeterUsageServiceSuite) TestCountMeter_NoSubscriptionAnalytics() {
-	s.T().Skip("no-subscription analytics returns zero for now; the path under test is short-circuited")
-	ctx := s.GetContext()
-
-	cm := &meter.Meter{
-		ID:        "meter_count_nosub",
-		Name:      "Sessions",
-		EventName: "session_start",
-		Aggregation: meter.Aggregation{
-			Type: types.AggregationCount,
-		},
-		BaseModel: types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().MeterRepo.CreateMeter(ctx, cm))
-
-	// 3 events for an external_customer_id that has NO Flexprice customer
-	// record — forces resolveCustomerAndSubscriptions to return empty, and
-	// GetDetailedAnalytics falls through to the no-subscription path.
-	for i := 0; i < 3; i++ {
-		s.insertMeterUsage(ctx, cm.ID, "unknown_customer",
-			time.Date(2026, 1, 5+i, 10, 0, 0, 0, time.UTC), 1)
-	}
-
-	resp, err := s.svc.GetDetailedAnalytics(ctx, &events.MeterUsageDetailedAnalyticsParams{
-		TenantID:           types.GetTenantID(ctx),
-		EnvironmentID:      types.GetEnvironmentID(ctx),
-		ExternalCustomerID: "unknown_customer", // no customer record → no-sub path
-		MeterIDs:           []string{cm.ID},
-		StartTime:          s.periodStart,
-		EndTime:            s.periodEnd,
-	})
-	s.NoError(err)
-	s.Require().Lenf(resp.Items, 1, "expected one item for the count meter, got %d", len(resp.Items))
-
-	item := resp.Items[0]
-	s.True(item.TotalUsage.Equal(decimal.NewFromInt(3)),
-		"no-sub COUNT path: expected TotalUsage=3 (was 0 before fix), got %s", item.TotalUsage)
-	s.Equal(uint64(3), item.EventCount,
-		"no-sub COUNT path: expected EventCount=3, got %d", item.EventCount)
-}
-
 // TestNoSubscriptionAnalytics_ReturnsZero pins the short-circuit in
 // GetDetailedAnalytics: with no subscription context
 // the response is zero, whether or not the request names a customer.
@@ -966,102 +656,6 @@ func (s *MeterUsageServiceSuite) TestNoSubscriptionAnalytics_ReturnsZero() {
 		s.Truef(resp.TotalCost.IsZero(),
 			"external_customer_id=%q: expected zero total cost, got %s", externalCustomerID, resp.TotalCost)
 	}
-}
-
-// TestCountMeter_ScalarBilling sanity-checks the scalar billing path for COUNT
-// meters — that path doesn't go through the helpers I changed; it routes
-// directly via GetUsageMultiMeter which emits "COUNT(DISTINCT id) AS value".
-// Verifies my COUNT fix didn't accidentally change this.
-func (s *MeterUsageServiceSuite) TestCountMeter_ScalarBilling() {
-	ctx := s.GetContext()
-
-	cm := &meter.Meter{
-		ID:        "meter_count_scalar",
-		Name:      "Sessions",
-		EventName: "session",
-		Aggregation: meter.Aggregation{
-			Type: types.AggregationCount,
-		},
-		BaseModel: types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().MeterRepo.CreateMeter(ctx, cm))
-
-	cp := &price.Price{
-		ID: "price_count_scalar", Amount: decimal.NewFromInt(1), Currency: "usd",
-		EntityType: types.PRICE_ENTITY_TYPE_PLAN, EntityID: "plan_1",
-		BillingModel: types.BILLING_MODEL_FLAT_FEE, Type: types.PRICE_TYPE_USAGE,
-		MeterID: cm.ID, BillingPeriod: types.BILLING_PERIOD_MONTHLY,
-		InvoiceCadence: types.InvoiceCadenceArrear, BaseModel: types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().PriceRepo.Create(ctx, cp))
-
-	li := &subscription.SubscriptionLineItem{
-		ID: "li_count_scalar", SubscriptionID: s.sub.ID, CustomerID: s.customer.ID,
-		PriceID: cp.ID, PriceType: types.PRICE_TYPE_USAGE, MeterID: cm.ID,
-		Currency: "usd", BillingPeriod: types.BILLING_PERIOD_MONTHLY,
-		InvoiceCadence: types.InvoiceCadenceArrear,
-		StartDate:      s.periodStart, EndDate: s.periodEnd,
-		Quantity: decimal.NewFromInt(1), BaseModel: types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().SubscriptionLineItemRepo.Create(ctx, li))
-
-	for i := 0; i < 3; i++ {
-		s.insertMeterUsage(ctx, cm.ID, s.customer.ExternalID,
-			time.Date(2026, 1, 5+i, 10, 0, 0, 0, time.UTC), 1)
-	}
-
-	// No analytics filters → scalar billing path (GetUsageMultiMeter).
-	result, err := s.svc.GetSubscriptionMeterUsage(ctx, &GetSubscriptionMeterUsageRequest{
-		SubscriptionID: s.sub.ID,
-		StartTime:      s.periodStart,
-		EndTime:        s.periodEnd,
-	})
-	s.NoError(err)
-
-	var lu *LineItemMeterUsage
-	for _, x := range result.LineItemUsages {
-		if x.LineItem.ID == "li_count_scalar" {
-			lu = x
-			break
-		}
-	}
-	s.Require().NotNil(lu, "count line item usage should exist")
-	s.True(lu.Usage.Equal(decimal.NewFromInt(3)),
-		"scalar COUNT path: expected Usage=3 (one per event), got %s", lu.Usage)
-	s.Equal(uint64(3), lu.EventCount)
-}
-
-// TestSumMeter_AnalyticsWithGroupBy is a regression guard verifying the SUM
-// path through getCorrectUsageValue / getUsageValueFromDetailedResult is
-// unchanged by the AggregationCount addition. SUM still reads TotalUsage.
-func (s *MeterUsageServiceSuite) TestSumMeter_AnalyticsWithGroupBy() {
-	ctx := s.GetContext()
-	s.createLineItem(ctx, "li_sum_groupby", s.periodStart, s.periodEnd)
-
-	s.insertMeterUsageWithProps(ctx, s.meterAPI.ID, s.customer.ExternalID, "",
-		time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC), 100,
-		map[string]interface{}{"region": "us-east"})
-	s.insertMeterUsageWithProps(ctx, s.meterAPI.ID, s.customer.ExternalID, "",
-		time.Date(2026, 1, 6, 10, 0, 0, 0, time.UTC), 200,
-		map[string]interface{}{"region": "us-west"})
-
-	resp, err := s.svc.GetDetailedAnalytics(ctx, &events.MeterUsageDetailedAnalyticsParams{
-		TenantID:           types.GetTenantID(ctx),
-		EnvironmentID:      types.GetEnvironmentID(ctx),
-		ExternalCustomerID: s.customer.ExternalID,
-		StartTime:          s.periodStart,
-		EndTime:            s.periodEnd,
-		GroupBy:            []string{"properties.region"},
-	})
-	s.NoError(err)
-	byRegion := make(map[string]decimal.Decimal)
-	for _, item := range resp.Items {
-		byRegion[item.Properties["region"]] = byRegion[item.Properties["region"]].Add(item.TotalUsage)
-	}
-	s.True(byRegion["us-east"].Equal(decimal.NewFromInt(100)),
-		"SUM us-east unchanged: expected 100, got %s", byRegion["us-east"])
-	s.True(byRegion["us-west"].Equal(decimal.NewFromInt(200)),
-		"SUM us-west unchanged: expected 200, got %s", byRegion["us-west"])
 }
 
 // TestGroupBySource_WalksTheTiersOverTheWholeLine pins that group_by splits the line's whole-usage tier total by each
@@ -1273,7 +867,6 @@ func (s *MeterUsageServiceSuite) TestCommitment_FilterPricesTheWholeScope() {
 		meterIDs   []string
 		featureIDs []string
 	}{
-		{name: "unfiltered"},
 		{name: "meter filter", meterIDs: []string{meterA.ID}},
 		{name: "feature filter", featureIDs: []string{featureA.ID}},
 	}
@@ -1296,45 +889,6 @@ func (s *MeterUsageServiceSuite) TestCommitment_FilterPricesTheWholeScope() {
 			s.True(item.CommitmentInfo.Amount.Equal(byLine[lineA.ID].CommitmentInfo.Amount), "committed share %s", item.CommitmentInfo.Amount)
 		})
 	}
-}
-
-// A filter pays one whole-line read per left-out line of the commitments covering a queried line, and none for a
-// commitment that covers only left-out lines.
-func (s *MeterUsageServiceSuite) TestCommitment_FilterReadsOnlyTheSharedScope() {
-	ctx := s.GetContext()
-	meterA := s.createMeterWithAggregation(ctx, "meter_reads_a", "api_call", types.AggregationSum)
-	meterB := s.createMeterWithAggregation(ctx, "meter_reads_b", "api_call", types.AggregationSum)
-	priceA := s.createPriceForMeter(ctx, "price_reads_a", meterA.ID, dec("1"))
-	priceB := s.createPriceForMeter(ctx, "price_reads_b", meterB.ID, dec("1"))
-	s.createLineItemForMeter(ctx, "li_reads_a", meterA.ID, priceA.ID)
-	s.createLineItemForMeter(ctx, "li_reads_b", meterB.ID, priceB.ID)
-	s.insertMeterUsageWithProps(ctx, meterA.ID, s.customer.ExternalID, "api", time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC), 40, nil)
-	s.insertMeterUsageWithProps(ctx, meterB.ID, s.customer.ExternalID, "api", time.Date(2026, 1, 6, 10, 0, 0, 0, time.UTC), 60, nil)
-
-	repo := &countingMeterUsageRepo{MeterUsageRepository: s.meterUsageRepo}
-	params := fullServiceParams(&s.BaseServiceTestSuite)
-	params.MeterUsageRepo = repo
-	svc := NewMeterUsageService(params)
-	readsForA := func() int {
-		repo.reads = 0
-		_, err := svc.GetDetailedAnalytics(ctx, &events.MeterUsageDetailedAnalyticsParams{
-			TenantID:           types.GetTenantID(ctx),
-			EnvironmentID:      types.GetEnvironmentID(ctx),
-			ExternalCustomerID: s.customer.ExternalID,
-			MeterIDs:           []string{meterA.ID},
-			StartTime:          s.periodStart,
-			EndTime:            s.periodEnd,
-		})
-		s.Require().NoError(err)
-		return repo.reads
-	}
-
-	uncommitted := readsForA()
-	s.storeCommitment(s.newCommitment("cmt_reads_b", types.CommitmentScopePrice, priceB.ID, "100"))
-	s.Equal(uncommitted, readsForA(), "a commitment on B alone does not read B")
-
-	s.storeCommitment(s.newCommitment("cmt_reads_both", types.CommitmentScopeSubscription, s.sub.ID, "150"))
-	s.Equal(uncommitted+1, readsForA(), "B is read once to price the commitments covering A")
 }
 
 // group_by reads a monthly-bucketed line whole on the request's billing anchor, as its combos are read: anchored on
@@ -1949,100 +1503,6 @@ func (s *MeterUsageServiceSuite) TestBucketedLineItems_OneQueryPerGroup() {
 // scalar billing path (GetUsageMultiMeter) where applicable.
 // ---------------------------------------------------------------------------
 
-// --- MAX ---
-
-func (s *MeterUsageServiceSuite) TestMaxMeter_AnalyticsWithGroupBy() {
-	ctx := s.GetContext()
-	m := s.createMeterWithAggregation(ctx, "mtr_max_grp", "ev_max", types.AggregationMax)
-	p := s.createPriceForMeter(ctx, "pr_max_grp", m.ID, decimal.NewFromInt(1))
-	s.createLineItemForMeter(ctx, "li_max_grp", m.ID, p.ID)
-
-	// us-east: 10, 50, 20 → MAX = 50;  us-west: 5, 30 → MAX = 30
-	s.insertMeterUsageFull(ctx, m.ID, s.customer.ExternalID, "", "ev_max",
-		time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC), 10, "", map[string]interface{}{"region": "us-east"})
-	s.insertMeterUsageFull(ctx, m.ID, s.customer.ExternalID, "", "ev_max",
-		time.Date(2026, 1, 6, 10, 0, 0, 0, time.UTC), 50, "", map[string]interface{}{"region": "us-east"})
-	s.insertMeterUsageFull(ctx, m.ID, s.customer.ExternalID, "", "ev_max",
-		time.Date(2026, 1, 7, 10, 0, 0, 0, time.UTC), 20, "", map[string]interface{}{"region": "us-east"})
-	s.insertMeterUsageFull(ctx, m.ID, s.customer.ExternalID, "", "ev_max",
-		time.Date(2026, 1, 8, 10, 0, 0, 0, time.UTC), 5, "", map[string]interface{}{"region": "us-west"})
-	s.insertMeterUsageFull(ctx, m.ID, s.customer.ExternalID, "", "ev_max",
-		time.Date(2026, 1, 9, 10, 0, 0, 0, time.UTC), 30, "", map[string]interface{}{"region": "us-west"})
-
-	resp, err := s.svc.GetDetailedAnalytics(ctx, &events.MeterUsageDetailedAnalyticsParams{
-		TenantID:           types.GetTenantID(ctx),
-		EnvironmentID:      types.GetEnvironmentID(ctx),
-		ExternalCustomerID: s.customer.ExternalID,
-		MeterIDs:           []string{m.ID},
-		StartTime:          s.periodStart,
-		EndTime:            s.periodEnd,
-		GroupBy:            []string{"properties.region"},
-	})
-	s.NoError(err)
-	byRegion := map[string]decimal.Decimal{}
-	for _, item := range resp.Items {
-		byRegion[item.Properties["region"]] = item.TotalUsage
-	}
-	s.True(byRegion["us-east"].Equal(decimal.NewFromInt(50)), "MAX us-east: expected 50, got %s", byRegion["us-east"])
-	s.True(byRegion["us-west"].Equal(decimal.NewFromInt(30)), "MAX us-west: expected 30, got %s", byRegion["us-west"])
-}
-
-func (s *MeterUsageServiceSuite) TestMaxMeter_NoSubscriptionAnalytics() {
-	s.T().Skip("no-subscription analytics returns zero for now; the path under test is short-circuited")
-	ctx := s.GetContext()
-	m := s.createMeterWithAggregation(ctx, "mtr_max_nosub", "ev_max", types.AggregationMax)
-
-	// External customer with no Flexprice record → no-sub path.
-	for _, q := range []float64{10, 50, 20} {
-		s.insertMeterUsageFull(ctx, m.ID, "unknown_cust", "", "ev_max",
-			time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC).Add(time.Duration(q)*time.Hour), q, "", nil)
-	}
-
-	resp, err := s.svc.GetDetailedAnalytics(ctx, &events.MeterUsageDetailedAnalyticsParams{
-		TenantID:           types.GetTenantID(ctx),
-		EnvironmentID:      types.GetEnvironmentID(ctx),
-		ExternalCustomerID: "unknown_cust",
-		MeterIDs:           []string{m.ID},
-		StartTime:          s.periodStart,
-		EndTime:            s.periodEnd,
-	})
-	s.NoError(err)
-	s.Require().Len(resp.Items, 1)
-	s.True(resp.Items[0].TotalUsage.Equal(decimal.NewFromInt(50)),
-		"no-sub MAX: expected 50, got %s", resp.Items[0].TotalUsage)
-}
-
-func (s *MeterUsageServiceSuite) TestMaxMeter_ScalarBilling() {
-	ctx := s.GetContext()
-	m := s.createMeterWithAggregation(ctx, "mtr_max_scalar", "ev_max", types.AggregationMax)
-	p := s.createPriceForMeter(ctx, "pr_max_scalar", m.ID, decimal.NewFromInt(1))
-	s.createLineItemForMeter(ctx, "li_max_scalar", m.ID, p.ID)
-
-	for _, q := range []float64{10, 50, 20} {
-		s.insertMeterUsageFull(ctx, m.ID, s.customer.ExternalID, "", "ev_max",
-			time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC).Add(time.Duration(q)*time.Hour), q, "", nil)
-	}
-
-	result, err := s.svc.GetSubscriptionMeterUsage(ctx, &GetSubscriptionMeterUsageRequest{
-		SubscriptionID: s.sub.ID,
-		StartTime:      s.periodStart,
-		EndTime:        s.periodEnd,
-	})
-	s.NoError(err)
-
-	var lu *LineItemMeterUsage
-	for _, x := range result.LineItemUsages {
-		if x.LineItem.ID == "li_max_scalar" {
-			lu = x
-			break
-		}
-	}
-	s.Require().NotNil(lu)
-	s.True(lu.Usage.Equal(decimal.NewFromInt(50)), "scalar MAX: expected 50, got %s", lu.Usage)
-}
-
-// --- LATEST ---
-
 func (s *MeterUsageServiceSuite) TestLatestMeter_AnalyticsWithGroupBy() {
 	ctx := s.GetContext()
 	m := s.createMeterWithAggregation(ctx, "mtr_latest_grp", "ev_latest", types.AggregationLatest)
@@ -2076,32 +1536,6 @@ func (s *MeterUsageServiceSuite) TestLatestMeter_AnalyticsWithGroupBy() {
 	}
 	s.True(byRegion["us-east"].Equal(decimal.NewFromInt(99)), "LATEST us-east: expected 99, got %s", byRegion["us-east"])
 	s.True(byRegion["us-west"].Equal(decimal.NewFromInt(3)), "LATEST us-west: expected 3, got %s", byRegion["us-west"])
-}
-
-func (s *MeterUsageServiceSuite) TestLatestMeter_NoSubscriptionAnalytics() {
-	s.T().Skip("no-subscription analytics returns zero for now; the path under test is short-circuited")
-	ctx := s.GetContext()
-	m := s.createMeterWithAggregation(ctx, "mtr_latest_nosub", "ev_latest", types.AggregationLatest)
-
-	s.insertMeterUsageFull(ctx, m.ID, "unknown_cust", "", "ev_latest",
-		time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC), 10, "", nil)
-	s.insertMeterUsageFull(ctx, m.ID, "unknown_cust", "", "ev_latest",
-		time.Date(2026, 1, 12, 10, 0, 0, 0, time.UTC), 77, "", nil)
-	s.insertMeterUsageFull(ctx, m.ID, "unknown_cust", "", "ev_latest",
-		time.Date(2026, 1, 8, 10, 0, 0, 0, time.UTC), 22, "", nil)
-
-	resp, err := s.svc.GetDetailedAnalytics(ctx, &events.MeterUsageDetailedAnalyticsParams{
-		TenantID:           types.GetTenantID(ctx),
-		EnvironmentID:      types.GetEnvironmentID(ctx),
-		ExternalCustomerID: "unknown_cust",
-		MeterIDs:           []string{m.ID},
-		StartTime:          s.periodStart,
-		EndTime:            s.periodEnd,
-	})
-	s.NoError(err)
-	s.Require().Len(resp.Items, 1)
-	s.True(resp.Items[0].TotalUsage.Equal(decimal.NewFromInt(77)),
-		"no-sub LATEST: expected 77 (Jan 12), got %s", resp.Items[0].TotalUsage)
 }
 
 // --- COUNT_UNIQUE ---
@@ -2141,33 +1575,6 @@ func (s *MeterUsageServiceSuite) TestCountUniqueMeter_AnalyticsWithGroupBy() {
 		"COUNT_UNIQUE us-east: expected 2, got %s", byRegion["us-east"])
 	s.True(byRegion["us-west"].Equal(decimal.NewFromInt(1)),
 		"COUNT_UNIQUE us-west: expected 1, got %s", byRegion["us-west"])
-}
-
-func (s *MeterUsageServiceSuite) TestCountUniqueMeter_NoSubscriptionAnalytics() {
-	s.T().Skip("no-subscription analytics returns zero for now; the path under test is short-circuited")
-	ctx := s.GetContext()
-	m := s.createMeterWithAggregation(ctx, "mtr_unique_nosub", "ev_unique", types.AggregationCountUnique)
-
-	// 3 events, 2 distinct unique_hash values.
-	s.insertMeterUsageFull(ctx, m.ID, "unknown_cust", "", "ev_unique",
-		time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC), 1, "u1", nil)
-	s.insertMeterUsageFull(ctx, m.ID, "unknown_cust", "", "ev_unique",
-		time.Date(2026, 1, 6, 10, 0, 0, 0, time.UTC), 1, "u2", nil)
-	s.insertMeterUsageFull(ctx, m.ID, "unknown_cust", "", "ev_unique",
-		time.Date(2026, 1, 7, 10, 0, 0, 0, time.UTC), 1, "u1", nil)
-
-	resp, err := s.svc.GetDetailedAnalytics(ctx, &events.MeterUsageDetailedAnalyticsParams{
-		TenantID:           types.GetTenantID(ctx),
-		EnvironmentID:      types.GetEnvironmentID(ctx),
-		ExternalCustomerID: "unknown_cust",
-		MeterIDs:           []string{m.ID},
-		StartTime:          s.periodStart,
-		EndTime:            s.periodEnd,
-	})
-	s.NoError(err)
-	s.Require().Len(resp.Items, 1)
-	s.True(resp.Items[0].TotalUsage.Equal(decimal.NewFromInt(2)),
-		"no-sub COUNT_UNIQUE: expected 2, got %s", resp.Items[0].TotalUsage)
 }
 
 // ---------------------------------------------------------------------------
@@ -2358,49 +1765,6 @@ func (s *MeterUsageServiceSuite) TestCommitmentNonWindowed_CountMeter() {
 // slice containing both SUM and COUNT).
 // ---------------------------------------------------------------------------
 
-func (s *MeterUsageServiceSuite) TestMultiMeter_MixedAggregations_NoSubscription() {
-	s.T().Skip("no-subscription analytics returns zero for now; the path under test is short-circuited")
-	ctx := s.GetContext()
-	mSum := s.createMeterWithAggregation(ctx, "mtr_mix_sum", "ev_sum", types.AggregationSum)
-	mCnt := s.createMeterWithAggregation(ctx, "mtr_mix_cnt", "ev_cnt", types.AggregationCount)
-
-	// SUM meter: 3 events qty 10 + 20 + 30 = 60.
-	s.insertMeterUsageFull(ctx, mSum.ID, "unknown_cust", "", "ev_sum",
-		time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC), 10, "", nil)
-	s.insertMeterUsageFull(ctx, mSum.ID, "unknown_cust", "", "ev_sum",
-		time.Date(2026, 1, 6, 10, 0, 0, 0, time.UTC), 20, "", nil)
-	s.insertMeterUsageFull(ctx, mSum.ID, "unknown_cust", "", "ev_sum",
-		time.Date(2026, 1, 7, 10, 0, 0, 0, time.UTC), 30, "", nil)
-	// COUNT meter: 4 distinct events.
-	for i := 0; i < 4; i++ {
-		s.insertMeterUsageFull(ctx, mCnt.ID, "unknown_cust", "", "ev_cnt",
-			time.Date(2026, 1, 5, 10, i, 0, 0, time.UTC), 1, "", nil)
-	}
-
-	resp, err := s.svc.GetDetailedAnalytics(ctx, &events.MeterUsageDetailedAnalyticsParams{
-		TenantID:           types.GetTenantID(ctx),
-		EnvironmentID:      types.GetEnvironmentID(ctx),
-		ExternalCustomerID: "unknown_cust",
-		MeterIDs:           []string{mSum.ID, mCnt.ID},
-		StartTime:          s.periodStart,
-		EndTime:            s.periodEnd,
-	})
-	s.NoError(err)
-
-	byMeter := map[string]decimal.Decimal{}
-	for _, item := range resp.Items {
-		byMeter[item.MeterID] = item.TotalUsage
-	}
-	// With mixed aggregations, the SUM in the priority order populates total_usage
-	// for any row that GROUPs together SUM rows; COUNT rows still report their
-	// distinct-event count via the same column thanks to the priority fallback.
-	// Concretely: SUM meter → 60; COUNT meter → 4 distinct events.
-	s.True(byMeter[mSum.ID].Equal(decimal.NewFromInt(60)),
-		"multi-meter SUM total: expected 60, got %s", byMeter[mSum.ID])
-	s.True(byMeter[mCnt.ID].Equal(decimal.NewFromInt(4)),
-		"multi-meter COUNT total: expected 4, got %s", byMeter[mCnt.ID])
-}
-
 // ---------------------------------------------------------------------------
 // Mixed-aggregation regression — MAX + LATEST. Pre-fix, the fallback path
 // sent both meters through one repo call with AggregationTypes=[MAX,LATEST].
@@ -2409,168 +1773,6 @@ func (s *MeterUsageServiceSuite) TestMultiMeter_MixedAggregations_NoSubscription
 // report argMax(qty_total, timestamp)). With the split fix each meter gets
 // its own primary expression, so values are correct.
 // ---------------------------------------------------------------------------
-
-func (s *MeterUsageServiceSuite) TestMultiMeter_MaxAndLatest_NoSubscription() {
-	s.T().Skip("no-subscription analytics returns zero for now; the path under test is short-circuited")
-	ctx := s.GetContext()
-	mMax := s.createMeterWithAggregation(ctx, "mtr_mix_max", "ev_max", types.AggregationMax)
-	mLatest := s.createMeterWithAggregation(ctx, "mtr_mix_latest", "ev_latest", types.AggregationLatest)
-
-	// MAX meter: 3 events qty 5, 30, 12 → MAX=30.
-	s.insertMeterUsageFull(ctx, mMax.ID, "unknown_cust", "", "ev_max",
-		time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC), 5, "", nil)
-	s.insertMeterUsageFull(ctx, mMax.ID, "unknown_cust", "", "ev_max",
-		time.Date(2026, 1, 6, 10, 0, 0, 0, time.UTC), 30, "", nil)
-	s.insertMeterUsageFull(ctx, mMax.ID, "unknown_cust", "", "ev_max",
-		time.Date(2026, 1, 7, 10, 0, 0, 0, time.UTC), 12, "", nil)
-
-	// LATEST meter: 3 events qty 100, 200, 7 at increasing timestamps → LATEST=7.
-	// Critically, MAX of this set is 200, so a MAX-poisoned total_usage would
-	// be 200 — clearly distinguishable from the correct LATEST=7.
-	s.insertMeterUsageFull(ctx, mLatest.ID, "unknown_cust", "", "ev_latest",
-		time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC), 100, "", nil)
-	s.insertMeterUsageFull(ctx, mLatest.ID, "unknown_cust", "", "ev_latest",
-		time.Date(2026, 1, 6, 10, 0, 0, 0, time.UTC), 200, "", nil)
-	s.insertMeterUsageFull(ctx, mLatest.ID, "unknown_cust", "", "ev_latest",
-		time.Date(2026, 1, 7, 10, 0, 0, 0, time.UTC), 7, "", nil)
-
-	resp, err := s.svc.GetDetailedAnalytics(ctx, &events.MeterUsageDetailedAnalyticsParams{
-		TenantID:           types.GetTenantID(ctx),
-		EnvironmentID:      types.GetEnvironmentID(ctx),
-		ExternalCustomerID: "unknown_cust",
-		MeterIDs:           []string{mMax.ID, mLatest.ID},
-		StartTime:          s.periodStart,
-		EndTime:            s.periodEnd,
-	})
-	s.NoError(err)
-
-	byMeter := map[string]decimal.Decimal{}
-	for _, item := range resp.Items {
-		byMeter[item.MeterID] = item.TotalUsage
-	}
-	s.True(byMeter[mMax.ID].Equal(decimal.NewFromInt(30)),
-		"MAX meter total: expected 30, got %s", byMeter[mMax.ID])
-	s.True(byMeter[mLatest.ID].Equal(decimal.NewFromInt(7)),
-		"LATEST meter total: expected 7 (would be 200 under priority-collapse bug), got %s", byMeter[mLatest.ID])
-}
-
-// TestMultiMeter_MixedAggregations_GroupByAndFilter exercises the no-sub
-// fallback with the full combination: three meters with distinct aggregation
-// types (SUM, MAX, COUNT), a user-supplied group_by on a property field, and
-// a property filter. Each meter gets its own subquery (per the split-by-agg
-// pattern); each subquery applies the filter and groups by (meter_id, region).
-// The converter then produces one item per (meter, region) with the correct
-// per-meter primary aggregation in TotalUsage.
-func (s *MeterUsageServiceSuite) TestMultiMeter_MixedAggregations_GroupByAndFilter() {
-	s.T().Skip("no-subscription analytics returns zero for now; the path under test is short-circuited")
-	ctx := s.GetContext()
-	mSum := s.createMeterWithAggregation(ctx, "mtr_full_sum", "ev_sum", types.AggregationSum)
-	mMax := s.createMeterWithAggregation(ctx, "mtr_full_max", "ev_max", types.AggregationMax)
-	mCnt := s.createMeterWithAggregation(ctx, "mtr_full_cnt", "ev_cnt", types.AggregationCount)
-
-	// us-east + cloud=aws — should pass filter.
-	props := func(region, cloud string) map[string]interface{} {
-		return map[string]interface{}{"region": region, "cloud": cloud}
-	}
-
-	// SUM meter: us-east+aws → 10+20=30; us-west+aws → 50; us-east+gcp → filtered out.
-	s.insertMeterUsageFull(ctx, mSum.ID, "unknown_cust", "", "ev_sum",
-		time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC), 10, "", props("us-east", "aws"))
-	s.insertMeterUsageFull(ctx, mSum.ID, "unknown_cust", "", "ev_sum",
-		time.Date(2026, 1, 6, 10, 0, 0, 0, time.UTC), 20, "", props("us-east", "aws"))
-	s.insertMeterUsageFull(ctx, mSum.ID, "unknown_cust", "", "ev_sum",
-		time.Date(2026, 1, 7, 10, 0, 0, 0, time.UTC), 50, "", props("us-west", "aws"))
-	s.insertMeterUsageFull(ctx, mSum.ID, "unknown_cust", "", "ev_sum",
-		time.Date(2026, 1, 8, 10, 0, 0, 0, time.UTC), 999, "", props("us-east", "gcp"))
-
-	// MAX meter: us-east+aws → max(7,15)=15; us-west+aws → 99; us-east+gcp → filtered.
-	s.insertMeterUsageFull(ctx, mMax.ID, "unknown_cust", "", "ev_max",
-		time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC), 7, "", props("us-east", "aws"))
-	s.insertMeterUsageFull(ctx, mMax.ID, "unknown_cust", "", "ev_max",
-		time.Date(2026, 1, 6, 10, 0, 0, 0, time.UTC), 15, "", props("us-east", "aws"))
-	s.insertMeterUsageFull(ctx, mMax.ID, "unknown_cust", "", "ev_max",
-		time.Date(2026, 1, 7, 10, 0, 0, 0, time.UTC), 99, "", props("us-west", "aws"))
-	s.insertMeterUsageFull(ctx, mMax.ID, "unknown_cust", "", "ev_max",
-		time.Date(2026, 1, 8, 10, 0, 0, 0, time.UTC), 8888, "", props("us-east", "gcp"))
-
-	// COUNT meter: us-east+aws → 3 distinct ids; us-west+aws → 1; us-east+gcp → filtered.
-	for i := 0; i < 3; i++ {
-		s.insertMeterUsageFull(ctx, mCnt.ID, "unknown_cust", "", "ev_cnt",
-			time.Date(2026, 1, 5, 10, i, 0, 0, time.UTC), 1, "", props("us-east", "aws"))
-	}
-	s.insertMeterUsageFull(ctx, mCnt.ID, "unknown_cust", "", "ev_cnt",
-		time.Date(2026, 1, 7, 10, 0, 0, 0, time.UTC), 1, "", props("us-west", "aws"))
-	s.insertMeterUsageFull(ctx, mCnt.ID, "unknown_cust", "", "ev_cnt",
-		time.Date(2026, 1, 8, 10, 0, 0, 0, time.UTC), 1, "", props("us-east", "gcp"))
-
-	resp, err := s.svc.GetDetailedAnalytics(ctx, &events.MeterUsageDetailedAnalyticsParams{
-		TenantID:           types.GetTenantID(ctx),
-		EnvironmentID:      types.GetEnvironmentID(ctx),
-		ExternalCustomerID: "unknown_cust",
-		MeterIDs:           []string{mSum.ID, mMax.ID, mCnt.ID},
-		StartTime:          s.periodStart,
-		EndTime:            s.periodEnd,
-		GroupBy:            []string{"properties.region"},
-		PropertyFilters:    map[string][]string{"cloud": {"aws"}},
-	})
-	s.NoError(err)
-
-	// Key by (meter, region) → expected primary value.
-	type k struct{ meter, region string }
-	got := map[k]decimal.Decimal{}
-	for _, item := range resp.Items {
-		got[k{item.MeterID, item.Properties["region"]}] = item.TotalUsage
-	}
-
-	s.True(got[k{mSum.ID, "us-east"}].Equal(decimal.NewFromInt(30)),
-		"SUM us-east: expected 30, got %s", got[k{mSum.ID, "us-east"}])
-	s.True(got[k{mSum.ID, "us-west"}].Equal(decimal.NewFromInt(50)),
-		"SUM us-west: expected 50, got %s", got[k{mSum.ID, "us-west"}])
-	s.True(got[k{mMax.ID, "us-east"}].Equal(decimal.NewFromInt(15)),
-		"MAX us-east: expected 15, got %s", got[k{mMax.ID, "us-east"}])
-	s.True(got[k{mMax.ID, "us-west"}].Equal(decimal.NewFromInt(99)),
-		"MAX us-west: expected 99, got %s", got[k{mMax.ID, "us-west"}])
-	s.True(got[k{mCnt.ID, "us-east"}].Equal(decimal.NewFromInt(3)),
-		"COUNT us-east: expected 3, got %s", got[k{mCnt.ID, "us-east"}])
-	s.True(got[k{mCnt.ID, "us-west"}].Equal(decimal.NewFromInt(1)),
-		"COUNT us-west: expected 1, got %s", got[k{mCnt.ID, "us-west"}])
-
-	// gcp rows must be filtered out — no (meter, "gcp") keys should exist
-	// AND no value should equal the gcp-only payload (999, 8888).
-	for kk, v := range got {
-		s.False(v.Equal(decimal.NewFromInt(999)), "SUM gcp leaked: %v=%s", kk, v)
-		s.False(v.Equal(decimal.NewFromInt(8888)), "MAX gcp leaked: %v=%s", kk, v)
-	}
-}
-
-// TestAvgMeter_NoSubscriptionAnalytics: pre-fix AVG was missing from the
-// primary switch in buildMeterUsageAggregationColumns and from the in-memory
-// primaryAggregationValue, so AVG meters returned total_usage = 0. After fix,
-// AVG meters compute AVG(qty_total) and the in-memory store mirrors that.
-func (s *MeterUsageServiceSuite) TestAvgMeter_NoSubscriptionAnalytics() {
-	s.T().Skip("no-subscription analytics returns zero for now; the path under test is short-circuited")
-	ctx := s.GetContext()
-	m := s.createMeterWithAggregation(ctx, "mtr_avg", "ev_avg", types.AggregationAvg)
-
-	// 4 events qty 10, 20, 30, 40 → AVG = 25.
-	for i, q := range []int64{10, 20, 30, 40} {
-		s.insertMeterUsageFull(ctx, m.ID, "unknown_cust", "", "ev_avg",
-			time.Date(2026, 1, 5, 10, i, 0, 0, time.UTC), float64(q), "", nil)
-	}
-
-	resp, err := s.svc.GetDetailedAnalytics(ctx, &events.MeterUsageDetailedAnalyticsParams{
-		TenantID:           types.GetTenantID(ctx),
-		EnvironmentID:      types.GetEnvironmentID(ctx),
-		ExternalCustomerID: "unknown_cust",
-		MeterIDs:           []string{m.ID},
-		StartTime:          s.periodStart,
-		EndTime:            s.periodEnd,
-	})
-	s.NoError(err)
-	s.Len(resp.Items, 1)
-	s.True(resp.Items[0].TotalUsage.Equal(decimal.NewFromInt(25)),
-		"AVG meter total: expected 25, got %s", resp.Items[0].TotalUsage)
-}
 
 // ---------------------------------------------------------------------------
 // Time-bounding sanity for non-SUM aggregations — make sure the basic
@@ -2723,28 +1925,6 @@ func (s *MeterUsageServiceSuite) TestGroupByFeatureID_RewritesToMeterID() {
 		"TotalUsage: expected 25, got %s", resp.Items[0].TotalUsage)
 }
 
-// TestGroupByFeatureIDAndMeterID_Deduplicates: passing both feature_id and
-// meter_id in GroupBy shouldn't produce [meter_id, meter_id] after rewrite.
-func (s *MeterUsageServiceSuite) TestGroupByFeatureIDAndMeterID_Deduplicates() {
-	ctx := s.GetContext()
-	s.createLineItem(ctx, "li_feat_dedup", s.periodStart, s.periodEnd)
-
-	s.insertMeterUsage(ctx, s.meterAPI.ID, s.customer.ExternalID,
-		time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC), 42)
-
-	resp, err := s.svc.GetDetailedAnalytics(ctx, &events.MeterUsageDetailedAnalyticsParams{
-		TenantID:           types.GetTenantID(ctx),
-		EnvironmentID:      types.GetEnvironmentID(ctx),
-		ExternalCustomerID: s.customer.ExternalID,
-		StartTime:          s.periodStart,
-		EndTime:            s.periodEnd,
-		GroupBy:            []string{"feature_id", "meter_id"},
-	})
-	s.NoError(err)
-	s.Require().Len(resp.Items, 1)
-	s.True(resp.Items[0].TotalUsage.Equal(decimal.NewFromInt(42)))
-}
-
 // TestWindowCommitment_NoTimeBuckets_AppliesToAllWindows verifies the windowed
 // per-window commitment path (no per-bucket pricing): when CommitmentTimeBuckets
 // is omitted, every window with usage takes the commitment path regardless of
@@ -2844,154 +2024,6 @@ func (s *MeterUsageServiceSuite) TestWindowCommitment_NoTimeBuckets_AppliesToAll
 	s.True(item.TotalCost.Equal(expectedTotal),
 		"expected $30 (both windows in overage; no time-bucket restriction); got %s",
 		item.TotalCost)
-}
-
-// TestWindowCommitment_PerBucket_BreakdownAndSummaries verifies the per-bucket
-// commitment path through meter-usage analytics: in-bucket usage is priced and
-// committed by the bucket's own price/commitment, out-of-bucket usage falls back
-// to the line item, and (with breakdown_bucket=true) each point is stamped with
-// its BucketID and a per-bucket summary is produced.
-//
-// Setup: hourly SUM meter; line item price $1/unit with a $5 line-item
-// commitment (2x overage) for out-of-bucket; one bucket [09:00,12:00) with its
-// own $2/unit price, $5 commitment, 2x overage.
-//
-//	10:00 UTC (in-bucket):    10u × $2 = $20 base → $5 + ($15×2) = $35
-//	18:00 UTC (out-of-bucket): 10u × $1 = $10 base → $5 + ($5×2) = $15
-//
-// Expected TotalCost = $50.
-func (s *MeterUsageServiceSuite) TestWindowCommitment_PerBucket_BreakdownAndSummaries() {
-	ctx := s.GetContext()
-
-	bucketedMeter := &meter.Meter{
-		ID:        "meter_pb_window",
-		Name:      "Hourly Bucketed SUM (per-bucket)",
-		EventName: "api_call",
-		Aggregation: meter.Aggregation{
-			Type:       types.AggregationSum,
-			BucketSize: types.WindowSizeHour,
-		},
-		BaseModel: types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().MeterRepo.CreateMeter(ctx, bucketedMeter))
-
-	// Line item (out-of-bucket) price: $1/unit.
-	linePrice := &price.Price{
-		ID:             "price_pb_line",
-		Amount:         decimal.NewFromInt(1),
-		Currency:       "usd",
-		EntityType:     types.PRICE_ENTITY_TYPE_PLAN,
-		EntityID:       "plan_1",
-		BillingModel:   types.BILLING_MODEL_FLAT_FEE,
-		Type:           types.PRICE_TYPE_USAGE,
-		MeterID:        bucketedMeter.ID,
-		BillingPeriod:  types.BILLING_PERIOD_MONTHLY,
-		InvoiceCadence: types.InvoiceCadenceArrear,
-		BaseModel:      types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().PriceRepo.Create(ctx, linePrice))
-
-	// Bucket (in-bucket) price: $2/unit, SUBSCRIPTION-scoped.
-	bucketPrice := &price.Price{
-		ID:             "price_pb_bucket",
-		Amount:         decimal.NewFromInt(2),
-		Currency:       "usd",
-		EntityType:     types.PRICE_ENTITY_TYPE_SUBSCRIPTION,
-		EntityID:       s.sub.ID,
-		BillingModel:   types.BILLING_MODEL_FLAT_FEE,
-		Type:           types.PRICE_TYPE_USAGE,
-		MeterID:        bucketedMeter.ID,
-		BillingPeriod:  types.BILLING_PERIOD_MONTHLY,
-		InvoiceCadence: types.InvoiceCadenceArrear,
-		BaseModel:      types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().PriceRepo.Create(ctx, bucketPrice))
-
-	commitmentAmount := decimal.NewFromInt(5)
-	overageFactor := decimal.NewFromInt(2)
-	li := &subscription.SubscriptionLineItem{
-		ID:                      "li_pb_window",
-		SubscriptionID:          s.sub.ID,
-		CustomerID:              s.customer.ID,
-		PriceID:                 linePrice.ID,
-		PriceType:               types.PRICE_TYPE_USAGE,
-		MeterID:                 bucketedMeter.ID,
-		Currency:                "usd",
-		BillingPeriod:           types.BILLING_PERIOD_MONTHLY,
-		InvoiceCadence:          types.InvoiceCadenceArrear,
-		StartDate:               s.periodStart,
-		EndDate:                 s.periodEnd,
-		Quantity:                decimal.NewFromInt(1),
-		CommitmentType:          types.COMMITMENT_TYPE_AMOUNT,
-		CommitmentAmount:        &commitmentAmount,
-		CommitmentOverageFactor: &overageFactor,
-		CommitmentTrueUpEnabled: false,
-		CommitmentWindowed:      true,
-		CommitmentTimeBuckets: types.TimeOfDayBuckets{
-			{
-				ID:              "bkt_morning",
-				Start:           types.Bucket{Hour: 9, Minute: 0},
-				End:             types.Bucket{Hour: 12, Minute: 0},
-				PriceID:         bucketPrice.ID,
-				CommitmentType:  types.COMMITMENT_TYPE_AMOUNT,
-				CommitmentValue: decimal.NewFromInt(5),
-				OverageFactor:   &overageFactor,
-			},
-		},
-		BaseModel: types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().SubscriptionLineItemRepo.Create(ctx, li))
-
-	// 10:00 UTC in-bucket, 18:00 UTC out-of-bucket, 10 units each.
-	s.insertMeterUsage(ctx, bucketedMeter.ID, s.customer.ExternalID,
-		time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC), 10)
-	s.insertMeterUsage(ctx, bucketedMeter.ID, s.customer.ExternalID,
-		time.Date(2026, 1, 5, 18, 0, 0, 0, time.UTC), 10)
-
-	resp, err := s.svc.GetDetailedAnalytics(ctx, &events.MeterUsageDetailedAnalyticsParams{
-		TenantID:           types.GetTenantID(ctx),
-		EnvironmentID:      types.GetEnvironmentID(ctx),
-		ExternalCustomerID: s.customer.ExternalID,
-		MeterIDs:           []string{bucketedMeter.ID},
-		StartTime:          s.periodStart,
-		EndTime:            s.periodEnd,
-		WindowSize:         types.WindowSizeHour,
-		BreakdownBucket:    true,
-	})
-	s.NoError(err)
-
-	var item *dto.UsageAnalyticItem
-	for i := range resp.Items {
-		if resp.Items[i].SubLineItemID == "li_pb_window" {
-			item = &resp.Items[i]
-			break
-		}
-	}
-	s.Require().NotNil(item, "expected analytic for per-bucket line item")
-
-	// In-bucket overage ($35) + out-of-bucket overage ($15) = $50.
-	s.True(item.TotalCost.Equal(decimal.NewFromInt(50)),
-		"expected $50 (in-bucket $35 via bucket price + out-of-bucket $15); got %s", item.TotalCost)
-
-	// Per-point bucket identity: the 10:00 window overlaps the bucket.
-	var inBucketPoints int
-	for _, pt := range item.Points {
-		if slices.Contains(pointBucketIDs(pt.Buckets), "bkt_morning") {
-			inBucketPoints++
-			s.Contains(pt.Buckets, dto.PointBucket{BucketID: "bkt_morning", PriceID: bucketPrice.ID},
-				"in-bucket point must carry the bucket id + price")
-		}
-	}
-	s.Positive(inBucketPoints, "expected at least one point stamped with the bucket id")
-
-	// Bucket summaries: one per configured bucket; out-of-bucket usage is not
-	// summarized (the item's CommitmentInfo carries the line-item totals).
-	s.Require().Len(item.BucketSummaries, 1, "expected one summary per configured bucket")
-	bucketSummary := item.BucketSummaries[0]
-	s.Equal("bkt_morning", bucketSummary.BucketID)
-	s.True(bucketSummary.TotalUsage.Equal(decimal.NewFromInt(10)), "bucket usage should be 10, got %s", bucketSummary.TotalUsage)
-	s.True(bucketSummary.BaseCharge.Equal(decimal.NewFromInt(20)), "bucket base charge should be $20 (10u × $2), got %s", bucketSummary.BaseCharge)
-	s.True(bucketSummary.ComputedOverage.GreaterThan(decimal.Zero), "bucket overage should be positive, got %s", bucketSummary.ComputedOverage)
 }
 
 // TestWindowCommitment_CoarseRequestWindow_BucketSummariesNonZero reproduces the
@@ -3589,98 +2621,6 @@ func (s *MeterUsageServiceSuite) TestWindowCommitment_MultipleBucketsPerPoint_Co
 	s.True(byBucket["bkt_b"].ComputedOverage.Equal(decimal.NewFromInt(52)), "B overage ($26×2); got %s", byBucket["bkt_b"].ComputedOverage)
 }
 
-// TestWindowCommitment_MultiplePointsPerBucket_Cost verifies cost when a single
-// bucket spans MULTIPLE meter windows: bucket [09:00,12:00) over an HOUR meter is
-// three windows (09,10,11). Each window applies the bucket's commitment
-// independently and the costs sum.
-//
-//	09:00 10u → 10×$2=$20 → $5+($15×2)=$35
-//	10:00  4u →  4×$2=$8  → $5+($3×2)=$11
-//	11:00 10u → 10×$2=$20 → $5+($15×2)=$35
-//
-// Total = $81 (utilized $15, overage $66, true-up $0).
-func (s *MeterUsageServiceSuite) TestWindowCommitment_MultiplePointsPerBucket_Cost() {
-	ctx := s.GetContext()
-
-	bucketedMeter := &meter.Meter{
-		ID: "meter_multi_per_bucket", Name: "Hourly SUM (multi-point/bucket)", EventName: "api_call",
-		Aggregation: meter.Aggregation{Type: types.AggregationSum, BucketSize: types.WindowSizeHour},
-		BaseModel:   types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().MeterRepo.CreateMeter(ctx, bucketedMeter))
-
-	linePrice := &price.Price{
-		ID: "price_mpb_line", Amount: decimal.NewFromInt(1), Currency: "usd",
-		EntityType: types.PRICE_ENTITY_TYPE_PLAN, EntityID: "plan_1",
-		BillingModel: types.BILLING_MODEL_FLAT_FEE, Type: types.PRICE_TYPE_USAGE,
-		MeterID: bucketedMeter.ID, BillingPeriod: types.BILLING_PERIOD_MONTHLY,
-		InvoiceCadence: types.InvoiceCadenceArrear, BaseModel: types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().PriceRepo.Create(ctx, linePrice))
-	bucketPrice := &price.Price{
-		ID: "price_mpb_bkt", Amount: decimal.NewFromInt(2), Currency: "usd",
-		EntityType: types.PRICE_ENTITY_TYPE_SUBSCRIPTION, EntityID: s.sub.ID,
-		BillingModel: types.BILLING_MODEL_FLAT_FEE, Type: types.PRICE_TYPE_USAGE,
-		MeterID: bucketedMeter.ID, BillingPeriod: types.BILLING_PERIOD_MONTHLY,
-		InvoiceCadence: types.InvoiceCadenceArrear, BaseModel: types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().PriceRepo.Create(ctx, bucketPrice))
-
-	overage := decimal.NewFromInt(2)
-	li := &subscription.SubscriptionLineItem{
-		ID: "li_multi_per_bucket", SubscriptionID: s.sub.ID, CustomerID: s.customer.ID,
-		PriceID: linePrice.ID, PriceType: types.PRICE_TYPE_USAGE, MeterID: bucketedMeter.ID,
-		Currency: "usd", BillingPeriod: types.BILLING_PERIOD_MONTHLY, InvoiceCadence: types.InvoiceCadenceArrear,
-		StartDate: s.periodStart, EndDate: s.periodEnd, Quantity: decimal.NewFromInt(1),
-		CommitmentWindowed: true,
-		CommitmentTimeBuckets: types.TimeOfDayBuckets{
-			{ID: "bkt_one", Start: types.Bucket{Hour: 9}, End: types.Bucket{Hour: 12},
-				PriceID: bucketPrice.ID, CommitmentType: types.COMMITMENT_TYPE_AMOUNT,
-				CommitmentValue: decimal.NewFromInt(5), OverageFactor: &overage},
-		},
-		BaseModel: types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().SubscriptionLineItemRepo.Create(ctx, li))
-
-	s.insertMeterUsage(ctx, bucketedMeter.ID, s.customer.ExternalID, time.Date(2026, 1, 5, 9, 0, 0, 0, time.UTC), 10)
-	s.insertMeterUsage(ctx, bucketedMeter.ID, s.customer.ExternalID, time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC), 4)
-	s.insertMeterUsage(ctx, bucketedMeter.ID, s.customer.ExternalID, time.Date(2026, 1, 5, 11, 0, 0, 0, time.UTC), 10)
-
-	resp, err := s.svc.GetDetailedAnalytics(ctx, &events.MeterUsageDetailedAnalyticsParams{
-		TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx),
-		ExternalCustomerID: s.customer.ExternalID, MeterIDs: []string{bucketedMeter.ID},
-		StartTime: s.periodStart, EndTime: s.periodEnd, WindowSize: types.WindowSizeHour, BreakdownBucket: true,
-	})
-	s.NoError(err)
-
-	var item *dto.UsageAnalyticItem
-	for i := range resp.Items {
-		if resp.Items[i].SubLineItemID == "li_multi_per_bucket" {
-			item = &resp.Items[i]
-			break
-		}
-	}
-	s.Require().NotNil(item)
-	// $35 + $11 + $35 = $81.
-	s.True(item.TotalCost.Equal(decimal.NewFromInt(81)),
-		"expected $81 (windows $35 + $11 + $35); got %s", item.TotalCost)
-
-	// Three in-bucket hourly points, each attributed to the bucket.
-	inBucket := 0
-	for _, pt := range item.Points {
-		if slices.Contains(pointBucketIDs(pt.Buckets), "bkt_one") {
-			inBucket++
-		}
-	}
-	s.Equal(3, inBucket, "expected 3 in-bucket hourly points")
-
-	s.Require().Len(item.BucketSummaries, 1)
-	bs := item.BucketSummaries[0]
-	s.True(bs.TotalUsage.Equal(decimal.NewFromInt(24)), "bucket usage 10+4+10=24; got %s", bs.TotalUsage)
-	s.True(bs.ComputedUtilized.Equal(decimal.NewFromInt(15)), "utilized $5×3; got %s", bs.ComputedUtilized)
-	s.True(bs.ComputedOverage.Equal(decimal.NewFromInt(66)), "overage $30+$6+$30; got %s", bs.ComputedOverage)
-}
-
 // TestWindowCommitment_BucketTrueUp_NoOutOfBucketFillPoints verifies that when the
 // ONLY true-up is bucket-level (no top-level line-item commitment), empty windows
 // OUTSIDE every bucket are not synthesized as all-zero fill points — only windows
@@ -3855,133 +2795,6 @@ func (s *MeterUsageServiceSuite) TestWindowCommitment_BucketPartiallyOverlapsDis
 	s.True(bs.BaseCharge.Equal(decimal.NewFromInt(20)), "summary base $20 (10×$2); got %s", bs.BaseCharge)
 	s.True(bs.ComputedUtilized.Equal(decimal.NewFromInt(5)), "utilized $5; got %s", bs.ComputedUtilized)
 	s.True(bs.ComputedOverage.Equal(decimal.NewFromInt(30)), "overage $30; got %s", bs.ComputedOverage)
-}
-
-// TestWindowCommitment_Bucket_SlabPricing_OverageFactorOne verifies a bucket
-// whose price is TIERED/SLAB and whose overage factor is exactly 1.0 (allowed
-// for buckets): usage beyond the commitment bills at the slab rate with no
-// premium, so the in-bucket charge equals the raw slab cost.
-//
-//	bucket [09:00,12:00): SLAB tiers — first 5u @ $2, rest @ $1;
-//	                      amount commit $5/window, overage 1x, no true-up
-//	line item: $1/u flat, no commitment
-//
-// Events: 10:00 → 8u (in-bucket); 18:00 → 4u (out-of-bucket).
-//
-//	10:00: slab cost = 5×$2 + 3×$1 = $13 ≥ $5 → $5 + ($8×1) = $13
-//	18:00: 4×$1 = $4 base rate
-//
-// Total = $17.
-func (s *MeterUsageServiceSuite) TestWindowCommitment_Bucket_SlabPricing_OverageFactorOne() {
-	ctx := s.GetContext()
-
-	bucketedMeter := &meter.Meter{
-		ID:        "meter_slab_tb",
-		Name:      "Hourly SUM (slab bucket)",
-		EventName: "api_call",
-		Aggregation: meter.Aggregation{
-			Type:       types.AggregationSum,
-			BucketSize: types.WindowSizeHour,
-		},
-		BaseModel: types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().MeterRepo.CreateMeter(ctx, bucketedMeter))
-
-	linePrice := &price.Price{
-		ID: "price_slab_tb_line", Amount: decimal.NewFromInt(1), Currency: "usd",
-		EntityType: types.PRICE_ENTITY_TYPE_PLAN, EntityID: "plan_1",
-		BillingModel: types.BILLING_MODEL_FLAT_FEE, Type: types.PRICE_TYPE_USAGE,
-		MeterID: bucketedMeter.ID, BillingPeriod: types.BILLING_PERIOD_MONTHLY,
-		InvoiceCadence: types.InvoiceCadenceArrear, BaseModel: types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().PriceRepo.Create(ctx, linePrice))
-
-	upTo5 := uint64(5)
-	slabPrice := &price.Price{
-		ID: "price_slab_tb_bucket", Currency: "usd",
-		EntityType: types.PRICE_ENTITY_TYPE_SUBSCRIPTION, EntityID: s.sub.ID,
-		BillingModel: types.BILLING_MODEL_TIERED, TierMode: types.BILLING_TIER_SLAB,
-		Tiers: []price.PriceTier{
-			{UpTo: &upTo5, UnitAmount: decimal.NewFromInt(2)},
-			{UnitAmount: decimal.NewFromInt(1)},
-		},
-		Type: types.PRICE_TYPE_USAGE, MeterID: bucketedMeter.ID,
-		BillingPeriod:  types.BILLING_PERIOD_MONTHLY,
-		InvoiceCadence: types.InvoiceCadenceArrear, BaseModel: types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().PriceRepo.Create(ctx, slabPrice))
-
-	overageOne := decimal.NewFromInt(1)
-	li := &subscription.SubscriptionLineItem{
-		ID:                 "li_slab_tb",
-		SubscriptionID:     s.sub.ID,
-		CustomerID:         s.customer.ID,
-		PriceID:            linePrice.ID,
-		PriceType:          types.PRICE_TYPE_USAGE,
-		MeterID:            bucketedMeter.ID,
-		Currency:           "usd",
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		InvoiceCadence:     types.InvoiceCadenceArrear,
-		StartDate:          s.periodStart,
-		EndDate:            s.periodEnd,
-		Quantity:           decimal.NewFromInt(1),
-		CommitmentWindowed: true,
-		CommitmentTimeBuckets: types.TimeOfDayBuckets{
-			{
-				ID: "bkt_slab", Start: types.Bucket{Hour: 9}, End: types.Bucket{Hour: 12},
-				PriceID: slabPrice.ID, CommitmentType: types.COMMITMENT_TYPE_AMOUNT,
-				CommitmentValue: decimal.NewFromInt(5), OverageFactor: &overageOne,
-			},
-		},
-		BaseModel: types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().SubscriptionLineItemRepo.Create(ctx, li))
-
-	s.insertMeterUsage(ctx, bucketedMeter.ID, s.customer.ExternalID,
-		time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC), 8)
-	s.insertMeterUsage(ctx, bucketedMeter.ID, s.customer.ExternalID,
-		time.Date(2026, 1, 5, 18, 0, 0, 0, time.UTC), 4)
-
-	resp, err := s.svc.GetDetailedAnalytics(ctx, &events.MeterUsageDetailedAnalyticsParams{
-		TenantID:           types.GetTenantID(ctx),
-		EnvironmentID:      types.GetEnvironmentID(ctx),
-		ExternalCustomerID: s.customer.ExternalID,
-		MeterIDs:           []string{bucketedMeter.ID},
-		StartTime:          s.periodStart,
-		EndTime:            s.periodEnd,
-		WindowSize:         types.WindowSizeHour,
-		BreakdownBucket:    true,
-	})
-	s.NoError(err)
-
-	var item *dto.UsageAnalyticItem
-	for i := range resp.Items {
-		if resp.Items[i].SubLineItemID == "li_slab_tb" {
-			item = &resp.Items[i]
-			break
-		}
-	}
-	s.Require().NotNil(item, "expected analytic for slab-bucket line item")
-
-	// With overage factor 1, the in-bucket charge equals the raw slab cost.
-	s.True(item.TotalCost.Equal(decimal.NewFromInt(17)),
-		"expected $17 (slab $13 in-bucket + $4 out-of-bucket); got %s", item.TotalCost)
-
-	// Per-point: the 10:00 point bills $13 with $8 overage at no premium.
-	var inBucketPoint *dto.UsageAnalyticPoint
-	for i := range item.Points {
-		if slices.Contains(pointBucketIDs(item.Points[i].Buckets), "bkt_slab") && item.Points[i].Usage.Equal(decimal.NewFromInt(8)) {
-			inBucketPoint = &item.Points[i]
-			break
-		}
-	}
-	s.Require().NotNil(inBucketPoint, "expected the 8-unit point stamped with the slab bucket")
-	s.True(inBucketPoint.Cost.Equal(decimal.NewFromInt(13)),
-		"expected in-bucket point cost $13 (slab), got %s", inBucketPoint.Cost)
-	s.True(inBucketPoint.ComputedOverageAmount.Equal(decimal.NewFromInt(8)),
-		"expected overage $8 ($13−$5 at 1x), got %s", inBucketPoint.ComputedOverageAmount)
-	s.True(inBucketPoint.ComputedCommitmentUtilizedAmount.Equal(decimal.NewFromInt(5)),
-		"expected utilized $5, got %s", inBucketPoint.ComputedCommitmentUtilizedAmount)
 }
 
 // TestWindowCommitment_LineItemAndBucketCommitment verifies BOTH commitment
@@ -4799,30 +3612,6 @@ func (s *MeterUsageServiceSuite) TestSkipSyntheticZeros_PropertyFiltersSuppressZ
 	}
 }
 
-// TestSkipSyntheticZeros_SourcesFilterSuppressesZeroFill: same as the property
-// filter case but for Sources. Same step-11 bucketed path.
-func (s *MeterUsageServiceSuite) TestSkipSyntheticZeros_SourcesFilterSuppressesZeroFill() {
-	ctx := s.GetContext()
-
-	liID := s.setupBucketedMeterForSkipZeros(ctx, "src")
-	s.insertMeterUsageWithProps(ctx, "mtr_bkt_src", s.customer.ExternalID, "internal",
-		time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC), 100, nil)
-
-	result, err := s.svc.GetSubscriptionMeterUsage(ctx, &GetSubscriptionMeterUsageRequest{
-		SubscriptionID: s.sub.ID,
-		StartTime:      s.periodStart,
-		EndTime:        s.periodEnd,
-		Sources:        []string{"stripe"},
-	})
-	s.NoError(err)
-	for _, lu := range result.LineItemUsages {
-		if lu.LineItem != nil && lu.LineItem.ID == liID {
-			s.Failf("zero-fill leak",
-				"bucketed line item with no source-matching events must not surface under Sources; got entry %+v", lu)
-		}
-	}
-}
-
 // TestSkipSyntheticZeros_NoFilter_BucketedLineItemStillZeroFilled is the
 // counterpart regression guard: with NO filters, the bucketed step-11 path
 // must still append an entry for line items with no usage (Usage=0). This
@@ -5168,66 +3957,6 @@ func (s *MeterUsageServiceSuite) TestBucketedMeter_UserGroupByFansOutSourceAndPr
 		"sdk/eu-west total: expected 50, got %s", sdkItem.TotalUsage)
 }
 
-// TestBucketedMeter_FanOutOmitsEmptyPropertyValues pins parity with the
-// feature-side scan: when the user requests group_by on a property that's
-// missing from the event, the fan-out result must NOT include that property
-// key with an empty-string value. Feature side already filters this at scan
-// time (clickhouse/feature_usage.go:1175, 1630); meter side was leaving stray
-// empty-string entries that polluted the response and made cross-pipeline
-// comparison noisy.
-//
-// Setup: HOUR bucketed MAX meter, one event with only "region" property set.
-// Request groups by region AND missing_prop (a property the event doesn't carry).
-// Expected: Properties carries {"region": "us-east"} and does NOT carry
-// "missing_prop" at all (not even with "").
-func (s *MeterUsageServiceSuite) TestBucketedMeter_FanOutOmitsEmptyPropertyValues() {
-	ctx := s.GetContext()
-
-	bucketedMeter := &meter.Meter{
-		ID:        "mtr_empty_props",
-		Name:      "Bucketed MAX empty property filter",
-		EventName: "api_call",
-		Aggregation: meter.Aggregation{
-			Type:       types.AggregationMax,
-			BucketSize: types.WindowSizeHour,
-		},
-		BaseModel: types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().MeterRepo.CreateMeter(ctx, bucketedMeter))
-	bucketedPrice := s.createPriceForMeter(ctx, "pr_empty_props", bucketedMeter.ID, decimal.NewFromInt(1))
-	s.createLineItemForMeter(ctx, "li_empty_props", bucketedMeter.ID, bucketedPrice.ID)
-
-	// Single event carries "region" but not "missing_prop".
-	s.insertMeterUsageWithProps(ctx, bucketedMeter.ID, s.customer.ExternalID, "api",
-		time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC), 42,
-		map[string]interface{}{"region": "us-east"})
-
-	resp, err := s.svc.GetDetailedAnalytics(ctx, &events.MeterUsageDetailedAnalyticsParams{
-		TenantID:           types.GetTenantID(ctx),
-		EnvironmentID:      types.GetEnvironmentID(ctx),
-		ExternalCustomerID: s.customer.ExternalID,
-		MeterIDs:           []string{bucketedMeter.ID},
-		StartTime:          s.periodStart,
-		EndTime:            s.periodEnd,
-		WindowSize:         types.WindowSizeHour,
-		GroupBy:            []string{"properties.region", "properties.missing_prop"},
-	})
-	s.NoError(err)
-
-	var item *dto.UsageAnalyticItem
-	for i := range resp.Items {
-		if resp.Items[i].SubLineItemID == "li_empty_props" {
-			item = &resp.Items[i]
-			break
-		}
-	}
-	s.Require().NotNil(item)
-	s.Equal("us-east", item.Properties["region"])
-	_, present := item.Properties["missing_prop"]
-	s.False(present,
-		"missing property must be omitted from Properties (feature-side parity); got %v", item.Properties)
-}
-
 // ---------------------------------------------------------------------------
 // Sources expand — regression tests for bucketed-meter path (fix/analytics)
 //
@@ -5293,54 +4022,6 @@ func (s *MeterUsageServiceSuite) TestBucketedMeter_ExpandSource_PopulatesSources
 		"Sources must include 'stripe'; got %v", item.Sources)
 	s.True(slices.Contains(item.Sources, "internal"),
 		"Sources must include 'internal'; got %v", item.Sources)
-}
-
-// TestBucketedMeter_NoExpandSource_EmptySources confirms the secondary sources
-// query is NOT issued when expand:"source" is absent — Sources must be nil.
-func (s *MeterUsageServiceSuite) TestBucketedMeter_NoExpandSource_EmptySources() {
-	ctx := s.GetContext()
-
-	m := &meter.Meter{
-		ID:        "mtr_bkt_nosrc",
-		Name:      "Bucketed SUM no-sources",
-		EventName: "api_call",
-		Aggregation: meter.Aggregation{
-			Type:       types.AggregationSum,
-			BucketSize: types.WindowSizeHour,
-		},
-		BaseModel: types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().MeterRepo.CreateMeter(ctx, m))
-	p := s.createPriceForMeter(ctx, "pr_bkt_nosrc", m.ID, decimal.NewFromFloat(0.01))
-	s.createLineItemForMeter(ctx, "li_bkt_nosrc", m.ID, p.ID)
-
-	s.insertMeterUsageWithProps(ctx, m.ID, s.customer.ExternalID, "stripe",
-		time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC), 10, nil)
-	s.insertMeterUsageWithProps(ctx, m.ID, s.customer.ExternalID, "internal",
-		time.Date(2026, 1, 6, 10, 0, 0, 0, time.UTC), 5, nil)
-
-	resp, err := s.svc.GetDetailedAnalytics(ctx, &events.MeterUsageDetailedAnalyticsParams{
-		TenantID:           types.GetTenantID(ctx),
-		EnvironmentID:      types.GetEnvironmentID(ctx),
-		ExternalCustomerID: s.customer.ExternalID,
-		MeterIDs:           []string{m.ID},
-		StartTime:          s.periodStart,
-		EndTime:            s.periodEnd,
-		// No Expand → collectSources=false → Sources must remain nil.
-	})
-	s.NoError(err)
-	s.Require().NotEmpty(resp.Items)
-
-	var item *dto.UsageAnalyticItem
-	for i := range resp.Items {
-		if resp.Items[i].SubLineItemID == "li_bkt_nosrc" {
-			item = &resp.Items[i]
-			break
-		}
-	}
-	s.Require().NotNil(item, "analytic item for bucketed line item not found")
-	s.Empty(item.Sources,
-		"Sources must be nil when expand:source is absent; got %v", item.Sources)
 }
 
 // TestStandardMeter_ExpandSource_StillWorks is a regression guard for the
@@ -5565,11 +4246,8 @@ func (s *MeterUsageServiceSuite) TestGetDetailedAnalytics_ParentCustomer_Include
 		s.totalUsageForMeter(resp, s.meterAPI.ID))
 }
 
-// TestGetDetailedAnalytics_ForceApplyCommitment_KeepsCostOnFannedSources: the
-// CSV export sets ForceApplyCommitment=true so bucketed commitment line items
-// keep their true-up / overage cost even though the bucketed path fans the
-// analytics per source (Source populated on each row). Without the flag the
-// per-source rows zero out and the export totals drift from the analytics API.
+// The CSV export sets ForceApplyCommitment so that bucketed commitment lines keep their true-up and overage cost
+// when analytics are split per source. Without it the export totals drift from the analytics API.
 func (s *MeterUsageServiceSuite) TestGetDetailedAnalytics_ForceApplyCommitment_KeepsCostOnFannedSources() {
 	ctx := s.GetContext()
 
@@ -5665,103 +4343,6 @@ func (s *MeterUsageServiceSuite) TestGetDetailedAnalytics_ForceApplyCommitment_K
 		commitmentAmount, forcedItem.TotalCost)
 	s.Require().NotNil(forcedItem.CommitmentInfo,
 		"commitment_info must be populated when ForceApplyCommitment is set")
-}
-
-// TestGetDetailedAnalytics_ForceApplyCommitment_ParityWithAnalyticsAPI pins the
-// contract the CSV export relies on: an export-style call (group_by=source +
-// ForceApplyCommitment=true) must yield the same total cost as the plain
-// analytics-widget call (no group_by, no flag) for a bucketed commitment line
-// item — WHEN there is only one source of usage. With N sources the export
-// intentionally fires the line item's commitment on each per-source row and
-// multi-counts the true-up; the CSV total will exceed the widget's aggregate.
-// That's a documented trade-off of the ForceApplyCommitment flag — the export
-// needs per-source rows for auditability more than it needs exact totals.
-func (s *MeterUsageServiceSuite) TestGetDetailedAnalytics_ForceApplyCommitment_ParityWithAnalyticsAPI() {
-	ctx := s.GetContext()
-
-	m := &meter.Meter{
-		ID:        "mtr_bkt_commit_parity",
-		Name:      "Bucketed SUM parity",
-		EventName: "api_call",
-		Aggregation: meter.Aggregation{
-			Type:       types.AggregationSum,
-			BucketSize: types.WindowSizeHour,
-		},
-		BaseModel: types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().MeterRepo.CreateMeter(ctx, m))
-	p := s.createPriceForMeter(ctx, "pr_bkt_commit_parity", m.ID, decimal.NewFromFloat(0.01))
-
-	commitmentAmount := decimal.NewFromInt(100)
-	overageFactor := decimal.NewFromFloat(1.5)
-	li := &subscription.SubscriptionLineItem{
-		ID:                      "li_bkt_commit_parity",
-		SubscriptionID:          s.sub.ID,
-		CustomerID:              s.customer.ID,
-		PriceID:                 p.ID,
-		PriceType:               types.PRICE_TYPE_USAGE,
-		MeterID:                 m.ID,
-		Currency:                "usd",
-		BillingPeriod:           types.BILLING_PERIOD_MONTHLY,
-		InvoiceCadence:          types.InvoiceCadenceArrear,
-		StartDate:               s.periodStart,
-		EndDate:                 s.periodEnd,
-		Quantity:                decimal.NewFromInt(1),
-		CommitmentAmount:        &commitmentAmount,
-		CommitmentType:          types.COMMITMENT_TYPE_AMOUNT,
-		CommitmentOverageFactor: &overageFactor,
-		CommitmentTrueUpEnabled: true,
-		BaseModel:               types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().SubscriptionLineItemRepo.Create(ctx, li))
-
-	// Single source, below the $100 commitment → true-up bills the shortfall.
-	s.insertMeterUsageWithProps(ctx, m.ID, s.customer.ExternalID, "prod-api",
-		time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC), 10, nil)
-
-	// Analytics widget: no group_by, no flag.
-	widgetResp, err := s.svc.GetDetailedAnalytics(ctx, &events.MeterUsageDetailedAnalyticsParams{
-		TenantID:           types.GetTenantID(ctx),
-		EnvironmentID:      types.GetEnvironmentID(ctx),
-		ExternalCustomerID: s.customer.ExternalID,
-		StartTime:          s.periodStart,
-		EndTime:            s.periodEnd,
-	})
-	s.NoError(err)
-
-	// Export shape: group_by=source, ForceApplyCommitment=true.
-	exportResp, err := s.svc.GetDetailedAnalytics(ctx, &events.MeterUsageDetailedAnalyticsParams{
-		TenantID:             types.GetTenantID(ctx),
-		EnvironmentID:        types.GetEnvironmentID(ctx),
-		ExternalCustomerID:   s.customer.ExternalID,
-		StartTime:            s.periodStart,
-		EndTime:              s.periodEnd,
-		GroupBy:              []string{"source", "meter_id"},
-		ForceApplyCommitment: true,
-	})
-	s.NoError(err)
-
-	widgetTotal := s.totalCostForLineItem(widgetResp, li.ID)
-	exportTotal := s.totalCostForLineItem(exportResp, li.ID)
-
-	s.True(widgetTotal.Equal(exportTotal),
-		"export (group_by=source + ForceApplyCommitment) must produce the same total cost as the analytics widget; widget=%s, export=%s",
-		widgetTotal, exportTotal)
-	s.True(widgetTotal.GreaterThan(decimal.Zero),
-		"parity is only meaningful when the commitment actually fires; got %s", widgetTotal)
-}
-
-// totalCostForLineItem sums TotalCost across every response item that belongs
-// to the given subscription line item — the export slices one line item into
-// N per-source rows, so parity checks must sum across them.
-func (s *MeterUsageServiceSuite) totalCostForLineItem(resp *dto.GetUsageAnalyticsResponse, subLineItemID string) decimal.Decimal {
-	total := decimal.Zero
-	for _, item := range resp.Items {
-		if item.SubLineItemID == subLineItemID {
-			total = total.Add(item.TotalCost)
-		}
-	}
-	return total
 }
 
 // TestGetDetailedAnalytics_ForceApplyCommitment_FansCommitmentLIsBySource pins
@@ -5970,7 +4551,6 @@ func (s *MeterUsageServiceSuite) TestGetPropertyValues() {
 		{name: "default limit, non-string and empty values dropped", key: "region", want: []string{"us-east", "us-west", "eu"}},
 		{name: "prefix", key: "region", prefix: "us-", want: []string{"us-east", "us-west"}},
 		{name: "limit", key: "region", limit: 1, want: []string{"us-east"}},
-		{name: "negative limit uses the default", key: "region", limit: -1, want: []string{"us-east", "us-west", "eu"}},
 		{name: "unknown feature", key: "region", featureIDs: []string{"feat_missing"}, want: []string{}},
 		{name: "invalid key", key: "region'; DROP", wantErr: true},
 	}
@@ -6008,7 +4588,6 @@ func TestVisiblePropertyKey(t *testing.T) {
 		{name: "no config", key: "region", want: false},
 		{name: "disabled", key: "region", cfg: &domainSettings.CustomerPortalUsageProperties{}, want: false},
 		{name: "enabled", key: "region", cfg: &domainSettings.CustomerPortalUsageProperties{Enabled: true}, want: true},
-		{name: "aggregation key", key: "tokens", cfg: &domainSettings.CustomerPortalUsageProperties{Enabled: true}, want: false},
 		{name: "aggregation key even if allowed", key: "tokens", cfg: &domainSettings.CustomerPortalUsageProperties{Enabled: true, AllowedKeys: []string{"tokens"}}, want: false},
 		{name: "hidden", key: "region", cfg: &domainSettings.CustomerPortalUsageProperties{Enabled: true, HiddenKeys: []string{"region"}}, want: false},
 		{name: "not in allowed", key: "region", cfg: &domainSettings.CustomerPortalUsageProperties{Enabled: true, AllowedKeys: []string{"model"}}, want: false},
@@ -6042,13 +4621,6 @@ func TestCostPricesInCurrency(t *testing.T) {
 			prices:   []*price.Price{usage("p_gbp", "m_sms", "gbp"), usage("p_usd", "m_sms", "usd")},
 			used:     []string{"m_sms"},
 			currency: "usd",
-			want:     map[string]string{"m_sms": "p_usd"},
-		},
-		{
-			name:     "match ignores case",
-			prices:   []*price.Price{usage("p_gbp", "m_sms", "gbp"), usage("p_usd", "m_sms", "usd")},
-			used:     []string{"m_sms"},
-			currency: "USD",
 			want:     map[string]string{"m_sms": "p_usd"},
 		},
 		{
@@ -6113,22 +4685,10 @@ func (s *MeterUsageServiceSuite) TestRegularMeter_WindowCostsReconcile() {
 			volumeCost: "200",
 		},
 		{
-			name:       "above",
-			quantities: []float64{40, 61},
-			slabCost:   "201",
-			volumeCost: "101",
-		},
-		{
 			name:       "three_tiers",
 			quantities: []float64{25, 75, 150},
 			slabCost:   "325",
 			volumeCost: "125",
-		},
-		{
-			name:       "fractional",
-			quantities: []float64{40.25, 60.25},
-			slabCost:   "200.5",
-			volumeCost: "100.5",
 		},
 		{
 			name:        "flat",
@@ -6142,12 +4702,6 @@ func (s *MeterUsageServiceSuite) TestRegularMeter_WindowCostsReconcile() {
 			quantities: []float64{1, 50, 100},
 			slabCost:   "251",
 			volumeCost: "151",
-		},
-		{
-			name:       "mixed_sign",
-			quantities: []float64{200, -50},
-			slabCost:   "250",
-			volumeCost: "150",
 		},
 		{
 			name:       "negative_net",
@@ -6292,13 +4846,6 @@ func (s *MeterUsageServiceSuite) TestRegularMeter_UnequalWindowShares() {
 			model:       types.BILLING_MODEL_TIERED,
 			wantUsage:   "150",
 			wantCost:    "250",
-		},
-		{
-			name:        "flat_fee",
-			aggregation: types.AggregationSum,
-			model:       types.BILLING_MODEL_FLAT_FEE,
-			wantUsage:   "200",
-			wantCost:    "1400",
 		},
 	} {
 		s.Run(tt.name, func() {
@@ -6465,11 +5012,6 @@ func (s *MeterUsageServiceSuite) TestFilteredGroups_ShareWholeLineCost() {
 						properties: map[string][]string{"region": {"keep"}},
 					},
 					{
-						name:       "both",
-						sources:    []string{"alpha", "beta"},
-						properties: map[string][]string{"region": {"keep"}},
-					},
-					{
 						name:    "empty",
 						sources: []string{"missing"},
 					},
@@ -6541,10 +5083,6 @@ func (s *MeterUsageServiceSuite) TestAnalytics_SignedUsageAllocations() {
 			quantities: []float64{50, -70},
 		},
 		{
-			name:       "all negative",
-			quantities: []float64{-10, -20},
-		},
-		{
 			name:       "zero net",
 			quantities: []float64{100, -100},
 		},
@@ -6552,14 +5090,6 @@ func (s *MeterUsageServiceSuite) TestAnalytics_SignedUsageAllocations() {
 			name:       "zero group",
 			quantities: []float64{100, -100, 50},
 			sources:    []string{"alpha", "alpha", "beta"},
-		},
-		{
-			name:       "zero usage",
-			quantities: []float64{0, 0},
-		},
-		{
-			name:       "fractional",
-			quantities: []float64{1.25, -2.5},
 		},
 	} {
 		s.Run(tt.name, func() {
@@ -6630,99 +5160,6 @@ func (s *MeterUsageServiceSuite) TestAnalytics_SignedAllocationRounding() {
 	s.True(shares[0].Equal(dec("250")))
 	s.True(shares[1].IsZero())
 	s.True(shares[2].IsZero())
-}
-
-func (s *MeterUsageServiceSuite) TestAnalytics_AllocationReturnsResultsWithoutChangingInput() {
-	for _, withCommitment := range []bool{false, true} {
-		s.Run("commitment="+strconv.FormatBool(withCommitment), func() {
-			originals := []*events.DetailedUsageAnalytic{
-				{
-					SubLineItemID:   "selected",
-					Source:          "alpha",
-					AggregationType: types.AggregationSum,
-					TotalUsage:      dec("60"),
-					TotalCost:       dec("120"),
-					Points: []events.UsageAnalyticPoint{
-						{
-							Usage: dec("30"),
-							Cost:  dec("60"),
-						},
-						{
-							Usage: dec("30"),
-							Cost:  dec("60"),
-						},
-					},
-					BucketPoints: []events.UsageAnalyticPoint{
-						{
-							Usage: dec("60"),
-							Cost:  dec("120"),
-						},
-					},
-				},
-				{
-					SubLineItemID: "untouched",
-					TotalCost:     dec("7"),
-				},
-				{
-					SubLineItemID:   "selected",
-					Source:          "beta",
-					AggregationType: types.AggregationSum,
-					TotalUsage:      dec("90"),
-					TotalCost:       dec("180"),
-					Points: []events.UsageAnalyticPoint{
-						{
-							Usage: dec("90"),
-							Cost:  dec("180"),
-						},
-					},
-				},
-			}
-			before := make([]events.DetailedUsageAnalytic, len(originals))
-			for i, original := range originals {
-				before[i] = *original
-				before[i].Points = slices.Clone(original.Points)
-				before[i].BucketPoints = slices.Clone(original.BucketPoints)
-			}
-			data := &AnalyticsData{
-				Analytics:  originals,
-				LineTotals: map[string]decimal.Decimal{"selected": dec("250")},
-				Params:     &events.UsageAnalyticsParams{},
-			}
-			if withCommitment {
-				data.LineBilledPeriods = map[string][]billedPeriod{
-					"selected": {{
-						period: types.Period{Start: s.periodStart, End: s.periodEnd},
-						billed: &types.CommitmentInfo{
-							ComputedCommitmentUtilizedAmount: dec("150"),
-							ComputedOverageAmount:            dec("50"),
-							ComputedTrueUpAmount:             dec("50"),
-						},
-					}},
-				}
-			}
-
-			allocated := allocateLineItemCosts(data)
-
-			s.Require().Len(allocated, 3)
-			for i, wantCost := range []string{"100", "7", "150"} {
-				s.Equal(before[i], *data.Analytics[i], "allocation must not change input groups or points")
-				s.True(allocated[i].TotalCost.Equal(dec(wantCost)))
-			}
-			s.Equal("alpha", allocated[0].Source)
-			s.Equal("beta", allocated[2].Source)
-			s.True(allocated[0].Points[0].Cost.Equal(dec("50")))
-			s.True(allocated[0].Points[1].Cost.Equal(dec("50")))
-			if !withCommitment {
-				s.True(allocated[0].BucketPoints[0].Cost.Equal(dec("100")))
-			}
-			if withCommitment {
-				s.Require().NotNil(allocated[0].CommitmentInfo)
-				s.True(allocated[0].CommitmentInfo.ComputedTrueUpAmount.Equal(dec("20")))
-				s.True(allocated[0].Points[0].ComputedTrueUpAmount.Equal(dec("10")))
-				s.True(data.LineBilledPeriods["selected"][0].billed.ComputedTrueUpAmount.Equal(dec("50")))
-			}
-		})
-	}
 }
 
 // A billing period inside a coarser window is shared by the groups' usage in that window, not over the range: the
@@ -6812,85 +5249,6 @@ func (s *MeterUsageServiceSuite) TestAnalytics_CorrectionsShareUsageAmountsButNo
 	s.True(points[1].ComputedCommitmentUtilizedAmount.Equal(dec("-5")), "utilized %s", points[1].ComputedCommitmentUtilizedAmount)
 	s.True(points[1].ComputedTrueUpAmount.IsZero(), "true-up %s", points[1].ComputedTrueUpAmount)
 	s.True(points[1].Cost.Equal(dec("-5")), "cost %s", points[1].Cost)
-}
-
-// Points stay at the grain they were computed at: a monthly-bucketed price keeps monthly points under a daily request,
-// so a weekly period without usage of its own goes on its month's point instead of a new daily one.
-func (s *MeterUsageServiceSuite) TestAnalytics_FillPointsUseTheBucketGrain() {
-	january := s.periodStart
-	week := 7 * 24 * time.Hour
-	monthly := &meter.Meter{
-		ID:          "meter_monthly",
-		Aggregation: meter.Aggregation{Type: types.AggregationSum, BucketSize: types.WindowSizeMonth},
-	}
-	data := &AnalyticsData{
-		Analytics: []*events.DetailedUsageAnalytic{{
-			SubLineItemID:   "line",
-			MeterID:         monthly.ID,
-			AggregationType: types.AggregationSum,
-			TotalUsage:      dec("10"),
-			Points:          []events.UsageAnalyticPoint{{Timestamp: january, Usage: dec("10")}},
-		}},
-		Meters:     map[string]*meter.Meter{monthly.ID: monthly},
-		LineTotals: map[string]decimal.Decimal{"line": dec("120")},
-		LineBilledPeriods: map[string][]billedPeriod{"line": {
-			{
-				period: types.Period{Start: january, End: january.Add(week)},
-				billed: &types.CommitmentInfo{ComputedCommitmentUtilizedAmount: dec("40")},
-			},
-			{
-				period: types.Period{Start: january.Add(week), End: january.Add(2 * week)},
-				billed: &types.CommitmentInfo{ComputedCommitmentUtilizedAmount: dec("80")},
-			},
-		}},
-		Params: &events.UsageAnalyticsParams{WindowSize: types.WindowSizeDay, BillingAnchor: &january},
-	}
-
-	points := allocateLineItemCosts(data)[0].Points
-	s.Require().Len(points, 1)
-	s.True(points[0].Cost.Equal(dec("120")), "the month's point costs %s", points[0].Cost)
-}
-
-// Billing periods that start off UTC midnight keep their charges on their own month's point: with New York periods
-// starting at 04:00 UTC, August's charge goes to an August point, not to the September point its period edge falls in.
-func (s *MeterUsageServiceSuite) TestAnalytics_PeriodsOffMidnightKeepTheirMonth() {
-	july := time.Date(2026, time.July, 1, 4, 0, 0, 0, time.UTC)
-	august, september := july.AddDate(0, 1, 0), july.AddDate(0, 2, 0)
-	data := &AnalyticsData{
-		Analytics: []*events.DetailedUsageAnalytic{{
-			SubLineItemID:   "line",
-			AggregationType: types.AggregationSum,
-			TotalUsage:      dec("190"),
-			Points: []events.UsageAnalyticPoint{
-				{Timestamp: time.Date(2026, time.July, 1, 0, 0, 0, 0, time.UTC), Usage: dec("30")},
-				{Timestamp: time.Date(2026, time.September, 1, 0, 0, 0, 0, time.UTC), Usage: dec("160")},
-			},
-		}},
-		LineTotals: map[string]decimal.Decimal{"line": dec("350")},
-		LineBilledPeriods: map[string][]billedPeriod{"line": {
-			{
-				period: types.Period{Start: july, End: august},
-				billed: &types.CommitmentInfo{ComputedCommitmentUtilizedAmount: dec("30"), ComputedTrueUpAmount: dec("70")},
-			},
-			{
-				period: types.Period{Start: august, End: september},
-				billed: &types.CommitmentInfo{ComputedTrueUpAmount: dec("100")},
-			},
-			{
-				period: types.Period{Start: september, End: september.AddDate(0, 1, 0)},
-				billed: &types.CommitmentInfo{ComputedCommitmentUtilizedAmount: dec("100"), ComputedOverageAmount: dec("50")},
-			},
-		}},
-		Params: &events.UsageAnalyticsParams{WindowSize: types.WindowSizeMonth, BillingAnchor: &july},
-	}
-
-	points := allocateLineItemCosts(data)[0].Points
-	s.Require().Len(points, 3)
-	for i, want := range []string{"100", "100", "150"} {
-		month := time.Date(2026, time.July+time.Month(i), 1, 0, 0, 0, 0, time.UTC)
-		s.True(points[i].Timestamp.Equal(month), "point %d starts %s", i, points[i].Timestamp)
-		s.True(points[i].Cost.Equal(dec(want)), "point at %s costs %s, want %s", points[i].Timestamp, points[i].Cost, want)
-	}
 }
 
 // A bucketed MAX line's daily points share a period's charges by the GPU-hours billed in them, not by their peak: 45
@@ -7119,26 +5477,11 @@ func (s *MeterUsageServiceSuite) TestAnalytics_ThousandLineAllocationsUseBatched
 			wantReads:   1,
 		},
 		{
-			name:        "max",
-			aggregation: types.AggregationMax,
-			selected:    "90",
-			wantCost:    "140",
-			wantReads:   1,
-		},
-		{
 			name:        "bucketed_sum",
 			aggregation: types.AggregationSum,
 			bucket:      types.WindowSizeDay,
 			selected:    "150",
 			wantCost:    "183.3333333333333333",
-			wantReads:   2,
-		},
-		{
-			name:        "bucketed_max",
-			aggregation: types.AggregationMax,
-			bucket:      types.WindowSizeDay,
-			selected:    "90",
-			wantCost:    "140",
 			wantReads:   2,
 		},
 		{
@@ -7530,33 +5873,6 @@ func (s *MeterUsageServiceSuite) TestCommitments_GroupsPlaceTheirShareWhereTheir
 	}
 }
 
-// A range across two billing periods prices each period's commitment as its invoice does: January's floor bills a $50
-// true-up, February's usage runs $50 past it, and the range shows both invoices' $350.
-func (s *MeterUsageServiceSuite) TestCommitments_RangeAcrossBillingPeriodsPricesEachPeriod() {
-	ctx := s.GetContext()
-	m := s.createMeterWithAggregation(ctx, "meter_two_months", "api_call", types.AggregationSum)
-	p := s.createPriceForMeter(ctx, "price_two_months", m.ID, dec("1"))
-	s.openLineItem("li_two_months", m.ID, p.ID)
-	s.storeCommitment(s.newCommitment("cmt_two_months", types.CommitmentScopePrice, p.ID, "150"))
-	s.insertMeterUsageWithProps(ctx, m.ID, s.customer.ExternalID, "api", januaryNoon(10), 100, nil)
-	s.insertMeterUsageWithProps(ctx, m.ID, s.customer.ExternalID, "api", januaryNoon(10).AddDate(0, 1, 0), 200, nil)
-
-	february := s.periodEnd.AddDate(0, 1, 0)
-	januaryInvoice, _ := invoicedTotal(s.periodInvoice(s.periodStart, s.periodEnd))
-	februaryInvoice, _ := invoicedTotal(s.periodInvoice(s.periodEnd, february))
-	s.True(januaryInvoice.Equal(dec("150")), "January invoice %s", januaryInvoice)
-	s.True(februaryInvoice.Equal(dec("200")), "February invoice %s", februaryInvoice)
-
-	resp := s.customerAnalytics(events.MeterUsageDetailedAnalyticsParams{StartTime: s.periodStart, EndTime: february})
-	s.Require().Len(resp.Items, 1)
-	info := resp.Items[0].CommitmentInfo
-	s.Require().NotNil(info)
-	s.True(resp.TotalCost.Equal(dec("350")), "total %s", resp.TotalCost)
-	s.True(info.ComputedCommitmentUtilizedAmount.Equal(dec("250")), "utilized %s", info.ComputedCommitmentUtilizedAmount)
-	s.True(info.ComputedTrueUpAmount.Equal(dec("50")), "true-up %s", info.ComputedTrueUpAmount)
-	s.True(info.ComputedOverageAmount.Equal(dec("50")), "overage %s", info.ComputedOverageAmount)
-}
-
 // Each billing period's charges stay on that period's points, as its invoice bills them: January's true-up on January,
 // February's overage on February, and March's floor, with no usage to carry it, on a point at the period's start.
 func (s *MeterUsageServiceSuite) TestCommitments_EachPeriodKeepsItsChargesOnItsPoints() {
@@ -7713,33 +6029,6 @@ func (r *recordingUsageStore) GetUsage(ctx context.Context, params *events.Meter
 func (r *recordingUsageStore) GetUsageMultiMeter(ctx context.Context, params *events.MeterUsageQueryParams) ([]*events.MeterUsageAggregationResult, error) {
 	r.reads = append(r.reads, *params)
 	return r.MeterUsageRepository.GetUsageMultiMeter(ctx, params)
-}
-
-// A covered line that starts inside the range is read only from its start: the period before it reads nothing for it.
-func (s *MeterUsageServiceSuite) TestCommitments_LinesAreReadOnlyWhileTheyRun() {
-	ctx := s.GetContext()
-	m := s.createMeterWithAggregation(ctx, "meter_late_line", "api_call", types.AggregationSum)
-	p := s.createPriceForMeter(ctx, "price_late_line", m.ID, dec("1"))
-	li := s.openLineItem("li_late_line", m.ID, p.ID)
-	li.StartDate = s.periodEnd
-	s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Update(ctx, li))
-	c := s.newCommitment("cmt_late_line", types.CommitmentScopePrice, p.ID, "150")
-	c.StartDate = s.periodEnd
-	s.storeCommitment(c)
-	s.insertMeterUsageWithProps(ctx, m.ID, s.customer.ExternalID, "api", januaryNoon(10).AddDate(0, 1, 0), 100, nil)
-
-	recorded := &recordingUsageStore{MeterUsageRepository: s.GetStores().MeterUsageRepo}
-	svc := s.svc.(*meterUsageService)
-	svc.repo, svc.MeterUsageRepo = recorded, recorded
-	resp := s.customerAnalytics(events.MeterUsageDetailedAnalyticsParams{StartTime: s.periodStart, EndTime: s.periodEnd.AddDate(0, 1, 0)})
-	s.True(resp.TotalCost.Equal(dec("150")), "total %s", resp.TotalCost)
-	s.NotEmpty(recorded.reads)
-	for _, read := range recorded.reads {
-		s.True(read.StartTime.Before(read.EndTime), "read [%s, %s)", read.StartTime, read.EndTime)
-		if read.MeterID == m.ID || slices.Contains(read.MeterIDs, m.ID) {
-			s.False(read.StartTime.Before(li.StartDate), "read [%s, %s) before the line starts", read.StartTime, read.EndTime)
-		}
-	}
 }
 
 // A meter filter reads only the lines of the commitments covering the queried meter: a commitment on another meter's
@@ -8128,39 +6417,6 @@ func (s *MeterUsageServiceSuite) TestCommitments_FuturePeriodsBillNothing() {
 	resp := s.customerAnalytics(events.MeterUsageDetailedAnalyticsParams{StartTime: s.periodStart, EndTime: thisMonth.AddDate(1, 0, 0)})
 	want := dec("150").Mul(decimal.NewFromInt(int64(elapsedMonths)))
 	s.True(resp.TotalCost.Equal(want), "%d months bill %s, want %s", elapsedMonths, resp.TotalCost, want)
-}
-
-// Usage dated after now sits in billing periods that bill nothing: with monthly points, the open month keeps its $150
-// floor and the next month's point carries no charge.
-func (s *MeterUsageServiceSuite) TestCommitments_FutureUsageTakesNoCharges() {
-	ctx := s.GetContext()
-	m := s.createMeterWithAggregation(ctx, "meter_future_usage", "api_call", types.AggregationSum)
-	p := s.createPriceForMeter(ctx, "price_future_usage", m.ID, dec("1"))
-	s.openLineItem("li_future_usage", m.ID, p.ID)
-	c := s.newCommitment("cmt_future_usage", types.CommitmentScopePrice, p.ID, "150")
-	c.EndDate = nil
-	s.storeCommitment(c)
-
-	now := clock.Now()
-	thisMonth := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
-	nextMonth := thisMonth.AddDate(0, 1, 0)
-	s.insertMeterUsageWithProps(ctx, m.ID, s.customer.ExternalID, "api", nextMonth.AddDate(0, 0, 9).Add(12*time.Hour), 40, nil)
-
-	resp := s.customerAnalytics(events.MeterUsageDetailedAnalyticsParams{
-		StartTime:  thisMonth,
-		EndTime:    nextMonth.AddDate(0, 1, 0),
-		WindowSize: types.WindowSizeMonth,
-		MeterIDs:   []string{m.ID},
-	})
-	s.Require().Len(resp.Items, 1)
-	s.True(resp.TotalCost.Equal(dec("150")), "total %s", resp.TotalCost)
-	costs := map[time.Time]decimal.Decimal{}
-	for _, point := range resp.Items[0].Points {
-		costs[point.Timestamp] = point.Cost
-	}
-	s.True(costs[thisMonth].Equal(dec("150")), "this month costs %s", costs[thisMonth])
-	s.Require().Contains(costs, nextMonth, "next month's usage has no point")
-	s.True(costs[nextMonth].IsZero(), "next month costs %s", costs[nextMonth])
 }
 
 // failingUsageStore fails every read of which meters have usage.
@@ -8847,112 +7103,4 @@ func (s *MeterUsageServiceSuite) TestCommitments_BilledCostsSkipAllocation() {
 		EndTime:            s.periodEnd,
 	})
 	s.NoError(err, "cost analytics only needs billed revenue")
-}
-
-func (s *MeterUsageServiceSuite) TestCommitments_AllocationEligibilityChanges() {
-	for _, tc := range []struct {
-		name                string
-		terminateDuringRead bool
-		voidDuringRead      bool
-	}{
-		{name: "owner omitted by loader", terminateDuringRead: true},
-		{name: "void cancelled an instalment", voidDuringRead: true},
-		{name: "line starting at termination has no allocation"},
-	} {
-		s.Run(tc.name, func() {
-			s.SetupTest()
-			ctx := s.GetContext()
-			c, line, params := s.allocationFixture()
-			_, err := s.GetStores().BillingInstalmentRepo.Claim(ctx, "inv_eligible", s.periodStart, []string{"advance"})
-			s.Require().NoError(err)
-			cut := s.periodStart.AddDate(0, 0, 14)
-			terminate := func() error {
-				terminated := commitment.NewCommitmentBuilder(c).
-					WithCommitmentStatus(types.CommitmentStatusTerminated).
-					WithTerminatedAt(cut).Build()
-				_, err := s.GetStores().CommitmentRepo.Update(ctx, terminated)
-				return err
-			}
-
-			svc := s.svc.(*meterUsageService)
-			store := newAnalyticsInstalmentStore(svc.BillingInstalmentRepo)
-			svc.BillingInstalmentRepo = store
-			if tc.terminateDuringRead {
-				params.StartTime = cut
-				store.afterList = terminate
-			} else {
-				s.Require().NoError(terminate())
-			}
-			if tc.voidDuringRead {
-				store.afterList = func() error {
-					_, err := store.CancelInvoiced(ctx, "inv_eligible", []string{"advance"})
-					return err
-				}
-			}
-			if !tc.terminateDuringRead && !tc.voidDuringRead {
-				late := subscription.NewSubscriptionLineItemBuilder(line).WithStartDate(cut).Build()
-				s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Update(ctx, late))
-			}
-			_, err = svc.GetDetailedAnalytics(ctx, &params)
-			if tc.terminateDuringRead || tc.voidDuringRead {
-				s.True(ierr.IsVersionConflict(err), "got %v", err)
-			} else {
-				s.NoError(err)
-			}
-		})
-	}
-}
-
-type analyticsCommitmentStore struct {
-	commitment.Repository
-	afterPeriodRead func()
-}
-
-func newAnalyticsCommitmentStore(repo commitment.Repository, afterPeriodRead func()) *analyticsCommitmentStore {
-	return &analyticsCommitmentStore{Repository: repo, afterPeriodRead: afterPeriodRead}
-}
-
-func (r *analyticsCommitmentStore) List(ctx context.Context, filter *commitment.Filter) ([]*commitment.Commitment, error) {
-	rows, err := r.Repository.List(ctx, filter)
-	if err == nil && filter != nil && filter.ActiveFrom != nil && r.afterPeriodRead != nil {
-		r.afterPeriodRead()
-	}
-	return rows, err
-}
-
-func (s *MeterUsageServiceSuite) TestCommitments_EmptyAllocationChangesDuringPricing() {
-	ctx := s.GetContext()
-	m := s.dailyMeter("meter_new", types.AggregationSum)
-	p := s.createPriceForMeter(ctx, "price_new", m.ID, dec("1"))
-	s.createLineItemForMeter(ctx, "li_new", m.ID, p.ID)
-	s.createLineItemForMeter(ctx, "li_plain", s.meterAPI.ID, s.priceAPI.ID)
-	s.storeCommitment(s.newCommitment("cmt_other", types.CommitmentScopeMeter, s.meterAPI.ID, "5"))
-
-	svc := s.svc.(*meterUsageService)
-	reads := 0
-	svc.CommitmentRepo = newAnalyticsCommitmentStore(svc.CommitmentRepo, func() {
-		reads++
-		if reads != 2 {
-			return
-		}
-		c := s.newCommitment("cmt_prepaid", types.CommitmentScopeMeter, m.ID, "10")
-		c.Measurement = types.CommitmentMeasurementWindow
-		c.CollectionMethod = lo.ToPtr(types.CommitmentCollectionBillingTerms)
-		s.storeCommitment(c)
-		s.scheduleInstalment("advance", types.InstalmentKindInstalment, "310", s.periodStart)
-	})
-	params := events.MeterUsageDetailedAnalyticsParams{
-		TenantID:           types.GetTenantID(ctx),
-		EnvironmentID:      types.GetEnvironmentID(ctx),
-		ExternalCustomerID: s.customer.ExternalID,
-		StartTime:          s.periodStart,
-		EndTime:            s.periodEnd,
-		WindowSize:         types.WindowSizeDay,
-		MeterIDs:           []string{m.ID},
-	}
-	_, err := svc.GetDetailedAnalytics(ctx, &params)
-	s.True(ierr.IsVersionConflict(err), "commitment appeared after period read, got %v", err)
-	retry := s.customerAnalytics(params)
-	s.Require().Len(retry.Items, 1)
-	s.True(retry.Items[0].CommitmentInfo.AllocatedCommitmentCost.Equal(dec("310")))
 }

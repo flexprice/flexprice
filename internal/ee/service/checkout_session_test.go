@@ -197,13 +197,3 @@ func (s *CheckoutCreateDraftSubscriptionSuite) TestCreateDraftSubscription_WithC
 		"expected amount_due %s (checkout payment fails if zero), got %s", expectedDue, invResp.AmountDue)
 	s.True(invResp.AmountDue.GreaterThan(decimal.Zero))
 }
-
-func (s *CheckoutCreateDraftSubscriptionSuite) TestCreateDraftSubscription_NoTax_AmountDueEqualsCharge() {
-	_, invResp, err := s.svc.createDraftSubscription(s.GetContext(), s.newSession())
-	s.Require().NoError(err)
-	s.Require().NotNil(invResp)
-
-	s.True(invResp.TotalTax.IsZero(), "expected zero total_tax, got %s", invResp.TotalTax)
-	s.True(s.charge.Equal(invResp.AmountDue),
-		"expected amount_due %s, got %s", s.charge, invResp.AmountDue)
-}

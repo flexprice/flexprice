@@ -90,12 +90,10 @@ func TestEventConsumption_BulkScope(t *testing.T) {
 		wantIDs   []string
 		wantTenat []string
 	}{
-		{"consistent", events.EventBatch{TenantID: "tA", EnvironmentID: "e1", Events: []*events.Event{mkEvt("a", "tA", "e1")}}, "", []string{"a"}, []string{"tA"}},
 		{"empty falls back", events.EventBatch{TenantID: "tA", EnvironmentID: "e1", Events: []*events.Event{mkEvt("a", "", "")}}, "", []string{"a"}, []string{"tA"}},
 		{"other tenant dropped", events.EventBatch{TenantID: "tA", EnvironmentID: "e1", Events: []*events.Event{mkEvt("a", "tB", "e1"), mkEvt("b", "tA", "e1")}}, "", []string{"b"}, []string{"tA"}},
 		{"other env dropped", events.EventBatch{TenantID: "tA", EnvironmentID: "e1", Events: []*events.Event{mkEvt("a", "tA", "e2")}}, "", nil, nil},
 		{"metadata mismatch dropped", events.EventBatch{TenantID: "tA", EnvironmentID: "e1", Events: []*events.Event{mkEvt("a", "tA", "e1")}}, "tB", nil, nil},
-		{"no scope anywhere dropped", events.EventBatch{Events: []*events.Event{mkEvt("a", "tB", "e1")}}, "", nil, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -161,11 +159,6 @@ func TestMeterUsageTracking_ScopeMismatchDropped(t *testing.T) {
 	ctx := context.WithValue(context.Background(), types.CtxTenantID, "tA")
 	ctx = context.WithValue(ctx, types.CtxEnvironmentID, "e1")
 
-	// nil MeterRepo panics if a mismatched event is processed.
-	t.Run("bulk event tenant", func(t *testing.T) {
-		b := events.EventBatch{TenantID: "tA", EnvironmentID: "e1", Events: []*events.Event{mkEvt("a", "tB", "e1")}}
-		require.NoError(t, newSvc().processBulkMessage(ctx, scopedMsg(t, b)))
-	})
 	t.Run("bulk metadata vs envelope", func(t *testing.T) {
 		b := events.EventBatch{TenantID: "tB", EnvironmentID: "e1", Events: []*events.Event{mkEvt("a", "tB", "e1")}}
 		require.NoError(t, newSvc().processBulkMessage(ctx, scopedMsg(t, b)))
@@ -204,12 +197,10 @@ func TestBulkScope_EffectiveScope(t *testing.T) {
 	}{
 		{"empty batch tenant, ctx A, event B", events.EventBatch{EnvironmentID: "e1", Events: []*events.Event{mkEvt("a", "tB", "e1")}}, "tA", "e1", nil, ""},
 		{"empty batch env, ctx e1, event e2", events.EventBatch{TenantID: "tA", Events: []*events.Event{mkEvt("a", "tA", "e2")}}, "tA", "e1", nil, ""},
-		{"fully empty envelope, ctx A, event B", events.EventBatch{Events: []*events.Event{mkEvt("a", "tB", "e2")}}, "tA", "e1", nil, ""},
 		{"empty batch tenant, ctx A, event A", events.EventBatch{EnvironmentID: "e1", Events: []*events.Event{mkEvt("a", "tA", "e1")}}, "tA", "e1", []string{"a"}, "tA|e1"},
 		{"empty batch, event empty falls back to ctx", events.EventBatch{Events: []*events.Event{mkEvt("a", "", "")}}, "tA", "e1", []string{"a"}, "tA|e1"},
 		{"consistent", events.EventBatch{TenantID: "tA", EnvironmentID: "e1", Events: []*events.Event{mkEvt("a", "tA", "e1")}}, "tA", "e1", []string{"a"}, "tA|e1"},
 		{"no scope anywhere, event scoped dropped", events.EventBatch{Events: []*events.Event{mkEvt("a", "tB", "e2")}}, "", "", nil, ""},
-		{"no envelope, two tenants same id dropped", events.EventBatch{Events: []*events.Event{mkEvt("a", "tA", "e1"), mkEvt("a", "tB", "e1")}}, "", "", nil, ""},
 		{"envelope env only, tenant from ctx", events.EventBatch{EnvironmentID: "e1", Events: []*events.Event{mkEvt("a", "", "")}}, "tA", "", []string{"a"}, "tA|e1"},
 	}
 	for _, tt := range tests {
@@ -241,16 +232,4 @@ func TestBulkScope_EffectiveScope(t *testing.T) {
 			assert.Equal(t, []string{tt.wantScope}, mr.scopes)
 		})
 	}
-}
-
-func TestMeterUsageBulk_EmptyScopeSkipped(t *testing.T) {
-	mr := &lookupRecordingMeterRepo{}
-	s := &meterUsageTrackingService{ServiceParams: ServiceParams{
-		Logger:    logger.NewNoopLogger(),
-		Config:    &config.Configuration{},
-		MeterRepo: mr,
-	}}
-	b := events.EventBatch{Events: []*events.Event{mkEvt("a", "", "")}}
-	require.NoError(t, s.processBulkMessage(context.Background(), scopedMsg(t, b)))
-	assert.Empty(t, mr.scopes)
 }

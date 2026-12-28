@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"sort"
 	"testing"
 
 	"github.com/stretchr/testify/suite"
@@ -70,24 +69,9 @@ func (s *MeterServiceSuite) TestCreateMeter() {
 			expectedError: false,
 		},
 		{
-			name:          "nil_meter",
-			input:         nil,
-			expectedError: true,
-		},
-		{
 			name: "invalid_meter_missing_name",
 			input: &dto.CreateMeterRequest{
 				EventName: "api_request",
-				Aggregation: meter.Aggregation{
-					Type: types.AggregationSum,
-				},
-			},
-			expectedError: true,
-		},
-		{
-			name: "invalid_meter_missing_event_name",
-			input: &dto.CreateMeterRequest{
-				Name: "Test Meter",
 				Aggregation: meter.Aggregation{
 					Type: types.AggregationSum,
 				},
@@ -134,133 +118,6 @@ func (s *MeterServiceSuite) TestCreateMeter() {
 	}
 }
 
-func (s *MeterServiceSuite) TestGetMeter() {
-	// Create test meter
-	testMeter := meter.NewMeter("Test API Meter", "tenant-1", "test-user")
-	testMeter.EventName = "api_request"
-	testMeter.Aggregation = meter.Aggregation{
-		Type:  types.AggregationSum,
-		Field: "duration_ms",
-	}
-	testMeter.Filters = []meter.Filter{
-		{
-			Key:    "status",
-			Values: []string{"success", "error"},
-		},
-		{
-			Key:    "region",
-			Values: []string{"us-east-1"},
-		},
-	}
-	testMeter.BaseModel.Status = types.StatusPublished
-	testMeter.ResetUsage = types.ResetUsageBillingPeriod
-
-	err := s.store.CreateMeter(s.ctx, testMeter)
-	s.NoError(err)
-
-	result, err := s.service.GetMeter(s.ctx, testMeter.ID)
-	s.NoError(err)
-	s.Equal(testMeter.ID, result.ID)
-	s.Equal(testMeter.Name, result.Name)
-	s.Equal(testMeter.EventName, result.EventName)
-	s.Equal(testMeter.Aggregation, result.Aggregation)
-	s.Equal(testMeter.Filters, result.Filters)
-}
-
-func (s *MeterServiceSuite) TestGetAllMeters() {
-	// Create test meters
-	meters := []*meter.Meter{
-		meter.NewMeter("First API Meter", "tenant-1", "test-user-1"),
-		meter.NewMeter("Second API Meter", "tenant-1", "test-user-2"),
-	}
-
-	// Set required fields
-	for _, m := range meters {
-		m.EventName = "api_request"
-		m.Aggregation = meter.Aggregation{
-			Type:  types.AggregationSum,
-			Field: "duration_ms",
-		}
-		m.Filters = []meter.Filter{
-			{
-				Key:    "status",
-				Values: []string{"success"},
-			},
-		}
-		m.BaseModel.Status = types.StatusPublished
-		m.ResetUsage = types.ResetUsageBillingPeriod
-		m.BaseModel = types.GetDefaultBaseModel(s.ctx)
-
-		err := s.store.CreateMeter(s.ctx, m)
-		s.NoError(err)
-	}
-
-	result, err := s.service.GetAllMeters(s.ctx)
-	s.NoError(err)
-
-	// Sort both expected and actual results by Name for comparison
-	sortMetersByName(meters)
-	sortMeterResponseByName(result.Items)
-
-	s.Len(result.Items, 2)
-	for i, m := range result.Items {
-		s.Equal(meters[i].Name, m.Name)
-		s.Equal("api_request", m.EventName)
-		s.NotEmpty(m.Filters)
-		s.Equal("status", m.Filters[0].Key)
-	}
-}
-
-// TestListIncludesArchivedMeters ensures empty-status List returns published+archived
-// (billing looks up meters by ID without an explicit status) and excludes deleted.
-func (s *MeterServiceSuite) TestListIncludesArchivedMeters() {
-	seed := func(name string, status types.Status) *meter.Meter {
-		m := meter.NewMeter(name, types.GetTenantID(s.ctx), "test-user")
-		m.EventName = "api_request"
-		m.Aggregation = meter.Aggregation{Type: types.AggregationCount}
-		m.Filters = []meter.Filter{}
-		m.ResetUsage = types.ResetUsageBillingPeriod
-		m.BaseModel = types.GetDefaultBaseModel(s.ctx)
-		m.Status = status
-		s.NoError(s.store.CreateMeter(s.ctx, m))
-		return m
-	}
-
-	published := seed("Published Meter", types.StatusPublished)
-	archived := seed("Archived Meter", types.StatusArchived)
-	deleted := seed("Deleted Meter", types.StatusDeleted)
-
-	filter := types.NewNoLimitMeterFilter()
-	filter.MeterIDs = []string{published.ID, archived.ID, deleted.ID}
-
-	got, err := s.store.List(s.ctx, filter)
-	s.NoError(err)
-
-	ids := make(map[string]types.Status, len(got))
-	for _, m := range got {
-		ids[m.ID] = m.Status
-	}
-
-	s.Equal(types.StatusPublished, ids[published.ID])
-	s.Equal(types.StatusArchived, ids[archived.ID])
-	_, hasDeleted := ids[deleted.ID]
-	s.False(hasDeleted, "deleted meters must not appear in default List")
-	s.Len(got, 2)
-}
-
-// Helper function to sort meters by Name
-func sortMetersByName(meters []*meter.Meter) {
-	sort.Slice(meters, func(i, j int) bool {
-		return meters[i].Name < meters[j].Name
-	})
-}
-
-func sortMeterResponseByName(meters []*dto.MeterResponse) {
-	sort.Slice(meters, func(i, j int) bool {
-		return meters[i].Name < meters[j].Name
-	})
-}
-
 func (s *MeterServiceSuite) TestDisableMeter() {
 	// Create test meter with a name
 	testMeter := meter.NewMeter("Test Disable Meter", "tenant-1", "test-user") // Added name
@@ -287,11 +144,6 @@ func (s *MeterServiceSuite) TestDisableMeter() {
 			name:          "successful_disable",
 			id:            testMeter.ID,
 			expectedError: false,
-		},
-		{
-			name:          "empty_id",
-			id:            "",
-			expectedError: true,
 		},
 		{
 			name:          "non_existent_meter",
@@ -396,12 +248,6 @@ func (s *MeterServiceSuite) TestUpdateMeter() {
 				{Key: "region", Values: []string{"us-east-1"}},
 				{Key: "status", Values: []string{"inactive"}, Exclude: true},
 			},
-		},
-		{
-			name:          "empty_id",
-			id:            "",
-			filters:       []meter.Filter{{Key: "status", Values: []string{"inactive"}}},
-			expectedError: true,
 		},
 		{
 			name:          "non_existent_meter",

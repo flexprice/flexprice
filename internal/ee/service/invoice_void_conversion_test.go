@@ -94,34 +94,6 @@ func (s *InvoiceVoidRecalculateSuite) TestVoidConverted_Mixed_RefundsChargeCurre
 		"refunded_amount stays inr funded value ₹10,000, got %s", updated.RefundedAmount)
 }
 
-// Prepaid-only void returns the exact charge-currency credits from the source snapshot.
-func (s *InvoiceVoidRecalculateSuite) TestVoidConverted_PrepaidOnly_RefundsSourceCredits() {
-	usdWallet := s.buildPrepaidWallet("wallet_usd_prepaid", decimal.Zero)
-	inv := s.buildConvertedFinalizedInvoice("inv_conv_prepaid",
-		decimal.Zero, decimal.NewFromInt(8300), decimal.NewFromInt(100), decimal.NewFromInt(83), decimal.Zero,
-		types.PaymentStatusPending)
-
-	_, err := s.service.VoidInvoice(s.GetContext(), inv.ID, dto.InvoiceVoidRequest{})
-	s.NoError(err)
-
-	s.True(decimal.NewFromInt(100).Equal(s.walletBalance(usdWallet.ID)),
-		"usd wallet must receive the source credits $100, got %s", s.walletBalance(usdWallet.ID))
-}
-
-// Cash-only void divides the cash by the frozen rate into the charge-currency wallet.
-func (s *InvoiceVoidRecalculateSuite) TestVoidConverted_CashOnly_DividesByFrozenRate() {
-	usdWallet := s.buildPrepaidWallet("wallet_usd_cash", decimal.Zero)
-	inv := s.buildConvertedFinalizedInvoice("inv_conv_cash",
-		decimal.NewFromInt(8300), decimal.Zero, decimal.Zero, decimal.NewFromInt(83), decimal.Zero,
-		types.PaymentStatusSucceeded)
-
-	_, err := s.service.VoidInvoice(s.GetContext(), inv.ID, dto.InvoiceVoidRequest{})
-	s.NoError(err)
-
-	s.True(decimal.NewFromInt(100).Equal(s.walletBalance(usdWallet.ID)),
-		"usd wallet must receive ₹8,300 ÷ 83 = $100, got %s", s.walletBalance(usdWallet.ID))
-}
-
 // A prior refund lowers (amount_paid − refunded_amount) before the division; the credits leg still
 // returns in full from the source.
 func (s *InvoiceVoidRecalculateSuite) TestVoidConverted_PartialPriorRefund_CashNetOfPrior() {

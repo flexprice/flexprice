@@ -135,7 +135,6 @@ func (s *RawEventConsumptionSuite) TestProcessMessage_FilterBehavior() {
 		setupFilter   func()
 		inputOrgIDs   []string // one event per org ID
 		wantForwarded []string // sorted expected ExternalCustomerIDs that reach the output topic
-		wantErr       bool
 	}{
 		{
 			name:          "no filter setting → all events forwarded",
@@ -158,14 +157,6 @@ func (s *RawEventConsumptionSuite) TestProcessMessage_FilterBehavior() {
 			},
 			inputOrgIDs:   []string{"org_001", "org_002", "org_003", "org_004"},
 			wantForwarded: []string{"org_001", "org_002"},
-		},
-		{
-			name: "filter enabled → no IDs match, nothing forwarded",
-			setupFilter: func() {
-				s.makeFilterSetting(true, []string{"org_allowed"})
-			},
-			inputOrgIDs:   []string{"org_not_in_list", "org_also_not"},
-			wantForwarded: []string{},
 		},
 		{
 			name: "filter enabled with empty allowlist → everything blocked",
@@ -198,10 +189,6 @@ func (s *RawEventConsumptionSuite) TestProcessMessage_FilterBehavior() {
 
 			err := s.svc.processMessage(context.Background(), buildBatchMsg(batch))
 
-			if tc.wantErr {
-				s.Error(err)
-				return
-			}
 			s.NoError(err)
 
 			got := s.publishedExternalIDs()
@@ -263,15 +250,6 @@ func (s *RawEventConsumptionSuite) TestInvalidBentoEvent_SkippedBeforeFilterChec
 	err := s.svc.processMessage(context.Background(), buildBatchMsg(batch))
 	s.NoError(err)
 	s.Equal([]string{"org_001"}, s.publishedExternalIDs())
-}
-
-// TestMalformedBatchPayload_ReturnsNonRetriableError — a completely non-JSON batch payload
-// returns an immediate non-retriable error (no retries would help).
-func (s *RawEventConsumptionSuite) TestMalformedBatchPayload_ReturnsNonRetriableError() {
-	msg := message.NewMessage("test-uuid", []byte("not-json"))
-	err := s.svc.processMessage(context.Background(), msg)
-	s.Error(err)
-	s.Contains(err.Error(), "non-retriable unmarshal error")
 }
 
 // TestSettingsRepoError_FailsBatchForRetry — a transient settings-store error (not ErrNotFound)

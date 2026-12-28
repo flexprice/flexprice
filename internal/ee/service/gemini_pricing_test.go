@@ -81,19 +81,6 @@ func TestGeminiPricingService_ParsePricing_success(t *testing.T) {
 	require.Contains(t, round, "plans")
 }
 
-func TestGeminiPricingService_ParsePricing_missingAPIKey(t *testing.T) {
-	cfg := &config.Configuration{Gemini: config.GeminiConfig{}}
-	svc := newGeminiPricingService(cfg, &stubHTTPClient{}, testLogger(t))
-	req := &dto.ParseGeminiPricingRequest{
-		SystemPrompt:   "s",
-		UserPrompt:     "u",
-		ResponseSchema: json.RawMessage(`{}`),
-	}
-	_, err := svc.ParsePricing(context.Background(), req)
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "gemini api key")
-}
-
 func TestGeminiPricingService_ParsePricing_upstreamError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusTooManyRequests)

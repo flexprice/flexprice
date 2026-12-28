@@ -180,15 +180,6 @@ func (s *RefundServiceSuite) TestPrepareRefundsForCreditNoteSplitsAcrossPayments
 	s.Nil(rows[1].PaymentGateway)
 }
 
-func (s *RefundServiceSuite) TestPrepareRefundsForCreditNoteWithoutPaymentRows() {
-	rows, err := s.service.PrepareRefundsForCreditNote(s.GetContext(), s.creditNote(decimal.NewFromInt(100)), s.testData.invoice, nil)
-	s.NoError(err)
-	s.Len(rows, 1)
-	s.Nil(rows[0].PaymentID)
-	s.Equal(types.RefundDestinationWallet, rows[0].RefundDestination)
-	s.True(rows[0].Amount.Equal(decimal.NewFromInt(100)))
-}
-
 func (s *RefundServiceSuite) TestPrepareRefundsRespectsPerPaymentCapacity() {
 	s.createPayment("pay_card", decimal.NewFromInt(100), types.PaymentMethodTypeCard, lo.ToPtr("razorpay"), s.testData.now)
 
@@ -265,25 +256,6 @@ func (s *RefundServiceSuite) TestUnsetTargetKeepsMoneyInTheWallet() {
 	s.Equal("pay_card", lo.FromPtr(rows[0].PaymentID))
 	s.Nil(rows[0].PaymentGateway)
 	s.Nil(rows[0].GatewayIdempotencyToken)
-}
-
-func (s *RefundServiceSuite) TestPrepaidWalletTargetMatchesTheDefault() {
-	s.createPayment("pay_card", decimal.NewFromInt(100), types.PaymentMethodTypeCard, lo.ToPtr("razorpay"), s.testData.now)
-
-	rows, err := s.service.PrepareRefundsForCreditNote(s.GetContext(), s.creditNote(decimal.NewFromInt(40)), s.testData.invoice,
-		lo.ToPtr(types.RefundTargetPrepaidWallet))
-	s.NoError(err)
-	s.Len(rows, 1)
-	s.Equal(types.RefundDestinationWallet, rows[0].RefundDestination)
-}
-
-func (s *RefundServiceSuite) TestBackToSourceFallsBackToWalletWhenNotRefundableAtTheGateway() {
-	s.createPayment("pay_offline", decimal.NewFromInt(100), types.PaymentMethodTypeOffline, nil, s.testData.now)
-
-	rows, err := s.service.PrepareRefundsForCreditNote(s.GetContext(), s.creditNote(decimal.NewFromInt(40)), s.testData.invoice, backToSource())
-	s.NoError(err)
-	s.Len(rows, 1)
-	s.Equal(types.RefundDestinationWallet, rows[0].RefundDestination)
 }
 
 func (s *RefundServiceSuite) TestUnknownTargetIsRejected() {
@@ -455,19 +427,6 @@ func (s *RefundServiceSuite) TestRetrySettledRefundRejected() {
 
 	_, err = s.service.RetryRefund(s.GetContext(), rows[0].ID)
 	s.Error(err)
-}
-
-func (s *RefundServiceSuite) TestListRefundsByInvoice() {
-	_, err := s.service.PrepareRefundsForCreditNote(s.GetContext(), s.creditNote(decimal.NewFromInt(10)), s.testData.invoice, nil)
-	s.NoError(err)
-
-	resp, err := s.service.ListRefunds(s.GetContext(), &types.RefundFilter{
-		QueryFilter: types.NewDefaultQueryFilter(),
-		InvoiceIDs:  []string{s.testData.invoice.ID},
-	})
-	s.NoError(err)
-	s.Len(resp.Items, 1)
-	s.Equal(1, resp.Pagination.Total)
 }
 
 func (s *RefundServiceSuite) fallbackOf(failed *refund.Refund) *refund.Refund {

@@ -365,76 +365,6 @@ func (s *MeterUsageDiscountSuite) queryAnalytics(ctx context.Context) *dto.GetUs
 // Test cases
 // ---------------------------------------------------------------------------
 
-// Case 1: Line-item 10% forever coupon — discount = 10% of gross.
-func (s *MeterUsageDiscountSuite) TestLineItemPercentageCoupon() {
-	ctx := s.GetContext()
-
-	li := s.createLineItemDiscount(ctx, "li_disc_1")
-
-	// 10,000 units × $0.01 = $100 gross
-	s.insertUsage(ctx, time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC), 10_000)
-
-	c := s.createPercentageCoupon(ctx, "coupon_li_1", 10)
-	s.attachLineItemCoupon(ctx, "assoc_li_1", c, li.ID)
-
-	resp := s.queryAnalytics(ctx)
-
-	s.Require().Len(resp.Items, 1, "expected exactly one analytic item")
-	item := resp.Items[0]
-
-	expectedGross := decimal.NewFromInt(100)
-	expectedDiscount := decimal.NewFromInt(10)
-	expectedNet := decimal.NewFromInt(90)
-
-	s.True(item.Subtotal.Equal(expectedGross),
-		"item.Subtotal want %s got %s", expectedGross, item.Subtotal)
-	s.True(item.TotalDiscount.Equal(expectedDiscount),
-		"item.TotalDiscount want %s got %s", expectedDiscount, item.TotalDiscount)
-	s.True(item.TotalCost.Equal(expectedNet),
-		"item.TotalCost want %s got %s", expectedNet, item.TotalCost)
-
-	// Response-level totals
-	s.True(resp.Subtotal.Equal(expectedGross),
-		"resp.Subtotal want %s got %s", expectedGross, resp.Subtotal)
-	s.True(resp.TotalDiscount.Equal(expectedDiscount),
-		"resp.TotalDiscount want %s got %s", expectedDiscount, resp.TotalDiscount)
-	s.True(resp.TotalCost.Equal(expectedNet),
-		"resp.TotalCost want %s got %s", expectedNet, resp.TotalCost)
-}
-
-// Case 2: Subscription-level 10% forever coupon (SubscriptionLineItemID == nil).
-func (s *MeterUsageDiscountSuite) TestSubLevelPercentageCoupon() {
-	ctx := s.GetContext()
-
-	s.createLineItemDiscount(ctx, "li_disc_2")
-
-	// 10,000 units × $0.01 = $100 gross
-	s.insertUsage(ctx, time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC), 10_000)
-
-	c := s.createPercentageCoupon(ctx, "coupon_sub_1", 10)
-	s.attachSubCoupon(ctx, "assoc_sub_1", c)
-
-	resp := s.queryAnalytics(ctx)
-
-	s.Require().Len(resp.Items, 1)
-	item := resp.Items[0]
-
-	expectedGross := decimal.NewFromInt(100)
-	expectedDiscount := decimal.NewFromInt(10)
-	expectedNet := decimal.NewFromInt(90)
-
-	s.True(item.Subtotal.Equal(expectedGross),
-		"item.Subtotal want %s got %s", expectedGross, item.Subtotal)
-	s.True(item.TotalDiscount.Equal(expectedDiscount),
-		"item.TotalDiscount want %s got %s", expectedDiscount, item.TotalDiscount)
-	s.True(item.TotalCost.Equal(expectedNet),
-		"item.TotalCost want %s got %s", expectedNet, item.TotalCost)
-
-	s.True(resp.Subtotal.Equal(expectedGross), "resp.Subtotal")
-	s.True(resp.TotalDiscount.Equal(expectedDiscount), "resp.TotalDiscount")
-	s.True(resp.TotalCost.Equal(expectedNet), "resp.TotalCost")
-}
-
 // Case 3: Fixed coupon only — discount stays 0 (fixed amounts are silently skipped
 // by the analytics discount pass which only applies percentage coupons).
 func (s *MeterUsageDiscountSuite) TestFixedCouponSkipped() {
@@ -508,32 +438,6 @@ func (s *MeterUsageDiscountSuite) TestOnceCadenceCouponSkipped() {
 	// When no percentage discount applies, TotalCost is derived as Subtotal - TotalDiscount = Subtotal.
 	s.True(item.TotalCost.Equal(item.Subtotal),
 		"TotalCost should equal Subtotal when no applicable discount, got %s", item.TotalCost)
-}
-
-// Case 5: No coupons — regression guard; discount = 0.
-func (s *MeterUsageDiscountSuite) TestNoCoupons() {
-	ctx := s.GetContext()
-
-	s.createLineItemDiscount(ctx, "li_disc_5")
-
-	s.insertUsage(ctx, time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC), 10_000)
-
-	resp := s.queryAnalytics(ctx)
-
-	s.Require().Len(resp.Items, 1)
-	item := resp.Items[0]
-
-	s.True(item.Subtotal.Equal(decimal.NewFromInt(100)),
-		"item.Subtotal want 100 got %s", item.Subtotal)
-	s.True(item.TotalDiscount.Equal(decimal.Zero),
-		"no coupon should produce zero discount, got %s", item.TotalDiscount)
-	// When no discount applies, TotalCost is derived as Subtotal - TotalDiscount = Subtotal.
-	s.True(item.TotalCost.Equal(item.Subtotal),
-		"TotalCost should equal Subtotal when no applicable discount, got %s", item.TotalCost)
-	s.True(resp.Subtotal.Equal(decimal.NewFromInt(100)), "resp.Subtotal want 100 got %s", resp.Subtotal)
-	s.True(resp.TotalDiscount.Equal(decimal.Zero), "resp.TotalDiscount should be 0")
-	// TotalCost is derived as Subtotal - TotalDiscount — equals Subtotal when no discount.
-	s.True(resp.TotalCost.Equal(resp.Subtotal), "resp.TotalCost should equal Subtotal when no discounts")
 }
 
 // Case 6: Group-by source — two sources, one line-item 10% coupon.

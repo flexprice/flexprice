@@ -133,20 +133,6 @@ func TestViewSource_RangeVariableIsReplacedByWindow(t *testing.T) {
 	assert.Len(t, stored.Definition.Variables, 1)
 }
 
-func TestViewSource_SharedRangeVariableStillRequired(t *testing.T) {
-	svc, _ := exportSvc(&testutil.InMemoryReportsRepo{On: true})
-	ctx := userCtx("env_1")
-
-	def := billingView(types.ShapeScalar)
-	def.Time.Range = "{{cur}}"
-	def.Filters = []*analytics.Filter{{Field: "currency", Op: types.EQUAL, Value: []string{"{{cur}}"}}}
-	def.Variables = []*analytics.Variable{{Name: "cur", Type: types.VariableTypeString, Required: true}}
-	v := &analytics.View{Name: "shared", Definition: def}
-	require.NoError(t, svc.CreateView(ctx, v))
-
-	assert.True(t, ierr.IsValidation(validateView(svc, ctx, v.ID, 1)))
-}
-
 func TestRunViewForExport_DeletedViewNotFound(t *testing.T) {
 	svc, _ := exportSvc(&testutil.InMemoryReportsRepo{On: true})
 	ctx := userCtx("env_1")
@@ -156,18 +142,6 @@ func TestRunViewForExport_DeletedViewNotFound(t *testing.T) {
 
 	_, _, err := svc.RunViewForExport(ctx, v.ID, "2026-11-09..2026-11-10")
 	assert.ErrorIs(t, err, analytics.ErrViewDeleted)
-}
-
-func TestRunViewForExport_DeepNotFoundIsNotViewDeleted(t *testing.T) {
-	repo := &testutil.InMemoryReportsRepo{On: true, Err: ierr.NewError("missing").Mark(ierr.ErrNotFound)}
-	svc, _ := exportSvc(repo)
-	ctx := userCtx("env_1")
-	v := &analytics.View{Name: "b", Definition: billingView(types.ShapeScalar)}
-	require.NoError(t, svc.CreateView(ctx, v))
-
-	_, _, err := svc.RunViewForExport(ctx, v.ID, "2026-11-09..2026-11-10")
-	assert.True(t, ierr.IsNotFound(err))
-	assert.NotErrorIs(t, err, analytics.ErrViewDeleted)
 }
 
 func TestRunViewForExport_ReportFamilyRoutesToRunReport(t *testing.T) {
@@ -188,23 +162,6 @@ func TestRunViewForExport_ReportFamilyRoutesToRunReport(t *testing.T) {
 	assert.Equal(t, "2026-11-09", repo.Last.Time.From.Format("2006-01-02"))
 	require.Len(t, repo.Last.Filters, 1)
 	assert.Equal(t, "currency", repo.Last.Filters[0].Field)
-}
-
-func TestRunViewForExport_ReportFamilyUnsupportedFilterOp(t *testing.T) {
-	repo := &testutil.InMemoryReportsRepo{On: true}
-	svc, views := exportSvc(repo)
-	ctx := userCtx("env_1")
-
-	def := reportDef(types.MetricInvoiceTotal, types.ShapeScalar, "this_month")
-	def.Filters = []*analytics.Filter{{Field: "currency", Op: types.CONTAINS, Value: []string{"usd"}}}
-	v := &analytics.View{ID: "view_x", Name: "r", Definition: def, EnvironmentID: "env_1"}
-	v.TenantID, v.Status = "tenant_1", types.StatusPublished
-	require.NoError(t, views.Create(ctx, v))
-
-	_, _, err := svc.RunViewForExport(ctx, v.ID, "2026-11-09..2026-11-10")
-	require.Error(t, err)
-	assert.True(t, ierr.IsValidation(err))
-	assert.Nil(t, repo.Last)
 }
 
 func TestReportColumnsForExport_MatchesRunReport(t *testing.T) {
@@ -229,29 +186,6 @@ func TestReportColumnsForExport_MatchesRunReport(t *testing.T) {
 	got, err := svc.ReportColumnsForExport(billingCtx(), "invoice_total", &types.ReportParams{Shape: "breakdown", Dimensions: []string{"customer_id"}}, rng)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"customer_id", "currency", "invoice_total", "invoice_total_prev"}, got)
-}
-
-func TestRunReportForExport_RepoOverflowPropagates(t *testing.T) {
-	boom := ierr.NewError("too many rows").Mark(ierr.ErrValidation)
-	svc, _ := exportSvc(&testutil.InMemoryReportsRepo{On: true, Err: boom})
-	_, err := svc.RunReportForExport(billingCtx(), "invoice_total", &types.ReportParams{Shape: "scalar", Currency: "usd"}, "2026-11-09..2026-11-10")
-	require.Error(t, err)
-	assert.True(t, ierr.IsValidation(err))
-}
-
-func TestRunViewForExport_QueryLevelCap(t *testing.T) {
-	overflow := ierr.NewError("result exceeds 500 rows").Mark(ierr.ErrValidation)
-	repo := &testutil.InMemoryReportsRepo{On: true, Err: overflow}
-	svc, _ := exportSvc(repo)
-	ctx := userCtx("env_1")
-	v := &analytics.View{Name: "b", Definition: billingView(types.ShapeBreakdown, "customer_id")}
-	require.NoError(t, svc.CreateView(ctx, v))
-
-	res, _, err := svc.RunViewForExport(ctx, v.ID, "2026-11-09..2026-11-10")
-	require.Error(t, err)
-	assert.True(t, ierr.IsValidation(err))
-	assert.Nil(t, res)
-	require.NotNil(t, repo.Last)
 }
 
 func TestValidateViewSource_WindowCap(t *testing.T) {

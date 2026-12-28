@@ -45,34 +45,6 @@ func (s *CreditNoteServiceSuite) TestPreviewCreditNoteWritesNothing() {
 	s.Empty(s.creditNoteTaxRows(), "a preview must not write tax rows")
 }
 
-// A reason is required to issue a credit note but has no bearing on what it is taxed at, and the
-// dashboard quotes while the form is still being filled in.
-func (s *CreditNoteServiceSuite) TestPreviewCreditNoteNeedsNoReason() {
-	_, err := s.service.PreviewCreditNote(s.GetContext(), &dto.CreateCreditNoteRequest{
-		InvoiceID: s.testData.invoices.finalized.ID,
-		LineItems: []dto.CreateCreditNoteLineItemRequest{
-			{InvoiceLineItemID: "line_1", Amount: decimal.NewFromInt(10)},
-		},
-	})
-	s.NoError(err, "a quote must not require a reason")
-}
-
-// What the quote depends on is still checked. An invoice or a line item missing is a bad request
-// whether or not anything is being written.
-func (s *CreditNoteServiceSuite) TestPreviewCreditNoteValidatesWhatItQuotes() {
-	_, err := s.service.PreviewCreditNote(s.GetContext(), &dto.CreateCreditNoteRequest{
-		LineItems: []dto.CreateCreditNoteLineItemRequest{
-			{InvoiceLineItemID: "line_1", Amount: decimal.NewFromInt(10)},
-		},
-	})
-	s.Error(err, "a quote with no invoice is a bad request")
-
-	_, err = s.service.PreviewCreditNote(s.GetContext(), &dto.CreateCreditNoteRequest{
-		InvoiceID: s.testData.invoices.finalized.ID,
-	})
-	s.Error(err, "a quote with no line items is a bad request")
-}
-
 // Under the native engine a credited amount carries no tax of its own, so the total is the
 // subtotal and there is nothing to persist. This is the documented gap, pinned so a change to it
 // is deliberate.

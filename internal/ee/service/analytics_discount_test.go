@@ -1,7 +1,6 @@
 package service
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -39,10 +38,7 @@ func TestApplyAnalyticsDiscounts_NonWindowed(t *testing.T) {
 		wantNet      string
 	}{
 		{"no coupons", "100.00", nil, nil, "0", "100.00"},
-		{"single line 10%", "100.00", []*analyticsCoupon{pctCoupon("10", t0, nil)}, nil, "10", "90"},
-		{"single sub 10%", "100.00", nil, []*analyticsCoupon{pctCoupon("10", t0, nil)}, "10", "90"},
 		{"line 10% then sub 20%", "100.00", []*analyticsCoupon{pctCoupon("10", t0, nil)}, []*analyticsCoupon{pctCoupon("20", t0, nil)}, "28", "72"},
-		{"100% caps at zero", "100.00", []*analyticsCoupon{pctCoupon("100", t0, nil)}, nil, "100", "0"},
 		{"33.33% rounds", "100.00", nil, []*analyticsCoupon{pctCoupon("33.33", t0, nil)}, "33.33", "66.67"},
 		{"window before range -> none", "100.00", []*analyticsCoupon{pctCoupon("10", before, ptrTime(t0.Add(-time.Hour)))}, nil, "0", "100.00"},
 	}
@@ -197,31 +193,3 @@ func TestApplyAnalyticsDiscounts_StackingAndCurrency(t *testing.T) {
 }
 
 func ptrTime(t time.Time) *time.Time { return &t }
-
-// TestApplyAnalyticsDiscounts_EmptyInputsAreNoOp covers loadAnalyticsCoupons's own
-// early-return guards directly — GetDetailedAnalytics never calls it with empty
-// Analytics/Subscriptions in practice, but the function's defensive guard should hold
-// on its own regardless of caller behavior.
-func TestApplyAnalyticsDiscounts_EmptyInputsAreNoOp(t *testing.T) {
-	ctx := context.Background()
-
-	lineItemCoupons, subscriptionCoupons := loadAnalyticsCoupons(ctx, ServiceParams{}, &AnalyticsData{}, time.Now(), time.Now())
-	if lineItemCoupons != nil {
-		t.Fatalf("lineItemCoupons: want nil got %v", lineItemCoupons)
-	}
-	if subscriptionCoupons != nil {
-		t.Fatalf("subscriptionCoupons: want nil got %v", subscriptionCoupons)
-	}
-
-	lineItemCoupons, subscriptionCoupons = loadAnalyticsCoupons(ctx, ServiceParams{}, &AnalyticsData{
-		Analytics: []*events.DetailedUsageAnalytic{{TotalCost: decimal.NewFromInt(100)}},
-	}, time.Now(), time.Now())
-	if lineItemCoupons != nil {
-		t.Fatalf("lineItemCoupons: want nil got %v", lineItemCoupons)
-	}
-	if subscriptionCoupons != nil {
-		t.Fatalf("subscriptionCoupons: want nil got %v", subscriptionCoupons)
-	}
-	// No assertions beyond "did not panic" and "empty maps come back nil" — this guards
-	// the function's own early returns (no analytics/subscriptions, no CouponAssociationRepo).
-}

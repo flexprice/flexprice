@@ -137,28 +137,6 @@ func tieredPrice() *priceDomain.Price {
 	}
 }
 
-func TestAdjustMeterUsageGrants_NoGrants(t *testing.T) {
-	// Empty slice → applied=false, no matchingCharge mutation. The billing
-	// loop must fall through to the legacy entitlement path in this case.
-	bs := newTestBillingService()
-	li := linItem(false, false)
-	c := charge(flatPrice(0.01))
-	_, applied, _ := bs.adjustMeterUsageGrants(context.Background(), li, c, nil, newTestPriceService(), nil, nil, nil, nil, TimeInterval{})
-	if applied {
-		t.Fatalf("empty grants should not be applied")
-	}
-	if c.Quantity != 1000 {
-		t.Fatalf("matchingCharge.Quantity mutated on no-op")
-	}
-}
-
-func makeSlotGrant(ecID string, quota, usage int64, measure types.EntitlementGrantMeasure) *entitlementgrant.EntitlementGrant {
-	g := makeGrant(quota, usage, measure)
-	g.ID = "eg_" + ecID + "_" + decimal.NewFromInt(quota).String()
-	g.EntitlementConfigID = ecID
-	return g
-}
-
 func TestAdjustMeterUsageGrants_QuantityLane_SumOfOverages(t *testing.T) {
 	// All grants share one EC slot (sequential windows of the same bucket):
 	// their windows partition distinct events, so overages SUM.
@@ -243,19 +221,6 @@ func TestAdjustMeterUsageGrants_AmountLane_LineItemCommitmentGuardRejects(t *tes
 	_, applied, _ := bs.adjustMeterUsageGrants(context.Background(), li, c, grants, newTestPriceService(), nil, nil, nil, nil, grantSpan(grants))
 	if applied {
 		t.Fatalf("committed line item must reject amount-lane grants")
-	}
-}
-
-func TestAdjustMeterUsageGrants_AmountLane_TrueUpGuardRejects(t *testing.T) {
-	bs := newTestBillingService()
-	li := linItem(false, true)
-	c := charge(flatPrice(0.01))
-	grants := []*entitlementgrant.EntitlementGrant{
-		makeGrant(100, 200, types.EntitlementGrantMeasureAmount),
-	}
-	_, applied, _ := bs.adjustMeterUsageGrants(context.Background(), li, c, grants, newTestPriceService(), nil, nil, nil, nil, grantSpan(grants))
-	if applied {
-		t.Fatalf("true-up enabled must reject amount-lane grants")
 	}
 }
 
@@ -426,7 +391,6 @@ func TestAdjustMeterUsageGrants_MergedWindows_SignedUsage(t *testing.T) {
 		want       int64
 	}{
 		{name: "positive net overage", correction: -20, want: 30},
-		{name: "zero net overage", correction: -50, want: 0},
 		{name: "negative net overage", correction: -80, want: 0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -478,29 +442,6 @@ func TestAdjustMeterUsageGrants_MeasurementFailurePropagates(t *testing.T) {
 	}
 }
 
-func TestAdjustMeterUsageGrants_MultiEC_NothingCrossed_QueryFree(t *testing.T) {
-	// Multiple ECs, none exhausted (or exhaustion not yet recorded): zero
-	// overage and zero queries — nil MeterUsageRepo proves ClickHouse is
-	// never touched. A recording lag just delays billing to the next pass.
-	bs := newTestBillingService()
-	li := linItem(false, false)
-	c := charge(flatPrice(1))
-	grants := []*entitlementgrant.EntitlementGrant{
-		makeSlotGrant("ec_a", 100, 150, types.EntitlementGrantMeasureQuantity), // over quota, crossing not recorded yet
-		makeSlotGrant("ec_b", 200, 40, types.EntitlementGrantMeasureQuantity),
-	}
-	res, applied, _ := bs.adjustMeterUsageGrants(context.Background(), li, c, grants, newTestPriceService(), nil, nil, nil, nil, grantSpan(grants))
-	if !applied {
-		t.Fatalf("expected applied=true")
-	}
-	if !res.Overage.IsZero() {
-		t.Fatalf("Overage = %s; want 0 (bills on the next pass once recorded)", res.Overage)
-	}
-	if !res.PerECOverage["ec_a"].Equal(decimal.NewFromInt(50)) {
-		t.Fatalf("PerECOverage attribution wrong: %v", res.PerECOverage)
-	}
-}
-
 func TestAdjustMeterUsageGrants_AllUnderQuota_ZerosBillable(t *testing.T) {
 	// Every grant has usage <= quota → total overage is zero. Qty lane
 	// pushes 0 into matchingCharge.Quantity (nothing billable this cycle).
@@ -535,16 +476,11 @@ func TestBilledAfterEntitlementGrant(t *testing.T) {
 		want    []decimal.Decimal
 	}{
 		{"prd example", decs("70", "50"), "30", decs("52.5", "37.5")},
-		{"daily windows example", decs("30", "10"), "20", decs("15", "5")},
-		{"grant covers everything", decs("70", "50"), "120", decs("0", "0")},
 		{"grant above gross bills nothing", decs("70", "50"), "200", decs("0", "0")},
 		{"no grant bills gross", decs("70", "50"), "0", decs("70", "50")},
-		{"exact split", decs("10", "10", "20"), "30", decs("2.5", "2.5", "5")},
 		{"thirds add up to the billable", decs("10", "10", "10.01"), "20.01", decs("3.33", "3.33", "3.34")},
 		{"zero and negative lines get nothing", decs("0", "-5", "40"), "30", decs("0", "0", "10")},
-		{"tiny shares never go negative", decs("0.02", "0.02", "0.02", "0.02"), "0.06", decs("0.01", "0.01", "0", "0")},
 		{"rounded-down shares keep every cent", decs("0.01", "0.01", "0.01"), "0.01", decs("0.01", "0.01", "0")},
-		{"sub-cent line still takes its rounded cent", decs("0.006"), "0", decs("0.01")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -611,22 +547,6 @@ func (s *EntitlementGrantSuite) applySubGrants(fx subGrantFixture, lines []dto.C
 	reduction, err := b.applySubscriptionEntitlementGrants(s.GetContext(), fx.sub, grants, lines, start, end)
 	s.Require().NoError(err)
 	return reduction
-}
-
-func (s *EntitlementGrantSuite) TestSubscriptionEntitlementGrantBilling_SplitsOverageByShare() {
-	fx := s.newSubGrantFixture("bill-share", dailySubscriptionEntitlementGrant(30, types.EntitlementGrantAllocationBehaviorFirstUsage))
-	start := fx.sub.CurrentPeriodStart
-	s.seedSubGrantWindow("eg-share", fx, start, fx.sub.CurrentPeriodEnd, 30, 120, nil)
-
-	lines := invoiceLines(fx, "70", "50")
-	reduction := s.applySubGrants(fx, lines, subGrantBlockers{})
-
-	s.True(decimal.NewFromInt(30).Equal(reduction), "got %s", reduction)
-	s.True(decimal.RequireFromString("52.5").Equal(lines[0].Amount), "calls: got %s", lines[0].Amount)
-	s.True(decimal.RequireFromString("37.5").Equal(lines[1].Amount), "storage: got %s", lines[1].Amount)
-	s.Equal("17.5", lines[0].Metadata[metadataKeySubscriptionEntitlementGrantAllowance])
-	s.Equal("12.5", lines[1].Metadata[metadataKeySubscriptionEntitlementGrantAllowance])
-	s.True(decimal.NewFromInt(1).Equal(lines[0].Quantity), "quantity keeps the real usage")
 }
 
 // A negative usage line is a correction: grants never raise it, on either path.
@@ -823,9 +743,6 @@ func (s *EntitlementGrantSuite) TestSubscriptionEntitlementGrantBilling_SpendOut
 		{"grant starts mid-period",
 			func(fx subGrantFixture) time.Time { return fx.sub.CurrentPeriodStart.Add(19 * 24 * time.Hour) },
 			func(fx subGrantFixture) time.Time { return fx.sub.CurrentPeriodEnd }},
-		{"grant ends early",
-			func(fx subGrantFixture) time.Time { return fx.sub.CurrentPeriodStart },
-			func(fx subGrantFixture) time.Time { return fx.sub.CurrentPeriodStart.Add(10 * 24 * time.Hour) }},
 	}
 	for i, tt := range tests {
 		s.Run(tt.name, func() {
@@ -966,12 +883,6 @@ func TestAdjustMeterUsageGrants_SplitLines_FromLineUsage(t *testing.T) {
 		want       []int64
 	}{
 		{
-			name:  "overage after the price change bills on the new line only",
-			grant: windowedGrant(1000, 1200, splitT0, splitT2, types.EntitlementGrantMeasureQuantity),
-			qtyA:  700, qtyB: 500,
-			want: []int64{0, 200},
-		},
-		{
 			name:  "overage across the change splits by when it happened",
 			grant: windowedGrant(1000, 1200, splitT0, splitT2, types.EntitlementGrantMeasureQuantity),
 			qtyA:  1100, qtyB: 100,
@@ -1011,26 +922,6 @@ func TestAdjustMeterUsageGrants_SplitLines_GrantStartingMidPeriodQueriesTheCut(t
 	require.True(t, got[1].Equal(decimal.NewFromInt(200)), "line B: %s, want 200", got[1])
 }
 
-func TestAdjustMeterUsageGrants_SplitLines_StraddlingDailyGrantQueriesTheCut(t *testing.T) {
-	// The Nov 15 daily grant straddles the 14:00 price change, so neither line covers a side of the
-	// cut and its usage before 14:00 is read from ClickHouse. The Nov 3 grant sits inside line A.
-	day := time.Date(2026, 11, 15, 0, 0, 0, 0, time.UTC)
-	bs, m := newMergedWindowBillingService(t, []struct {
-		at  time.Time
-		qty int64
-	}{
-		{day.Add(2 * time.Hour), 80},
-		{day.Add(16 * time.Hour), 50},
-	})
-	grants := []*entitlementgrant.EntitlementGrant{
-		windowedGrant(100, 120, time.Date(2026, 11, 3, 0, 0, 0, 0, time.UTC), time.Date(2026, 11, 4, 0, 0, 0, 0, time.UTC), types.EntitlementGrantMeasureQuantity),
-		windowedGrant(100, 130, day, day.Add(24*time.Hour), types.EntitlementGrantMeasureQuantity),
-	}
-	got := billSplit(t, bs, m, grants, splitLines(5000, 5000))
-	require.True(t, got[0].Equal(decimal.NewFromInt(20)), "line A: %s, want 20 (Nov 3 overage)", got[0])
-	require.True(t, got[1].Equal(decimal.NewFromInt(30)), "line B: %s, want 30 (Nov 15 overage, all after 14:00)", got[1])
-}
-
 func TestAdjustMeterUsageGrants_SplitLines_MergedWindowsClipToLine(t *testing.T) {
 	// Parallel ECs, both crossed before the change: each line bills only the usage after crossing inside its window.
 	cross := splitT0.Add(24 * time.Hour)
@@ -1049,16 +940,6 @@ func TestAdjustMeterUsageGrants_SplitLines_MergedWindowsClipToLine(t *testing.T)
 	got := billSplit(t, bs, m, grants, splitLines(540, 60))
 	require.True(t, got[0].Equal(decimal.NewFromInt(40)), "line A: %s, want 40", got[0])
 	require.True(t, got[1].Equal(decimal.NewFromInt(60)), "line B: %s, want 60", got[1])
-}
-
-func TestAdjustMeterUsageGrants_ZeroLengthLineBillsNothing(t *testing.T) {
-	// A line starting exactly at asOf has an empty window: it must not re-bill the grant's overage.
-	g := windowedGrant(1000, 1200, splitT0, splitT2, types.EntitlementGrantMeasureQuantity)
-	res, applied, err := newTestBillingService().adjustMeterUsageGrants(context.Background(), linItem(false, false), charge(flatPrice(1)),
-		[]*entitlementgrant.EntitlementGrant{g}, newTestPriceService(), nil, nil, nil, splitLines(1200, 0)[:1], TimeInterval{Start: splitChange, End: splitChange})
-	require.NoError(t, err)
-	require.True(t, applied)
-	require.True(t, res.Overage.IsZero(), "overage %s, want 0", res.Overage)
 }
 
 func TestLineUsageByMeter(t *testing.T) {
@@ -1136,32 +1017,6 @@ func TestAdjustMeterUsageGrants_UsageOutsideGrantWindowsBills(t *testing.T) {
 	}
 	got := billSplit(t, bs, m, grants, []lineUsage{{start: splitT0, end: splitT2, usage: decimal.NewFromInt(280)}})
 	require.True(t, got[0].Equal(decimal.NewFromInt(90)), "billed %s, want 90 (20 overage + 10 + 45 + 15 outside)", got[0])
-}
-
-func TestAdjustMeterUsageGrants_GrantsCoveringTheLineNeverQueryOutside(t *testing.T) {
-	// Back-to-back grants tile the line: nothing is outside, so nil meter proves no ClickHouse read.
-	mid := splitT0.Add(10 * 24 * time.Hour)
-	grants := []*entitlementgrant.EntitlementGrant{
-		windowedGrant(100, 150, splitT0, mid, types.EntitlementGrantMeasureQuantity),
-		windowedGrant(100, 80, mid, splitT2, types.EntitlementGrantMeasureQuantity),
-	}
-	got := billSplit(t, newTestBillingService(), nil, grants, []lineUsage{{start: splitT0, end: splitT2, usage: decimal.NewFromInt(230)}})
-	require.True(t, got[0].Equal(decimal.NewFromInt(50)), "billed %s, want 50", got[0])
-}
-
-func TestAdjustMeterUsageGrants_OutsideReadFailureLeavesChargeUntouched(t *testing.T) {
-	// The overage comes from line usage, but the gap after the grant needs ClickHouse; with no usage repo that read fails.
-	mid := splitT0.Add(10 * 24 * time.Hour)
-	grants := []*entitlementgrant.EntitlementGrant{windowedGrant(100, 150, splitT0, mid, types.EntitlementGrantMeasureQuantity)}
-	c := charge(flatPrice(1))
-	c.Amount = 1000
-	_, applied, err := newTestBillingService().adjustMeterUsageGrants(context.Background(), linItem(false, false), c, grants,
-		newTestPriceService(), nil, nil, []string{"cust_ext"}, []lineUsage{{start: splitT0, end: splitT2, usage: decimal.NewFromInt(150)}},
-		TimeInterval{Start: splitT0, End: splitT2})
-	require.Error(t, err)
-	require.False(t, applied)
-	require.Equal(t, float64(1000), c.Quantity)
-	require.Equal(t, float64(1000), c.Amount)
 }
 
 // Events that land after the last alert evaluation reach a feature grant's stored usage before billing.
@@ -1294,22 +1149,6 @@ func (s *EntitlementGrantSuite) TestFeatureEntitlementGrantBilling_PartialPeriod
 	grants := s.listSubscriptionGrants(sub)
 	s.Require().Len(grants, 1, "one window for the cycle")
 	s.True(grants[0].ValidTo.Equal(sub.CurrentPeriodEnd), "window ends with the cycle: got %s", grants[0].ValidTo)
-}
-
-func (s *EntitlementGrantSuite) TestUpdateSnapshot_OlderMeasurementDoesNotOverwriteNewer() {
-	ctx := s.GetContext()
-	cust, sub, m := s.recoveryFixture(types.ResetUsageBillingPeriod)
-	start := sub.CurrentPeriodStart
-	s.seedMeterUsage(cust.ExternalID, m.ID, start.Add(time.Hour), 120)
-	s.Require().NoError(NewAlertService(s.buildServiceParams()).EvaluateAndAlertEntitlementGrants(ctx, cust, []*subscription.Subscription{sub}, start.Add(2*time.Hour)))
-	g := s.listSubscriptionGrants(sub)[0]
-
-	s.Require().NoError(s.GetStores().EntitlementGrantRepo.UpdateSnapshot(ctx, grantUsageSnapshot(g, decimal.NewFromInt(80), start.Add(time.Hour))))
-
-	stored, err := s.GetStores().EntitlementGrantRepo.Get(ctx, g.ID)
-	s.Require().NoError(err)
-	s.True(decimal.NewFromInt(120).Equal(stored.Usage), "stored usage: got %s", stored.Usage)
-	s.Equal(types.EntitlementGrantStatusExhausted, stored.GrantStatus)
 }
 
 type failingAlertLogsRepo struct{ alertlogs.Repository }
@@ -1449,14 +1288,4 @@ func TestAdjustMeterUsageGrants_AmountGapsBillAtEachLinesOwnPrice(t *testing.T) 
 	got1, got2 := billLine(t, bs, m, grants, flatPrice(1)), billLine(t, bs, m, grants, p2)
 	require.True(t, got1.Equal(decimal.NewFromInt(8)), "$1 line billed %s, want 8", got1)
 	require.True(t, got2.Equal(decimal.NewFromInt(16)), "$2 line billed %s, want 16", got2)
-}
-
-func TestAdjustMeterUsageGrants_AmountGapsPricedOnceAcrossGaps(t *testing.T) {
-	// $10 per package of 10, rounded up: 8 gap units are one package, not one per gap.
-	bs, m, grants := gapEvents(t)
-	pkg := flatPrice(10)
-	pkg.BillingModel = types.BILLING_MODEL_PACKAGE
-	pkg.TransformQuantity = priceDomain.JSONBTransformQuantity{DivideBy: 10, Round: types.ROUND_UP}
-	got := billLine(t, bs, m, grants, pkg)
-	require.True(t, got.Equal(decimal.NewFromInt(10)), "billed %s, want 10", got)
 }

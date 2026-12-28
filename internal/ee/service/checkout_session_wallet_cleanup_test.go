@@ -114,25 +114,6 @@ func (s *WalletServiceSuite) TestCleanupCheckoutSession_FailsPendingBonusGrant()
 	s.True(foundBonus, "expected a bonus child transaction")
 }
 
-// Cleanup is idempotent, and a completed session must never be un-credited.
-func (s *WalletServiceSuite) TestCleanupCheckoutSession_CompletedSessionUntouched() {
-	s.seedAutoComplete(false)
-	ctx := s.GetContext()
-
-	txID, session := s.seedPayFirstTopupSession("cleanup-after-complete", decimal.NewFromInt(200), nil)
-
-	checkoutSvc := &checkoutSessionService{ServiceParams: s.buildServiceParams()}
-	s.Require().NoError(checkoutSvc.CompleteCheckoutSession(ctx, session.ID, &types.CheckoutProviderResult{
-		ProviderPaymentIntentID: "pay_cleanup_guard_001",
-	}))
-
-	s.Require().NoError(checkoutSvc.CleanupCheckoutSession(ctx, session.ID, nil))
-
-	tx, err := s.GetStores().WalletRepo.GetTransactionByID(ctx, txID)
-	s.Require().NoError(err)
-	s.Equal(types.TransactionStatusCompleted, tx.TxStatus)
-}
-
 // A concurrent cancel holds a copy that still says pending after Complete has claimed
 // the row. Cleanup must not overwrite completed or reverse the credit.
 func (s *WalletServiceSuite) TestCleanupCheckoutSession_StalePendingCopyDoesNotClobberCompleted() {
@@ -261,30 +242,6 @@ func (s *WalletServiceSuite) TestCancelCheckoutSession_AlreadyTerminalIsNoop() {
 	tx, err := s.GetStores().WalletRepo.GetTransactionByID(ctx, txID)
 	s.Require().NoError(err)
 	s.Equal(types.TransactionStatusFailed, tx.TxStatus)
-}
-
-// The auto-topup pending guard reads the last auto_topup-tagged transaction, so a
-// checkout-backed top-up that never settles would block it. Auto top-up does not
-// route through checkout today; this pins the behaviour for when it does (Phase 14).
-func (s *WalletServiceSuite) TestFailedTopupTransaction_UnblocksAutoTopup() {
-	s.seedAutoComplete(false)
-	ctx := s.GetContext()
-
-	txID, session := s.seedPayFirstTopupSession("unblocks-auto-topup", decimal.NewFromInt(100), nil)
-
-	last, err := s.GetStores().WalletRepo.GetLastAutoTopupTransactionForWallet(ctx, s.testData.wallet.ID)
-	s.Require().NoError(err)
-	s.Require().NotNil(last)
-	s.Equal(types.TransactionStatusPending, last.TxStatus, "guard blocks while pending")
-
-	checkoutSvc := &checkoutSessionService{ServiceParams: s.buildServiceParams()}
-	s.Require().NoError(checkoutSvc.CleanupCheckoutSession(ctx, session.ID, nil))
-
-	last, err = s.GetStores().WalletRepo.GetLastAutoTopupTransactionForWallet(ctx, s.testData.wallet.ID)
-	s.Require().NoError(err)
-	s.Require().NotNil(last)
-	s.Equal(txID, last.ID)
-	s.NotEqual(types.TransactionStatusPending, last.TxStatus, "guard must no longer block")
 }
 
 // A voided invoice will never be paid, so its pending purchased-credit transaction

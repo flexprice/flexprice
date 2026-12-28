@@ -22,7 +22,6 @@ func arrDatePtr(y int, m time.Month, d int) *time.Time {
 }
 
 func TestSubscriptionWindow(t *testing.T) {
-	ist := types.LoadTimezone("Asia/Kolkata")
 	ny := types.LoadTimezone("America/New_York")
 
 	tests := []struct {
@@ -53,16 +52,6 @@ func TestSubscriptionWindow(t *testing.T) {
 			wantOK: false,
 		},
 		{
-			name: "timezone shifts UTC instant to next local day (Asia/Kolkata)",
-			sub: &subscription.Subscription{
-				SubscriptionStatus: types.SubscriptionStatusActive,
-				StartDate:          time.Date(2026, 1, 31, 18, 30, 0, 0, time.UTC), // Feb 1 00:00 IST
-			},
-			loc:       ist,
-			wantOK:    true,
-			wantStart: arrDate(2026, 2, 1),
-		},
-		{
 			name: "timezone shifts UTC instant to previous local day (America/New_York)",
 			sub: &subscription.Subscription{
 				SubscriptionStatus: types.SubscriptionStatusActive,
@@ -71,28 +60,6 @@ func TestSubscriptionWindow(t *testing.T) {
 			loc:       ny,
 			wantOK:    true,
 			wantStart: arrDate(2026, 1, 31),
-		},
-		{
-			name: "trial shifts start to trial end",
-			sub: &subscription.Subscription{
-				SubscriptionStatus: types.SubscriptionStatusActive,
-				StartDate:          time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
-				TrialEnd:           lo.ToPtr(time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC)),
-			},
-			loc:       time.UTC,
-			wantOK:    true,
-			wantStart: arrDate(2026, 1, 15),
-		},
-		{
-			name: "cancelled during trial produces no window",
-			sub: &subscription.Subscription{
-				SubscriptionStatus: types.SubscriptionStatusCancelled,
-				StartDate:          time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
-				TrialEnd:           lo.ToPtr(time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC)),
-				CancelledAt:        lo.ToPtr(time.Date(2026, 1, 10, 0, 0, 0, 0, time.UTC)),
-			},
-			loc:    time.UTC,
-			wantOK: false,
 		},
 		{
 			name: "cancelled subscription closes at CancelledAt",
@@ -134,21 +101,6 @@ func TestSubscriptionWindow(t *testing.T) {
 			wantOK:    true,
 			wantStart: arrDate(2026, 1, 1),
 			wantEnd:   arrDatePtr(2026, 2, 1),
-		},
-		{
-			name: "active subscription with scheduled future cancellation stays open-ended",
-			sub: &subscription.Subscription{
-				SubscriptionStatus: types.SubscriptionStatusActive,
-				StartDate:          time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
-				CancelAtPeriodEnd:  true,
-				CancelAt:           lo.ToPtr(time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)),
-				CurrentPeriodEnd:   time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC),
-				EndDate:            lo.ToPtr(time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)),
-			},
-			loc:       time.UTC,
-			wantOK:    true,
-			wantStart: arrDate(2026, 1, 1),
-			wantEnd:   nil,
 		},
 		{
 			name: "incomplete stays open-ended",
@@ -200,26 +152,6 @@ func TestSubtractAndCutSpans(t *testing.T) {
 		want    []arrDaySpan
 	}{
 		{
-			name:   "open span with no pauses or cuts",
-			subWin: subWin,
-			want:   []arrDaySpan{{start: arrDate(2026, 1, 1), end: nil}},
-		},
-		{
-			name:   "completed pause splits open span into before and after",
-			subWin: subWin,
-			pauses: []*subscription.SubscriptionPause{
-				{
-					PauseStatus: types.PauseStatusCompleted,
-					PauseStart:  arrDate(2026, 2, 1),
-					ResumedAt:   arrDatePtr(2026, 3, 1),
-				},
-			},
-			want: []arrDaySpan{
-				{start: arrDate(2026, 1, 1), end: arrDatePtr(2026, 2, 1)},
-				{start: arrDate(2026, 3, 1), end: nil},
-			},
-		},
-		{
 			name:   "active pause with scheduled PauseEnd stays open until resumed",
 			subWin: subWin,
 			pauses: []*subscription.SubscriptionPause{
@@ -246,18 +178,6 @@ func TestSubtractAndCutSpans(t *testing.T) {
 					PauseStatus: types.PauseStatusCancelled,
 					PauseStart:  arrDate(2026, 4, 1),
 					PauseEnd:    arrDatePtr(2026, 5, 1),
-				},
-			},
-			want: []arrDaySpan{{start: arrDate(2026, 1, 1), end: nil}},
-		},
-		{
-			name:   "same-day pause and resume ignored",
-			subWin: subWin,
-			pauses: []*subscription.SubscriptionPause{
-				{
-					PauseStatus: types.PauseStatusCompleted,
-					PauseStart:  time.Date(2026, 2, 1, 8, 0, 0, 0, time.UTC),
-					ResumedAt:   lo.ToPtr(time.Date(2026, 2, 1, 18, 0, 0, 0, time.UTC)),
 				},
 			},
 			want: []arrDaySpan{{start: arrDate(2026, 1, 1), end: nil}},

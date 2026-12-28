@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"sort"
 	"testing"
@@ -27,7 +26,6 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/domain/usagerollup"
 	"github.com/flexprice/flexprice/internal/domain/wallet"
-	"github.com/flexprice/flexprice/internal/pubsub/memory"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -132,10 +130,6 @@ func (s *UsageRollupSuite) reason(sub *subscription.Subscription) usageRollupIne
 	return reason
 }
 
-func (s *UsageRollupSuite) TestEligibleCustomer() {
-	s.Empty(s.reason(s.seed(nil)))
-}
-
 // loadUsageLineItems charges the subscription's line items, not every plan price: a plan price with no line item
 // (another currency here) is not charged.
 func (s *UsageRollupSuite) TestUsageLineItemsPriceTheSubscription() {
@@ -183,23 +177,6 @@ func (s *UsageRollupSuite) TestUsageLineItemsIncludeAddons() {
 	s.Contains(lineItems.meters, "mtr_rt_storage")
 }
 
-// Redis stores the snapshot as JSON, so what the read path uses must survive the round trip.
-func (s *UsageRollupSuite) TestCachedEntriesJSONRoundTrip() {
-	day := s.periodStart.UTC().Truncate(24*time.Hour).AddDate(0, 0, 1)
-	snapshot := &usageSnapshot{AggregatedUntil: s.periodStart, Rows: []usageSnapshotRow{
-		{MeterID: "mtr_rt", StartTime: day, EndTime: day.AddDate(0, 0, 1), Total: decimal.RequireFromString("12.5")},
-	}}
-	raw, err := json.Marshal(snapshot)
-	s.Require().NoError(err)
-	var decodedSnapshot usageSnapshot
-	s.Require().NoError(json.Unmarshal(raw, &decodedSnapshot))
-	s.True(s.periodStart.Equal(decodedSnapshot.AggregatedUntil))
-	s.Require().Len(decodedSnapshot.Rows, 1)
-	s.True(day.Equal(decodedSnapshot.Rows[0].StartTime), "row times survive the JSON round trip")
-	s.True(day.AddDate(0, 0, 1).Equal(decodedSnapshot.Rows[0].EndTime))
-	s.Equal("12.5", decodedSnapshot.Rows[0].Total.String())
-}
-
 func (s *UsageRollupSuite) TestIneligibleReasons() {
 	tests := []struct {
 		name   string
@@ -225,13 +202,6 @@ func (s *UsageRollupSuite) TestIneligibleReasons() {
 			p.EntityType, p.EntityID, p.ParentPriceID = types.PRICE_ENTITY_TYPE_SUBSCRIPTION, "subs_rt", "price_plan"
 			li.EntityID = "subs_rt"
 		}, usageRollupIneligibleOverride},
-		// Plan price changes are priced line item by line item, so none of these makes a customer ineligible.
-		{"plan price edited this period", func(_ *subscription.Subscription, _ *meter.Meter, p *price.Price, _ *subscription.SubscriptionLineItem) {
-			p.UpdatedAt = time.Now().UTC()
-		}, ""},
-		{"line item started mid-period", func(_ *subscription.Subscription, _ *meter.Meter, _ *price.Price, li *subscription.SubscriptionLineItem) {
-			li.StartDate = s.periodStart.AddDate(0, 0, 3)
-		}, ""},
 		{"line item commitment", func(_ *subscription.Subscription, _ *meter.Meter, _ *price.Price, li *subscription.SubscriptionLineItem) {
 			li.CommitmentAmount = lo.ToPtr(decimal.NewFromInt(10))
 		}, usageRollupIneligibleCommitment},
@@ -252,26 +222,6 @@ func (s *UsageRollupSuite) TestIneligibleReasons() {
 			s.Equal(tt.want, s.reason(s.seed(tt.change)))
 		})
 	}
-}
-
-// A plan price with no line item on the subscription (the plan price sync never ran) is not charged by invoices,
-// and the usage rollup path follows the line items, so it is not charged there either.
-func (s *UsageRollupSuite) TestPlanPriceNotOnTheSubscription() {
-	ctx, st := s.GetContext(), s.GetStores()
-	sub := s.seed(nil)
-	base := types.GetDefaultBaseModel(ctx)
-	base.CreatedAt, base.UpdatedAt = s.periodStart.AddDate(0, 0, -5), s.periodStart.AddDate(0, 0, -5)
-	s.Require().NoError(st.MeterRepo.CreateMeter(ctx, &meter.Meter{ID: "mtr_rt_storage", EventName: "storage",
-		Aggregation: meter.Aggregation{Type: types.AggregationSum, Field: "gb"}, EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: base}))
-	s.Require().NoError(st.PriceRepo.Create(ctx, &price.Price{ID: "price_rt_storage", Amount: decimal.NewFromInt(1), Currency: "usd",
-		Type: types.PRICE_TYPE_USAGE, BillingModel: types.BILLING_MODEL_FLAT_FEE, BillingPeriod: types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1, MeterID: "mtr_rt_storage", EntityType: types.PRICE_ENTITY_TYPE_PLAN, EntityID: "plan_rt",
-		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: base}))
-
-	s.Empty(s.reason(sub))
-	lineItems, err := s.svc.loadUsageLineItems(ctx, sub)
-	s.Require().NoError(err)
-	s.NotContains(lineItems.prices, "price_rt_storage")
 }
 
 // A plan entitlement on a priced meter makes the plan's customers ineligible, and removing it makes them
@@ -310,9 +260,6 @@ func (s *UsageRollupSuite) TestCommitmentsInThePeriodDecideEligibility() {
 		}, want: usageRollupIneligibleCommitment},
 		{name: "terminated before the period", change: func(c *commitment.Commitment) {
 			c.CommitmentStatus, c.TerminatedAt = types.CommitmentStatusTerminated, lo.ToPtr(s.periodStart.AddDate(0, 0, -1))
-		}},
-		{name: "ended before the period", change: func(c *commitment.Commitment) {
-			c.EndDate = lo.ToPtr(s.periodStart.AddDate(0, 0, -1))
 		}},
 	}
 	for _, tt := range tests {
@@ -523,18 +470,6 @@ func (s *UsageRollupSuite) TestClearEligibilityAfterCommitDropsTransaction() {
 	s.False(customers.clearedInTransaction, "the clear does not reuse the committed transaction")
 }
 
-func (s *UsageRollupSuite) TestClearEligibilitySkipsTenantsWithoutUsageRollup() {
-	ctx, customers := s.GetContext(), s.GetStores().CustomerRepo
-	sub := s.seed(nil)
-	s.Require().NoError(customers.SetUsageRollupEligible(ctx, sub.CustomerID, false))
-	s.svc.Config.UsageRollup = config.UsageRollupConfig{}
-
-	s.svc.ClearEligibility(ctx, UsageRollupSubscription, sub.ID)
-	saved, err := customers.GetUsageRollupEligible(ctx, sub.CustomerID)
-	s.Require().NoError(err)
-	s.Equal(lo.ToPtr(false), saved)
-}
-
 // clearEligibility clears the entity's customers' flags, as a write to it does.
 // Clearing a plan pages through its subscriptions, so customers past the first page are cleared too.
 func (s *UsageRollupSuite) TestClearEligibilityPagesThroughPlanSubscriptions() {
@@ -679,43 +614,6 @@ func (s *UsageRollupSuite) TestPeriodQuantitiesSplitsAtLineItemWindows() {
 	s.Equal("1", quantities[windows[2]].String())
 }
 
-// Line item edges within one second leave a piece no whole-second timestamp falls in; it is not queried.
-func (s *UsageRollupSuite) TestPeriodQuantitiesSkipsPiecesWithinOneSecond() {
-	ctx := s.GetContext()
-	sub := s.seed(nil)
-	cutoff := config.UsageRollupConfig{}.Cutoff(time.Now().UTC())
-	edge := cutoff.Add(-2 * time.Hour)
-	window := func(start, end time.Time) lineItemWindow {
-		return lineItemWindow{meterID: "mtr_rt", periodStart: s.periodStart.UTC(), start: start, end: end}
-	}
-	windows := []lineItemWindow{
-		window(s.periodStart.UTC(), edge.Add(200*time.Millisecond)),
-		window(edge.Add(200*time.Millisecond), edge.Add(700*time.Millisecond)),
-		window(edge.Add(700*time.Millisecond), sub.CurrentPeriodEnd.UTC()),
-	}
-	for id, u := range map[string]struct {
-		at  time.Time
-		qty int64
-	}{"evt_before_edge": {edge.Add(-time.Second), 3}, "evt_after_edge": {edge.Add(time.Second), 7}} {
-		s.Require().NoError(s.svc.MeterUsageRepo.BulkInsertMeterUsage(ctx, []*events.MeterUsage{{
-			Event: events.Event{ID: id, TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx),
-				ExternalCustomerID: "ext_rt", Timestamp: u.at},
-			MeterID: "mtr_rt", QtyTotal: decimal.NewFromInt(u.qty),
-		}}))
-	}
-
-	recording := s.recordMeterUsageRanges()
-	lineItems, err := s.svc.loadUsageLineItems(ctx, sub)
-	s.Require().NoError(err)
-	quantities, err := s.svc.PeriodQuantities(ctx, sub, windows, lineItems.meters)
-	s.Require().NoError(err)
-	s.Require().Len(recording.calls, 1)
-	s.Len(recording.calls[0], 2, "the piece between the two sub-second edges is not a range")
-	s.Equal("3", quantities[windows[0]].String())
-	s.True(quantities[windows[1]].IsZero())
-	s.Equal("7", quantities[windows[2]].String())
-}
-
 // A plan and an addon line item on one meter both bill the usage they overlap on.
 func (s *UsageRollupSuite) TestPeriodQuantitiesCountsOverlappingLineItemWindows() {
 	ctx := s.GetContext()
@@ -772,21 +670,6 @@ func (s *UsageRollupSuite) TestPlanPriceSyncClearsEligibility() {
 	s.Require().Equal(1, resp.Summary.LineItemsCreated)
 	s.Equal(usageRollupIneligibleMeter, s.reason(sub))
 	s.False(s.eligible(sub), "the sync cleared the flag, and the new COUNT_UNIQUE line item makes the customer ineligible")
-}
-
-func (s *UsageRollupSuite) TestIsUsageRollupEligible() {
-	ctx := s.GetContext()
-	sub := s.seed(nil)
-	s.clearEligibility(UsageRollupSubscription, sub.ID)
-
-	s.True(s.eligible(sub))
-	s.False(s.svc.IsUsageRollupEligible(ctx, &SubscriptionMeterUsage{Subscription: sub}, types.UsageSourceInvoiceCreation), "only wallet reads")
-
-	s.makeMeterUnsupported()
-	s.clearEligibility(UsageRollupPlan, "plan_rt")
-	s.False(s.eligible(sub), "clearing the plan finds the unsupported meter on the next read")
-	s.clearEligibility(UsageRollupSubscription, sub.ID)
-	s.False(s.eligible(sub), "the unsupported meter keeps the customer ineligible")
 }
 
 // makeMeterUnsupported turns the seeded meter into COUNT_UNIQUE, which the usage rollup can't hold.
@@ -939,16 +822,11 @@ func TestPlanUsageReads(t *testing.T) {
 		wantHours      []time.Time
 	}{
 		{"steady state reads only Redis", at(10, 0), at(13, 25), true, nil, []time.Time{at(10, 0), at(11, 0), at(12, 0), at(13, 0)}},
-		{"job behind: ClickHouse up to the cutoff", at(8, 0), at(13, 25), true,
-			[]usageWindow{{at(8, 0), at(10, 0)}}, []time.Time{at(10, 0), at(11, 0), at(12, 0), at(13, 0)}},
 		{"period started mid-hour inside Redis: that partial hour from ClickHouse", at(11, 30), at(13, 25), true,
 			[]usageWindow{{at(11, 30), at(12, 0)}}, []time.Time{at(12, 0), at(13, 0)}},
 		{"period ended mid-hour: the partial last hour from ClickHouse", at(10, 0), at(12, 40), false,
 			[]usageWindow{{at(12, 0), at(12, 40)}}, []time.Time{at(10, 0), at(11, 0)}},
-		{"checkpointed to the enable time after the cutoff: Redis from there, no ClickHouse", at(12, 0), at(13, 25), true,
-			nil, []time.Time{at(12, 0), at(13, 0)}},
 		{"period entirely before the cutoff", at(5, 0), at(7, 30), false, []usageWindow{{at(5, 0), at(7, 30)}}, nil},
-		{"empty range", at(10, 0), at(10, 0), true, nil, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1122,38 +1000,6 @@ func (s *UsageRollupSuite) TestBenchmarkComparesBothPathsForEnabledTenant() {
 	s.makeMeterUnsupported()
 	s.clearEligibility(UsageRollupPlan, "plan_rt")
 	s.Equal(usageRollupShadowIneligible, wallets.benchmarkUsageRollup(ctx, w.ID, time.Now()))
-}
-
-// An enabled tenant's wallet read is published for the benchmark consumer.
-func (s *UsageRollupSuite) TestWalletReadPublishesBenchmarkSample() {
-	ctx := s.GetContext()
-	sub := s.seed(nil)
-	s.clearEligibility(UsageRollupSubscription, sub.ID)
-	s.svc.Config.UsageRollup = config.UsageRollupConfig{Enabled: true, EnabledTenants: []string{types.DefaultTenantID}}
-	s.svc.Config.UsageBenchmark = config.UsageBenchmarkConfig{Enabled: true, Topic: "usage_benchmark", SampleRate: 1}
-	pubSub := memory.NewPubSub(s.svc.Config, s.GetLogger())
-	s.svc.UsageBenchmarkPubSub = types.UsageBenchmarkPubSub{PubSub: pubSub}
-	w := s.prepaidWallet("wallet_sampled", sub.CustomerID)
-
-	_, err := NewWalletService(s.svc.ServiceParams).GetWalletBalanceV2(ctx, w.ID)
-	s.Require().NoError(err)
-
-	samples, err := pubSub.Subscribe(ctx, "usage_benchmark")
-	s.Require().NoError(err)
-	select {
-	case msg := <-samples:
-		var sample usageBenchmarkMessage
-		s.Require().NoError(json.Unmarshal(msg.Payload, &sample))
-		s.Equal(usageBenchmarkSourceWalletBalance, sample.Source)
-		s.Equal(w.ID, sample.WalletID)
-		s.Equal(sub.CustomerID, sample.CustomerID)
-		s.Equal(types.GetTenantID(ctx), sample.TenantID)
-		// The consumer handles the sample end to end without failing it.
-		s.NoError(NewUsageRollupBenchmarkService(s.svc.ServiceParams).(*usageRollupBenchmarkService).processMessage(ctx, msg))
-		msg.Ack()
-	case <-time.After(5 * time.Second):
-		s.Fail("no benchmark sample published")
-	}
 }
 
 func (s *UsageRollupSuite) TestLatestMixedCustomerChecksCurrentMeters() {

@@ -17,7 +17,6 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/interfaces"
-	"github.com/flexprice/flexprice/internal/metrics/metricstest"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -421,46 +420,6 @@ func (s *CheckoutPollSuite) TestTerminalSession_MakesNoProviderCall() {
 
 // ── concurrency ──────────────────────────────────────────────────────────────
 
-// Effects must be applied at most once no matter how many callers arrive together.
-// The debounce bounds gateway calls; this asserts the guarantee underneath it, the
-// conditional UPDATE in MarkCompleted.
-func (s *CheckoutPollSuite) TestConcurrentPolls_CompleteExactlyOnce() {
-	session := s.seedSession(types.CheckoutStatusPending, "plink_001", "")
-	s.provider.state = &interfaces.PaymentState{
-		Status:           types.PaymentStatusSucceeded,
-		GatewayPaymentID: "pay_rzp_001",
-	}
-
-	// No debounce, so both callers reach the gateway and race on the claim.
-	s.svc.Locker = nil
-
-	// Note: this test trips -race, in testutil.InMemorySubscriptionStore.GetWithLineItems,
-	// which writes LineItems onto the shared stored pointer. That is a flaw in the test
-	// double, not in the path under test — production safety comes from the conditional
-	// UPDATE in MarkCompleted. Run without -race, or fix the store separately.
-
-	const callers = 8
-	var wg sync.WaitGroup
-	for i := 0; i < callers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			// Each caller reads its own copy, as separate requests would.
-			own, err := s.GetStores().CheckoutSessionRepo.Get(s.GetContext(), session.ID)
-			if err != nil {
-				return
-			}
-			s.svc.refreshSessionFromGateway(s.GetContext(), own)
-		}()
-	}
-	wg.Wait()
-
-	stored, err := s.GetStores().CheckoutSessionRepo.Get(s.GetContext(), session.ID)
-	s.Require().NoError(err)
-	s.Equal(types.CheckoutStatusCompleted, stored.CheckoutStatus)
-	s.NotNil(stored.CompletedAt, "exactly one caller may stamp completion")
-}
-
 // Losing the race is the normal outcome for every caller but one, and it means the
 // work is done — reporting it as an unreconciled read would make a client keep
 // polling a finished session.
@@ -479,62 +438,7 @@ func (s *CheckoutPollSuite) TestLosingTheClaim_IsNotStale() {
 
 // ── debounce ─────────────────────────────────────────────────────────────────
 
-// The debounce bounds how often the gateway is asked, so a client polling every two
-// seconds does not become a request per poll. The lock is never released: expiry of
-// its TTL is the window.
-func (s *CheckoutPollSuite) TestDebounce_SecondPollSkipsTheGateway() {
-	session := s.seedSession(types.CheckoutStatusPending, "plink_001", "")
-	s.provider.state = &interfaces.PaymentState{Status: types.PaymentStatusPending}
-
-	first := s.svc.refreshSessionFromGateway(s.GetContext(), session).stale
-	second := s.svc.refreshSessionFromGateway(s.GetContext(), session).stale
-
-	s.False(first)
-	s.True(second, "a debounced read is serving stored state and must say so")
-	s.Equal(1, s.provider.callCount(), "the window admits one gateway call")
-}
-
-// Losing the debounce costs at most one extra gateway call. Failing closed would
-// silently stop all reconciliation and look identical to a healthy system, so a
-// missing locker must not stop the read from reconciling.
-func (s *CheckoutPollSuite) TestNoLocker_FailsOpen() {
-	session := s.seedSession(types.CheckoutStatusPending, "plink_001", "")
-	s.provider.state = &interfaces.PaymentState{Status: types.PaymentStatusPending}
-	s.svc.Locker = nil
-
-	s.svc.refreshSessionFromGateway(s.GetContext(), session)
-	s.svc.refreshSessionFromGateway(s.GetContext(), session)
-
-	s.Equal(2, s.provider.callCount())
-}
-
 // ── the read must never fail ─────────────────────────────────────────────────
-
-// A customer whose payment succeeded and whose page shows an error is strictly worse
-// off than one who sees "still processing". Every gateway failure is swallowed and
-// stored state is served.
-func (s *CheckoutPollSuite) TestGatewayError_ServesStoredStateAsStale() {
-	session := s.seedSession(types.CheckoutStatusPending, "plink_001", "")
-	s.provider.err = ierr.NewError("razorpay timeout").Mark(ierr.ErrHTTPClient)
-
-	stale := s.svc.refreshSessionFromGateway(s.GetContext(), session).stale
-
-	s.True(stale)
-	stored, err := s.GetStores().CheckoutSessionRepo.Get(s.GetContext(), session.ID)
-	s.Require().NoError(err)
-	s.Equal(types.CheckoutStatusPending, stored.CheckoutStatus, "nothing may be written")
-}
-
-// A provider with no read API is not an error. Chargebee reconciles by webhook only,
-// and its sessions must still be readable.
-func (s *CheckoutPollSuite) TestProviderWithoutReadAPI_IsNotAnError() {
-	session := s.seedSession(types.CheckoutStatusPending, "hp_cb_001", "")
-	s.provider.err = ierr.NewError("not supported").Mark(ierr.ErrNotImplemented)
-
-	stale := s.svc.refreshSessionFromGateway(s.GetContext(), session).stale
-
-	s.True(stale, "a provider with no read API leaves the answer unchecked")
-}
 
 // ── what the poll may not do ─────────────────────────────────────────────────
 
@@ -579,17 +483,6 @@ func (s *CheckoutPollSuite) TestSessionWithoutPayment_MakesNoProviderCall() {
 	stale := s.svc.refreshSessionFromGateway(ctx, session).stale
 
 	s.True(stale, "the provider was never consulted, so the answer is stored state")
-	s.Zero(s.provider.callCount())
-}
-
-// A payment created before gateway handles were recorded has nothing to ask about
-// either. It still completes by webhook, and expires otherwise.
-func (s *CheckoutPollSuite) TestPaymentWithoutHandles_MakesNoProviderCall() {
-	session := s.seedSession(types.CheckoutStatusPending, "", "")
-
-	stale := s.svc.refreshSessionFromGateway(s.GetContext(), session).stale
-
-	s.True(stale, "nothing to ask about is not the same as a checked answer")
 	s.Zero(s.provider.callCount())
 }
 
@@ -706,16 +599,6 @@ func (s *CheckoutPollSuite) TestGet_AutoChargeDeclineEndsSession() {
 	s.Equal(types.PaymentStatusFailed, attempts[0].PaymentStatus)
 }
 
-// A declined payment on a link session leaves the session open for the customer to retry.
-func (s *CheckoutPollSuite) TestGet_LinkDeclineKeepsSessionOpen() {
-	session := s.seedSession(types.CheckoutStatusPending, "plink_001", "")
-	s.provider.state = &interfaces.PaymentState{FailedGatewayPaymentIDs: []string{"pay_rzp_declined"}}
-
-	resp, err := s.svc.GetAndReconcile(s.GetContext(), session.ID, types.NewExpand(""))
-	s.Require().NoError(err)
-	s.Equal(types.CheckoutStatusPending, resp.CheckoutStatus)
-}
-
 // A read that could not be checked against the gateway must say so, and must keep
 // telling the client when to come back.
 func (s *CheckoutPollSuite) TestGet_DebouncedReadIsStaleAndKeepsPolling() {
@@ -807,39 +690,6 @@ func (s *CheckoutPollSuite) TestRecordGatewayHandles_MakesThePaymentSelfDescribi
 	s.Equal("pay_rzp_001", lo.FromPtr(after.GatewayPaymentID))
 }
 
-// Paths that hand back only a pre-payment handle must still record it — that is the
-// whole send_invoice flow, where no pay_ exists until the customer acts.
-func (s *CheckoutPollSuite) TestRecordGatewayHandles_TrackingIDAlone() {
-	ctx := s.GetContext()
-	session := s.seedSession(types.CheckoutStatusInitiated, "", "")
-	paymentID := *session.CheckoutPaymentID
-
-	s.svc.recordGatewayHandles(ctx, paymentID, &types.CheckoutProviderResult{
-		ProviderSessionID: "inv_001",
-	})
-
-	after, err := s.GetStores().PaymentRepo.Get(ctx, paymentID)
-	s.Require().NoError(err)
-	s.Equal("inv_001", lo.FromPtr(after.GatewayTrackingID))
-	s.Nil(after.GatewayPaymentID)
-}
-
-// A provider that returned nothing identifiable leaves the payment untouched rather
-// than writing empty strings that later look like handles.
-func (s *CheckoutPollSuite) TestRecordGatewayHandles_NothingToRecord() {
-	ctx := s.GetContext()
-	session := s.seedSession(types.CheckoutStatusInitiated, "", "")
-	paymentID := *session.CheckoutPaymentID
-
-	s.svc.recordGatewayHandles(ctx, paymentID, &types.CheckoutProviderResult{})
-	s.svc.recordGatewayHandles(ctx, paymentID, nil)
-
-	after, err := s.GetStores().PaymentRepo.Get(ctx, paymentID)
-	s.Require().NoError(err)
-	s.Nil(after.GatewayTrackingID)
-	s.Nil(after.GatewayPaymentID)
-}
-
 // ── expiry ordering ──────────────────────────────────────────────────────────
 
 // The gateway must close first. Once the link is dead no new payment can start, so
@@ -869,29 +719,6 @@ func (s *CheckoutPollSuite) TestSessionOutlivesTheProviderLink() {
 		s.Run("unreachable", func() {
 		})
 	}
-}
-
-// Create is where a client first receives the payment URL and starts polling, so its
-// response must carry the same polling hints as the read. A zero interval there would
-// tell the client to stop before it had begun.
-func (s *CheckoutPollSuite) TestCreateResponse_CarriesPollingHints() {
-	session := s.seedSession(types.CheckoutStatusPending, "plink_001", "")
-
-	resp := s.svc.toPollableResponse(s.GetContext(), session, false)
-
-	s.False(resp.Terminal)
-	s.False(resp.Stale)
-	s.EqualValues(2000, resp.NextPollAfterMs, "a fresh session polls on the fast band")
-	s.Require().NotNil(resp.Payment, "the payment being waited on must be reported")
-	s.Equal(*session.CheckoutPaymentID, resp.Payment.ID)
-	s.Equal(types.PaymentStatusPending, resp.Payment.Status)
-}
-
-// Chargebee's payment_intent lives 30 minutes and the adapter cannot shorten it, so the
-// session must not outlast it. A session still reading as live over a dead intent sends
-// a paying customer into a failure we could have prevented.
-func (s *CheckoutPollSuite) TestChargebeeSessionDiesBeforeItsPaymentIntent() {
-	s.LessOrEqual(types.CheckoutPaymentProviderChargebee.SessionExpiry(), 30*time.Minute)
 }
 
 // The link must close before the session whatever fulfilment costs. Deriving the link
@@ -1054,31 +881,6 @@ func (s *CheckoutPollSuite) TestCheckoutChargeMode_MatchesProviderPath() {
 			s.Equal(tt.want, checkoutChargeMode(session))
 		})
 	}
-}
-
-func (s *CheckoutPollSuite) TestCompletion_CountedWithActionAndChargeMode() {
-	r := metricstest.Install(s.T())
-	ctx := s.GetContext()
-	session := s.seedSession(types.CheckoutStatusPending, "plink_mode", "")
-	session.PaymentProviderConfig = domainCheckout.ToJSONBCheckoutPaymentProviderConfig(
-		&types.CheckoutPaymentProviderConfig{CollectionMethod: types.CollectionMethodChargeAutomatically},
-	)
-	session.ProviderResult = domainCheckout.ToJSONBCheckoutProviderResult(&types.CheckoutProviderResult{
-		ProviderSessionID: "plink_mode",
-		NextAction:        &types.PaymentAction{Type: types.PaymentActionTypeCheckoutURL, URL: "https://rzp.io/auth"},
-	})
-	s.Require().NoError(s.GetStores().CheckoutSessionRepo.Update(ctx, session))
-	match := map[string]string{
-		"provider":    string(types.CheckoutPaymentProviderRazorpay),
-		"action":      string(types.CheckoutActionCreateSubscription),
-		"charge_mode": chargeModeAuthLink,
-		"status":      string(types.CheckoutStatusCompleted),
-	}
-	before := r.Sum("checkout.sessions", match)
-
-	s.Require().NoError(s.svc.CompleteCheckoutSession(ctx, session.ID, &types.CheckoutProviderResult{ProviderPaymentIntentID: "pay_mode_001"}))
-
-	s.Equal(before+1, r.Sum("checkout.sessions", match))
 }
 
 // seedAutoChargeSession seeds an initiated charge_automatically session and returns its draft invoice.

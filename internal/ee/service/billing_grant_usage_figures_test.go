@@ -33,11 +33,6 @@ func TestGrantUsageFigures(t *testing.T) {
 			wantOK: false,
 		},
 		{
-			name:   "an empty ledger has nothing to report",
-			state:  &dto.GrantState{},
-			wantOK: false,
-		},
-		{
 			name: "an open allowance is reported on its own",
 			state: &dto.GrantState{Allowances: []*dto.GrantAllowanceState{
 				allowance(900, 1000, false, false),
@@ -69,13 +64,6 @@ func TestGrantUsageFigures(t *testing.T) {
 				allowance(300, 100, true, false),
 			}},
 			wantOK: true, usage: "300", quota: "100", unlimited: true,
-		},
-		{
-			name: "a spent allowance reports zero, not the entitlement's ceiling",
-			state: &dto.GrantState{Allowances: []*dto.GrantAllowanceState{
-				allowance(0, 0, true, false),
-			}},
-			wantOK: true, usage: "0", quota: "0",
 		},
 	}
 

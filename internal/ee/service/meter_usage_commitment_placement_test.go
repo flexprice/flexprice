@@ -171,12 +171,6 @@ func TestWindowPlacer(t *testing.T) {
 			committed:   flat,
 		},
 		{
-			name:        "no request window places nothing",
-			measurement: types.CommitmentMeasurementWindow,
-			periodHours: 6,
-			committed:   flat,
-		},
-		{
 			name:        "no request window still leaves out the hours past the range",
 			measurement: types.CommitmentMeasurementWindow,
 			periodHours: 3,

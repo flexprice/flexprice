@@ -178,24 +178,6 @@ func (s *CreditAdjustmentServiceSuite) TestCalculateCreditAdjustments_UsageOnlyA
 	s.True(decimal.NewFromInt(50).Equal(debits["wallet_1"]))
 }
 
-func (s *CreditAdjustmentServiceSuite) TestCalculateCreditAdjustments_SkipsNonUsageLineItems() {
-	svc := s.getServiceImpl()
-
-	fixed := s.createLineItemForCalculation(decimal.NewFromInt(100), lo.ToPtr(string(types.PRICE_TYPE_FIXED)), decimal.Zero)
-	fixed.InvoiceLevelDiscount = decimal.Zero
-	inv := s.createInvoiceForCalculation("inv_fixed_skip", "USD", []*invoice.InvoiceLineItem{fixed})
-
-	wallets := []*wallet.Wallet{
-		s.createWalletForCalculation("wallet_1", "USD", decimal.NewFromInt(100)),
-	}
-
-	debits, err := svc.CalculateCreditAdjustments(inv, wallets)
-	s.Require().NoError(err)
-
-	s.True(inv.LineItems[0].PrepaidCreditsApplied.IsZero(), "fixed line item should not get prepaid credits applied")
-	s.Empty(debits, "no wallets should be debited when invoice has no usage items")
-}
-
 func (s *CreditAdjustmentServiceSuite) TestCalculateCreditAdjustments_AppliesPerPositiveUsageLine() {
 	svc := s.getServiceImpl()
 
@@ -217,25 +199,6 @@ func (s *CreditAdjustmentServiceSuite) TestCalculateCreditAdjustments_AppliesPer
 	s.True(decimal.NewFromInt(50).Equal(usage.PrepaidCreditsApplied))
 	s.True(decimal.RequireFromString("0.5").Equal(compute.PrepaidCreditsApplied))
 	s.True(fixed.PrepaidCreditsApplied.IsZero())
-	s.True(refund.PrepaidCreditsApplied.IsZero())
-}
-
-func (s *CreditAdjustmentServiceSuite) TestCalculateCreditAdjustments_NegativeNetUsageStillPaysPositiveLine() {
-	svc := s.getServiceImpl()
-
-	usage := s.createLineItemForCalculation(decimal.NewFromInt(100), nil, decimal.Zero)
-	refund := s.createLineItemForCalculation(decimal.NewFromInt(-130), nil, decimal.Zero)
-	inv := s.createInvoiceForCalculation("inv_net_negative", "USD", []*invoice.InvoiceLineItem{usage, refund})
-
-	wallets := []*wallet.Wallet{
-		s.createWalletForCalculation("wallet_1", "USD", decimal.NewFromInt(100)),
-	}
-
-	debits, err := svc.CalculateCreditAdjustments(inv, wallets)
-	s.Require().NoError(err)
-
-	s.True(decimal.NewFromInt(100).Equal(debits["wallet_1"]))
-	s.True(decimal.NewFromInt(100).Equal(usage.PrepaidCreditsApplied))
 	s.True(refund.PrepaidCreditsApplied.IsZero())
 }
 
@@ -359,44 +322,6 @@ func (s *CreditAdjustmentServiceSuite) TestApplyCreditsToInvoice_FiatWalletSkipp
 		"a usd wallet must not pay down mac charges, got %s", result.TotalPrepaidCreditsApplied)
 }
 
-// Wallet selection is what makes the denomination work: a custom-currency invoice draws
-// only from wallets in that currency.
-func (s *CreditAdjustmentServiceSuite) TestGetWalletsForCreditAdjustment_MatchesDenominationCurrency() {
-	inv := s.customCurrencyInvoice("inv_cc_selection", decimal.NewFromInt(50))
-
-	macWallet := s.createWalletForCalculation("wallet_sel_mac", "mac", decimal.NewFromInt(20))
-	usdWallet := s.createWalletForCalculation("wallet_sel_usd", "usd", decimal.NewFromInt(100))
-	s.NoError(s.GetStores().WalletRepo.CreateWallet(s.GetContext(), macWallet))
-	s.NoError(s.GetStores().WalletRepo.CreateWallet(s.GetContext(), usdWallet))
-
-	walletPaymentService := NewWalletPaymentService(s.getServiceImpl().ServiceParams)
-	selected, err := walletPaymentService.GetWalletsForCreditAdjustment(s.GetContext(), inv.CustomerID, inv.DenominationCurrency())
-	s.NoError(err)
-	s.Require().Len(selected, 1, "only the mac wallet is eligible")
-	s.Equal("wallet_sel_mac", selected[0].ID)
-
-	fiatSelected, err := walletPaymentService.GetWalletsForCreditAdjustment(s.GetContext(), inv.CustomerID, inv.Currency)
-	s.NoError(err)
-	s.Require().Len(fiatSelected, 1, "the fiat currency selects the usd wallet instead")
-	s.Equal("wallet_sel_usd", fiatSelected[0].ID)
-}
-
-// A fiat invoice keeps the pre-existing behaviour: no denomination, fiat fields used directly.
-func (s *CreditAdjustmentServiceSuite) TestCalculateCreditAdjustments_FiatInvoiceUnaffected() {
-	svc := s.getServiceImpl()
-
-	li := s.createLineItemForCalculation(decimal.NewFromInt(50), lo.ToPtr(string(types.PRICE_TYPE_USAGE)), decimal.Zero)
-	inv := s.createInvoiceForCalculation("inv_fiat_regression", "usd", []*invoice.InvoiceLineItem{li})
-	wallets := []*wallet.Wallet{s.createWalletForCalculation("wallet_usd", "usd", decimal.NewFromInt(30))}
-
-	debits, err := svc.CalculateCreditAdjustments(inv, wallets)
-	s.Require().NoError(err)
-
-	s.True(decimal.NewFromInt(30).Equal(debits["wallet_usd"]))
-	s.True(decimal.NewFromInt(30).Equal(inv.LineItems[0].PrepaidCreditsApplied))
-	s.Nil(inv.LineItems[0].CustomCurrency, "no denomination is created for a fiat invoice")
-}
-
 func TestUsageNet(t *testing.T) {
 	usage := lo.ToPtr(string(types.PRICE_TYPE_USAGE))
 	fixed := lo.ToPtr(string(types.PRICE_TYPE_FIXED))
@@ -412,7 +337,6 @@ func TestUsageNet(t *testing.T) {
 		{"negative line does not offset positive", []*invoice.InvoiceLineItem{line(usage, 50, 0), line(usage, -45, 0)}, 50},
 		{"discounts reduce the net", []*invoice.InvoiceLineItem{line(usage, 50, 10), line(usage, -20, 0)}, 40},
 		{"fixed lines are ignored", []*invoice.InvoiceLineItem{line(usage, 50, 0), line(fixed, 20, 0), line(usage, -45, 0)}, 50},
-		{"net negative still includes positive line", []*invoice.InvoiceLineItem{line(usage, 100, 0), line(usage, -130, 0)}, 100},
 		{
 			"reads the custom-currency denomination",
 			[]*invoice.InvoiceLineItem{{

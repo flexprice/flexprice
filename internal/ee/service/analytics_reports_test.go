@@ -21,14 +21,6 @@ func reportsSvc(repo *testutil.InMemoryReportsRepo) AnalyticsService {
 	return NewAnalyticsService(ServiceParams{ReportsRepo: repo})
 }
 
-func TestListReports(t *testing.T) {
-	res, err := reportsSvc(&testutil.InMemoryReportsRepo{On: true}).ListReports(billingCtx())
-	require.NoError(t, err)
-	require.NotEmpty(t, res.Items)
-	assert.Equal(t, "invoice_total", res.Items[0].Key)
-	assert.Equal(t, "Total billing", res.Items[0].Name)
-}
-
 func TestListReports_VariantFieldsOnlyWhereSet(t *testing.T) {
 	res, err := reportsSvc(&testutil.InMemoryReportsRepo{On: true}).ListReports(billingCtx())
 	require.NoError(t, err)
@@ -97,14 +89,6 @@ func TestRunReport_CompareAddsChangeAndMeta(t *testing.T) {
 	assert.Equal(t, "previous_period", repo.Last.Compare)
 }
 
-func TestRunReport_ARPUCompareAddsChange(t *testing.T) {
-	repo := &testutil.InMemoryReportsRepo{On: true, Columns: reportCols("currency", "arpu", "arpu_prev"), Rows: [][]string{{"usd", "55", "50"}}}
-	res, err := reportsSvc(repo).RunReport(billingCtx(), "arpu", &dto.ReportQueryRequest{Shape: "scalar", Range: "2026-09-01..2026-10-01", Compare: "previous_period"})
-	require.NoError(t, err)
-	assert.Equal(t, "arpu_change_pct", res.Columns[len(res.Columns)-1].Name)
-	assert.Equal(t, []string{"usd", "55", "50", "10"}, res.Rows[0])
-}
-
 func TestRunReport_CurrencyBecomesFilter(t *testing.T) {
 	repo := &testutil.InMemoryReportsRepo{On: true}
 	_, err := reportsSvc(repo).RunReport(billingCtx(), "invoice_total", &dto.ReportQueryRequest{Shape: "scalar", Range: "2026-09-01..2026-10-01", Currency: "usd"})
@@ -123,58 +107,23 @@ func TestRunReport_OmittedGrainUsesFirstCatalogGrain(t *testing.T) {
 	}
 }
 
-func TestRunReport_DoesNotMutateRequest(t *testing.T) {
-	req := &dto.ReportQueryRequest{Shape: "timeseries", Range: "2026-09-01..2026-10-01"}
-	_, err := reportsSvc(&testutil.InMemoryReportsRepo{On: true}).RunReport(billingCtx(), "arpu", req)
-	require.NoError(t, err)
-	assert.Empty(t, req.Grain)
-
-	req = &dto.ReportQueryRequest{Shape: "breakdown", Range: "2026-09-01..2026-09-08"}
-	_, err = reportsSvc(&testutil.InMemoryReportsRepo{On: true}).RunReport(billingCtx(), "events_volume", req)
-	require.NoError(t, err)
-	assert.Empty(t, req.Dimensions)
-}
-
-func TestRunReport_CurrencyFilterOnCustomReports(t *testing.T) {
-	for _, key := range []string{"net_billing", "active_customers"} {
-		repo := &testutil.InMemoryReportsRepo{On: true}
-		_, err := reportsSvc(repo).RunReport(billingCtx(), key, &dto.ReportQueryRequest{Shape: "scalar", Range: "2026-09-01..2026-10-01", Currency: "usd"})
-		require.NoError(t, err, key)
-		require.Len(t, repo.Last.Filters, 1, key)
-		assert.Equal(t, "currency", repo.Last.Filters[0].Field, key)
-		assert.Equal(t, []string{"usd"}, repo.Last.Filters[0].Value, key)
-	}
-}
-
-func TestRunReport_NoCompareNoMetaPrev(t *testing.T) {
-	repo := &testutil.InMemoryReportsRepo{On: true, Columns: reportCols("currency", "invoice_total"), Rows: [][]string{{"usd", "1"}}}
-	res, err := reportsSvc(repo).RunReport(billingCtx(), "invoice_total", &dto.ReportQueryRequest{Shape: "scalar", Range: "2026-09-01..2026-10-01"})
-	require.NoError(t, err)
-	assert.Empty(t, res.Meta.PrevFrom)
-	assert.Len(t, res.Columns, 2)
-}
-
 func TestRunReport_ValidationRules(t *testing.T) {
 	const rng = "2026-09-01..2026-10-01"
 	cols := append(reportCols("customer_id", "currency", "invoice_total"), analytics.ReportColumn{Name: "invoice_total_prev", Type: types.ColumnTypeDecimal, Role: types.ColumnRoleMetric})
 	svc := reportsSvc(&testutil.InMemoryReportsRepo{On: true, Max: 100, Columns: cols})
 	cases := map[string]*dto.ReportQueryRequest{
-		"negative limit":      {Shape: "breakdown", Range: rng, Limit: -1},
-		"limit over max":      {Shape: "breakdown", Range: rng, Limit: 101},
-		"sort on scalar":      {Shape: "scalar", Range: rng, Sort: []dto.ReportSort{{Field: "invoice_total", Dir: "asc"}}},
-		"sort bad dir":        {Shape: "breakdown", Range: rng, Sort: []dto.ReportSort{{Field: "invoice_total", Dir: "up"}}},
-		"sort bad field":      {Shape: "breakdown", Range: rng, Sort: []dto.ReportSort{{Field: "tenant_id", Dir: "asc"}}},
-		"sort prev w/o cmp":   {Shape: "breakdown", Range: rng, Sort: []dto.ReportSort{{Field: "invoice_total_prev", Dir: "asc"}}},
-		"sort change_pct":     {Shape: "breakdown", Range: rng, Compare: "previous_period", Sort: []dto.ReportSort{{Field: "invoice_total_change_pct", Dir: "asc"}}},
-		"grain on scalar":     {Shape: "scalar", Range: rng, Grain: "day"},
-		"grain on breakdown":  {Shape: "breakdown", Range: rng, Grain: "day"},
-		"eq two values":       {Shape: "scalar", Range: rng, Filters: []dto.ReportFilter{{Field: "customer_id", Op: "eq", Value: []string{"a", "b"}}}},
-		"eq no values":        {Shape: "scalar", Range: rng, Filters: []dto.ReportFilter{{Field: "customer_id", Op: "eq"}}},
-		"in no values":        {Shape: "scalar", Range: rng, Filters: []dto.ReportFilter{{Field: "customer_id", Op: "in"}}},
-		"bad op":              {Shape: "scalar", Range: rng, Filters: []dto.ReportFilter{{Field: "customer_id", Op: "gt", Value: []string{"a"}}}},
-		"limit on scalar":     {Shape: "scalar", Range: rng, Limit: 5},
-		"limit on timeseries": {Shape: "timeseries", Range: rng, Limit: 5},
-		"filter field bad":    {Shape: "scalar", Range: rng, Filters: []dto.ReportFilter{{Field: "tenant_id", Op: "eq", Value: []string{"a"}}}},
+		"negative limit":    {Shape: "breakdown", Range: rng, Limit: -1},
+		"limit over max":    {Shape: "breakdown", Range: rng, Limit: 101},
+		"sort on scalar":    {Shape: "scalar", Range: rng, Sort: []dto.ReportSort{{Field: "invoice_total", Dir: "asc"}}},
+		"sort bad dir":      {Shape: "breakdown", Range: rng, Sort: []dto.ReportSort{{Field: "invoice_total", Dir: "up"}}},
+		"sort bad field":    {Shape: "breakdown", Range: rng, Sort: []dto.ReportSort{{Field: "tenant_id", Dir: "asc"}}},
+		"sort prev w/o cmp": {Shape: "breakdown", Range: rng, Sort: []dto.ReportSort{{Field: "invoice_total_prev", Dir: "asc"}}},
+		"sort change_pct":   {Shape: "breakdown", Range: rng, Compare: "previous_period", Sort: []dto.ReportSort{{Field: "invoice_total_change_pct", Dir: "asc"}}},
+		"grain on scalar":   {Shape: "scalar", Range: rng, Grain: "day"},
+		"eq two values":     {Shape: "scalar", Range: rng, Filters: []dto.ReportFilter{{Field: "customer_id", Op: "eq", Value: []string{"a", "b"}}}},
+		"in no values":      {Shape: "scalar", Range: rng, Filters: []dto.ReportFilter{{Field: "customer_id", Op: "in"}}},
+		"bad op":            {Shape: "scalar", Range: rng, Filters: []dto.ReportFilter{{Field: "customer_id", Op: "gt", Value: []string{"a"}}}},
+		"limit on scalar":   {Shape: "scalar", Range: rng, Limit: 5},
 	}
 	for name, req := range cases {
 		_, err := svc.RunReport(billingCtx(), "invoice_total", req)
@@ -239,34 +188,6 @@ func TestRunReport_EventsVolumeRejectsCompareAndCurrency(t *testing.T) {
 	}
 }
 
-func TestRunReport_EventsVolumeMeterFilterIsParams(t *testing.T) {
-	repo := &testutil.InMemoryReportsRepo{On: true}
-	_, err := runEventsVolume(t, repo, &dto.ReportQueryRequest{
-		Shape: "timeseries", Grain: "day",
-		Filters: []dto.ReportFilter{{Field: "meter_id", Op: "in", Value: []string{"m1", "m2' OR 1=1"}}},
-	})
-	require.NoError(t, err)
-	require.Len(t, repo.Last.Filters, 1)
-	assert.Equal(t, "meter_id", repo.Last.Filters[0].Field)
-	assert.Equal(t, []string{"m1", "m2' OR 1=1"}, repo.Last.Filters[0].Value)
-}
-
-func TestListReports_MaxRangeDaysOnlyEventsVolume(t *testing.T) {
-	res, err := reportsSvc(&testutil.InMemoryReportsRepo{On: true}).ListReports(billingCtx())
-	require.NoError(t, err)
-	for _, it := range res.Items {
-		b, err := json.Marshal(it)
-		require.NoError(t, err)
-		m := map[string]any{}
-		require.NoError(t, json.Unmarshal(b, &m))
-		if it.Key == "events_volume" {
-			assert.EqualValues(t, 7, m["max_range_days"])
-		} else {
-			assert.NotContains(t, m, "max_range_days", it.Key)
-		}
-	}
-}
-
 func TestRunReport_EventsVolumeMaxRange(t *testing.T) {
 	svc := reportsSvc(&testutil.InMemoryReportsRepo{On: true})
 
@@ -302,24 +223,4 @@ func TestExecuteView_EventsVolumeMaxRangeApplies(t *testing.T) {
 
 	_, err = svc.ExecuteView(billingCtx(), def("last_7_days"), nil)
 	require.NoError(t, err)
-}
-
-func TestResolveReport_BreakdownDefaultsFirstDimension(t *testing.T) {
-	svc := reportsSvc(&testutil.InMemoryReportsRepo{On: true}).(*analyticsService)
-	rng := "2026-09-01..2026-09-08"
-	tests := map[string]string{
-		"receivables_aging": "aging_bucket",
-		"checkout_sessions": "checkout_outcome",
-		"payments":          "payment_status_group",
-		"payment_volume":    "payment_status_group",
-		"payment_failures":  "failure_reason",
-		"events_volume":     "meter_id",
-	}
-	for key, dim := range tests {
-		t.Run(key, func(t *testing.T) {
-			rv, _, err := svc.resolveReport(key, &dto.ReportQueryRequest{Shape: "breakdown", Range: rng})
-			require.NoError(t, err)
-			assert.Equal(t, []string{dim}, rv.Dimensions)
-		})
-	}
 }

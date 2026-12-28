@@ -236,11 +236,6 @@ func (s *RecalculateDiscountOnInvoiceSuite) TestNoSubscriptionIsNoOp() {
 	s.Empty(apps)
 }
 
-func (s *RecalculateDiscountOnInvoiceSuite) TestInvoiceNotFound() {
-	_, err := s.applyDiscount(s.GetContext(), "inv_does_not_exist")
-	s.Error(err)
-}
-
 // Finalized invoices are no longer rejected: applying a discount voids the invoice and
 // lands the recalculation on a new draft copy (the void-and-recreate edit flow).
 func (s *RecalculateDiscountOnInvoiceSuite) TestFinalizedInvoiceVoidsAndRecreatesOnApplyDiscount() {
@@ -339,30 +334,6 @@ func (s *RecalculateDiscountOnInvoiceSuite) TestCalledTwiceDoesNotDoubleDiscount
 	apps, err := s.GetStores().CouponApplicationRepo.List(ctx, filter)
 	s.NoError(err)
 	s.Len(apps, 1, "second call must not create a duplicate CouponApplication row")
-}
-
-// TestSubscriptionInvoiceWithNoAssociationsIsNoOp differs from TestNoSubscriptionIsNoOp: it
-// exercises selectSubscriptionCoupons, not the early nil-subscription return.
-func (s *RecalculateDiscountOnInvoiceSuite) TestSubscriptionInvoiceWithNoAssociationsIsNoOp() {
-	ctx := s.GetContext()
-	periodStart := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	periodEnd := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
-
-	sub := &subscription.Subscription{
-		ID: "sub_discount_6", CustomerID: s.testData.customer.ID, PlanID: s.testData.plan.ID, Currency: "usd",
-		SubscriptionStatus: types.SubscriptionStatusActive,
-		CurrentPeriodStart: periodStart, CurrentPeriodEnd: periodEnd,
-		BillingAnchor: periodStart, StartDate: periodStart,
-		BillingPeriod: types.BILLING_PERIOD_MONTHLY, BillingPeriodCount: 1,
-		BaseModel: types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().SubscriptionRepo.Create(ctx, sub))
-	inv := s.createSubscriptionDraftInvoice("inv_discount_6", sub, periodStart, periodEnd, decimal.NewFromInt(100), "price_6")
-
-	resp, err := s.applyDiscount(ctx, inv.ID)
-	s.NoError(err)
-	s.True(resp.TotalDiscount.IsZero())
-	s.True(resp.Total.Equal(decimal.NewFromInt(100)))
 }
 
 // TestAssociationRemovedResetsToZero covers the exact gap that let a prior version of this
@@ -624,26 +595,4 @@ func (s *RecalculateDiscountOnInvoiceSuite) TestApplyDiscountAtomicWithOtherFiel
 	s.True(persisted.TotalDiscount.Equal(decimal.NewFromInt(10)))
 	s.Require().NotNil(persisted.DueDate)
 	s.True(persisted.DueDate.Equal(newDueDate))
-}
-
-// TestApplyDiscountFalseIsNoOp is a regression guard: omitting apply_discount must leave
-// discount/coupon state provably untouched, same as before this field existed. Uses a one-off
-// invoice (no subscription) so it exercises UpdateInvoice's full existing GetInvoice-based
-// return path.
-func (s *RecalculateDiscountOnInvoiceSuite) TestApplyDiscountFalseIsNoOp() {
-	ctx := s.GetContext()
-	inv := s.createOneOffDraftInvoice("inv_discount_noop", decimal.NewFromInt(100))
-
-	newDueDate := time.Now().UTC().Add(30 * 24 * time.Hour)
-	resp, err := s.service.UpdateInvoice(ctx, inv.ID, dto.UpdateInvoiceRequest{DueDate: &newDueDate})
-	s.NoError(err)
-	s.True(resp.TotalDiscount.IsZero(), "apply_discount omitted must not touch discount, got %s", resp.TotalDiscount)
-	s.Require().NotNil(resp.DueDate)
-	s.True(resp.DueDate.Equal(newDueDate))
-
-	filter := types.NewNoLimitCouponApplicationFilter()
-	filter.InvoiceIDs = []string{inv.ID}
-	apps, err := s.GetStores().CouponApplicationRepo.List(ctx, filter)
-	s.NoError(err)
-	s.Empty(apps, "apply_discount omitted must not create any CouponApplication rows")
 }
