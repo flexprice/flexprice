@@ -59,6 +59,8 @@ type ReminderSummary struct {
 	Statuses      map[types.ReminderStatus]int
 	// Replies counts the invoices awaiting a reply to their customer.
 	Replies int
+	// RepliesAnswered counts the invoices whose customer replied and was answered since.
+	RepliesAnswered int
 }
 
 type columnSummaryBuilder struct {
@@ -173,8 +175,8 @@ func (b *reminderSummaryBuilder) WithStatuses(statuses map[types.ReminderStatus]
 	return b
 }
 
-func (b *reminderSummaryBuilder) WithReplies(replies int) *reminderSummaryBuilder {
-	b.s.Replies = replies
+func (b *reminderSummaryBuilder) WithReplies(awaiting, answered int) *reminderSummaryBuilder {
+	b.s.Replies, b.s.RepliesAnswered = awaiting, answered
 	return b
 }
 

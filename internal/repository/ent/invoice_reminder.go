@@ -231,6 +231,8 @@ SELECT grouping(coalesce(r.reminder_status, 'pending'), lower(i.currency)),
        coalesce(r.reminder_status, 'pending'), lower(i.currency),
        count(*), sum(i.amount_remaining), count(DISTINCT i.customer_id),
        count(*) FILTER (WHERE rp.awaiting_reply),
+       -- A conversation's newest exchange answered: the customer replied and was answered since.
+       count(*) FILTER (WHERE NOT rp.awaiting_reply),
        -- The status tabs leave out invoices awaiting an answer: those are in Replies only.
        count(*) FILTER (WHERE NOT coalesce(rp.awaiting_reply, false))
 FROM invoices i
@@ -707,7 +709,7 @@ func (r *collectionsRepository) SummarizeReminders(ctx context.Context, q collec
 
 	statuses := map[types.ReminderStatus]int{}
 	totals := map[string]decimal.Decimal{}
-	invoices, customers, replies := 0, 0, 0
+	invoices, customers, replies, answered := 0, 0, 0, 0
 	err = scanRows(rows, func() error {
 		var (
 			grandTotal       int
@@ -715,16 +717,17 @@ func (r *collectionsRepository) SummarizeReminders(ctx context.Context, q collec
 			count, distinct  int
 			total            decimal.NullDecimal
 			awaitingCount    int
+			answeredCount    int
 			inStatusTab      int
 		)
-		if err := rows.Scan(&grandTotal, &status, &currency, &count, &total, &distinct, &awaitingCount, &inStatusTab); err != nil {
+		if err := rows.Scan(&grandTotal, &status, &currency, &count, &total, &distinct, &awaitingCount, &answeredCount, &inStatusTab); err != nil {
 			return err
 		}
 
-		// The grand-total row only carries the distinct customer and awaiting-reply invoice counts.
+		// The grand-total row only carries the distinct customer and reply-state invoice counts.
 		if grandTotal != 0 {
 			customers = distinct
-			replies = awaitingCount
+			replies, answered = awaitingCount, answeredCount
 			return nil
 		}
 
@@ -739,7 +742,7 @@ func (r *collectionsRepository) SummarizeReminders(ctx context.Context, q collec
 	}
 
 	SetSpanSuccess(span)
-	return *collections.NewReminderSummaryBuilder(nil).WithTotals(totalsOf(totals)).WithCounts(invoices, customers).WithStatuses(statuses).WithReplies(replies).Build(), nil
+	return *collections.NewReminderSummaryBuilder(nil).WithTotals(totalsOf(totals)).WithCounts(invoices, customers).WithStatuses(statuses).WithReplies(replies, answered).Build(), nil
 }
 
 func (r *invoiceReminderRepository) GetInvoicesWithReminders(ctx context.Context, asOf time.Time, invoiceIDs []string) ([]collections.InvoiceWithReminder, error) {
