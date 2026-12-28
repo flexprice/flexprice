@@ -29,6 +29,8 @@ import (
 
 // PerformanceObligationService creates a contract's performance obligations and keeps their status in step with the contract.
 type PerformanceObligationService interface {
+	// BuildForContract returns the POBs CreateForContract would create, without saving them.
+	BuildForContract(ctx context.Context, c *domainContract.Contract, reqs []dto.CreatePOBRequest) ([]*domainPOB.PerformanceObligation, error)
 	CreateForContract(ctx context.Context, c *domainContract.Contract, reqs []dto.CreatePOBRequest) ([]*domainPOB.PerformanceObligation, error)
 	SyncForContract(ctx context.Context, c *domainContract.Contract) ([]*domainPOB.PerformanceObligation, error)
 	// EarnedToDate is, for each asOf, what each of the contract's POBs earned before asOf's local day, keyed by POB ID,
@@ -79,6 +81,19 @@ func NewPerformanceObligationService(
 
 // CreateForContract creates the requested POBs of the contract, each with its status derived from the contract.
 func (s *performanceObligationService) CreateForContract(ctx context.Context, c *domainContract.Contract, reqs []dto.CreatePOBRequest) ([]*domainPOB.PerformanceObligation, error) {
+	pobs, err := s.BuildForContract(ctx, c, reqs)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range pobs {
+		if err := s.pobRepo.Create(ctx, p); err != nil {
+			return nil, err
+		}
+	}
+	return pobs, nil
+}
+
+func (s *performanceObligationService) BuildForContract(ctx context.Context, c *domainContract.Contract, reqs []dto.CreatePOBRequest) ([]*domainPOB.PerformanceObligation, error) {
 	cfg, err := settings.GetRevenueRecognitionConfig(ctx, s.settingsRepo)
 	if err != nil {
 		return nil, err
@@ -102,11 +117,7 @@ func (s *performanceObligationService) CreateForContract(ctx context.Context, c 
 			WithCreatedAt(now).
 			WithUpdatedAt(now).
 			Build()
-		p = derivePOB(p, c, now)
-		if err := s.pobRepo.Create(ctx, p); err != nil {
-			return nil, err
-		}
-		pobs = append(pobs, p)
+		pobs = append(pobs, derivePOB(p, c, now))
 	}
 	return pobs, nil
 }

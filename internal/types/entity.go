@@ -31,6 +31,7 @@ const (
 
 	SystemEntityTypeBillingTerm       SystemEntityType = "billing_term"
 	SystemEntityTypeBillingInstalment SystemEntityType = "billing_instalment"
+	SystemEntityTypeContract          SystemEntityType = "contract"
 
 	SystemEntityTypeWorkflowRun SystemEntityType = "workflow_run"
 )
