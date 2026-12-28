@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"math/rand" // nosemgrep: go.lang.security.audit.crypto.math_random.math-random-used -- dedup salt, not security-sensitive
 	"strings"
 	"time"
 
@@ -32,9 +31,6 @@ import (
 	webhookDto "github.com/flexprice/flexprice/internal/webhook/dto"
 )
 
-// Default dedup lock TTL.
-const eventDeduplicationLockTTL = config.DefaultRedisDeduplicationTTL
-
 // Bounds marker writes; unmarked events reprocess.
 const markEventsProcessedTimeout = 10 * time.Second
 
@@ -42,9 +38,6 @@ const markEventsProcessedTimeout = 10 * time.Second
 // Unlike FeatureUsageTrackingService, this skips subscription/feature/price resolution.
 // It matches events to meters, extracts quantity, and writes to the meter_usage table.
 type MeterUsageTrackingService interface {
-	// PublishEvent publishes an event for meter usage tracking
-	PublishEvent(ctx context.Context, event *events.Event) error
-
 	// RegisterHandler registers the consumer handler with the router
 	RegisterHandler(router *pubsubRouter.Router, cfg *config.Configuration)
 
@@ -118,33 +111,6 @@ func NewMeterUsageTrackingService(
 	svc.bulkPubSub = bulkPS
 
 	return svc
-}
-
-// PublishEvent publishes an event to the meter usage tracking topic
-func (s *meterUsageTrackingService) PublishEvent(ctx context.Context, event *events.Event) error {
-	payload, err := json.Marshal(event)
-	if err != nil {
-		return fmt.Errorf("failed to marshal event for meter usage tracking: %w", err)
-	}
-
-	// Deterministic partition key: tenant + customer
-	partitionKey := event.TenantID
-	if event.ExternalCustomerID != "" {
-		partitionKey = fmt.Sprintf("%s:%s", event.TenantID, event.ExternalCustomerID)
-	}
-
-	uniqueID := fmt.Sprintf("%s-%d-%d", event.ID, clock.Now().UnixNano(), rand.Int63()) // #nosec G404 -- dedup salt, not security-sensitive
-	msg := message.NewMessage(uniqueID, payload)
-	msg.Metadata.Set("tenant_id", event.TenantID)
-	msg.Metadata.Set("environment_id", event.EnvironmentID)
-	msg.Metadata.Set("partition_key", partitionKey)
-
-	topic := s.Config.MeterUsageTracking.Topic
-	if err := s.pubSub.Publish(ctx, topic, msg); err != nil {
-		return fmt.Errorf("failed to publish event for meter usage tracking: %w", err)
-	}
-
-	return nil
 }
 
 // RegisterHandler registers the consumer with throttle middleware

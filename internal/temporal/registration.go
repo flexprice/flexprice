@@ -192,7 +192,8 @@ func RegisterWorkflowsAndActivities(
 	subscriptionService := service.NewSubscriptionService(params)
 
 	arrService := service.NewARRService(params)
-	productActivities := productActivities.NewProductActivities(service.NewProductService(params), arrService, params.Logger)
+	productService := service.NewProductService(params)
+	productActivities := productActivities.NewProductActivities(productService, arrService, params.Logger)
 	arrActs := arrActivities.NewARRActivities(params.SubRepo, systemEventRepo, arrService, params.Logger)
 
 	scheduleBillingActivities := subscriptionActivities.NewSubscriptionActivities(subscriptionService)

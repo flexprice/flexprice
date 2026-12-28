@@ -210,17 +210,6 @@ func (s *InMemoryCreditGrantStore) GetByPlan(ctx context.Context, planID string)
 	return s.List(ctx, filter)
 }
 
-// GetBySubscription retrieves credit grants for a specific subscription
-func (s *InMemoryCreditGrantStore) GetBySubscription(ctx context.Context, subscriptionID string) ([]*creditgrant.CreditGrant, error) {
-	filter := &types.CreditGrantFilter{
-		QueryFilter:     types.NewNoLimitQueryFilter(),
-		SubscriptionIDs: []string{subscriptionID},
-	}
-	filter.QueryFilter.Status = lo.ToPtr(types.StatusPublished)
-
-	return s.List(ctx, filter)
-}
-
 // GetByAddon retrieves ADDON-scoped credit grants for a specific addon
 func (s *InMemoryCreditGrantStore) GetByAddon(ctx context.Context, addonID string) ([]*creditgrant.CreditGrant, error) {
 	filter := &types.CreditGrantFilter{

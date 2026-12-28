@@ -19,7 +19,7 @@ import (
 )
 
 func TestInvoiceChargeGroups(t *testing.T) {
-	money := func(d decimal.Decimal) string { return formatMoney(d, "usd") }
+	money := func(d decimal.Decimal) string { return types.FormatMoney(d, "usd") }
 	line := func(name, plan, entityType, priceType string, amount, qty, discount int64) *dto.InvoiceLineItemResponse {
 		return &dto.InvoiceLineItemResponse{InvoiceLineItem: invoice.InvoiceLineItem{
 			DisplayName:      lo.EmptyableToPtr(name),
@@ -95,13 +95,6 @@ func TestInvoiceEmailState(t *testing.T) {
 			assert.Equal(t, tt.want, invoiceEmailState(inv, now))
 		})
 	}
-}
-
-func TestFormatMoney(t *testing.T) {
-	assert.Equal(t, "$1,234,567.50", formatMoney(decimal.RequireFromString("1234567.5"), "usd"))
-	assert.Equal(t, "$0.00", formatMoney(decimal.Zero, "USD"))
-	assert.Equal(t, "-$12.00", formatMoney(decimal.NewFromInt(-12), "usd"))
-	assert.Equal(t, "XYZ 1,000.00", formatMoney(decimal.NewFromInt(1000), "XYZ"))
 }
 
 func TestRecipientsAndSender(t *testing.T) {

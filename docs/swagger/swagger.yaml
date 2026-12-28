@@ -2917,8 +2917,7 @@ definitions:
       product_id:
         type: string
       reason:
-        description: Reason is exact_name, lookup_key or similar_name.
-        type: string
+        $ref: '#/definitions/types.ContractProductMatchReason'
     type: object
   ContractProductMatch:
     properties:
@@ -2929,8 +2928,7 @@ definitions:
       product_id:
         type: string
       status:
-        description: Status is matched, possible, new or unavailable.
-        type: string
+        $ref: '#/definitions/types.ContractProductMatchStatus'
     type: object
   ContractResponse:
     properties:
@@ -2994,15 +2992,16 @@ definitions:
       path:
         type: string
       step:
-        type: string
+        $ref: '#/definitions/types.ContractReviewStep'
     type: object
   ContractReviewCustomer:
     properties:
       choice:
+        allOf:
+        - $ref: '#/definitions/types.ContractReviewChoice'
         enum:
         - existing
         - new
-        type: string
       customer_id:
         type: string
     required:
@@ -3011,9 +3010,13 @@ definitions:
   ContractReviewProduct:
     properties:
       choice:
+        allOf:
+        - $ref: '#/definitions/types.ContractReviewChoice'
         enum:
         - existing
         - new
+      name:
+        description: Name is a new product's name.
         type: string
       product_id:
         type: string
@@ -3026,11 +3029,22 @@ definitions:
         description: DeliveryDate is YYYY-MM-DD, point_in_time only.
         format: date
         type: string
+      first_day:
+        description: FirstDay and LastDay bound the days the revenue is earned; ignored
+          in a request.
+        format: date
+        readOnly: true
+        type: string
       kind:
+        allOf:
+        - $ref: '#/definitions/types.ContractPromiseKind'
         description: Kind is fixed; only fixed promises count towards the contract
           value.
         enum:
         - fixed
+      last_day:
+        format: date
+        readOnly: true
         type: string
       name:
         description: Name is what the promise is called; Ferry AI names it after its
@@ -3043,24 +3057,26 @@ definitions:
       product_name:
         type: string
       recognition:
+        allOf:
+        - $ref: '#/definitions/types.RecognitionMethod'
         description: |-
           Recognition is straight_line (over ServiceDuration, or from ServiceStart to ServiceEnd) or point_in_time
           (on DeliveryDate).
         enum:
         - straight_line
         - point_in_time
-        type: string
       service_duration:
         description: |-
           ServiceDuration is a straight_line duration in ServiceDurationUnit (day, month or year), counted from the
           contract's effective date; set it or the period, never both.
         type: integer
       service_duration_unit:
+        allOf:
+        - $ref: '#/definitions/types.ContractServiceDurationUnit'
         enum:
         - day
         - month
         - year
-        type: string
       service_end:
         format: date
         type: string
@@ -3073,18 +3089,14 @@ definitions:
           charges[0]; empty for one added by hand.
         type: string
       value:
-        description: Value is a plain decimal in the contract's currency.
+        description: Value is a plain decimal in the contract's currency; empty when
+          it was cleared.
         type: string
-    required:
-    - kind
-    - recognition
-    - value
     type: object
   ContractReviewResponse:
     properties:
       checks:
-        description: Checks are what does not add up across the contract, each counted
-          in to_check under its step.
+        description: Checks are what does not add up across the contract.
         items:
           $ref: '#/definitions/ContractReviewCheck'
         type: array
@@ -3095,7 +3107,10 @@ definitions:
       contract_id:
         type: string
       customer:
-        $ref: '#/definitions/ContractReviewCustomer'
+        allOf:
+        - $ref: '#/definitions/ContractReviewCustomer'
+        description: Customer is the saved choice, else the likeliest match, else
+          a new customer.
       edited:
         items:
           type: string
@@ -3109,7 +3124,8 @@ definitions:
       products:
         additionalProperties:
           $ref: '#/definitions/ContractReviewProduct'
-        description: Products holds the saved product decisions by charge path.
+        description: 'Products holds the choices by charge path: saved, else the clear
+          match, else new; an uncertain match has none.'
         type: object
       promises:
         description: 'Promises are the performance obligations: the saved ones, or
@@ -3119,11 +3135,109 @@ definitions:
         type: array
       result:
         $ref: '#/definitions/extraction.Result'
+      revenue:
+        description: 'Revenue has one line per billed product: Ferry AI''s, with the
+          reviewer''s changes from the revenue step.'
+        items:
+          $ref: '#/definitions/ContractReviewPromise'
+        type: array
       suggested_promises:
         description: SuggestedPromises are Ferry AI's promises, one per charge, whatever
           has been saved.
         items:
           $ref: '#/definitions/ContractReviewPromise'
+        type: array
+    type: object
+  ContractScheduleInvoice:
+    properties:
+      date:
+        format: date
+        type: string
+      lines:
+        items:
+          $ref: '#/definitions/ContractScheduleLine'
+        type: array
+      total:
+        type: string
+    type: object
+  ContractScheduleLine:
+    properties:
+      amount:
+        type: string
+      period_end:
+        description: PeriodEnd is the last day the line covers.
+        format: date
+        type: string
+      period_start:
+        format: date
+        type: string
+      source:
+        description: Source is the product's path in the review, e.g. charges[0].
+        type: string
+    type: object
+  ContractScheduleMonth:
+    properties:
+      arr:
+        type: string
+      invoiced:
+        type: string
+      invoiced_by_source:
+        additionalProperties:
+          type: string
+        description: Keyed like ContractScheduleLine.Source.
+        type: object
+      period:
+        description: YYYY-MM
+        type: string
+      recognized:
+        type: string
+      recognized_by_source:
+        additionalProperties:
+          type: string
+        type: object
+    type: object
+  ContractSchedulesResponse:
+    properties:
+      invoiced_total:
+        type: string
+      invoices:
+        items:
+          $ref: '#/definitions/ContractScheduleInvoice'
+        type: array
+      months:
+        items:
+          $ref: '#/definitions/ContractScheduleMonth'
+        type: array
+      recognized_total:
+        type: string
+    type: object
+  ContractValidation:
+    properties:
+      message:
+        type: string
+      path:
+        description: Path is the term it is about, e.g. charges[0].amount, or the
+          product, e.g. charges[0].
+        type: string
+      stage:
+        description: Stage is the review stage that fixes it.
+        enum:
+        - overview
+        - products
+        - invoicing
+        - revenue
+        type: string
+      type:
+        allOf:
+        - $ref: '#/definitions/types.ContractValidationType'
+        description: Type is needs_review for a value to confirm or change, or invalid
+          for one creation would refuse.
+    type: object
+  ContractValidationsResponse:
+    properties:
+      validations:
+        items:
+          $ref: '#/definitions/ContractValidation'
         type: array
     type: object
   CostAnalyticItem:
@@ -9705,37 +9819,37 @@ definitions:
     properties:
       add_charges:
         description: AddCharges appends a blank charge of each kind after the existing
-          ones; charges step only.
+          ones; products step only.
         items:
           $ref: '#/definitions/types.ContractChargeKind'
         type: array
       confirmed:
-        description: Confirmed replaces the step's confirmed term paths; omit it to
-          keep them.
+        description: Confirmed adds to the confirmed term paths.
         items:
           type: string
         type: array
       customer:
         allOf:
         - $ref: '#/definitions/ContractReviewCustomer'
-        description: Customer is the customer decision, saved on the customer step
+        description: Customer is the customer decision, saved on the overview step
           only.
       products:
         additionalProperties:
           $ref: '#/definitions/ContractReviewProduct'
         description: |-
-          Products replaces the product decisions by charge path, e.g. "charges[0]"; charges step only.
+          Products replaces the product decisions by charge path, e.g. "charges[0]"; products step only.
           Omit it to keep them.
         type: object
       promises:
-        description: Promises replaces the performance obligations; promises step
-          only. Omit it to keep them.
+        description: |-
+          Promises are the revenue lines the reviewer changed, each naming its product in source; revenue step only. They
+          replace the earlier changes; omit it to keep them. An amount or timing left out keeps following its product.
         items:
           $ref: '#/definitions/ContractReviewPromise'
         type: array
       removed_charges:
         description: RemovedCharges replaces the removed charge paths, e.g. "charges[1]";
-          charges step only. Omit it to keep them.
+          products step only. Omit it to keep them.
         items:
           type: string
         type: array
@@ -13971,7 +14085,7 @@ definitions:
       reason:
         type: string
       status:
-        type: string
+        $ref: '#/definitions/types.ContractCustomerMatchStatus'
       steps:
         type: integer
     type: object
@@ -14069,8 +14183,6 @@ definitions:
         type: array
       term:
         $ref: '#/definitions/extraction.ContractTerm'
-      to_check:
-        $ref: '#/definitions/extraction.ToCheck'
     type: object
   extraction.Term:
     properties:
@@ -14103,21 +14215,6 @@ definitions:
         type: string
       up_to:
         type: string
-    type: object
-  extraction.ToCheck:
-    properties:
-      charges:
-        type: integer
-      customer:
-        type: integer
-      overview:
-        type: integer
-      promises:
-        type: integer
-      terms:
-        type: integer
-      total:
-        type: integer
     type: object
   Addon:
     properties:
@@ -15516,9 +15613,9 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
+    - 7200000000000
     - 3600000000000
     - 604800000000000
-    - 7200000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -15526,9 +15623,9 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
+    - ExportWorkflowTimeout
     - EntitlementGrantMinDuration
     - CollectionsPaidWindow
-    - ExportWorkflowTimeout
   types.DurationUnit:
     enum:
     - second
@@ -17980,6 +18077,7 @@ definitions:
     - commitment
     - billing_term
     - billing_instalment
+    - contract
     - workflow_run
     type: string
     x-enum-varnames:
@@ -18004,6 +18102,7 @@ definitions:
     - SystemEntityTypeCommitment
     - SystemEntityTypeBillingTerm
     - SystemEntityTypeBillingInstalment
+    - SystemEntityTypeContract
     - SystemEntityTypeWorkflowRun
   types.TaskStatus:
     enum:
@@ -19901,6 +20000,20 @@ definitions:
     x-enum-varnames:
     - ContractChargeKindRecurringFixed
     - ContractChargeKindOneTime
+  types.ContractCustomerMatchStatus:
+    enum:
+    - pending
+    - existing
+    - possible
+    - new
+    - unavailable
+    type: string
+    x-enum-varnames:
+    - ContractCustomerMatchPending
+    - ContractCustomerMatchExisting
+    - ContractCustomerMatchPossible
+    - ContractCustomerMatchNew
+    - ContractCustomerMatchUnavailable
   types.ContractDocument:
     properties:
       file_name:
@@ -19926,6 +20039,80 @@ definitions:
     - ContractExtractionStatusProcessing
     - ContractExtractionStatusCompleted
     - ContractExtractionStatusFailed
+  types.ContractProductMatchReason:
+    enum:
+    - exact_name
+    - lookup_key
+    - similar_name
+    type: string
+    x-enum-varnames:
+    - ContractProductMatchReasonExactName
+    - ContractProductMatchReasonLookupKey
+    - ContractProductMatchReasonSimilarName
+  types.ContractProductMatchStatus:
+    enum:
+    - matched
+    - possible
+    - new
+    - unavailable
+    type: string
+    x-enum-varnames:
+    - ContractProductMatchMatched
+    - ContractProductMatchPossible
+    - ContractProductMatchNew
+    - ContractProductMatchUnavailable
+  types.ContractPromiseKind:
+    enum:
+    - fixed
+    type: string
+    x-enum-varnames:
+    - ContractPromiseKindFixed
+  types.ContractReviewChoice:
+    enum:
+    - existing
+    - new
+    type: string
+    x-enum-varnames:
+    - ContractReviewChoiceExisting
+    - ContractReviewChoiceNew
+  types.ContractReviewStep:
+    enum:
+    - overview
+    - products
+    - invoicing
+    - revenue
+    - customer
+    - charges
+    - promises
+    - terms
+    type: string
+    x-enum-varnames:
+    - ContractReviewStepOverview
+    - ContractReviewStepProducts
+    - ContractReviewStepInvoicing
+    - ContractReviewStepRevenue
+    - ContractReviewStepCustomer
+    - ContractReviewStepCharges
+    - ContractReviewStepPromises
+    - ContractReviewStepTerms
+  types.ContractServiceDurationUnit:
+    enum:
+    - day
+    - month
+    - year
+    type: string
+    x-enum-varnames:
+    - ContractServiceDurationDay
+    - ContractServiceDurationMonth
+    - ContractServiceDurationYear
+  types.ContractValidationType:
+    enum:
+    - needs_review
+    - invalid
+    type: string
+    x-enum-varnames:
+    - ContractValidationNeedsReview
+    - ContractValidationInvalid
   types.CustomerDeletionCategoryType:
     enum:
     - customer_pg
@@ -24127,12 +24314,14 @@ paths:
     post:
       consumes:
       - application/json
-      description: 'Use after reviewing a draft contract. Creates its subscription
-        from the charges, and the given performance obligations, as drafts. With activate
-        true, then activates the contract and its subscription; if activation fails
-        the contract stays a completed draft to activate again. With revenue recognition
-        on, its performance obligations follow asynchronously: active, or satisfied
-        once their service has ended.'
+      description: 'Use after reviewing a draft contract. Without a body, creates
+        and activates an uploaded contract from its saved review, and is refused with
+        the validations left in details while there are any. With one, creates its
+        subscription from the charges, and the given performance obligations, as drafts.
+        With activate true, then activates the contract and its subscription; if activation
+        fails the contract stays a completed draft to activate again. With revenue
+        recognition on, its performance obligations follow asynchronously: active,
+        or satisfied once their service has ended.'
       operationId: completeContractDraft
       parameters:
       - description: Contract ID
@@ -24140,10 +24329,10 @@ paths:
         name: id
         required: true
         type: string
-      - description: Customer, products, charges, performance obligations and activation
+      - description: Customer, products, charges, performance obligations and activation.
+          Omit to use the saved review
         in: body
         name: request
-        required: true
         schema:
           $ref: '#/definitions/CompleteDraftRequest'
       produces:
@@ -24246,10 +24435,12 @@ paths:
     put:
       consumes:
       - application/json
-      description: 'Use to save one review step (overview, customer, charges, promises
-        or terms) of an uploaded contract: edited term values, confirmed terms, on
-        the customer step the customer decision, on the charges step added and removed
-        charges, and on the promises step the performance obligations.'
+      description: 'Use to save one review step (overview, products, invoicing or
+        revenue) of an uploaded contract: edited term values, confirmed terms, on
+        overview the customer decision, on products the product decisions and added
+        and removed charges, and on revenue the performance obligations. The older
+        steps customer, charges, promises and terms still work. Refused once the contract
+        is created.'
       operationId: saveContractReviewStep
       parameters:
       - description: Contract ID
@@ -24260,6 +24451,9 @@ paths:
       - description: Review step
         enum:
         - overview
+        - products
+        - invoicing
+        - revenue
         - customer
         - charges
         - promises
@@ -24299,6 +24493,81 @@ paths:
       tags:
       - Contracts
       x-scope: write
+  /contracts/{id}/schedules:
+    get:
+      description: Use to show what an uploaded contract will invoice, recognize as
+        revenue and add to ARR, by month and by product, from its saved review. Empty
+        while its term, prices or invoice frequencies are missing or don't fit. Amounts
+        exclude tax.
+      operationId: getContractSchedules
+      parameters:
+      - description: Contract ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ContractSchedulesResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Resource not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get contract schedules
+      tags:
+      - Contracts
+      x-scope: read
+  /contracts/{id}/validations:
+    get:
+      description: Use to list what still stops an uploaded contract from being created
+        from its saved review, for every stage at once. Empty when it can be created,
+        and once it is.
+      operationId: getContractValidations
+      parameters:
+      - description: Contract ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ContractValidationsResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Resource not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get contract validations
+      tags:
+      - Contracts
+      x-scope: read
   /contracts/search:
     post:
       consumes:

@@ -231,12 +231,12 @@ func (s *productService) setReferenceCounts(ctx context.Context, items []*dto.Pr
 	return nil
 }
 
-func (s *productService) UpdateProduct(ctx context.Context, id string, req dto.UpdateProductRequest) (*dto.ProductResponse, error) {
+func (s *productService) UpdateProduct(ctx context.Context, req dto.UpdateProductRequest) (*dto.ProductResponse, error) {
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
 
-	existing, err := s.ProductRepo.GetByID(ctx, id)
+	existing, err := s.ProductRepo.GetByID(ctx, req.ProductID)
 	if err != nil {
 		return nil, err
 	}
@@ -304,9 +304,9 @@ func (s *productService) ValidateProduct(ctx context.Context, productID string) 
 	return nil
 }
 
-func (s *productService) AssignProduct(ctx context.Context, productID string, req dto.ProductItemsRequest) (*dto.ProductItemsResponse, error) {
+func (s *productService) AssignProduct(ctx context.Context, req dto.ProductItemsRequest) (*dto.ProductItemsResponse, error) {
 	in := models.ProductMoveWorkflowInput{
-		ProductID:     productID,
+		ProductID:     req.ProductID,
 		FeatureIDs:    lo.Uniq(req.FeatureIDs),
 		PriceIDs:      lo.Uniq(req.PriceIDs),
 		CommitmentIDs: lo.Uniq(req.CommitmentIDs),
@@ -328,10 +328,10 @@ func (s *productService) AssignProduct(ctx context.Context, productID string, re
 			WithReportableDetails(map[string]any{"item_ids": assigned}).
 			Mark(ierr.ErrValidation)
 	}
-	return s.startProductMove(ctx, in, req.Preview)
+	return s.setProduct(ctx, in, req.Preview)
 }
 
-func (s *productService) ChangeProduct(ctx context.Context, productID string, req dto.ProductItemsRequest) (*dto.ProductItemsResponse, error) {
+func (s *productService) ChangeProduct(ctx context.Context, req dto.ProductItemsRequest) (*dto.ProductItemsResponse, error) {
 	itemIDs := slices.Concat(req.FeatureIDs, req.PriceIDs, req.CommitmentIDs)
 	if len(itemIDs) != 1 {
 		return nil, ierr.NewError("change product takes one item").
@@ -340,7 +340,8 @@ func (s *productService) ChangeProduct(ctx context.Context, productID string, re
 	}
 
 	in := models.ProductMoveWorkflowInput{
-		ProductID:     productID,
+		ProductID:     req.ProductID,
+		ChangedItemID: itemIDs[0],
 		FeatureIDs:    req.FeatureIDs,
 		PriceIDs:      req.PriceIDs,
 		CommitmentIDs: req.CommitmentIDs,
@@ -350,14 +351,14 @@ func (s *productService) ChangeProduct(ctx context.Context, productID string, re
 		return nil, err
 	}
 
-	in.FromProductID = products[itemIDs[0]]
+	in.FromProductID = products[in.ChangedItemID]
 	if in.FromProductID == "" {
 		return nil, ierr.NewError("item has no product to change").
 			WithHint("This item has no product yet. Use assign product instead.").
-			WithReportableDetails(map[string]any{"item_id": itemIDs[0]}).
+			WithReportableDetails(map[string]any{"item_id": in.ChangedItemID}).
 			Mark(ierr.ErrValidation)
 	}
-	return s.startProductMove(ctx, in, req.Preview)
+	return s.setProduct(ctx, in, req.Preview)
 }
 
 // itemProducts returns the current product of each item, "" for an item with none.
@@ -560,9 +561,9 @@ func (s *productService) itemsInContract(ctx context.Context, in models.ProductM
 	return itemIDs, nil
 }
 
-// startProductMove checks the items, then saves the product on them and starts the run, or for a preview returns what the
+// setProduct checks the items, then saves the product on them and starts the run, or for a preview returns what the
 // run would move.
-func (s *productService) startProductMove(ctx context.Context, in models.ProductMoveWorkflowInput, preview bool) (*dto.ProductItemsResponse, error) {
+func (s *productService) setProduct(ctx context.Context, in models.ProductMoveWorkflowInput, preview bool) (*dto.ProductItemsResponse, error) {
 	if err := s.ValidateProduct(ctx, in.ProductID); err != nil {
 		return nil, err
 	}
@@ -668,14 +669,14 @@ func (s *productService) productMovements(
 
 	var invoiceIDs []string
 	for _, ids := range lo.Chunk(lo.Keys(pricesByID), productMoveBatchSize) {
-		found, err := s.InvoiceLineItemRepo.ListInvoicesOffProduct(ctx, &types.InvoiceLineItemFilter{PriceIDs: ids}, in.ProductID)
+		found, err := s.InvoiceLineItemRepo.ListInvoicesNotOnProduct(ctx, &types.InvoiceLineItemFilter{PriceIDs: ids}, in.ProductID)
 		if err != nil {
 			return nil, err
 		}
 		invoiceIDs = append(invoiceIDs, found...)
 	}
 	if len(in.CommitmentIDs) > 0 {
-		found, err := s.InvoiceLineItemRepo.ListInvoicesOffProduct(ctx, &types.InvoiceLineItemFilter{CommitmentIDs: in.CommitmentIDs}, in.ProductID)
+		found, err := s.InvoiceLineItemRepo.ListInvoicesNotOnProduct(ctx, &types.InvoiceLineItemFilter{CommitmentIDs: in.CommitmentIDs}, in.ProductID)
 		if err != nil {
 			return nil, err
 		}
@@ -849,7 +850,7 @@ func (s *productService) MoveProduct(ctx context.Context, in models.ProductMoveW
 
 // moveInvoices moves the past invoice lines of the filter's one price or commitment, a batch of invoices at a time.
 func (s *productService) moveInvoices(ctx context.Context, filter types.InvoiceLineItemFilter, productID string) error {
-	invoiceIDs, err := s.InvoiceLineItemRepo.ListInvoicesOffProduct(ctx, &filter, productID)
+	invoiceIDs, err := s.InvoiceLineItemRepo.ListInvoicesNotOnProduct(ctx, &filter, productID)
 	if err != nil {
 		return err
 	}
