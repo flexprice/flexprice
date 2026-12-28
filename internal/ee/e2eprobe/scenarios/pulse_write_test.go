@@ -35,6 +35,24 @@ func TestPulseWrite_StampsTheCustomerAndKeepsItsTags(t *testing.T) {
 	}
 }
 
+func TestPulseWrite_WritesTheCustomerItRead(t *testing.T) {
+	d := newTestDeps(t)
+	// The customer was recreated since provisioning: its external id now names another record.
+	old := d.fc.Customer.Items["e2eprobe-pulse"]
+	recreated := old
+	recreated.ID = probetest.Ptr("cust_recreated")
+	recreated.Metadata = map[string]string{"e2eprobe_persona": "pulse", "recreated": "yes"}
+	d.fc.Customer.Items["replaced"], d.fc.Customer.Items["e2eprobe-pulse"] = old, recreated
+
+	r := run(t, d, fastPulseWrite(d), "pulse")
+	if r.Status != e2eprobe.StatusPass || r.Attrs["customer_id"] != "cust_recreated" {
+		t.Errorf("result = %+v", r)
+	}
+	if got := d.fc.Customer.Items["replaced"].Metadata; !maps.Equal(got, old.Metadata) {
+		t.Errorf("another customer's metadata was overwritten: %v", got)
+	}
+}
+
 func TestPulseWrite_Failures(t *testing.T) {
 	cases := []struct {
 		name    string
