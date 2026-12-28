@@ -47,8 +47,6 @@ func (r *PortalPlanChangeRequest) Validate() error {
 	return r.Checkout.RedirectionParams.Validate()
 }
 
-// PortalPlanChangeResponse is the trimmed view of SubscriptionChangeV2Response the
-// portal needs: what changed, when it takes effect, and the checkout to pay for it.
 type PortalPlanChangeResponse struct {
 	ChangeType          types.SubscriptionChangeType   `json:"change_type"`
 	Timing              types.PlanChangeTiming         `json:"timing"`

@@ -466,6 +466,24 @@ func (s *subscriptionService) checkPlanChangePreconditions(
 			map[string]any{"subscription_id": sub.ID, "plan_id": sub.PlanID})
 	}
 
+	if err := checkSubscriptionCanChangePlan(sub); err != nil {
+		return err
+	}
+
+	if req.AnchorAtEffect() && sub.BillingCycle == types.BillingCycleCalendar {
+		return fail("the billing period cannot be reset on a calendar-aligned subscription",
+			"Calendar billing keeps every period on a calendar boundary. Use billing_period_behaviour='unchanged', or move the subscription to anniversary billing.",
+			map[string]any{"subscription_id": sub.ID, "billing_cycle": sub.BillingCycle})
+	}
+
+	return nil
+}
+
+func checkSubscriptionCanChangePlan(sub *subscription.Subscription) error {
+	fail := func(msg, hint string, details map[string]any) error {
+		return ierr.NewError(msg).WithHint(hint).WithReportableDetails(details).Mark(ierr.ErrValidation)
+	}
+
 	if sub.SubscriptionStatus != types.SubscriptionStatusActive &&
 		sub.SubscriptionStatus != types.SubscriptionStatusTrialing {
 		return fail("subscription is not active",
@@ -489,12 +507,6 @@ func (s *subscriptionService) checkPlanChangePreconditions(
 		return fail("subscription has a pending cancellation",
 			"Clear the pending cancellation before changing plan",
 			map[string]any{"subscription_id": sub.ID})
-	}
-
-	if req.AnchorAtEffect() && sub.BillingCycle == types.BillingCycleCalendar {
-		return fail("the billing period cannot be reset on a calendar-aligned subscription",
-			"Calendar billing keeps every period on a calendar boundary. Use billing_period_behaviour='unchanged', or move the subscription to anniversary billing.",
-			map[string]any{"subscription_id": sub.ID, "billing_cycle": sub.BillingCycle})
 	}
 
 	for _, item := range sub.LineItems {

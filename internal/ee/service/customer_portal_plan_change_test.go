@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"time"
 
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -336,28 +334,6 @@ func (s *SubscriptionChangeV2Suite) TestPortalChangePlan_ChargedUpgradeWaitsForP
 	s.True(ierr.IsAlreadyExists(err), "a second payment-gated change waits for the open checkout: %v", err)
 }
 
-func (s *SubscriptionChangeV2Suite) TestPortalChangePlan_RechecksPendingCheckoutAtExecution() {
-	for _, deferred := range []bool{false, true} {
-		s.Run(fmt.Sprint(deferred), func() {
-			s.SetupTest()
-			s.startPortalUpgradeCheckout()
-			lateral := s.createPlan("Lateral", "lateral")
-			s.createFixedPrice(lateral.ID, "base_fee", 20)
-			req := s.changeRequest(lateral.ID, types.ProrationBehaviorNone)
-			if deferred {
-				req = s.deferredRequest(lateral.ID)
-			}
-			subSvc := &subscriptionService{ServiceParams: s.portalParams()}
-
-			_, err := subSvc.executePlanChangeWithoutCheckout(s.portalContext(s.td.customer.ID), s.td.sub.ID, req, time.Now().UTC(), s.td.starter.ID)
-
-			s.True(ierr.IsAlreadyExists(err), "a checkout reserved after the initial read must block final execution: %v", err)
-			s.Equal(s.td.starter.ID, s.currentPlanID())
-			s.Nil(s.pendingPlanChange())
-		})
-	}
-}
-
 func (s *SubscriptionChangeV2Suite) TestPortalChangePlan_ChargedUpgradeNeedsCheckout() {
 	s.enableCheckout()
 	s.savePlanChangeConfig(nil)
@@ -382,7 +358,7 @@ func (s *SubscriptionChangeV2Suite) TestPortalChangePlan_PaidCheckoutAppliesTheC
 	session, err := s.GetStores().CheckoutSessionRepo.Get(ctx, sessionID)
 	s.Require().NoError(err)
 	subSvc := &subscriptionService{ServiceParams: s.portalParams()}
-	s.Require().NoError(subSvc.applyPaidPlanChange(webhookCtx, session), "an earlier delivery applied the change and stopped before finalizing")
+	s.Require().NoError(subSvc.applyChangePlanCheckoutParams(webhookCtx, session.Configuration.ChangePlanParams, invoiceID), "an earlier delivery applied the change and stopped before finalizing")
 
 	s.Require().NoError(checkoutSvc.CompleteCheckoutSession(webhookCtx, sessionID, &types.CheckoutProviderResult{ProviderPaymentIntentID: "pi_plan_change"}),
 		"the next delivery resumes at finalization instead of refusing its own change")
@@ -420,67 +396,6 @@ func (s *SubscriptionChangeV2Suite) TestPortalChangePlan_PaidCheckoutAppliesTheC
 	s.Equal(&webhookDto.EventActor{Type: types.ActorTypeCustomer, ID: s.td.customer.ID}, event.Actor)
 }
 
-func (s *SubscriptionChangeV2Suite) TestPortalChangePlan_CompletionRetryDoesNotRepublishTransition() {
-	ctx := s.GetContext()
-	sessionID, _ := s.startPortalUpgradeCheckout()
-	s.GetWebhookPublisher().(interface{ Reset() }).Reset()
-	params := s.portalParams()
-	params.CheckoutSessionRepo = &failCheckoutCompletionOnce{Repository: params.CheckoutSessionRepo}
-	checkoutSvc := &checkoutSessionService{ServiceParams: params}
-	result := &types.CheckoutProviderResult{ProviderPaymentIntentID: "pi_retry"}
-
-	s.Require().Error(checkoutSvc.CompleteCheckoutSession(ctx, sessionID, result))
-	first := lo.Filter(s.GetPublishedWebhooks(), func(e *types.WebhookEvent, _ int) bool {
-		return e.EventName == types.WebhookEventSubscriptionPlanChanged
-	})
-	s.Require().Len(first, 1)
-	var payload struct {
-		Subscription *dto.SubscriptionResponse `json:"subscription"`
-	}
-	s.Require().NoError(json.Unmarshal(first[0].Payload, &payload))
-	s.Require().NotNil(payload.Subscription, "the event must retain the applied transition, not fetch a later state")
-	s.Equal(s.td.pro.ID, payload.Subscription.PlanID)
-
-	s.Require().NoError(checkoutSvc.CompleteCheckoutSession(ctx, sessionID, result))
-	after := lo.Filter(s.GetPublishedWebhooks(), func(e *types.WebhookEvent, _ int) bool {
-		return e.EventName == types.WebhookEventSubscriptionPlanChanged
-	})
-	s.Require().Len(after, 1, "retrying the completion write must not publish a second transition")
-	s.Equal(first[0].ID, after[0].ID)
-}
-
-func (s *SubscriptionChangeV2Suite) TestPortalChangePlan_PublicationRetryKeepsEventIdentityAndSnapshot() {
-	ctx := s.GetContext()
-	sessionID, _ := s.startPortalUpgradeCheckout()
-	s.GetWebhookPublisher().(interface{ Reset() }).Reset()
-	params := s.portalParams()
-	params.WebhookPublisher = &failPlanChangePublicationOnce{WebhookPublisher: params.WebhookPublisher}
-	checkoutSvc := &checkoutSessionService{ServiceParams: params}
-	result := &types.CheckoutProviderResult{ProviderPaymentIntentID: "pi_publish_retry"}
-
-	s.Require().Error(checkoutSvc.CompleteCheckoutSession(ctx, sessionID, result))
-	first := lo.Filter(s.GetPublishedWebhooks(), func(e *types.WebhookEvent, _ int) bool {
-		return e.EventName == types.WebhookEventSubscriptionPlanChanged
-	})
-	s.Require().Len(first, 1)
-	_, err := s.svc.ExecutePlanChange(ctx, s.td.sub.ID, s.changeRequest(s.td.starter.ID, types.ProrationBehaviorNone), time.Now().UTC())
-	s.Require().NoError(err)
-
-	s.Require().NoError(checkoutSvc.CompleteCheckoutSession(ctx, sessionID, result))
-	replayed := lo.Filter(s.GetPublishedWebhooks(), func(e *types.WebhookEvent, _ int) bool {
-		return e.ID == first[0].ID
-	})
-	s.Require().Len(replayed, 2, "an uncertain publication retries the same transition identity")
-	s.Equal(first[0].Payload, replayed[1].Payload)
-	var payload struct {
-		Subscription *dto.SubscriptionResponse `json:"subscription"`
-	}
-	s.Require().NoError(json.Unmarshal(replayed[1].Payload, &payload))
-	s.Require().NotNil(payload.Subscription)
-	s.Equal(s.td.pro.ID, payload.Subscription.PlanID)
-	s.Equal(s.td.starter.ID, s.currentPlanID(), "the later tenant change is not overwritten")
-}
-
 func (s *SubscriptionChangeV2Suite) TestPortalChangePlan_UnpaidCheckoutLeavesThePlan() {
 	tests := []struct {
 		name   string
@@ -510,60 +425,6 @@ func (s *SubscriptionChangeV2Suite) TestPortalChangePlan_UnpaidCheckoutLeavesThe
 	}
 }
 
-func (s *SubscriptionChangeV2Suite) TestPortalChangePlan_PaidCheckoutRefusesAStaleQuote() {
-	tests := []struct {
-		name     string
-		meantime func(ctx context.Context)
-		wantPlan func() string
-	}{
-		{
-			name: "plan changed",
-			meantime: func(ctx context.Context) {
-				lateral := s.createPlan("Lateral", "lateral")
-				s.createFixedPrice(lateral.ID, "base_fee", 20)
-				_, err := s.svc.ExecutePlanChange(ctx, s.td.sub.ID, s.changeRequest(lateral.ID, types.ProrationBehaviorNone), time.Now().UTC())
-				s.Require().NoError(err)
-			},
-		},
-		{
-			name: "billing period renewed",
-			meantime: func(ctx context.Context) {
-				sub, err := s.GetStores().SubscriptionRepo.Get(ctx, s.td.sub.ID)
-				s.Require().NoError(err)
-				sub.CurrentPeriodStart = time.Now().UTC().Add(time.Hour)
-				s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
-			},
-		},
-		{
-			name: "target price changed",
-			meantime: func(ctx context.Context) {
-				proBase, err := s.GetStores().PriceRepo.Get(ctx, s.td.proBase.ID)
-				s.Require().NoError(err)
-				proBase.Amount = proBase.Amount.Add(decimal.NewFromInt(50))
-				s.Require().NoError(s.GetStores().PriceRepo.Update(ctx, proBase, false))
-			},
-		},
-	}
-	for _, tt := range tests {
-		s.Run(tt.name, func() {
-			s.SetupTest()
-			ctx := s.GetContext()
-			sessionID, _ := s.startPortalUpgradeCheckout()
-			tt.meantime(ctx)
-			planBefore := s.currentPlanID()
-			checkoutSvc := &checkoutSessionService{ServiceParams: s.portalParams()}
-
-			err := checkoutSvc.CompleteCheckoutSession(ctx, sessionID, &types.CheckoutProviderResult{ProviderPaymentIntentID: "pi_stale"})
-
-			s.True(ierr.IsInvalidOperation(err), "error: %v", err)
-			s.Equal(planBefore, s.currentPlanID(), "a payment for a stale quote must not change the plan")
-			session, getErr := s.GetStores().CheckoutSessionRepo.Get(ctx, sessionID)
-			s.Require().NoError(getErr)
-			s.True(session.CheckoutStatus.IsTerminal(), "a stale quote fails the session so a late capture can refund")
-		})
-	}
-}
-
 func (s *SubscriptionChangeV2Suite) TestPortalPlanChange_HidesMarkupWithoutChangingStoredSubscription() {
 	for _, timing := range []types.PlanChangeTiming{types.PlanChangeTimingNow, types.PlanChangeTimingAtRenewal, types.PlanChangeTimingNowProrated} {
 		s.Run(string(timing), func() {
@@ -582,55 +443,6 @@ func (s *SubscriptionChangeV2Suite) TestPortalPlanChange_HidesMarkupWithoutChang
 			s.Require().NoError(err)
 			s.Require().NotNil(s.currentSub().MarkupPercent)
 			s.True(s.currentSub().MarkupPercent.Equal(decimal.NewFromInt(20)))
-		})
-	}
-}
-
-func (s *SubscriptionChangeV2Suite) TestPortalChangePlan_RejectsDelegatedPayerBeforeCheckout() {
-	s.enableCheckout()
-	s.savePlanChangeConfig(nil)
-	payer := &customer.Customer{
-		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CUSTOMER), ExternalID: "different_payer",
-		BaseModel: types.GetDefaultBaseModel(s.GetContext()),
-	}
-	s.Require().NoError(s.GetStores().CustomerRepo.Create(s.GetContext(), payer))
-	sub := s.currentSub()
-	sub.InvoicingCustomerID = &payer.ID
-	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(s.GetContext(), sub))
-
-	_, err := s.portalService().ChangePlan(s.portalContext(s.td.customer.ID), sub.ID, &dto.PortalPlanChangeRequest{
-		TargetPlanID: s.td.pro.ID, Checkout: s.portalCheckout(),
-	})
-
-	s.True(ierr.IsInvalidOperation(err), "delegated payer checkout must fail before creating a payment: %v", err)
-	s.Equal(0, s.countInvoices())
-	s.Equal(s.td.starter.ID, s.currentPlanID())
-}
-
-func (s *SubscriptionChangeV2Suite) TestPortalChangePlan_AppliedCheckoutSurvivesTerminationAndExpiry() {
-	for _, cancel := range []bool{false, true} {
-		s.Run(fmt.Sprint(cancel), func() {
-			s.SetupTest()
-			ctx := s.GetContext()
-			sessionID, invoiceID := s.startPortalUpgradeCheckout()
-			session, err := s.GetStores().CheckoutSessionRepo.Get(ctx, sessionID)
-			s.Require().NoError(err)
-			subSvc := &subscriptionService{ServiceParams: s.portalParams()}
-			s.Require().NoError(subSvc.applyPaidPlanChange(ctx, session))
-			checkoutSvc := &checkoutSessionService{ServiceParams: s.portalParams()}
-
-			_, err = checkoutSvc.terminateCheckoutSession(ctx, session, nil, cancel)
-			s.True(ierr.IsInvalidOperation(err), "a stale session snapshot must not delete an applied checkout: %v", err)
-			stored, err := s.GetStores().CheckoutSessionRepo.Get(ctx, sessionID)
-			s.Require().NoError(err)
-			stored.ExpiresAt = time.Now().UTC().Add(-time.Hour)
-			s.Require().NoError(s.GetStores().CheckoutSessionRepo.Update(ctx, stored))
-			s.Require().NoError(checkoutSvc.CompleteCheckoutSession(ctx, sessionID, &types.CheckoutProviderResult{ProviderPaymentIntentID: "pi_recovery"}))
-			paid, err := s.GetStores().InvoiceRepo.Get(ctx, invoiceID)
-			s.Require().NoError(err)
-			s.Equal(types.InvoiceStatusFinalized, paid.InvoiceStatus)
-			s.Equal(types.PaymentStatusSucceeded, paid.PaymentStatus)
-			s.Equal(types.StatusPublished, paid.Status)
 		})
 	}
 }

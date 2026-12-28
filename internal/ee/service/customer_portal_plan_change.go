@@ -41,7 +41,6 @@ func (s *customerPortalService) ListPlanOptions(ctx context.Context, subscriptio
 		return nil, err
 	}
 
-	// pc.sub is sanitized for the portal; the stored subscription carries the markup.
 	storedSub, err := s.SubRepo.Get(ctx, pc.sub.ID)
 	if err != nil {
 		return nil, err
@@ -137,7 +136,6 @@ func (s *customerPortalService) ChangePlan(
 		pc.sub.ID,
 		pc.changeRequest(req.TargetPlanID, rule, req.IdempotencyKey),
 		checkout,
-		pc.sub.PlanID,
 	)
 	if err != nil {
 		return nil, err
@@ -295,8 +293,6 @@ func (s *customerPortalService) compatiblePricesByPlanID(
 	return lo.GroupBy(markedUp, func(p *dto.PriceResponse) string { return p.Price.EntityID }), nil
 }
 
-// markedUpPortalPrices scales usage prices by the subscription's markup so plan options show
-// what the customer would be billed, never the reseller's base rate.
 func markedUpPortalPrices(prices []*dto.PriceResponse, markupPercent *decimal.Decimal) []*dto.PriceResponse {
 	if markupPercent == nil {
 		return prices
