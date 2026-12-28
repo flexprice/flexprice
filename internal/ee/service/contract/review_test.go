@@ -29,7 +29,7 @@ func TestGetReview_StartsFromTheExtraction(t *testing.T) {
 	require.Equal(t, northwind().Charges[0].Amount.Value, got.Result.Charges[0].Amount.Value)
 	require.Equal(t, "2027-10-31", got.Result.Derived.EndDate.Value)
 
-	require.Empty(t, got.Products)
+	require.Equal(t, map[string]dto.ContractReviewProduct{"charges[0]": newImplementation, "charges[1]": newImplementation, "charges[2]": newImplementation}, got.Products, "the catalog is empty, so each is a new product")
 }
 
 func TestSaveReviewStep_EditsAndConfirmations(t *testing.T) {
@@ -156,12 +156,13 @@ func TestSaveReviewStep_FourStages(t *testing.T) {
 	require.NoError(t, err)
 	require.ElementsMatch(t, edited, got.Edited)
 	require.Equal(t, "cust_nw", got.Customer.CustomerID)
-	require.Equal(t, products, got.Products, "a new product keeps its name")
+	products["charges[2]"] = newImplementation
+	require.Equal(t, products, got.Products, "a new product keeps its name, and one that matches nothing is new")
 	require.Len(t, got.Result.Charges, 4)
 	require.True(t, got.Result.Charges[1].Removed)
 	require.Len(t, got.Revenue, 3, "one line per product that is not removed")
 	require.Equal(t, dto.ContractReviewPromise{Name: "Northwind Platform", Source: "charges[0]", ProductName: "Northwind Platform", Value: "200000",
-		Kind: types.ContractPromiseKindFixed, Recognition: "point_in_time", DeliveryDate: "2027-01-10"}, got.Revenue[0])
+		Kind: types.ContractPromiseKindFixed, Recognition: "point_in_time", DeliveryDate: "2027-01-10", FirstDay: "2027-01-10", LastDay: "2027-01-10"}, got.Revenue[0])
 }
 
 func TestSaveReviewStep_RevenueFollowsTheServiceStart(t *testing.T) {
@@ -174,13 +175,19 @@ func TestSaveReviewStep_RevenueFollowsTheServiceStart(t *testing.T) {
 		name   string
 		values map[string]string
 		want   dto.ContractReviewPromise
+		days   string // the first and last day
 	}{
-		{"no start", map[string]string{"charges[0].service_start": ""}, year},
-		{"the contract's own start", nil, year},
+		{"no start", map[string]string{"charges[0].service_start": ""}, year, "2026-11-01 2027-10-31"},
+		{"the contract's own start", nil, year, "2026-11-01 2027-10-31"},
+		{"no contract start", map[string]string{"charges[0].service_start": "", "term.effective_date": ""}, year, " "},
+		{"its own dates and no contract start", map[string]string{"charges[0].service_start": "2026-12-01", "charges[0].service_months": "3", "term.effective_date": ""},
+			straightLine(dto.ContractReviewPromise{ServiceStart: "2026-12-01", ServiceEnd: "2027-02-28"}), "2026-12-01 2027-02-28"},
 		{"a later start", map[string]string{"charges[0].service_start": "2026-12-01"},
-			straightLine(dto.ContractReviewPromise{ServiceStart: "2026-12-01", ServiceEnd: "2027-10-31"})},
+			straightLine(dto.ContractReviewPromise{ServiceStart: "2026-12-01", ServiceEnd: "2027-10-31"}), "2026-12-01 2027-10-31"},
 		{"a later start with months", map[string]string{"charges[0].service_start": "2026-12-01", "charges[0].service_months": "3"},
-			straightLine(dto.ContractReviewPromise{ServiceStart: "2026-12-01", ServiceEnd: "2027-02-28"})},
+			straightLine(dto.ContractReviewPromise{ServiceStart: "2026-12-01", ServiceEnd: "2027-02-28"}), "2026-12-01 2027-02-28"},
+		{"a recurring charge priced for one time", map[string]string{"charges[0].amount_period": "ONETIME", "charges[0].delivery_date": "2026-12-15"},
+			dto.ContractReviewPromise{Recognition: types.RecognitionMethodPointInTime, DeliveryDate: "2026-12-15"}, "2026-12-15 2026-12-15"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -188,9 +195,13 @@ func TestSaveReviewStep_RevenueFollowsTheServiceStart(t *testing.T) {
 			f := newIngestFixture()
 			f.extractor.out.Result.Charges[0].ServiceEnd = missing()
 			id := extractedContract(t, ctx, f)
-			got, err := f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepRevenue, &dto.SaveContractReviewRequest{Values: tt.values})
+			for path, value := range tt.values {
+				save(ctx, t, f, id, values(f.svc.stepFor(path), map[string]string{path: value}))
+			}
+			got, err := f.svc.GetReview(ctx, id)
 			require.NoError(t, err)
 			require.Equal(t, tt.want, f.svc.revenueTiming(got.Revenue[0]))
+			require.Equal(t, tt.days, got.Revenue[0].FirstDay+" "+got.Revenue[0].LastDay)
 		})
 	}
 }
@@ -527,12 +538,13 @@ func TestSaveReviewStep_CustomerDecisionSettlesAPossibleMatch(t *testing.T) {
 	before, err := f.svc.GetReview(ctx, id)
 	require.NoError(t, err)
 	require.Equal(t, types.ContractCustomerMatchPossible, before.Result.CustomerMatch.Status)
+	require.Equal(t, "cust_nw", before.Customer.CustomerID, "the likeliest is chosen until the reviewer decides")
 
 	got, err := f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepCustomer, &dto.SaveContractReviewRequest{
-		Customer: &dto.ContractReviewCustomer{Choice: types.ContractReviewChoiceExisting, CustomerID: "cust_nw"},
+		Customer: &dto.ContractReviewCustomer{Choice: types.ContractReviewChoiceExisting, CustomerID: "cust_nw_eu"},
 	})
 	require.NoError(t, err)
-	require.Equal(t, &dto.ContractReviewCustomer{Choice: types.ContractReviewChoiceExisting, CustomerID: "cust_nw"}, got.Customer)
+	require.Equal(t, &dto.ContractReviewCustomer{Choice: types.ContractReviewChoiceExisting, CustomerID: "cust_nw_eu"}, got.Customer)
 }
 
 func TestReview_SurvivesALaterMatch(t *testing.T) {

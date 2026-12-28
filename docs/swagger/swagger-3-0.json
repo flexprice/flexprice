@@ -4463,7 +4463,7 @@
           "Contracts"
         ],
         "summary": "Complete draft contract",
-        "description": "Use after reviewing a draft contract. Creates its subscription from the charges, and the given performance obligations, as drafts. With activate true, then activates the contract and its subscription; if activation fails the contract stays a completed draft to activate again. With revenue recognition on, its performance obligations follow asynchronously: active, or satisfied once their service has ended.",
+        "description": "Use after reviewing a draft contract. Without a body, creates and activates an uploaded contract from its saved review, and is refused with the validations left in details while there are any. With one, creates its subscription from the charges, and the given performance obligations, as drafts. With activate true, then activates the contract and its subscription; if activation fails the contract stays a completed draft to activate again. With revenue recognition on, its performance obligations follow asynchronously: active, or satisfied once their service has ended.",
         "operationId": "completeContractDraft",
         "parameters": [
           {
@@ -4477,7 +4477,7 @@
           }
         ],
         "requestBody": {
-          "description": "Customer, products, charges, performance obligations and activation",
+          "description": "Customer, products, charges, performance obligations and activation. Omit to use the saved review",
           "content": {
             "application/json": {
               "schema": {
@@ -4485,7 +4485,7 @@
               }
             }
           },
-          "required": true
+          "required": false
         },
         "responses": {
           "200": {
@@ -4777,6 +4777,75 @@
         ],
         "x-scope": "write",
         "x-codegen-request-body-name": "request"
+      }
+    },
+    "/contracts/{id}/schedules": {
+      "get": {
+        "tags": [
+          "Contracts"
+        ],
+        "summary": "Get contract schedules",
+        "description": "Use to show what an uploaded contract will invoice, recognize as revenue and add to ARR, by month and by product, from its saved review. Empty while its term, prices or invoice frequencies are missing or don't fit. Amounts exclude tax.",
+        "operationId": "getContractSchedules",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Contract ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractSchedulesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "read"
       }
     },
     "/contracts/{id}/validations": {
@@ -28665,8 +28734,19 @@
             "description": "DeliveryDate is YYYY-MM-DD, point_in_time only.",
             "format": "date"
           },
+          "first_day": {
+            "type": "string",
+            "description": "FirstDay and LastDay bound the days the revenue is earned; ignored in a request.",
+            "format": "date",
+            "readOnly": true
+          },
           "kind": {
             "$ref": "#/components/schemas/types.ContractPromiseKind"
+          },
+          "last_day": {
+            "type": "string",
+            "format": "date",
+            "readOnly": true
           },
           "name": {
             "type": "string",
@@ -28748,7 +28828,7 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/ContractReviewProduct"
             },
-            "description": "Products holds the saved product decisions by charge path."
+            "description": "Products holds the choices by charge path: saved, else the clear match, else new; an uncertain match has none."
           },
           "promises": {
             "type": "array",
@@ -28773,6 +28853,99 @@
             "items": {
               "$ref": "#/components/schemas/ContractReviewPromise"
             }
+          }
+        }
+      },
+      "ContractScheduleInvoice": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContractScheduleLine"
+            }
+          },
+          "total": {
+            "type": "string"
+          }
+        }
+      },
+      "ContractScheduleLine": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "period_end": {
+            "type": "string",
+            "description": "PeriodEnd is the last day the line covers.",
+            "format": "date"
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date"
+          },
+          "source": {
+            "type": "string",
+            "description": "Source is the product's path in the review, e.g. charges[0]."
+          }
+        }
+      },
+      "ContractScheduleMonth": {
+        "type": "object",
+        "properties": {
+          "arr": {
+            "type": "string"
+          },
+          "invoiced": {
+            "type": "string"
+          },
+          "invoiced_by_source": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Keyed like ContractScheduleLine.Source."
+          },
+          "period": {
+            "type": "string",
+            "description": "YYYY-MM"
+          },
+          "recognized": {
+            "type": "string"
+          },
+          "recognized_by_source": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ContractSchedulesResponse": {
+        "type": "object",
+        "properties": {
+          "invoiced_total": {
+            "type": "string"
+          },
+          "invoices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContractScheduleInvoice"
+            }
+          },
+          "months": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContractScheduleMonth"
+            }
+          },
+          "recognized_total": {
+            "type": "string"
           }
         }
       },
@@ -42746,10 +42919,6 @@
           "name": {
             "$ref": "#/components/schemas/extraction.Term"
           },
-          "product_id": {
-            "type": "string",
-            "description": "ProductID is the one existing product the charge's name matched when the contract was read."
-          },
           "promise_name": {
             "$ref": "#/components/schemas/extraction.Term"
           },
@@ -45134,13 +45303,13 @@
         },
         "enum": [
           "7200000000000",
-          "604800000000000",
-          "3600000000000"
+          "3600000000000",
+          "604800000000000"
         ],
         "x-enum-varnames": [
           "ExportWorkflowTimeout",
-          "CollectionsPaidWindow",
-          "EntitlementGrantMinDuration"
+          "EntitlementGrantMinDuration",
+          "CollectionsPaidWindow"
         ],
         "x-speakeasy-name-override": "Duration"
       },

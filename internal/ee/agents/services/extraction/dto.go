@@ -110,11 +110,9 @@ type Billing struct {
 }
 
 type Charge struct {
-	Kind types.ContractChargeKind `json:"kind" swaggertype:"string"`
-	// ProductID is the one existing product the charge's name matched when the contract was read.
-	ProductID string `json:"product_id,omitempty"`
-	Name      Term   `json:"name"`
-	Amount    Term   `json:"amount"`
+	Kind   types.ContractChargeKind `json:"kind" swaggertype:"string"`
+	Name   Term                     `json:"name"`
+	Amount Term                     `json:"amount"`
 	// ListAmount is the struck-out price the amount replaces.
 	ListAmount Term `json:"list_amount"`
 	// Waived marks a zero amount the contract says is waived.

@@ -308,6 +308,9 @@ type ContractReviewPromise struct {
 	ServiceEnd   string `json:"service_end,omitempty" format:"date"`
 	// DeliveryDate is YYYY-MM-DD, point_in_time only.
 	DeliveryDate string `json:"delivery_date,omitempty" format:"date"`
+	// FirstDay and LastDay bound the days the revenue is earned; ignored in a request.
+	FirstDay string `json:"first_day,omitempty" format:"date" readonly:"true"`
+	LastDay  string `json:"last_day,omitempty" format:"date" readonly:"true"`
 }
 
 type ContractReviewCustomer struct {
@@ -340,12 +343,13 @@ type ContractProductCandidate struct {
 // ContractReviewResponse is the reviewer's working copy of the contract terms. Before the first save it
 // is the extraction itself.
 type ContractReviewResponse struct {
-	ContractID string                  `json:"contract_id"`
-	Result     *extraction.Result      `json:"result"`
-	Confirmed  []string                `json:"confirmed"`
-	Edited     []string                `json:"edited"`
-	Customer   *ContractReviewCustomer `json:"customer,omitempty"`
-	// Products holds the saved product decisions by charge path.
+	ContractID string             `json:"contract_id"`
+	Result     *extraction.Result `json:"result"`
+	Confirmed  []string           `json:"confirmed"`
+	Edited     []string           `json:"edited"`
+	// Customer is the saved choice, else the likeliest match, else a new customer.
+	Customer *ContractReviewCustomer `json:"customer,omitempty"`
+	// Products holds the choices by charge path: saved, else the clear match, else new; an uncertain match has none.
 	Products map[string]ContractReviewProduct `json:"products"`
 	// ProductMatches suggests existing products for every charge, by charge path.
 	ProductMatches map[string]*ContractProductMatch `json:"product_matches"`
@@ -369,6 +373,40 @@ type ContractReviewCheck struct {
 // ContractValidationsResponse is what stops a reviewed contract from being created; empty when nothing does.
 type ContractValidationsResponse struct {
 	Validations []ContractValidation `json:"validations"`
+}
+
+// ContractSchedulesResponse is what a reviewed contract invoices, recognizes and adds to ARR, excluding tax. Both
+// lists are empty until its term, prices and invoice frequencies are complete.
+type ContractSchedulesResponse struct {
+	Invoices        []*ContractScheduleInvoice `json:"invoices"`
+	Months          []*ContractScheduleMonth   `json:"months"`
+	InvoicedTotal   decimal.Decimal            `json:"invoiced_total" swaggertype:"string"`
+	RecognizedTotal decimal.Decimal            `json:"recognized_total" swaggertype:"string"`
+}
+
+type ContractScheduleInvoice struct {
+	Date  string                 `json:"date" format:"date"`
+	Total decimal.Decimal        `json:"total" swaggertype:"string"`
+	Lines []ContractScheduleLine `json:"lines"`
+}
+
+type ContractScheduleLine struct {
+	// Source is the product's path in the review, e.g. charges[0].
+	Source      string `json:"source"`
+	PeriodStart string `json:"period_start" format:"date"`
+	// PeriodEnd is the last day the line covers.
+	PeriodEnd string          `json:"period_end" format:"date"`
+	Amount    decimal.Decimal `json:"amount" swaggertype:"string"`
+}
+
+type ContractScheduleMonth struct {
+	Period     string          `json:"period"` // YYYY-MM
+	Invoiced   decimal.Decimal `json:"invoiced" swaggertype:"string"`
+	Recognized decimal.Decimal `json:"recognized" swaggertype:"string"`
+	ARR        decimal.Decimal `json:"arr" swaggertype:"string"`
+	// Keyed like ContractScheduleLine.Source.
+	InvoicedBySource   map[string]decimal.Decimal `json:"invoiced_by_source" swaggertype:"object,string"`
+	RecognizedBySource map[string]decimal.Decimal `json:"recognized_by_source" swaggertype:"object,string"`
 }
 
 type ContractValidation struct {

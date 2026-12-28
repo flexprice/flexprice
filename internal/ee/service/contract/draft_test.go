@@ -2,6 +2,7 @@ package contract
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math/rand"
 	"strings"
@@ -11,10 +12,13 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/domain/customer"
+	"github.com/flexprice/flexprice/internal/domain/product"
 	"github.com/flexprice/flexprice/internal/domain/suggestion"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
 	customersuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/customer"
+	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	pobRepo "github.com/flexprice/flexprice/internal/repository/pob"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -201,9 +205,14 @@ func TestGetReviewValidations(t *testing.T) {
 		},
 
 		{
-			name:  "no product chosen",
+			name:      "no product chosen for a charge that might match one",
+			extracted: func(r *extraction.Result) { r.Charges[2].Name.Value = "Platform Licence Fee" },
+			saves:     []reviewSave{{types.ContractReviewStepProducts, dto.SaveContractReviewRequest{Products: map[string]dto.ContractReviewProduct{"charges[0]": existingPlatform}}}},
+			want:      []string{"products invalid charges[2]"},
+		},
+		{
+			name:  "no product chosen for a charge that matches none",
 			saves: []reviewSave{{types.ContractReviewStepProducts, dto.SaveContractReviewRequest{Products: map[string]dto.ContractReviewProduct{"charges[0]": existingPlatform}}}},
-			want:  []string{"products invalid charges[2]"},
 		},
 		{
 			name: "chosen product archived",
@@ -269,8 +278,12 @@ func TestGetReviewValidations(t *testing.T) {
 			want:  []string{"products invalid charges[0].amount_period"},
 		},
 		{
-			name:  "recurring charge priced for one time",
+			name: "recurring charge priced for one time",
+			extracted: func(r *extraction.Result) {
+				r.Charges[0].ServiceStart.Confidence, r.Charges[0].DeliveryDate = 60, read("2026-12-15", 60, 9, "")
+			},
 			saves: []reviewSave{values(types.ContractReviewStepProducts, map[string]string{"charges[0].amount_period": "ONETIME"})},
+			want:  []string{"revenue needs_review charges[0].delivery_date"},
 		},
 		{
 			name:  "products do not add up",
@@ -434,23 +447,23 @@ func TestGetReviewValidations(t *testing.T) {
 			want: []string{"overview invalid billing.currency", "products invalid charges[2]", "invoicing invalid billing.payment_terms", "revenue invalid contract_value"},
 		},
 		{
-			name: "unsure values come in stage order and only for billed charges",
+			name: "unsure values come in stage order, without the contract type and only for billed charges",
 			extracted: func(r *extraction.Result) {
 				r.Charges[0].BillingPeriod.Confidence = 60
 				r.Charges[0].Name.Confidence = 60
 				r.Charges[1].BillingPeriod.Confidence = 60
-				r.ContractType.Confidence = 60
+				r.ContractType.Confidence, r.Term.EffectiveDate.Confidence = 88, 88
 				r.Term.NoticeDays.Confidence = 60
 			},
-			want: []string{"overview needs_review contract_type", "products needs_review charges[0].name", "invoicing needs_review charges[0].billing_period"},
+			want: []string{"overview needs_review term.effective_date", "products needs_review charges[0].name", "invoicing needs_review charges[0].billing_period"},
 		},
 		{
 			name: "unsure values confirmed or edited",
 			extracted: func(r *extraction.Result) {
 				r.Charges[0].Name.Confidence = 60
-				r.ContractType.Confidence = 60
+				r.Term.EffectiveDate.Confidence = 60
 			},
-			saves: []reviewSave{confirm(types.ContractReviewStepOverview, "contract_type"), values(types.ContractReviewStepProducts, map[string]string{"charges[0].name": "Platform"})},
+			saves: []reviewSave{confirm(types.ContractReviewStepOverview, "term.effective_date"), values(types.ContractReviewStepProducts, map[string]string{"charges[0].name": "Platform"})},
 		},
 	}
 	for _, tt := range tests {
@@ -463,6 +476,68 @@ func TestGetReviewValidations(t *testing.T) {
 				tt.after(t, ctx, f)
 			}
 			require.Equal(t, append([]string{}, tt.want...), validationsOf(ctx, t, f, id))
+		})
+	}
+}
+
+func TestReview_StartsOnTheSignedDate(t *testing.T) {
+	const start = "term.effective_date"
+	overview := types.ContractReviewStepOverview
+	sign := func(date string) reviewSave { return values(overview, map[string]string{"term.signed_date": date}) }
+	asks := []string{"overview needs_review " + start}
+	tests := []struct {
+		name   string
+		signed string
+		saves  []reviewSave
+		want   []string
+		start  string
+		end    string
+	}{
+		{name: "asks to confirm it", signed: "2026-10-24", want: asks, start: "2026-10-24", end: "2027-10-23"},
+		{name: "follows a corrected signed date", signed: "2026-10-24", saves: []reviewSave{sign("2026-10-27")}, want: asks, start: "2026-10-27", end: "2027-10-26"},
+		{name: "follows a signed date the file didn't have", saves: []reviewSave{sign("2026-10-27")}, want: asks, start: "2026-10-27", end: "2027-10-26"},
+		{name: "confirmed, then the signed date is corrected", signed: "2026-10-24", saves: []reviewSave{confirm(overview, start), sign("2026-10-27")}, start: "2026-10-24", end: "2027-10-23"},
+		{name: "typed as the signed date, then that is corrected", signed: "2026-10-24",
+			saves: []reviewSave{values(overview, map[string]string{start: "2026-10-24"}), sign("2026-10-27")}, start: "2026-10-24", end: "2027-10-23"},
+		{name: "cleared, then the signed date is corrected", signed: "2026-10-24",
+			saves: []reviewSave{values(overview, map[string]string{start: ""}), sign("2026-10-27")}, want: []string{"overview invalid " + start}},
+		{name: "confirmed", signed: "2026-10-24", saves: []reviewSave{confirm(overview, start)}, start: "2026-10-24", end: "2027-10-23"},
+		{name: "changed", signed: "2026-10-24", saves: []reviewSave{values(overview, map[string]string{start: "2026-12-01"})}, start: "2026-12-01", end: "2027-11-30"},
+		{name: "cleared stays empty", signed: "2026-10-24", saves: []reviewSave{values(overview, map[string]string{start: ""})}, want: []string{"overview invalid " + start}},
+		{name: "no signed date either", want: []string{"overview invalid " + start}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := testutil.SetupContext()
+			f := newIngestFixture()
+			id := readyReview(ctx, t, f, func(r *extraction.Result) {
+				r.Term.EffectiveDate, r.Term.SignedDate.Value = missing(), tt.signed
+				r.Charges[0].ServiceStart, r.Charges[0].ServiceEnd = missing(), missing()
+			})
+			var answer *dto.ContractReviewResponse
+			for _, s := range tt.saves {
+				var err error
+				answer, err = f.svc.SaveReviewStep(ctx, id, s.step, &s.req)
+				require.NoError(t, err)
+			}
+			require.Equal(t, append([]string{}, tt.want...), validationsOf(ctx, t, f, id))
+
+			got, err := f.svc.GetReview(ctx, id)
+			require.NoError(t, err)
+			if answer != nil {
+				require.Equal(t, got, answer, "the save answers with the same review")
+			}
+			require.Equal(t, tt.start, got.Result.Term.EffectiveDate.Value)
+			require.Empty(t, got.Result.Term.EffectiveDate.Quote)
+			require.Equal(t, tt.end, got.Result.Derived.EndDate.Value)
+			require.Equal(t, tt.start, got.Revenue[0].FirstDay, "a product without its own dates starts with the contract")
+
+			req := draftOf(ctx, t, f, id)
+			if tt.start == "" {
+				require.Nil(t, req.TermStart)
+				return
+			}
+			require.Equal(t, tt.start, req.TermStart.Format(dateLayout), "creation starts on the same day")
 		})
 	}
 }
@@ -493,14 +568,92 @@ func TestGetReviewValidations_ClearMatchesNeedNoSave(t *testing.T) {
 	got := validationsOf(ctx, t, f, id)
 	require.NotContains(t, got, "overview invalid customer_match")
 	require.NotContains(t, got, "products invalid charges[0]", "exactly one product has its name")
-	require.Contains(t, got, "products invalid charges[2]", "no product is close")
+	require.NotContains(t, got, "products invalid charges[2]", "no product is close, so it is a new one")
 	req := draftOf(ctx, t, f, id)
 	require.Equal(t, "cust_nw", req.CustomerID)
 	require.Equal(t, "prod_platform", req.Charges[0].ProductID)
+	require.Equal(t, []dto.CreateProductRequest{{Name: "Implementation Fee", LookupKey: "implementation_fee"}}, req.Products)
 
 	stored, err := f.contracts.GetByID(ctx, id)
 	require.NoError(t, err)
 	require.Nil(t, stored.Review(), "reading the validations saves nothing")
+}
+
+func TestGetReviewValidations_CustomerPreselected(t *testing.T) {
+	likely := []*suggestion.CustomerCandidate{candidate("cust_nw_eu", 75, customersuggestion.SignalNameVariant), candidate("cust_nw", 80, customersuggestion.SignalNameVariant)}
+	tests := []struct {
+		name       string
+		candidates []*suggestion.CustomerCandidate
+		want       *dto.ContractReviewCustomer
+		wantCity   bool
+	}{
+		{"the likeliest of two uncertain ones", likely, &dto.ContractReviewCustomer{Choice: types.ContractReviewChoiceExisting, CustomerID: "cust_nw"}, false},
+		{"a new one when none matches", nil, &dto.ContractReviewCustomer{Choice: types.ContractReviewChoiceNew}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := testutil.SetupContext()
+			f := newIngestFixture()
+			seedCustomers(t, ctx, f.customers)
+			f.extractor.out.Result.Customer.City.Confidence = 60
+			f.matcher.result = &suggestion.CustomerSuggestion{Candidates: tt.candidates}
+			id := extractedContract(t, ctx, f)
+			require.NoError(t, f.svc.MatchCustomer(ctx, id))
+
+			review, err := f.svc.GetReview(ctx, id)
+			require.NoError(t, err)
+			require.Equal(t, tt.want, review.Customer)
+			got := validationsOf(ctx, t, f, id)
+			require.NotContains(t, got, "overview invalid customer_match")
+			require.NotContains(t, got, "overview needs_review customer_match", "an uncertain customer doesn't block")
+			require.Equal(t, tt.wantCity, lo.Contains(got, "overview needs_review customer.address_city"), "a new customer's details are checked")
+		})
+	}
+}
+
+func TestGetReviewValidations_ProductCreatedAfterTheUpload(t *testing.T) {
+	ctx := testutil.SetupContext()
+	f := newIngestFixture()
+	seedProducts(t, ctx, f.products)
+	id := extractedContract(t, ctx, f)
+	require.NoError(t, f.products.store.Create(ctx, product.NewBuilder(nil).
+		WithID("prod_impl").WithName("Implementation Fee").WithLookupKey("implementation_fee").WithStatus(types.StatusPublished).Build()))
+
+	review, err := f.svc.GetReview(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, dto.ContractReviewProduct{Choice: types.ContractReviewChoiceExisting, ProductID: "prod_impl"}, review.Products["charges[2]"])
+	require.Equal(t, "prod_impl", draftOf(ctx, t, f, id).Charges[2].ProductID)
+}
+
+func TestGetReviewValidations_AmountsInMessages(t *testing.T) {
+	tests := []struct {
+		name     string
+		currency string
+		want     []string
+	}{
+		{"dollars", "USD", []string{"The products come to $206,000.50 over the term, not the contract value of $196,000.", "Revenue comes to $112,000, not the contract value of $196,000."}},
+		{"no currency yet", "", []string{"The products come to 206,000.50 over the term, not the contract value of 196,000.", "Revenue comes to 112,000, not the contract value of 196,000."}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := testutil.SetupContext()
+			f := newIngestFixture()
+			id := readyReview(ctx, t, f, nil)
+			save(ctx, t, f, id, changeRevenue(func(p *dto.ContractReviewPromise) { p.Value = "100000" }),
+				values(types.ContractReviewStepProducts, map[string]string{"charges[0].amount": "194000.50"}),
+				values(types.ContractReviewStepOverview, map[string]string{"billing.currency": tt.currency}))
+
+			resp, err := f.svc.GetReviewValidations(ctx, id)
+			require.NoError(t, err)
+			got := []string{}
+			for _, v := range resp.Validations {
+				if v.Path == contractValuePath {
+					got = append(got, v.Message)
+				}
+			}
+			require.Equal(t, tt.want, got)
+		})
+	}
 }
 
 func TestGetReviewValidations_Created(t *testing.T) {
@@ -524,19 +677,6 @@ func TestGetReviewValidations_Errors(t *testing.T) {
 	require.NoError(t, err)
 	_, err = f.svc.GetReviewValidations(ctx, c.ID())
 	require.True(t, ierr.IsInvalidOperation(err), "got %v", err)
-}
-
-func TestGetReviewValidations_ReadsOnlyTheChosenProducts(t *testing.T) {
-	ctx := testutil.SetupContext()
-	f := newIngestFixture()
-	id := readyReview(ctx, t, f, nil)
-
-	f.products.listed = nil
-	require.Empty(t, validationsOf(ctx, t, f, id))
-	require.Len(t, f.products.listed, 3)
-	require.Equal(t, []string{"prod_platform"}, f.products.listed[0].ProductIDs)
-	require.Equal(t, []string{"implementation_fee"}, f.products.listed[1].LookupKeys)
-	require.Equal(t, []string{"Implementation Fee"}, f.products.listed[2].Filters[0].Value.Array)
 }
 
 func TestBuildDraft_CustomerTermAndProducts(t *testing.T) {
@@ -718,4 +858,64 @@ func TestBuildDraft_TotalsRoundToTheCurrency(t *testing.T) {
 			require.Equal(t, tt.want, enricher().chargeValue(ch, 10, tt.currency))
 		})
 	}
+}
+
+// creatableReview is a readyReview on existing products, with the services that creation needs.
+func creatableReview(ctx context.Context, t *testing.T) (*ingestFixture, *fakeSubscriptions, *testutil.InMemoryPOBStore, string) {
+	t.Helper()
+	f := newIngestFixture()
+	subs, pobs := &fakeSubscriptions{}, testutil.NewInMemoryPOBStore(f.contracts)
+	f.svc.db, f.svc.subscriptions, f.svc.plans = testutil.NewMockPostgresClient(nil), subs, &fakePlans{}
+	f.svc.pobs = pobsvc.NewPerformanceObligationService(pobs, f.contracts, nil, nil, nil, nil, nil, nil)
+	id := readyReview(ctx, t, f, nil)
+	save(ctx, t, f, id, chooseProducts(existingPlatform, dto.ContractReviewProduct{Choice: types.ContractReviewChoiceExisting, ProductID: "prod_api_overage"}))
+	return f, subs, pobs, id
+}
+
+func TestCompleteDraft_FromTheReview(t *testing.T) {
+	ctx := testutil.SetupContext()
+	f, subs, pobs, id := creatableReview(ctx, t)
+	want := draftOf(ctx, t, f, id)
+
+	resp, err := f.svc.CompleteDraft(ctx, id, nil)
+	require.NoError(t, err)
+	require.Equal(t, "cust_nw", resp.CustomerID)
+	require.Equal(t, "196000", resp.ContractValue.String())
+	require.Len(t, subs.created, 1)
+	require.Len(t, subs.activated, 1)
+	require.True(t, subs.created[0].StartDate.Equal(*want.TermStart))
+	require.Len(t, subs.created[0].LineItems, 2)
+
+	created, err := pobs.List(ctx, &pobRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter(), ContractIDs: []string{id}})
+	require.NoError(t, err)
+	allocated := decimal.Zero
+	for _, p := range created {
+		allocated = allocated.Add(p.AllocatedAmount())
+	}
+	require.Equal(t, "196000", allocated.String())
+
+	_, err = f.svc.CompleteDraft(ctx, id, nil)
+	require.True(t, ierr.IsInvalidOperation(err), "got %v", err)
+	require.Len(t, subs.created, 1, "a second call creates nothing")
+}
+
+func TestCompleteDraft_RefusesTheReviewWhileValidationsAreLeft(t *testing.T) {
+	ctx := testutil.SetupContext()
+	f, subs, _, id := creatableReview(ctx, t)
+	archived, err := f.customers.Get(ctx, "cust_nw")
+	require.NoError(t, err)
+	archived.Status = types.StatusArchived
+	require.NoError(t, f.customers.Update(ctx, archived))
+	left, err := f.svc.GetReviewValidations(ctx, id)
+	require.NoError(t, err)
+	require.Len(t, left.Validations, 1)
+
+	_, refused := f.svc.CompleteDraft(ctx, id, nil)
+	require.True(t, ierr.IsValidation(refused), "got %v", refused)
+	want, err := json.Marshal(left.Validations)
+	require.NoError(t, err)
+	got, err := json.Marshal(ierr.ReportableDetails(refused)["validations"])
+	require.NoError(t, err)
+	require.JSONEq(t, string(want), string(got))
+	require.Empty(t, subs.created)
 }

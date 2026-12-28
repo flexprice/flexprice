@@ -61,7 +61,7 @@ func (c *contractIngestService) GetReviewValidations(ctx context.Context, contra
 // buildDraft turns the saved review into the request that creates its contract, and lists what stops it. The request
 // is complete only when the list is empty.
 func (c *contractIngestService) buildDraft(ctx context.Context, contract *domainContract.Contract, out *extraction.Extraction, doc *reviewDoc) (*dto.CompleteDraftRequest, []dto.ContractValidation, error) {
-	c.applyClearMatches(out.Result, doc)
+	c.applyMatches(out.Result, doc, c.productMatches(ctx, contract.ID(), out.Result.Charges))
 	r, err := c.reviewed(out.Result, doc)
 	if err != nil {
 		return nil, nil, err
@@ -179,6 +179,10 @@ func (c *contractIngestService) draftTerm(r *extraction.Result, settled []string
 	if !startOK {
 		flag(effectiveDatePath, "Enter the start date.")
 	}
+	if startOK && r.Term.EffectiveDate.Derived && !lo.Contains(settled, effectiveDatePath) {
+		validations = append(validations, dto.ContractValidation{Stage: types.ContractReviewStepOverview, Type: types.ContractValidationNeedsReview, Path: effectiveDatePath,
+			Message: fmt.Sprintf("The contract doesn't say when it starts. Confirm the signed date, %s, or change it.", start.Format(messageDateLayout))})
+	}
 	months, _ := c.parseInt(r.Term.TermMonths.Value)
 	monthsOK := months > 0 && months <= maxTermMonths
 	if !monthsOK {
@@ -280,7 +284,8 @@ func (c *contractIngestService) draftProducts(ctx context.Context, r *extraction
 	}
 	want, err := decimal.NewFromString(r.ContractValue.Value)
 	if err == nil && summable && !total.Equal(want) {
-		flag(contractValuePath, "The products come to %s over the term, not the contract value of %s.", total, want)
+		flag(contractValuePath, "The products come to %s over the term, not the contract value of %s.",
+			types.FormatMoneyShort(total, req.Currency), types.FormatMoneyShort(want, req.Currency))
 	}
 
 	productNames, catalogValidations, err := c.checkDraftCatalog(ctx, paths, req)
@@ -403,7 +408,8 @@ func (c *contractIngestService) draftRevenue(r *extraction.Result, doc *reviewDo
 	// Lines that only repeat what the products come to are reported on Products.
 	want, err := decimal.NewFromString(r.ContractValue.Value)
 	if err == nil && priced && !total.Equal(want) && !total.Equal(products) {
-		flag(contractValuePath, "Revenue comes to %s, not the contract value of %s.", total, want)
+		flag(contractValuePath, "Revenue comes to %s, not the contract value of %s.",
+			types.FormatMoneyShort(total, req.Currency), types.FormatMoneyShort(want, req.Currency))
 	}
 	return validations
 }
@@ -470,7 +476,7 @@ func (c *contractIngestService) checkDraftCatalog(ctx context.Context, paths []s
 		case charge.ProductID == "" && (takenKeys[charge.ProductLookupKey] || takenNames[name]):
 			flag(paths[i]+"."+nameField, "“%s” is already in the catalog. Choose the existing product, or enter another name.", name)
 		case usedBy[product] != "":
-			flag(paths[i], "“%s” has the same product as “%s”. Choose another product, or remove one of them.", charge.DisplayName, usedBy[product])
+			flag(paths[i], "“%s” uses the same product as another line, “%s”. Choose another product, or remove one of them.", charge.DisplayName, usedBy[product])
 		}
 		usedBy[product] = charge.DisplayName
 	}
@@ -490,6 +496,10 @@ func (c *contractIngestService) unsureValues(r *extraction.Result, doc *reviewDo
 		if strings.HasPrefix(path, customerPrefix) && !newCustomer {
 			return
 		}
+		// Ferry judges the type from the whole file, so there is no printed value to confirm it against.
+		if path == contractTypePath {
+			return
+		}
 		listed := lo.SomeBy(found, func(v dto.ContractValidation) bool { return v.Stage == stage && v.Path == path })
 		if listed {
 			return
@@ -505,7 +515,7 @@ func (c *contractIngestService) unsureValues(r *extraction.Result, doc *reviewDo
 				return
 			}
 			// Not asked: a frequency for a charge billed once, dates its revenue line doesn't use, or ones it changed.
-			unusedDate := (field == deliveryDateField) != (ch.Kind == types.ContractChargeKindOneTime)
+			unusedDate := (field == deliveryDateField) != c.billsOnce(ch)
 			if stage == types.ContractReviewStepInvoicing && c.billsOnce(ch) {
 				return
 			}

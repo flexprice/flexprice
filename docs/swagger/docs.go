@@ -3739,7 +3739,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use after reviewing a draft contract. Creates its subscription from the charges, and the given performance obligations, as drafts. With activate true, then activates the contract and its subscription; if activation fails the contract stays a completed draft to activate again. With revenue recognition on, its performance obligations follow asynchronously: active, or satisfied once their service has ended.",
+                "description": "Use after reviewing a draft contract. Without a body, creates and activates an uploaded contract from its saved review, and is refused with the validations left in details while there are any. With one, creates its subscription from the charges, and the given performance obligations, as drafts. With activate true, then activates the contract and its subscription; if activation fails the contract stays a completed draft to activate again. With revenue recognition on, its performance obligations follow asynchronously: active, or satisfied once their service has ended.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3760,10 +3760,9 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Customer, products, charges, performance obligations and activation",
+                        "description": "Customer, products, charges, performance obligations and activation. Omit to use the saved review",
                         "name": "request",
                         "in": "body",
-                        "required": true,
                         "schema": {
                             "$ref": "#/definitions/CompleteDraftRequest"
                         }
@@ -3983,6 +3982,60 @@ const docTemplate = `{
                     }
                 },
                 "x-scope": "write"
+            }
+        },
+        "/contracts/{id}/schedules": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use to show what an uploaded contract will invoice, recognize as revenue and add to ARR, by month and by product, from its saved review. Empty while its term, prices or invoice frequencies are missing or don't fit. Amounts exclude tax.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Contracts"
+                ],
+                "summary": "Get contract schedules",
+                "operationId": "getContractSchedules",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Contract ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ContractSchedulesResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Resource not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
             }
         },
         "/contracts/{id}/validations": {
@@ -26400,6 +26453,12 @@ const docTemplate = `{
                     "type": "string",
                     "format": "date"
                 },
+                "first_day": {
+                    "description": "FirstDay and LastDay bound the days the revenue is earned; ignored in a request.",
+                    "type": "string",
+                    "format": "date",
+                    "readOnly": true
+                },
                 "kind": {
                     "description": "Kind is fixed; only fixed promises count towards the contract value.",
                     "enum": [
@@ -26410,6 +26469,11 @@ const docTemplate = `{
                             "$ref": "#/definitions/types.ContractPromiseKind"
                         }
                     ]
+                },
+                "last_day": {
+                    "type": "string",
+                    "format": "date",
+                    "readOnly": true
                 },
                 "name": {
                     "description": "Name is what the promise is called; Ferry AI names it after its product.",
@@ -26489,7 +26553,12 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "customer": {
-                    "$ref": "#/definitions/ContractReviewCustomer"
+                    "description": "Customer is the saved choice, else the likeliest match, else a new customer.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ContractReviewCustomer"
+                        }
+                    ]
                 },
                 "edited": {
                     "type": "array",
@@ -26505,7 +26574,7 @@ const docTemplate = `{
                     }
                 },
                 "products": {
-                    "description": "Products holds the saved product decisions by charge path.",
+                    "description": "Products holds the choices by charge path: saved, else the clear match, else new; an uncertain match has none.",
                     "type": "object",
                     "additionalProperties": {
                         "$ref": "#/definitions/ContractReviewProduct"
@@ -26534,6 +26603,99 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/ContractReviewPromise"
                     }
+                }
+            }
+        },
+        "ContractScheduleInvoice": {
+            "type": "object",
+            "properties": {
+                "date": {
+                    "type": "string",
+                    "format": "date"
+                },
+                "lines": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ContractScheduleLine"
+                    }
+                },
+                "total": {
+                    "type": "string"
+                }
+            }
+        },
+        "ContractScheduleLine": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "string"
+                },
+                "period_end": {
+                    "description": "PeriodEnd is the last day the line covers.",
+                    "type": "string",
+                    "format": "date"
+                },
+                "period_start": {
+                    "type": "string",
+                    "format": "date"
+                },
+                "source": {
+                    "description": "Source is the product's path in the review, e.g. charges[0].",
+                    "type": "string"
+                }
+            }
+        },
+        "ContractScheduleMonth": {
+            "type": "object",
+            "properties": {
+                "arr": {
+                    "type": "string"
+                },
+                "invoiced": {
+                    "type": "string"
+                },
+                "invoiced_by_source": {
+                    "description": "Keyed like ContractScheduleLine.Source.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "period": {
+                    "description": "YYYY-MM",
+                    "type": "string"
+                },
+                "recognized": {
+                    "type": "string"
+                },
+                "recognized_by_source": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "ContractSchedulesResponse": {
+            "type": "object",
+            "properties": {
+                "invoiced_total": {
+                    "type": "string"
+                },
+                "invoices": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ContractScheduleInvoice"
+                    }
+                },
+                "months": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ContractScheduleMonth"
+                    }
+                },
+                "recognized_total": {
+                    "type": "string"
                 }
             }
         },
@@ -41318,10 +41480,6 @@ const docTemplate = `{
                 "name": {
                     "$ref": "#/definitions/extraction.Term"
                 },
-                "product_id": {
-                    "description": "ProductID is the one existing product the charge's name matched when the contract was read.",
-                    "type": "string"
-                },
                 "promise_name": {
                     "description": "PromiseName is what the customer is promised for the charge.",
                     "allOf": [
@@ -43629,8 +43787,8 @@ const docTemplate = `{
             "type": "object",
             "enum": [
                 7200000000000,
-                604800000000000,
-                3600000000000
+                3600000000000,
+                604800000000000
             ],
             "properties": {
                 "unit": {
@@ -43642,8 +43800,8 @@ const docTemplate = `{
             },
             "x-enum-varnames": [
                 "ExportWorkflowTimeout",
-                "CollectionsPaidWindow",
-                "EntitlementGrantMinDuration"
+                "EntitlementGrantMinDuration",
+                "CollectionsPaidWindow"
             ]
         },
         "types.DurationUnit": {
