@@ -194,3 +194,20 @@ func TestSuggestRefusesWithoutAModelOrReply(t *testing.T) {
 	_, err = newService(&fakeLLM{configured: true}).Suggest(context.Background(), req)
 	require.True(t, ierr.IsValidation(err), "the last message must be the customer's")
 }
+
+// The draft is signed as the reminders in the thread are, and asks for a date when a promise gives none.
+func TestSuggestSignsTheDraftAsTheThreadDoes(t *testing.T) {
+	for _, tc := range []struct{ signOff, want string }{
+		{"Acme Billing", "Sign the reply as: Acme Billing\n"},
+		{"  ", "Sign the reply as: Accounts Receivable\n"},
+	} {
+		llm := &fakeLLM{configured: true, replies: []string{answer(t, nil)}}
+		req := request("We'll pay early next quarter.")
+		req.SignOff = tc.signOff
+		_, err := newService(llm).Suggest(context.Background(), req)
+		require.NoError(t, err)
+		require.Contains(t, llm.requests[0].Messages[1].Content[0].Text, tc.want)
+	}
+	require.Contains(t, systemPrompt, "A promise_to_pay without a\n  promised_date is not settled: thank them and ask for the specific date")
+	require.NotContains(t, systemPrompt, `signed "Accounts Receivable"`)
+}

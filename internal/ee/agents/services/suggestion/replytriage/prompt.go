@@ -31,9 +31,11 @@ Rules:
   the full balance uses the amount remaining. Split payments go in tranches, each with an amount and a date.
 - Leave every extracted field that the reply does not state null, and tranches empty.
 - reason is one short sentence on why the intent fits.
-- draft_reply is the AR team's answer to the customer: short, polite, plain text, signed "Accounts Receivable".
-  Confirm what they said (a promised date, a payment to check, a question to answer). Never offer discounts,
-  waivers or new terms, and never state facts not given here. Its subject is "Re: " and the reply's subject.`
+- draft_reply is the AR team's answer to the customer: short, polite, plain text, signed with the sign-off given.
+  Confirm what they said (a promised date, a payment to check, a question to answer). A promise_to_pay without a
+  promised_date is not settled: thank them and ask for the specific date they will pay the amount remaining. Never
+  offer discounts, waivers or new terms, and never state facts not given here. Its subject is "Re: " and the
+  reply's subject.`
 
 // outputSchema is the strict JSON schema of modelOutput.
 var outputSchema = json.RawMessage(`{
@@ -96,6 +98,11 @@ func userPrompt(req *ReplyTriageRequest) string {
 	var b strings.Builder
 	inv := req.Invoice
 	b.WriteString(fmt.Sprintf("Today: %s (%s)\n", today.Format(time.DateOnly), loc.String()))
+	signOff := strings.TrimSpace(req.SignOff)
+	if signOff == "" {
+		signOff = "Accounts Receivable"
+	}
+	b.WriteString(fmt.Sprintf("Sign the reply as: %s\n", signOff))
 	b.WriteString(fmt.Sprintf("Invoice: %s\nCustomer: %s\nAmount remaining: %s %s\n", inv.Number, inv.CustomerName,
 		inv.AmountRemaining.String(), strings.ToUpper(inv.Currency)))
 	if inv.DueDate != nil {

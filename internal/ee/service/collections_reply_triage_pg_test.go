@@ -8,6 +8,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/settings"
+	"github.com/flexprice/flexprice/internal/domain/tenant"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/shopspring/decimal"
@@ -173,10 +174,12 @@ func TestEachReplyIsReadOnceAndTheNewestPendingWins(t *testing.T) {
 		require.NoError(t, f.svc.recordNylasMessage(context.Background(), m, false, false))
 	}
 	threadID, _ := f.threadState(t)
+	require.NoError(t, f.svc.TenantRepo.Create(ctx, &tenant.Tenant{ID: f.tenantID, Name: "Northwind"}))
 	ferry := &fakeFerry{configured: true}
 	svc := NewReplyTriageService(f.svc.ServiceParams, ferry)
 
 	require.NoError(t, svc.SuggestReply(ctx, f.messageID(t, threadID, newer.ID)))
+	require.Equal(t, "Northwind Billing", ferry.requests[0].SignOff, "signed as the reminders are")
 	require.NoError(t, svc.SuggestReply(ctx, f.messageID(t, threadID, older.ID)))
 	require.Equal(t, map[string]string{newer.ID: "ai/promise_to_pay/pending", older.ID: "ai/promise_to_pay/superseded"}, f.readings(t))
 	bodies := lo.Map(ferry.requests[0].Messages, func(m *replytriage.ThreadMessage, _ int) string { return m.Body })

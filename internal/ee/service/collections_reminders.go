@@ -639,7 +639,12 @@ func ageToneReason(days int) string {
 }
 
 func (s *reminderService) tenantName(ctx context.Context) string {
-	t, err := s.TenantRepo.GetByID(ctx, types.GetTenantID(ctx))
+	return tenantName(ctx, s.ServiceParams)
+}
+
+// tenantName is the name of the tenant in ctx, which reminders sign as "<name> Billing"; empty when unknown.
+func tenantName(ctx context.Context, p ServiceParams) string {
+	t, err := p.TenantRepo.GetByID(ctx, types.GetTenantID(ctx))
 	if err != nil || t == nil {
 		return ""
 	}

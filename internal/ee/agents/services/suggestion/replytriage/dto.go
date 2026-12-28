@@ -15,6 +15,8 @@ type ReplyTriageRequest struct {
 	// Today is the current instant; TimeZone (IANA, default UTC) is the customer's, for resolving relative dates.
 	Today    time.Time
 	TimeZone string
+	// SignOff is the name the AR team's replies are signed with, as reminders are; empty uses "Accounts Receivable".
+	SignOff string
 }
 
 type InvoiceContext struct {

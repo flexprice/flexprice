@@ -110,6 +110,10 @@ func (s *replyTriageService) triageRequest(ctx context.Context, msg *emaillog.Em
 		},
 		Today: clock.Now(),
 	}
+	// Signed as the reminders in the thread are (the reminder templates' "<tenant> Billing").
+	if name := tenantName(ctx, s.ServiceParams); name != "" {
+		req.SignOff = name + " Billing"
+	}
 	if cust, err := s.CustomerRepo.Get(ctx, inv.CustomerID); err == nil {
 		req.Invoice.CustomerName, req.TimeZone = cust.Name, cust.Timezone
 	} else if !ierr.IsNotFound(err) {
