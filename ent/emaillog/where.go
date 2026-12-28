@@ -185,6 +185,52 @@ func Metadata(v types.Metadata) predicate.EmailLog {
 	return predicate.EmailLog(sql.FieldEQ(FieldMetadata, v))
 }
 
+// Direction applies equality check predicate on the "direction" field. It's identical to DirectionEQ.
+func Direction(v types.EmailDirection) predicate.EmailLog {
+	vc := string(v)
+	return predicate.EmailLog(sql.FieldEQ(FieldDirection, vc))
+}
+
+// EmailThreadID applies equality check predicate on the "email_thread_id" field. It's identical to EmailThreadIDEQ.
+func EmailThreadID(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldEQ(FieldEmailThreadID, v))
+}
+
+// ConnectionID applies equality check predicate on the "connection_id" field. It's identical to ConnectionIDEQ.
+func ConnectionID(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldEQ(FieldConnectionID, v))
+}
+
+// FromName applies equality check predicate on the "from_name" field. It's identical to FromNameEQ.
+func FromName(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldEQ(FieldFromName, v))
+}
+
+// BodyText applies equality check predicate on the "body_text" field. It's identical to BodyTextEQ.
+func BodyText(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldEQ(FieldBodyText, v))
+}
+
+// AnsweredEmailLogID applies equality check predicate on the "answered_email_log_id" field. It's identical to AnsweredEmailLogIDEQ.
+func AnsweredEmailLogID(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldEQ(FieldAnsweredEmailLogID, v))
+}
+
+// NextAttemptAt applies equality check predicate on the "next_attempt_at" field. It's identical to NextAttemptAtEQ.
+func NextAttemptAt(v time.Time) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldEQ(FieldNextAttemptAt, v))
+}
+
+// PendingProviderThreadID applies equality check predicate on the "pending_provider_thread_id" field. It's identical to PendingProviderThreadIDEQ.
+func PendingProviderThreadID(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldEQ(FieldPendingProviderThreadID, v))
+}
+
+// PendingProviderThreadCursor applies equality check predicate on the "pending_provider_thread_cursor" field. It's identical to PendingProviderThreadCursorEQ.
+func PendingProviderThreadCursor(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldEQ(FieldPendingProviderThreadCursor, v))
+}
+
 // TenantIDEQ applies the EQ predicate on the "tenant_id" field.
 func TenantIDEQ(v string) predicate.EmailLog {
 	return predicate.EmailLog(sql.FieldEQ(FieldTenantID, v))
@@ -1748,6 +1794,675 @@ func MetadataIsNil() predicate.EmailLog {
 // MetadataNotNil applies the NotNil predicate on the "metadata" field.
 func MetadataNotNil() predicate.EmailLog {
 	return predicate.EmailLog(sql.FieldNotNull(FieldMetadata))
+}
+
+// DirectionEQ applies the EQ predicate on the "direction" field.
+func DirectionEQ(v types.EmailDirection) predicate.EmailLog {
+	vc := string(v)
+	return predicate.EmailLog(sql.FieldEQ(FieldDirection, vc))
+}
+
+// DirectionNEQ applies the NEQ predicate on the "direction" field.
+func DirectionNEQ(v types.EmailDirection) predicate.EmailLog {
+	vc := string(v)
+	return predicate.EmailLog(sql.FieldNEQ(FieldDirection, vc))
+}
+
+// DirectionIn applies the In predicate on the "direction" field.
+func DirectionIn(vs ...types.EmailDirection) predicate.EmailLog {
+	v := make([]any, len(vs))
+	for i := range v {
+		v[i] = string(vs[i])
+	}
+	return predicate.EmailLog(sql.FieldIn(FieldDirection, v...))
+}
+
+// DirectionNotIn applies the NotIn predicate on the "direction" field.
+func DirectionNotIn(vs ...types.EmailDirection) predicate.EmailLog {
+	v := make([]any, len(vs))
+	for i := range v {
+		v[i] = string(vs[i])
+	}
+	return predicate.EmailLog(sql.FieldNotIn(FieldDirection, v...))
+}
+
+// DirectionGT applies the GT predicate on the "direction" field.
+func DirectionGT(v types.EmailDirection) predicate.EmailLog {
+	vc := string(v)
+	return predicate.EmailLog(sql.FieldGT(FieldDirection, vc))
+}
+
+// DirectionGTE applies the GTE predicate on the "direction" field.
+func DirectionGTE(v types.EmailDirection) predicate.EmailLog {
+	vc := string(v)
+	return predicate.EmailLog(sql.FieldGTE(FieldDirection, vc))
+}
+
+// DirectionLT applies the LT predicate on the "direction" field.
+func DirectionLT(v types.EmailDirection) predicate.EmailLog {
+	vc := string(v)
+	return predicate.EmailLog(sql.FieldLT(FieldDirection, vc))
+}
+
+// DirectionLTE applies the LTE predicate on the "direction" field.
+func DirectionLTE(v types.EmailDirection) predicate.EmailLog {
+	vc := string(v)
+	return predicate.EmailLog(sql.FieldLTE(FieldDirection, vc))
+}
+
+// DirectionContains applies the Contains predicate on the "direction" field.
+func DirectionContains(v types.EmailDirection) predicate.EmailLog {
+	vc := string(v)
+	return predicate.EmailLog(sql.FieldContains(FieldDirection, vc))
+}
+
+// DirectionHasPrefix applies the HasPrefix predicate on the "direction" field.
+func DirectionHasPrefix(v types.EmailDirection) predicate.EmailLog {
+	vc := string(v)
+	return predicate.EmailLog(sql.FieldHasPrefix(FieldDirection, vc))
+}
+
+// DirectionHasSuffix applies the HasSuffix predicate on the "direction" field.
+func DirectionHasSuffix(v types.EmailDirection) predicate.EmailLog {
+	vc := string(v)
+	return predicate.EmailLog(sql.FieldHasSuffix(FieldDirection, vc))
+}
+
+// DirectionEqualFold applies the EqualFold predicate on the "direction" field.
+func DirectionEqualFold(v types.EmailDirection) predicate.EmailLog {
+	vc := string(v)
+	return predicate.EmailLog(sql.FieldEqualFold(FieldDirection, vc))
+}
+
+// DirectionContainsFold applies the ContainsFold predicate on the "direction" field.
+func DirectionContainsFold(v types.EmailDirection) predicate.EmailLog {
+	vc := string(v)
+	return predicate.EmailLog(sql.FieldContainsFold(FieldDirection, vc))
+}
+
+// EmailThreadIDEQ applies the EQ predicate on the "email_thread_id" field.
+func EmailThreadIDEQ(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldEQ(FieldEmailThreadID, v))
+}
+
+// EmailThreadIDNEQ applies the NEQ predicate on the "email_thread_id" field.
+func EmailThreadIDNEQ(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldNEQ(FieldEmailThreadID, v))
+}
+
+// EmailThreadIDIn applies the In predicate on the "email_thread_id" field.
+func EmailThreadIDIn(vs ...string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldIn(FieldEmailThreadID, vs...))
+}
+
+// EmailThreadIDNotIn applies the NotIn predicate on the "email_thread_id" field.
+func EmailThreadIDNotIn(vs ...string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldNotIn(FieldEmailThreadID, vs...))
+}
+
+// EmailThreadIDGT applies the GT predicate on the "email_thread_id" field.
+func EmailThreadIDGT(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldGT(FieldEmailThreadID, v))
+}
+
+// EmailThreadIDGTE applies the GTE predicate on the "email_thread_id" field.
+func EmailThreadIDGTE(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldGTE(FieldEmailThreadID, v))
+}
+
+// EmailThreadIDLT applies the LT predicate on the "email_thread_id" field.
+func EmailThreadIDLT(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldLT(FieldEmailThreadID, v))
+}
+
+// EmailThreadIDLTE applies the LTE predicate on the "email_thread_id" field.
+func EmailThreadIDLTE(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldLTE(FieldEmailThreadID, v))
+}
+
+// EmailThreadIDContains applies the Contains predicate on the "email_thread_id" field.
+func EmailThreadIDContains(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldContains(FieldEmailThreadID, v))
+}
+
+// EmailThreadIDHasPrefix applies the HasPrefix predicate on the "email_thread_id" field.
+func EmailThreadIDHasPrefix(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldHasPrefix(FieldEmailThreadID, v))
+}
+
+// EmailThreadIDHasSuffix applies the HasSuffix predicate on the "email_thread_id" field.
+func EmailThreadIDHasSuffix(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldHasSuffix(FieldEmailThreadID, v))
+}
+
+// EmailThreadIDIsNil applies the IsNil predicate on the "email_thread_id" field.
+func EmailThreadIDIsNil() predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldIsNull(FieldEmailThreadID))
+}
+
+// EmailThreadIDNotNil applies the NotNil predicate on the "email_thread_id" field.
+func EmailThreadIDNotNil() predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldNotNull(FieldEmailThreadID))
+}
+
+// EmailThreadIDEqualFold applies the EqualFold predicate on the "email_thread_id" field.
+func EmailThreadIDEqualFold(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldEqualFold(FieldEmailThreadID, v))
+}
+
+// EmailThreadIDContainsFold applies the ContainsFold predicate on the "email_thread_id" field.
+func EmailThreadIDContainsFold(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldContainsFold(FieldEmailThreadID, v))
+}
+
+// ConnectionIDEQ applies the EQ predicate on the "connection_id" field.
+func ConnectionIDEQ(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldEQ(FieldConnectionID, v))
+}
+
+// ConnectionIDNEQ applies the NEQ predicate on the "connection_id" field.
+func ConnectionIDNEQ(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldNEQ(FieldConnectionID, v))
+}
+
+// ConnectionIDIn applies the In predicate on the "connection_id" field.
+func ConnectionIDIn(vs ...string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldIn(FieldConnectionID, vs...))
+}
+
+// ConnectionIDNotIn applies the NotIn predicate on the "connection_id" field.
+func ConnectionIDNotIn(vs ...string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldNotIn(FieldConnectionID, vs...))
+}
+
+// ConnectionIDGT applies the GT predicate on the "connection_id" field.
+func ConnectionIDGT(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldGT(FieldConnectionID, v))
+}
+
+// ConnectionIDGTE applies the GTE predicate on the "connection_id" field.
+func ConnectionIDGTE(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldGTE(FieldConnectionID, v))
+}
+
+// ConnectionIDLT applies the LT predicate on the "connection_id" field.
+func ConnectionIDLT(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldLT(FieldConnectionID, v))
+}
+
+// ConnectionIDLTE applies the LTE predicate on the "connection_id" field.
+func ConnectionIDLTE(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldLTE(FieldConnectionID, v))
+}
+
+// ConnectionIDContains applies the Contains predicate on the "connection_id" field.
+func ConnectionIDContains(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldContains(FieldConnectionID, v))
+}
+
+// ConnectionIDHasPrefix applies the HasPrefix predicate on the "connection_id" field.
+func ConnectionIDHasPrefix(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldHasPrefix(FieldConnectionID, v))
+}
+
+// ConnectionIDHasSuffix applies the HasSuffix predicate on the "connection_id" field.
+func ConnectionIDHasSuffix(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldHasSuffix(FieldConnectionID, v))
+}
+
+// ConnectionIDIsNil applies the IsNil predicate on the "connection_id" field.
+func ConnectionIDIsNil() predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldIsNull(FieldConnectionID))
+}
+
+// ConnectionIDNotNil applies the NotNil predicate on the "connection_id" field.
+func ConnectionIDNotNil() predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldNotNull(FieldConnectionID))
+}
+
+// ConnectionIDEqualFold applies the EqualFold predicate on the "connection_id" field.
+func ConnectionIDEqualFold(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldEqualFold(FieldConnectionID, v))
+}
+
+// ConnectionIDContainsFold applies the ContainsFold predicate on the "connection_id" field.
+func ConnectionIDContainsFold(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldContainsFold(FieldConnectionID, v))
+}
+
+// FromNameEQ applies the EQ predicate on the "from_name" field.
+func FromNameEQ(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldEQ(FieldFromName, v))
+}
+
+// FromNameNEQ applies the NEQ predicate on the "from_name" field.
+func FromNameNEQ(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldNEQ(FieldFromName, v))
+}
+
+// FromNameIn applies the In predicate on the "from_name" field.
+func FromNameIn(vs ...string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldIn(FieldFromName, vs...))
+}
+
+// FromNameNotIn applies the NotIn predicate on the "from_name" field.
+func FromNameNotIn(vs ...string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldNotIn(FieldFromName, vs...))
+}
+
+// FromNameGT applies the GT predicate on the "from_name" field.
+func FromNameGT(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldGT(FieldFromName, v))
+}
+
+// FromNameGTE applies the GTE predicate on the "from_name" field.
+func FromNameGTE(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldGTE(FieldFromName, v))
+}
+
+// FromNameLT applies the LT predicate on the "from_name" field.
+func FromNameLT(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldLT(FieldFromName, v))
+}
+
+// FromNameLTE applies the LTE predicate on the "from_name" field.
+func FromNameLTE(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldLTE(FieldFromName, v))
+}
+
+// FromNameContains applies the Contains predicate on the "from_name" field.
+func FromNameContains(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldContains(FieldFromName, v))
+}
+
+// FromNameHasPrefix applies the HasPrefix predicate on the "from_name" field.
+func FromNameHasPrefix(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldHasPrefix(FieldFromName, v))
+}
+
+// FromNameHasSuffix applies the HasSuffix predicate on the "from_name" field.
+func FromNameHasSuffix(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldHasSuffix(FieldFromName, v))
+}
+
+// FromNameIsNil applies the IsNil predicate on the "from_name" field.
+func FromNameIsNil() predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldIsNull(FieldFromName))
+}
+
+// FromNameNotNil applies the NotNil predicate on the "from_name" field.
+func FromNameNotNil() predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldNotNull(FieldFromName))
+}
+
+// FromNameEqualFold applies the EqualFold predicate on the "from_name" field.
+func FromNameEqualFold(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldEqualFold(FieldFromName, v))
+}
+
+// FromNameContainsFold applies the ContainsFold predicate on the "from_name" field.
+func FromNameContainsFold(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldContainsFold(FieldFromName, v))
+}
+
+// BodyTextEQ applies the EQ predicate on the "body_text" field.
+func BodyTextEQ(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldEQ(FieldBodyText, v))
+}
+
+// BodyTextNEQ applies the NEQ predicate on the "body_text" field.
+func BodyTextNEQ(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldNEQ(FieldBodyText, v))
+}
+
+// BodyTextIn applies the In predicate on the "body_text" field.
+func BodyTextIn(vs ...string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldIn(FieldBodyText, vs...))
+}
+
+// BodyTextNotIn applies the NotIn predicate on the "body_text" field.
+func BodyTextNotIn(vs ...string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldNotIn(FieldBodyText, vs...))
+}
+
+// BodyTextGT applies the GT predicate on the "body_text" field.
+func BodyTextGT(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldGT(FieldBodyText, v))
+}
+
+// BodyTextGTE applies the GTE predicate on the "body_text" field.
+func BodyTextGTE(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldGTE(FieldBodyText, v))
+}
+
+// BodyTextLT applies the LT predicate on the "body_text" field.
+func BodyTextLT(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldLT(FieldBodyText, v))
+}
+
+// BodyTextLTE applies the LTE predicate on the "body_text" field.
+func BodyTextLTE(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldLTE(FieldBodyText, v))
+}
+
+// BodyTextContains applies the Contains predicate on the "body_text" field.
+func BodyTextContains(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldContains(FieldBodyText, v))
+}
+
+// BodyTextHasPrefix applies the HasPrefix predicate on the "body_text" field.
+func BodyTextHasPrefix(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldHasPrefix(FieldBodyText, v))
+}
+
+// BodyTextHasSuffix applies the HasSuffix predicate on the "body_text" field.
+func BodyTextHasSuffix(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldHasSuffix(FieldBodyText, v))
+}
+
+// BodyTextIsNil applies the IsNil predicate on the "body_text" field.
+func BodyTextIsNil() predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldIsNull(FieldBodyText))
+}
+
+// BodyTextNotNil applies the NotNil predicate on the "body_text" field.
+func BodyTextNotNil() predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldNotNull(FieldBodyText))
+}
+
+// BodyTextEqualFold applies the EqualFold predicate on the "body_text" field.
+func BodyTextEqualFold(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldEqualFold(FieldBodyText, v))
+}
+
+// BodyTextContainsFold applies the ContainsFold predicate on the "body_text" field.
+func BodyTextContainsFold(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldContainsFold(FieldBodyText, v))
+}
+
+// AttachmentsIsNil applies the IsNil predicate on the "attachments" field.
+func AttachmentsIsNil() predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldIsNull(FieldAttachments))
+}
+
+// AttachmentsNotNil applies the NotNil predicate on the "attachments" field.
+func AttachmentsNotNil() predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldNotNull(FieldAttachments))
+}
+
+// AnsweredEmailLogIDEQ applies the EQ predicate on the "answered_email_log_id" field.
+func AnsweredEmailLogIDEQ(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldEQ(FieldAnsweredEmailLogID, v))
+}
+
+// AnsweredEmailLogIDNEQ applies the NEQ predicate on the "answered_email_log_id" field.
+func AnsweredEmailLogIDNEQ(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldNEQ(FieldAnsweredEmailLogID, v))
+}
+
+// AnsweredEmailLogIDIn applies the In predicate on the "answered_email_log_id" field.
+func AnsweredEmailLogIDIn(vs ...string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldIn(FieldAnsweredEmailLogID, vs...))
+}
+
+// AnsweredEmailLogIDNotIn applies the NotIn predicate on the "answered_email_log_id" field.
+func AnsweredEmailLogIDNotIn(vs ...string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldNotIn(FieldAnsweredEmailLogID, vs...))
+}
+
+// AnsweredEmailLogIDGT applies the GT predicate on the "answered_email_log_id" field.
+func AnsweredEmailLogIDGT(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldGT(FieldAnsweredEmailLogID, v))
+}
+
+// AnsweredEmailLogIDGTE applies the GTE predicate on the "answered_email_log_id" field.
+func AnsweredEmailLogIDGTE(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldGTE(FieldAnsweredEmailLogID, v))
+}
+
+// AnsweredEmailLogIDLT applies the LT predicate on the "answered_email_log_id" field.
+func AnsweredEmailLogIDLT(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldLT(FieldAnsweredEmailLogID, v))
+}
+
+// AnsweredEmailLogIDLTE applies the LTE predicate on the "answered_email_log_id" field.
+func AnsweredEmailLogIDLTE(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldLTE(FieldAnsweredEmailLogID, v))
+}
+
+// AnsweredEmailLogIDContains applies the Contains predicate on the "answered_email_log_id" field.
+func AnsweredEmailLogIDContains(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldContains(FieldAnsweredEmailLogID, v))
+}
+
+// AnsweredEmailLogIDHasPrefix applies the HasPrefix predicate on the "answered_email_log_id" field.
+func AnsweredEmailLogIDHasPrefix(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldHasPrefix(FieldAnsweredEmailLogID, v))
+}
+
+// AnsweredEmailLogIDHasSuffix applies the HasSuffix predicate on the "answered_email_log_id" field.
+func AnsweredEmailLogIDHasSuffix(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldHasSuffix(FieldAnsweredEmailLogID, v))
+}
+
+// AnsweredEmailLogIDIsNil applies the IsNil predicate on the "answered_email_log_id" field.
+func AnsweredEmailLogIDIsNil() predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldIsNull(FieldAnsweredEmailLogID))
+}
+
+// AnsweredEmailLogIDNotNil applies the NotNil predicate on the "answered_email_log_id" field.
+func AnsweredEmailLogIDNotNil() predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldNotNull(FieldAnsweredEmailLogID))
+}
+
+// AnsweredEmailLogIDEqualFold applies the EqualFold predicate on the "answered_email_log_id" field.
+func AnsweredEmailLogIDEqualFold(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldEqualFold(FieldAnsweredEmailLogID, v))
+}
+
+// AnsweredEmailLogIDContainsFold applies the ContainsFold predicate on the "answered_email_log_id" field.
+func AnsweredEmailLogIDContainsFold(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldContainsFold(FieldAnsweredEmailLogID, v))
+}
+
+// NextAttemptAtEQ applies the EQ predicate on the "next_attempt_at" field.
+func NextAttemptAtEQ(v time.Time) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldEQ(FieldNextAttemptAt, v))
+}
+
+// NextAttemptAtNEQ applies the NEQ predicate on the "next_attempt_at" field.
+func NextAttemptAtNEQ(v time.Time) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldNEQ(FieldNextAttemptAt, v))
+}
+
+// NextAttemptAtIn applies the In predicate on the "next_attempt_at" field.
+func NextAttemptAtIn(vs ...time.Time) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldIn(FieldNextAttemptAt, vs...))
+}
+
+// NextAttemptAtNotIn applies the NotIn predicate on the "next_attempt_at" field.
+func NextAttemptAtNotIn(vs ...time.Time) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldNotIn(FieldNextAttemptAt, vs...))
+}
+
+// NextAttemptAtGT applies the GT predicate on the "next_attempt_at" field.
+func NextAttemptAtGT(v time.Time) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldGT(FieldNextAttemptAt, v))
+}
+
+// NextAttemptAtGTE applies the GTE predicate on the "next_attempt_at" field.
+func NextAttemptAtGTE(v time.Time) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldGTE(FieldNextAttemptAt, v))
+}
+
+// NextAttemptAtLT applies the LT predicate on the "next_attempt_at" field.
+func NextAttemptAtLT(v time.Time) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldLT(FieldNextAttemptAt, v))
+}
+
+// NextAttemptAtLTE applies the LTE predicate on the "next_attempt_at" field.
+func NextAttemptAtLTE(v time.Time) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldLTE(FieldNextAttemptAt, v))
+}
+
+// NextAttemptAtIsNil applies the IsNil predicate on the "next_attempt_at" field.
+func NextAttemptAtIsNil() predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldIsNull(FieldNextAttemptAt))
+}
+
+// NextAttemptAtNotNil applies the NotNil predicate on the "next_attempt_at" field.
+func NextAttemptAtNotNil() predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldNotNull(FieldNextAttemptAt))
+}
+
+// PendingProviderThreadIDEQ applies the EQ predicate on the "pending_provider_thread_id" field.
+func PendingProviderThreadIDEQ(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldEQ(FieldPendingProviderThreadID, v))
+}
+
+// PendingProviderThreadIDNEQ applies the NEQ predicate on the "pending_provider_thread_id" field.
+func PendingProviderThreadIDNEQ(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldNEQ(FieldPendingProviderThreadID, v))
+}
+
+// PendingProviderThreadIDIn applies the In predicate on the "pending_provider_thread_id" field.
+func PendingProviderThreadIDIn(vs ...string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldIn(FieldPendingProviderThreadID, vs...))
+}
+
+// PendingProviderThreadIDNotIn applies the NotIn predicate on the "pending_provider_thread_id" field.
+func PendingProviderThreadIDNotIn(vs ...string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldNotIn(FieldPendingProviderThreadID, vs...))
+}
+
+// PendingProviderThreadIDGT applies the GT predicate on the "pending_provider_thread_id" field.
+func PendingProviderThreadIDGT(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldGT(FieldPendingProviderThreadID, v))
+}
+
+// PendingProviderThreadIDGTE applies the GTE predicate on the "pending_provider_thread_id" field.
+func PendingProviderThreadIDGTE(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldGTE(FieldPendingProviderThreadID, v))
+}
+
+// PendingProviderThreadIDLT applies the LT predicate on the "pending_provider_thread_id" field.
+func PendingProviderThreadIDLT(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldLT(FieldPendingProviderThreadID, v))
+}
+
+// PendingProviderThreadIDLTE applies the LTE predicate on the "pending_provider_thread_id" field.
+func PendingProviderThreadIDLTE(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldLTE(FieldPendingProviderThreadID, v))
+}
+
+// PendingProviderThreadIDContains applies the Contains predicate on the "pending_provider_thread_id" field.
+func PendingProviderThreadIDContains(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldContains(FieldPendingProviderThreadID, v))
+}
+
+// PendingProviderThreadIDHasPrefix applies the HasPrefix predicate on the "pending_provider_thread_id" field.
+func PendingProviderThreadIDHasPrefix(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldHasPrefix(FieldPendingProviderThreadID, v))
+}
+
+// PendingProviderThreadIDHasSuffix applies the HasSuffix predicate on the "pending_provider_thread_id" field.
+func PendingProviderThreadIDHasSuffix(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldHasSuffix(FieldPendingProviderThreadID, v))
+}
+
+// PendingProviderThreadIDIsNil applies the IsNil predicate on the "pending_provider_thread_id" field.
+func PendingProviderThreadIDIsNil() predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldIsNull(FieldPendingProviderThreadID))
+}
+
+// PendingProviderThreadIDNotNil applies the NotNil predicate on the "pending_provider_thread_id" field.
+func PendingProviderThreadIDNotNil() predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldNotNull(FieldPendingProviderThreadID))
+}
+
+// PendingProviderThreadIDEqualFold applies the EqualFold predicate on the "pending_provider_thread_id" field.
+func PendingProviderThreadIDEqualFold(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldEqualFold(FieldPendingProviderThreadID, v))
+}
+
+// PendingProviderThreadIDContainsFold applies the ContainsFold predicate on the "pending_provider_thread_id" field.
+func PendingProviderThreadIDContainsFold(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldContainsFold(FieldPendingProviderThreadID, v))
+}
+
+// PendingProviderThreadCursorEQ applies the EQ predicate on the "pending_provider_thread_cursor" field.
+func PendingProviderThreadCursorEQ(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldEQ(FieldPendingProviderThreadCursor, v))
+}
+
+// PendingProviderThreadCursorNEQ applies the NEQ predicate on the "pending_provider_thread_cursor" field.
+func PendingProviderThreadCursorNEQ(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldNEQ(FieldPendingProviderThreadCursor, v))
+}
+
+// PendingProviderThreadCursorIn applies the In predicate on the "pending_provider_thread_cursor" field.
+func PendingProviderThreadCursorIn(vs ...string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldIn(FieldPendingProviderThreadCursor, vs...))
+}
+
+// PendingProviderThreadCursorNotIn applies the NotIn predicate on the "pending_provider_thread_cursor" field.
+func PendingProviderThreadCursorNotIn(vs ...string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldNotIn(FieldPendingProviderThreadCursor, vs...))
+}
+
+// PendingProviderThreadCursorGT applies the GT predicate on the "pending_provider_thread_cursor" field.
+func PendingProviderThreadCursorGT(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldGT(FieldPendingProviderThreadCursor, v))
+}
+
+// PendingProviderThreadCursorGTE applies the GTE predicate on the "pending_provider_thread_cursor" field.
+func PendingProviderThreadCursorGTE(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldGTE(FieldPendingProviderThreadCursor, v))
+}
+
+// PendingProviderThreadCursorLT applies the LT predicate on the "pending_provider_thread_cursor" field.
+func PendingProviderThreadCursorLT(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldLT(FieldPendingProviderThreadCursor, v))
+}
+
+// PendingProviderThreadCursorLTE applies the LTE predicate on the "pending_provider_thread_cursor" field.
+func PendingProviderThreadCursorLTE(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldLTE(FieldPendingProviderThreadCursor, v))
+}
+
+// PendingProviderThreadCursorContains applies the Contains predicate on the "pending_provider_thread_cursor" field.
+func PendingProviderThreadCursorContains(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldContains(FieldPendingProviderThreadCursor, v))
+}
+
+// PendingProviderThreadCursorHasPrefix applies the HasPrefix predicate on the "pending_provider_thread_cursor" field.
+func PendingProviderThreadCursorHasPrefix(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldHasPrefix(FieldPendingProviderThreadCursor, v))
+}
+
+// PendingProviderThreadCursorHasSuffix applies the HasSuffix predicate on the "pending_provider_thread_cursor" field.
+func PendingProviderThreadCursorHasSuffix(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldHasSuffix(FieldPendingProviderThreadCursor, v))
+}
+
+// PendingProviderThreadCursorIsNil applies the IsNil predicate on the "pending_provider_thread_cursor" field.
+func PendingProviderThreadCursorIsNil() predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldIsNull(FieldPendingProviderThreadCursor))
+}
+
+// PendingProviderThreadCursorNotNil applies the NotNil predicate on the "pending_provider_thread_cursor" field.
+func PendingProviderThreadCursorNotNil() predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldNotNull(FieldPendingProviderThreadCursor))
+}
+
+// PendingProviderThreadCursorEqualFold applies the EqualFold predicate on the "pending_provider_thread_cursor" field.
+func PendingProviderThreadCursorEqualFold(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldEqualFold(FieldPendingProviderThreadCursor, v))
+}
+
+// PendingProviderThreadCursorContainsFold applies the ContainsFold predicate on the "pending_provider_thread_cursor" field.
+func PendingProviderThreadCursorContainsFold(v string) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldContainsFold(FieldPendingProviderThreadCursor, v))
 }
 
 // And groups predicates with the AND operator between them.

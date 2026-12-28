@@ -24,6 +24,8 @@ type CreateFeatureRequest struct {
 	AlertSettings *types.AlertSettings `json:"alert_settings,omitempty"`
 	// GroupID is the id of the group to add the feature to
 	GroupID string `json:"group_id,omitempty"`
+	// ProductID is the product a new usage price on this feature takes when it is created without one
+	ProductID string `json:"product_id,omitempty"`
 }
 
 func (r *CreateFeatureRequest) Validate() error {
@@ -87,6 +89,7 @@ func (r *CreateFeatureRequest) ToFeature(ctx context.Context) (*feature.Feature,
 		UnitPlural:    r.UnitPlural,
 		ReportingUnit: r.ReportingUnit,
 		GroupID:       r.GroupID,
+		ProductID:     r.ProductID,
 		EnvironmentID: types.GetEnvironmentID(ctx),
 		BaseModel:     types.GetDefaultBaseModel(ctx),
 	}
@@ -124,6 +127,9 @@ type FeatureResponse struct {
 	Meter *MeterResponse `json:"meter,omitempty"`
 	// Group is the full group object when the feature belongs to a group (populated in response)
 	Group *GroupResponse `json:"group,omitempty"`
+	// PriceCount is the number of current prices on the feature, overrides left out. Set only when the request expands
+	// price_count.
+	PriceCount *int `json:"price_count,omitempty"`
 }
 
 // ListFeaturesResponse represents a paginated list of features

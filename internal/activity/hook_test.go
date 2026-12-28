@@ -10,6 +10,8 @@ import (
 	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
 )
 
@@ -124,4 +126,25 @@ func TestHook_RedactAndDrop(t *testing.T) {
 	require.NoError(t, json.Unmarshal(sink.entries()[0].State, &state))
 	require.NotContains(t, state, "version")
 	require.Equal(t, "cust_1", state["customer_id"])
+}
+
+func TestHook_ContractLeavesOutTheDocument(t *testing.T) {
+	sink := &recordingSink{}
+	value := decimal.RequireFromString("184000.50")
+	row := &ent.Contract{
+		ID: "contract_1", TenantID: "t", EnvironmentID: "e", CustomerID: "cust_1", ContractStatus: string(types.ContractStatusActive),
+		ContractValue: &value, Name: "Private Name", Document: &types.ContractDocument{FileName: "Private Name.pdf"},
+		ExtractionError: lo.ToPtr("Private Name was not read"),
+		Extraction:      types.NewContractJSON(json.RawMessage(`{"legal_name":"Private Name"}`)), Review: types.NewContractJSON(json.RawMessage(`{"legal_name":"Private Name"}`)),
+	}
+	mutate(t, sink, userCtx(), testClient.Contract.UpdateOneID("contract_1").Mutation(), row)
+
+	entry := sink.entries()[0]
+	require.Equal(t, Action("contract.updated"), entry.Action)
+	require.NotContains(t, string(entry.State), "Private Name")
+	var state map[string]any
+	require.NoError(t, json.Unmarshal(entry.State, &state))
+	require.Equal(t, "cust_1", state["customer_id"])
+	require.Equal(t, "active", state["contract_status"])
+	require.Equal(t, "184000.5", state["contract_value"])
 }

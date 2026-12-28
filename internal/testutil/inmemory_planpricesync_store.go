@@ -359,56 +359,6 @@ func (r *InMemoryPlanPriceSyncStore) TerminateExpiredPlanPricesLineItems(
 	return r.terminateEndedLineItems(ctx, p.PlanID, syncedSeqs, nil), nil
 }
 
-// ListPlanLineItemsToTerminate returns the (line item, price.end_date) pairs
-// that TerminateExpiredPlanPricesLineItems would terminate.
-func (r *InMemoryPlanPriceSyncStore) ListPlanLineItemsToTerminate(
-	ctx context.Context,
-	p planpricesync.ListPlanLineItemsToTerminateParams,
-) ([]planpricesync.PlanLineItemTerminationDelta, error) {
-	if p.PlanID == "" {
-		return nil, ierr.NewError("plan_id is required").Mark(ierr.ErrValidation)
-	}
-
-	priceByID := make(map[string]*price.Price)
-	for _, pp := range r.planPrices(ctx, p.PlanID) {
-		if pp.EndDate == nil {
-			continue
-		}
-		priceByID[pp.ID] = pp
-	}
-
-	var out []planpricesync.PlanLineItemTerminationDelta
-	for _, li := range r.allLineItems() {
-		if li == nil || li.Status != types.StatusPublished {
-			continue
-		}
-		if li.EntityType != types.SubscriptionLineItemEntityTypePlan {
-			continue
-		}
-		if !li.EndDate.IsZero() {
-			continue
-		}
-		pp, ok := priceByID[li.PriceID]
-		if !ok || pp.EndDate == nil {
-			continue
-		}
-		if !scopedByCtx(ctx, li.TenantID, li.EnvironmentID) {
-			continue
-		}
-		out = append(out, planpricesync.PlanLineItemTerminationDelta{
-			LineItemID:     li.ID,
-			SubscriptionID: li.SubscriptionID,
-			PriceID:        li.PriceID,
-			TargetEndDate:  *pp.EndDate,
-		})
-	}
-	limit := p.Limit
-	if limit > 0 && len(out) > limit {
-		out = out[:limit]
-	}
-	return out, nil
-}
-
 // ListPlanLineItemsToCreate returns missing (sub, price) pairs for a plan,
 // V1 style (no sequence narrowing, cursor-driven via AfterSubID).
 func (r *InMemoryPlanPriceSyncStore) ListPlanLineItemsToCreate(

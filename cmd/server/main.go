@@ -27,10 +27,11 @@ import (
 	"github.com/flexprice/flexprice/internal/ee/analytics"
 	"github.com/flexprice/flexprice/internal/ee/auth/saml"
 	"github.com/flexprice/flexprice/internal/ee/service"
+	accountingsvc "github.com/flexprice/flexprice/internal/ee/service/accounting"
 	accountingperiodsvc "github.com/flexprice/flexprice/internal/ee/service/accountingperiod"
 	adminsvc "github.com/flexprice/flexprice/internal/ee/service/admin"
 	banktransactionsvc "github.com/flexprice/flexprice/internal/ee/service/banktransaction"
-	"github.com/flexprice/flexprice/internal/ee/service/billingjournal"
+	billingsvc "github.com/flexprice/flexprice/internal/ee/service/billing"
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
 	journalsvc "github.com/flexprice/flexprice/internal/ee/service/journal"
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
@@ -389,7 +390,8 @@ func main() {
 			accountingperiodsvc.NewAccountingPeriodService,
 			revrecsvc.NewRevenueRecognitionService,
 			journalsvc.NewJournalService,
-			billingjournal.NewBillingJournalService,
+			billingsvc.NewBillingAccountingService,
+			accountingsvc.NewAccountingService,
 			revenuereportsvc.NewRevenueReportService,
 			service.NewSettingsService,
 			service.NewSubscriptionChangeService,

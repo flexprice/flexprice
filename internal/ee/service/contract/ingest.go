@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/activity"
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/config"
@@ -50,8 +51,13 @@ type ContractIngestService interface {
 	MatchCustomer(ctx context.Context, contractID string) error
 	MarkCustomerMatchUnavailable(ctx context.Context, contractID, reason string) error
 	GetReview(ctx context.Context, contractID string) (*dto.ContractReviewResponse, error)
-	SaveReviewStep(ctx context.Context, contractID, step string, req *dto.SaveContractReviewRequest) (*dto.ContractReviewResponse, error)
+	SaveReviewStep(ctx context.Context, contractID string, step types.ContractReviewStep, req *dto.SaveContractReviewRequest) (*dto.ContractReviewResponse, error)
+	// GetReviewValidations lists what stops the reviewed contract from being created.
+	GetReviewValidations(ctx context.Context, contractID string) (*dto.ContractValidationsResponse, error)
+	// GetReviewSchedules returns what the reviewed contract will invoice, recognize and add to ARR once it is created.
+	GetReviewSchedules(ctx context.Context, contractID string) (*dto.ContractSchedulesResponse, error)
 	// CompleteDraft attaches a draft subscription and draft POBs to the draft contract, and activates the subscription when asked.
+	// Without a request it builds one from the saved review, and activates.
 	CompleteDraft(ctx context.Context, contractID string, req *dto.CompleteDraftRequest) (*dto.ContractResponse, error)
 	// Activate starts a completed draft contract's subscriptions on the term start; the contract and its POBs follow them.
 	Activate(ctx context.Context, contractID string, req *dto.ActivateContractRequest) (*dto.ContractResponse, error)
@@ -168,7 +174,7 @@ func (c *contractIngestService) Upload(ctx context.Context, req *UploadRequest) 
 		WithUpdatedAt(now).
 		Build()
 	cleanupCtx := context.WithoutCancel(ctx)
-	if err := c.contracts.Create(ctx, contract); err != nil {
+	if err := c.contracts.Create(activity.WithAction(ctx, id, activity.ContractDrafted), contract); err != nil {
 		if delErr := store.Delete(cleanupCtx, key); delErr != nil {
 			c.logger.Error(ctx, "contract upload cleanup failed", "error", delErr, "contract_id", id, "key", key)
 		}
@@ -381,6 +387,13 @@ func (c *contractIngestService) uploadFileName(name string) string {
 }
 
 func (c *contractIngestService) CompleteDraft(ctx context.Context, contractID string, req *dto.CompleteDraftRequest) (*dto.ContractResponse, error) {
+	if req == nil {
+		var err error
+		req, err = c.reviewedDraft(ctx, contractID)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
@@ -502,6 +515,29 @@ func (c *contractIngestService) CompleteDraft(ctx context.Context, contractID st
 	return c.contractService.GetContract(ctx, contractID)
 }
 
+// reviewedDraft is the saved review as a request, refused while anything stops the contract from being created.
+func (c *contractIngestService) reviewedDraft(ctx context.Context, contractID string) (*dto.CompleteDraftRequest, error) {
+	ctx = types.WithForceWriter(ctx)
+	contract, out, doc, err := c.loadReview(ctx, contractID)
+	if err != nil {
+		return nil, err
+	}
+	req, validations, err := c.buildDraft(ctx, contract, out, doc)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.canCompleteDraft(ctx, contract, req); err != nil {
+		return nil, err
+	}
+	if len(validations) > 0 {
+		return nil, ierr.NewError("contract review is not finished").
+			WithHint("Fix what is left on the review before creating the contract").
+			WithReportableDetails(map[string]any{"validations": validations}).
+			Mark(ierr.ErrValidation)
+	}
+	return req, nil
+}
+
 // learnCustomer remembers the extracted legal name of a completed contract as an alias of the customer the person
 // completed it for, so the next contract under that name resolves to it. It runs after completion commits, through
 // the alias repository's latest-wins create: the person's choice replaces an older alias, and a concurrent
@@ -592,7 +628,7 @@ func (c *contractIngestService) activate(ctx context.Context, contractID string,
 			WithContractStatus(types.ContractStatusActive).
 			WithTermStart(lo.ToPtr(termStart)).
 			Build()
-		if err := c.contracts.Update(ctx, activated); err != nil {
+		if err := c.contracts.Update(activity.WithAction(ctx, contractID, activity.ContractActivated), activated); err != nil {
 			return err
 		}
 		for _, id := range subIDs {
@@ -620,9 +656,13 @@ func (c *contractIngestService) activate(ctx context.Context, contractID string,
 
 // canCompleteDraft checks the contract is a draft with no subscription or running extraction, and agrees with the requested currency.
 func (c *contractIngestService) canCompleteDraft(ctx context.Context, contract *domainContract.Contract, req *dto.CompleteDraftRequest) error {
-	if contract.ContractStatus() != types.ContractStatusDraft {
-		return ierr.NewError("contract is not a draft").
-			WithHint("Only a draft contract can be completed").
+	created, err := c.isCreated(ctx, contract)
+	if err != nil {
+		return err
+	}
+	if created {
+		return ierr.NewError("contract is already completed").
+			WithHint("Only a draft contract without a subscription can be completed").
 			WithReportableDetails(map[string]any{"contract_status": contract.ContractStatus()}).
 			Mark(ierr.ErrInvalidOperation)
 	}
@@ -639,18 +679,17 @@ func (c *contractIngestService) canCompleteDraft(ctx context.Context, contract *
 			Mark(ierr.ErrValidation)
 	}
 
-	linked, err := c.contracts.ListAssociations(ctx, contract.ID())
-	if err != nil {
-		return err
-	}
-
-	if len(linked) > 0 {
-		return ierr.NewError("contract is already completed").
-			WithHint("The contract already has a subscription").
-			Mark(ierr.ErrInvalidOperation)
-	}
-
 	return nil
+}
+
+// isCreated reports whether the contract is no longer a draft, or a draft that already has its subscription: one
+// whose activation failed.
+func (c *contractIngestService) isCreated(ctx context.Context, contract *domainContract.Contract) (bool, error) {
+	if contract.ContractStatus() != types.ContractStatusDraft {
+		return true, nil
+	}
+	linked, err := c.contracts.ListAssociations(ctx, contract.ID())
+	return len(linked) > 0, err
 }
 
 // contractCustomer puts the customer in the contract's timezone, since the subscription takes it from the customer.
@@ -746,14 +785,13 @@ func (c *contractIngestService) resolvePOBProducts(ctx context.Context, reqs []d
 		resolved = append(resolved, req)
 	}
 
-	// e.g. a monthly platform charge needs a straight_line POB for the platform product; a one-time setup term needs a
-	// point_in_time one.
+	// e.g. a monthly platform charge needs a straight_line or a point_in_time POB for the platform product.
 	for _, li := range lineItems {
-		method := pobsvc.RecognitionMethod(li.Price.Type, li.Price.BillingPeriod)
-		if !seen[li.Price.ProductID+":"+string(method)] {
+		methods := pobsvc.RecognitionMethods(li.Price.Type, li.Price.BillingPeriod)
+		if !lo.SomeBy(methods, func(m types.RecognitionMethod) bool { return seen[li.Price.ProductID+":"+string(m)] }) {
 			return nil, ierr.NewError("a charge has no performance obligation for its product and recognition method").
 				WithHint("Add a performance obligation with the charge's product and recognition method").
-				WithReportableDetails(map[string]any{"product_id": li.Price.ProductID, "recognition_method": method}).
+				WithReportableDetails(map[string]any{"product_id": li.Price.ProductID, "recognition_methods": methods}).
 				Mark(ierr.ErrValidation)
 		}
 	}
@@ -817,7 +855,8 @@ func periodsTo(req *dto.CompleteDraftRequest, t time.Time, period types.BillingP
 }
 
 // chargeLineItems turns each of the charge's billing terms into a line item with a new fixed price of the product.
-// A term's value is its total, split evenly over its instalments, e.g. 10,000 over a year, quarterly → 2,500.
+// A term's value is its total, split evenly over its instalments and not rounded, e.g. 100,000 over a year, monthly →
+// 8,333.3333…; invoices round it.
 func chargeLineItems(req *dto.CompleteDraftRequest, index int, charge dto.CreateContractChargeRequest, productID string) ([]dto.CreateSubscriptionLineItemRequest, error) {
 	total := charge.TotalAmount
 	if !total.IsPositive() || !total.Equal(types.RoundToCurrencyPrecision(total, req.Currency)) {
@@ -869,7 +908,7 @@ func chargeLineItems(req *dto.CompleteDraftRequest, index int, charge dto.Create
 			remainder, remainderInstalments = j, instalments
 			continue
 		}
-		items[j].Price.Amount = lo.ToPtr(types.RoundToCurrencyPrecision(in.Value.Div(decimal.NewFromInt(int64(instalments))), req.Currency))
+		items[j].Price.Amount = lo.ToPtr(in.Value.Div(decimal.NewFromInt(int64(instalments))))
 		billed = billed.Add(*in.Value)
 	}
 
@@ -882,7 +921,7 @@ func chargeLineItems(req *dto.CompleteDraftRequest, index int, charge dto.Create
 
 	// The remainder term gets what the fixed terms leave, evenly over its instalments.
 	left := total.Sub(billed)
-	amount := types.RoundToCurrencyPrecision(left.Div(decimal.NewFromInt(int64(remainderInstalments))), req.Currency)
+	amount := left.Div(decimal.NewFromInt(int64(remainderInstalments)))
 	if !amount.IsPositive() {
 		return nil, ierr.Validationf("charges[%d].billing_terms[%d].value_type: the other terms leave %s of the total_amount of %s for the remainder", index, remainder, left, total)
 	}

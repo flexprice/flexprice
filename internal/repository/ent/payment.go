@@ -718,49 +718,6 @@ func (r *paymentRepository) ListAttempts(ctx context.Context, paymentID string) 
 	return domainPayment.FromEntAttemptList(attempts), nil
 }
 
-func (r *paymentRepository) GetLatestAttempt(ctx context.Context, paymentID string) (*domainPayment.PaymentAttempt, error) {
-	// Start a span for this repository operation
-	span := StartRepositorySpan(ctx, "payment", "get_latest_attempt", map[string]interface{}{
-		"payment_id": paymentID,
-	})
-	defer FinishSpan(span)
-
-	client := r.client.Reader(ctx)
-
-	r.log.Debug(ctx, "getting latest payment attempt",
-		"payment_id", paymentID,
-	)
-
-	a, err := client.PaymentAttempt.Query().
-		Where(
-			paymentattempt.EnvironmentID(types.GetEnvironmentID(ctx)),
-			paymentattempt.PaymentID(paymentID),
-			paymentattempt.TenantID(types.GetTenantID(ctx)),
-		).
-		Order(ent.Desc(paymentattempt.FieldAttemptNumber)).
-		First(ctx)
-
-	if err != nil {
-		SetSpanError(span, err)
-		if ent.IsNotFound(err) {
-			return nil, ierr.WithError(err).
-				WithHint("Payment attempt not found").
-				WithReportableDetails(map[string]interface{}{
-					"payment_id": paymentID,
-				}).
-				Mark(ierr.ErrNotFound)
-		}
-		return nil, ierr.WithError(err).
-			WithHint("Failed to get latest payment attempt").
-			WithReportableDetails(map[string]interface{}{
-				"payment_id": paymentID,
-			}).
-			Mark(ierr.ErrDatabase)
-	}
-
-	return domainPayment.FromEntAttempt(a), nil
-}
-
 // PaymentQuery type alias for better readability
 type PaymentQuery = *ent.PaymentQuery
 

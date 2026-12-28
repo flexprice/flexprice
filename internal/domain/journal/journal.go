@@ -126,12 +126,10 @@ func (e *Entry) CreatedAt() time.Time {
 	return e.createdAt
 }
 
-// Builder updates a copy of an entry.
 type Builder struct {
 	entry Entry
 }
 
-// NewBuilder copies e; nil starts empty.
 func NewBuilder(e *Entry) *Builder {
 	b := &Builder{}
 	if e != nil {
@@ -211,13 +209,15 @@ func (b *Builder) Build() *Entry {
 	return &e
 }
 
-// Line is one debit or credit of an entry.
 type Line struct {
 	id        string
 	account   types.LedgerAccountKey
 	direction types.JournalDirection
 	amount    decimal.Decimal
 	pobID     string
+	productID string
+	// invoiceLineItemID is set on revenue and deferred revenue lines of an invoice line outside any POB.
+	invoiceLineItemID string
 }
 
 func (l *Line) ID() string {
@@ -256,6 +256,20 @@ func (l *Line) POBID() string {
 	return l.pobID
 }
 
+func (l *Line) ProductID() string {
+	if l == nil {
+		return ""
+	}
+	return l.productID
+}
+
+func (l *Line) InvoiceLineItemID() string {
+	if l == nil {
+		return ""
+	}
+	return l.invoiceLineItemID
+}
+
 // Net is the line's amount signed credit-positive.
 // e.g. Dr unbilled 100 → −100; Cr revenue 100 → +100.
 func (l *Line) Net() decimal.Decimal {
@@ -265,12 +279,10 @@ func (l *Line) Net() decimal.Decimal {
 	return l.Amount().Neg()
 }
 
-// LineBuilder updates a copy of a line.
 type LineBuilder struct {
 	line Line
 }
 
-// NewLineBuilder copies l; nil starts empty.
 func NewLineBuilder(l *Line) *LineBuilder {
 	b := &LineBuilder{}
 	if l != nil {
@@ -299,8 +311,28 @@ func (b *LineBuilder) WithAmount(amount decimal.Decimal) *LineBuilder {
 	return b
 }
 
+// WithNet sets the direction and amount from a signed amount: positive credits, negative debits.
+func (b *LineBuilder) WithNet(net decimal.Decimal) *LineBuilder {
+	b.line.direction = types.JournalDirectionDebit
+	if net.IsPositive() {
+		b.line.direction = types.JournalDirectionCredit
+	}
+	b.line.amount = net.Abs()
+	return b
+}
+
 func (b *LineBuilder) WithPOBID(pobID string) *LineBuilder {
 	b.line.pobID = pobID
+	return b
+}
+
+func (b *LineBuilder) WithProductID(productID string) *LineBuilder {
+	b.line.productID = productID
+	return b
+}
+
+func (b *LineBuilder) WithInvoiceLineItemID(invoiceLineItemID string) *LineBuilder {
+	b.line.invoiceLineItemID = invoiceLineItemID
 	return b
 }
 
@@ -309,11 +341,13 @@ func (b *LineBuilder) Build() *Line {
 	return &l
 }
 
-// Posting is a signed amount on an account, with its POB: positive credits, negative debits.
+// Posting is a signed amount on an account, with its POB, product and invoice line: positive credits, negative debits.
 type Posting struct {
-	Account types.LedgerAccountKey
-	Amount  decimal.Decimal
-	POBID   string
+	Account           types.LedgerAccountKey
+	Amount            decimal.Decimal
+	POBID             string
+	ProductID         string
+	InvoiceLineItemID string
 }
 
 // LinesFrom turns postings into lines, dropping zeros.
@@ -328,31 +362,39 @@ func LinesFrom(postings []Posting) []*Line {
 		if p.Amount.IsPositive() {
 			direction = types.JournalDirectionCredit
 		}
-		lines = append(lines, NewLineBuilder(nil).WithAccount(p.Account).WithDirection(direction).WithAmount(p.Amount.Abs()).WithPOBID(p.POBID).Build())
+		line := NewLineBuilder(nil).
+			WithAccount(p.Account).
+			WithDirection(direction).
+			WithAmount(p.Amount.Abs()).
+			WithPOBID(p.POBID).
+			WithProductID(p.ProductID).
+			WithInvoiceLineItemID(p.InvoiceLineItemID).
+			Build()
+		lines = append(lines, line)
 	}
 	return lines
 }
 
-// Reversed negates every posting.
-func Reversed(postings []Posting) []Posting {
-	out := make([]Posting, len(postings))
-	for i, p := range postings {
-		out[i] = Posting{Account: p.Account, Amount: p.Amount.Neg(), POBID: p.POBID}
-	}
-	return out
+// Scope is what a run covers; one field is set. e.g. Scope{EnvironmentID: "env_1"} is the whole environment.
+type Scope struct {
+	EnvironmentID string
+	ContractID    string
+	CustomerID    string
+	// InvoiceID is one invoice outside a contract.
+	InvoiceID string
 }
 
-// Scope limits a reconciliation or a recognition run to one contract or one customer; empty means the environment.
-type Scope struct {
-	ContractID string
-	CustomerID string
-}
+func (s Scope) IsEmpty() bool { return s == Scope{} }
 
 // ErrUnitFailed marks the failure of one recognition unit or billing source; the run goes on with the others.
 var ErrUnitFailed = errors.New("unit failed")
 
-// ContractLockKey and InvoiceLockKey serialize everything that reads and posts a contract's, or a standalone
-// invoice's, deferred revenue: billing posts and recognition runs.
+// ContractLockKey and InvoiceLockKey serialize the recognition runs of a contract or a standalone invoice.
 func ContractLockKey(contractID string) string { return "revrec:contract:" + contractID }
 
 func InvoiceLockKey(invoiceID string) string { return "revrec:invoice:" + invoiceID }
+
+// IdempotencyKey is the key of the one entry an event on a source has.
+func IdempotencyKey(eventType types.JournalEventType, sourceEntityID string) string {
+	return string(eventType) + ":" + sourceEntityID
+}

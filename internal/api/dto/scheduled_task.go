@@ -315,18 +315,6 @@ func ToScheduledTaskListResponse(tasks []*scheduledtask.ScheduledTask, paginatio
 	}
 }
 
-// ToCreateScheduledTaskInput converts request to domain input
-func (r *CreateScheduledTaskRequest) ToCreateInput() *types.CreateScheduledTaskInput {
-	enabled := r.Enabled // default will be handled by service if needed
-	return &types.CreateScheduledTaskInput{
-		ConnectionID: r.ConnectionID,
-		EntityType:   r.EntityType,
-		Interval:     r.Interval,
-		Enabled:      enabled,
-		JobConfig:    r.JobConfig,
-	}
-}
-
 // TriggerForceRunRequest represents the request to trigger a force run
 type TriggerForceRunRequest struct {
 	StartTime *time.Time `json:"start_time,omitempty" validate:"omitempty"`
