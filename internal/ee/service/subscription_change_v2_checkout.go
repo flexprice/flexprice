@@ -351,6 +351,9 @@ func checkPaidPlanChangeSource(sub *subscription.Subscription, params *types.Cha
 	if sub.CurrentPeriodStart.After(params.EffectiveAt) {
 		return errPaidPlanChangeStale(sub, params, "the billing period renewed while the checkout was open")
 	}
+	if sub.SubscriptionStatus == types.SubscriptionStatusPaused {
+		return checkSubscriptionCanChangePlan(sub)
+	}
 	if (sub.SubscriptionStatus != types.SubscriptionStatusActive && sub.SubscriptionStatus != types.SubscriptionStatusTrialing) || sub.CancelAt != nil || sub.CancelAtPeriodEnd {
 		return errPaidPlanChangeStale(sub, params, "the subscription is no longer eligible for the quoted plan change")
 	}
