@@ -7,6 +7,7 @@ import (
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
 	"github.com/flexprice/flexprice/internal/email/local"
+	"github.com/flexprice/flexprice/internal/email/nylas"
 	"github.com/flexprice/flexprice/internal/email/resend"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
@@ -41,6 +42,14 @@ func NewProvider(cfg *config.Configuration, log *logger.Logger) (Provider, error
 			WithHint("Set email.provider to resend or local").
 			Mark(ierr.ErrValidation)
 	}
+}
+
+// NewNylasClient builds the client connected mailboxes use, or nil when no Nylas API key is configured.
+func NewNylasClient(cfg *config.Configuration) (*nylas.Client, error) {
+	if cfg.Email.Nylas.APIKey == "" {
+		return nil, nil
+	}
+	return nylas.New(nylas.Config{APIKey: cfg.Email.Nylas.APIKey, BaseURL: cfg.Email.Nylas.BaseURL})
 }
 
 type disabled struct{}

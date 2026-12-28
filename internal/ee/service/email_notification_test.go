@@ -263,16 +263,6 @@ func TestMailboxKeyExpired(t *testing.T) {
 	assert.False(t, mailboxKeyExpired(&emaillog.EmailLog{Metadata: types.Metadata{emailMetaKeyFirstUsed: ""}}), "a new key after a 429")
 }
 
-func TestNylasBaseURL(t *testing.T) {
-	got, err := nylasBaseURL("")
-	require.NoError(t, err)
-	assert.Equal(t, nylas.DefaultBaseURL, got)
-	_, err = nylasBaseURL("http://api.nylas.com")
-	assert.True(t, ierr.IsInvalidOperation(err), "the OAuth requests carry the client secret")
-	_, err = nylasBaseURL("http://localhost:8091")
-	assert.NoError(t, err)
-}
-
 // directionLogs stores an outbound reminder and an inbound customer message of one invoice, both queued with an
 // idempotency key, so only direction tells them apart.
 func directionLogs(ctx context.Context, t *testing.T, logs emaillog.Repository) {

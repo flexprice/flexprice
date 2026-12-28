@@ -74,6 +74,7 @@ import (
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
 	revrecsvc "github.com/flexprice/flexprice/internal/ee/service/revrec"
 	"github.com/flexprice/flexprice/internal/email"
+	"github.com/flexprice/flexprice/internal/email/nylas"
 	"github.com/flexprice/flexprice/internal/httpclient"
 	"github.com/flexprice/flexprice/internal/integration"
 	"github.com/flexprice/flexprice/internal/interfaces"
@@ -101,6 +102,8 @@ type ServiceParams struct {
 	DB            postgres.IClient
 	PDFGenerator  pdf.Generator
 	EmailProvider email.Provider
+	// NylasClient serves connected mailboxes; nil when Nylas is not configured.
+	NylasClient   *nylas.Client
 	TracingSvc    *tracing.Service
 	InMemoryCache cache.InMemoryCache
 	RedisCache    cache.RedisCache
@@ -245,6 +248,7 @@ func NewServiceParams(
 	db postgres.IClient,
 	pdfGenerator pdf.Generator,
 	emailProvider email.Provider,
+	nylasClient *nylas.Client,
 	tracingSvc *tracing.Service,
 	inMemoryCache cache.InMemoryCache,
 	redisCache cache.RedisCache,
@@ -356,6 +360,7 @@ func NewServiceParams(
 		DB:                           db,
 		PDFGenerator:                 pdfGenerator,
 		EmailProvider:                emailProvider,
+		NylasClient:                  nylasClient,
 		TracingSvc:                   tracingSvc,
 		InMemoryCache:                inMemoryCache,
 		RedisCache:                   redisCache,

@@ -4442,54 +4442,6 @@
         "x-codegen-request-body-name": "request"
       }
     },
-    "/webhooks/nylas/oauth/callback": {
-      "get": {
-        "tags": [
-          "Connections"
-        ],
-        "summary": "Return from Nylas mailbox authorization",
-        "operationId": "emailSenderOAuthCallback",
-        "parameters": [
-          {
-            "name": "code",
-            "in": "query",
-            "description": "Nylas authorization code",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "state",
-            "in": "query",
-            "description": "Signed connection state",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "error",
-            "in": "query",
-            "description": "Provider error when authorization was declined",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "302": {
-            "description": "Redirects to the console Integrations page",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/contracts/search": {
       "post": {
         "tags": [

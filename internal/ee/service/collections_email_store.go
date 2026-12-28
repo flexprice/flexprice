@@ -8,7 +8,6 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
-	"github.com/flexprice/flexprice/internal/email/nylas"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
@@ -79,15 +78,6 @@ func closeSettledInvoiceThreads(ctx context.Context, p ServiceParams, inv *invoi
 // invoiceSettled reports whether nothing is left to collect: a gateway can report SUCCEEDED for a partial payment.
 func invoiceSettled(inv *invoice.Invoice) bool {
 	return inv.PaymentStatus.SettlesInvoice() && !inv.AmountRemaining.IsPositive()
-}
-
-// nylasClient is the deployment's Nylas client, or an invalid-operation error when Nylas is not configured.
-func nylasClient(p ServiceParams) (*nylas.Client, error) {
-	client, err := nylas.New(nylas.Config{APIKey: p.Config.Email.Nylas.APIKey, BaseURL: p.Config.Email.Nylas.BaseURL})
-	if err != nil {
-		return nil, ierr.WithError(err).WithHint("Sending from connected mailboxes is not configured").Mark(ierr.ErrInvalidOperation)
-	}
-	return client, nil
 }
 
 // defaultNylasSender is the first connected mailbox for the billing entity in ctx, or nil when there is none or Nylas

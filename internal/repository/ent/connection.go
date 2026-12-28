@@ -272,7 +272,7 @@ func (r *connectionRepository) List(ctx context.Context, filter *types.Connectio
 	client := r.client.Reader(ctx)
 
 	query := client.Connection.Query()
-	// AcrossTenants is the cross-tenant exception of the root AGENTS.md; see types.ConnectionFilter.
+	// AcrossTenants lists a Nylas grant's holders in every tenant; see types.ConnectionFilter.
 	if filter == nil || !filter.AcrossTenants {
 		query = r.queryOpts.ApplyTenantFilter(ctx, query)
 		query = r.queryOpts.ApplyEnvironmentFilter(ctx, query)
@@ -542,7 +542,7 @@ func (r *connectionRepository) Count(ctx context.Context, filter *types.Connecti
 	client := r.client.Reader(ctx)
 
 	query := client.Connection.Query()
-	// AcrossTenants is the cross-tenant exception of the root AGENTS.md; see types.ConnectionFilter.
+	// AcrossTenants counts a Nylas grant's holders in every tenant; see types.ConnectionFilter.
 	if filter == nil || !filter.AcrossTenants {
 		query = r.queryOpts.ApplyTenantFilter(ctx, query)
 		query = r.queryOpts.ApplyEnvironmentFilter(ctx, query)

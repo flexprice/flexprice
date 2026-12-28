@@ -11,6 +11,7 @@ import (
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/connection"
+	"github.com/flexprice/flexprice/internal/email/nylas"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/security"
@@ -20,15 +21,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func oauthTestService() *reminderService {
+func oauthTestService() *emailSenderService {
 	cfg := &config.Configuration{}
 	cfg.Email.Nylas.ClientSecret = "client-secret"
 	cfg.Email.Nylas.ConsoleURL = "https://console.test"
 	cfg.CustomerPortal.URL = "https://portal.test/customer-portal"
-	return &reminderService{ServiceParams: ServiceParams{Config: cfg}}
+	return &emailSenderService{ServiceParams: ServiceParams{Config: cfg}}
 }
 
-func oauthState(t *testing.T, s *reminderService, userID string) string {
+func oauthState(t *testing.T, s *emailSenderService, userID string) string {
 	token, err := signEmailOAuthState(emailOAuthState{
 		TenantID: "tenant_a", EnvironmentID: "env_a", UserID: userID,
 		Provider: "google", IssuedAt: clock.Now().Unix(),
@@ -37,25 +38,18 @@ func oauthState(t *testing.T, s *reminderService, userID string) string {
 	return token
 }
 
-func TestEmailSenderOAuthCallback_HandsTheCodeToTheConsoleWithoutConnecting(t *testing.T) {
+// Nylas returns the browser to the console's Integrations page, which posts the code to complete the connection.
+func TestStartEmailSenderOAuth_ReturnsTheBrowserToTheConsole(t *testing.T) {
 	s := oauthTestService()
-	state := oauthState(t, s, "user_a")
+	s.Config.Email.Nylas.ClientID, s.Config.Email.Nylas.WebhookSecret = "client-id", "webhook-secret"
+	s.Config.Email.Nylas.ConsoleURL = "https://console.test/"
+	s.NylasClient = testNylasClient(t, "")
 
-	got, err := s.EmailSenderOAuthCallback("code-1", state, "")
+	resp, err := s.StartEmailSenderOAuth(testutil.SetupContext(), &dto.StartEmailSenderOAuthRequest{Provider: "google"})
 	require.NoError(t, err)
-	u, err := url.Parse(got)
+	u, err := url.Parse(resp.AuthorizationURL)
 	require.NoError(t, err)
-	require.Equal(t, "console.test", u.Host)
-	require.Equal(t, "/integrations", u.Path, "mailboxes are managed on the Integrations page")
-	require.Equal(t, "code-1", u.Query().Get("email_oauth_code"))
-	require.Equal(t, state, u.Query().Get("email_oauth_state"))
-
-	declined, err := s.EmailSenderOAuthCallback("", state, "access_denied")
-	require.NoError(t, err)
-	require.Contains(t, declined, "email_connection=failed")
-
-	_, err = s.EmailSenderOAuthCallback("code-1", state+"x", "")
-	require.True(t, ierr.IsValidation(err), "a tampered state is refused")
+	require.Equal(t, "https://console.test/integrations", u.Query().Get("redirect_uri"))
 }
 
 func TestCompleteEmailSenderOAuth_RefusesAnAuthorizationStartedByAnotherSession(t *testing.T) {
@@ -75,7 +69,7 @@ func TestCompleteEmailSenderOAuth_RefusesAnAuthorizationStartedByAnotherSession(
 	}
 }
 
-func TestEmailSenderOAuthCallback_RefusesStatesWhenNoSecretIsConfigured(t *testing.T) {
+func TestCompleteEmailSenderOAuth_RefusesStatesWhenNoSecretIsConfigured(t *testing.T) {
 	s := oauthTestService()
 	s.Config.Email.Nylas.ClientSecret = ""
 	forged, err := signEmailOAuthState(emailOAuthState{
@@ -84,16 +78,16 @@ func TestEmailSenderOAuthCallback_RefusesStatesWhenNoSecretIsConfigured(t *testi
 	}, "")
 	require.NoError(t, err)
 
-	_, err = s.EmailSenderOAuthCallback("code-1", forged, "")
+	ctx := types.SetUserID(types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_a"), "env_a"), "user_a")
+	_, err = s.CompleteEmailSenderOAuth(ctx, &dto.CompleteEmailSenderOAuthRequest{Code: "code-1", State: forged})
 	require.True(t, ierr.IsValidation(err), "a state signed with the empty key is refused")
 }
 
 func TestStartEmailSenderOAuth_RefusesAnIncompleteNylasConfiguration(t *testing.T) {
-	complete := func() *reminderService {
+	complete := func() *emailSenderService {
 		s := oauthTestService()
-		s.Config.Email.Nylas.APIKey = "api-key"
+		s.NylasClient = testNylasClient(t, "")
 		s.Config.Email.Nylas.ClientID = "client-id"
-		s.Config.Email.Nylas.CallbackURL = "https://api.test/callback"
 		s.Config.Email.Nylas.WebhookSecret = "webhook-secret"
 		return s
 	}
@@ -105,12 +99,14 @@ func TestStartEmailSenderOAuth_RefusesAnIncompleteNylasConfiguration(t *testing.
 	local.Config.Email.Nylas.ConsoleURL = "http://localhost:3000"
 	_, err = local.StartEmailSenderOAuth(testutil.SetupContext(), req)
 	require.NoError(t, err, "a loopback console URL stays allowed for development")
+	noClient := complete()
+	noClient.NylasClient = nil
+	_, err = noClient.StartEmailSenderOAuth(testutil.SetupContext(), req)
+	require.True(t, ierr.IsInvalidOperation(err), "no Nylas API key, so no client")
 	for name, unset := range map[string]func(*config.NylasEmailConfig){
-		"no API key":     func(c *config.NylasEmailConfig) { c.APIKey = "" },
 		"no console URL": func(c *config.NylasEmailConfig) { c.ConsoleURL = "" },
-		// The callback forwards the code and state to the console, so that hop must not be readable in transit.
-		"plain HTTP console URL":  func(c *config.NylasEmailConfig) { c.ConsoleURL = "http://console.test" },
-		"plain HTTP callback URL": func(c *config.NylasEmailConfig) { c.CallbackURL = "http://api.test/callback" },
+		// Nylas sends the code and state to the console, so that hop must not be readable in transit.
+		"plain HTTP console URL": func(c *config.NylasEmailConfig) { c.ConsoleURL = "http://console.test" },
 	} {
 		s := complete()
 		unset(&s.Config.Email.Nylas)
@@ -150,21 +146,21 @@ func TestStoreEmailSender_ReplacesTheGrantOfAConnectedMailboxOnlyWhenItDiffers(t
 			}
 			require.NoError(t, repo.Create(ctx, stored))
 
-			result, err := s.storeEmailSender(ctx, nylasAPI.URL, tc.authorized, emailOAuthState{Provider: "google"})
+			result, err := s.storeEmailSender(ctx, testNylasClient(t, nylasAPI.URL), tc.authorized, emailOAuthState{Provider: "google"})
 			require.NoError(t, err)
 			require.Equal(t, tc.wantResult, result)
 
-			_, grantID, err := nylasGrant(ctx, s.ServiceParams, stored.ID)
-			require.NoError(t, err)
-			require.Equal(t, tc.authorized, grantID, "the stored grant is the one just authorized")
 			after, err := repo.Get(ctx, stored.ID)
 			require.NoError(t, err)
+			grantID, err := s.storedGrantID(after)
+			require.NoError(t, err)
+			require.Equal(t, tc.authorized, grantID, "the stored grant is the one just authorized")
 			require.Equal(t, s.EncryptionService.Hash(tc.authorized), after.Metadata["grant_hash"])
 		})
 	}
 }
 
-func emailSenderStoreTestService(t *testing.T) (*reminderService, *testutil.InMemoryConnectionStore) {
+func emailSenderStoreTestService(t *testing.T) (*emailSenderService, *testutil.InMemoryConnectionStore) {
 	t.Helper()
 	log := logger.NewNoopLogger()
 	cfg := &config.Configuration{Secrets: config.SecretsConfig{EncryptionKey: "test-encryption-key-for-unit-tests-only"}}
@@ -172,13 +168,13 @@ func emailSenderStoreTestService(t *testing.T) (*reminderService, *testutil.InMe
 	encSvc, err := security.NewEncryptionService(cfg, log)
 	require.NoError(t, err)
 	repo := testutil.NewInMemoryConnectionStore()
-	return &reminderService{ServiceParams: ServiceParams{
+	return &emailSenderService{ServiceParams: ServiceParams{
 		Logger: log, Config: cfg, ConnectionRepo: repo, EncryptionService: encSvc, DB: testutil.NewMockPostgresClient(log),
 	}}, repo
 }
 
 // storedMailbox stores a connected mailbox holding grantID in ctx's tenant and environment.
-func storedMailbox(ctx context.Context, t *testing.T, s *reminderService, repo *testutil.InMemoryConnectionStore, email, grantID string, meta map[string]interface{}) *connection.Connection {
+func storedMailbox(ctx context.Context, t *testing.T, s *emailSenderService, repo *testutil.InMemoryConnectionStore, email, grantID string, meta map[string]interface{}) *connection.Connection {
 	t.Helper()
 	encrypted, err := s.EncryptionService.Encrypt(grantID)
 	require.NoError(t, err)
@@ -217,7 +213,7 @@ func TestDeleteEmailSender_KeepsTheMailboxWhenTheRevokeFails(t *testing.T) {
 	s, repo := emailSenderStoreTestService(t)
 	status := http.StatusInternalServerError
 	srv, revokes := fakeNylas(t, &status)
-	s.Config.Email.Nylas.BaseURL = srv.URL
+	s.NylasClient = testNylasClient(t, srv.URL)
 	ctx := testutil.SetupContext()
 	mailbox := storedMailbox(ctx, t, s, repo, "ar@flex.test", "grant-1", nil)
 
@@ -238,7 +234,7 @@ func TestDeleteEmailSender_LeavesAGrantHeldElsewhere(t *testing.T) {
 	s, repo := emailSenderStoreTestService(t)
 	status := http.StatusOK
 	srv, revokes := fakeNylas(t, &status)
-	s.Config.Email.Nylas.BaseURL = srv.URL
+	s.NylasClient = testNylasClient(t, srv.URL)
 	ctx := testutil.SetupContext()
 	mailbox := storedMailbox(ctx, t, s, repo, "ar@flex.test", "grant-1", nil)
 	storedMailbox(types.SetEnvironmentID(ctx, "env_other"), t, s, repo, "ar@flex.test", "grant-1", nil)
@@ -274,7 +270,7 @@ func TestConnectEmailSender_RevokesAGrantItCouldNotStore(t *testing.T) {
 				}
 			}))
 			defer srv.Close()
-			s.Config.Email.Nylas.BaseURL = srv.URL
+			s.NylasClient = testNylasClient(t, srv.URL)
 			ctx := testutil.SetupContext()
 			if tc.heldByAMailbox {
 				storedMailbox(types.SetEnvironmentID(ctx, "env_other"), t, s, repo, "ar@flex.test", "grant-new", nil)
@@ -308,7 +304,7 @@ func TestDeleteEmailSender_AnArchiveFailedAfterTheRevokeLeavesNoConnectedMailbox
 	s.ConnectionRepo = store
 	status := http.StatusOK
 	srv, revokes := fakeNylas(t, &status)
-	s.Config.Email.Nylas.BaseURL = srv.URL
+	s.NylasClient = testNylasClient(t, srv.URL)
 	ctx := testutil.SetupContext()
 	mailbox := storedMailbox(ctx, t, s, repo, "ar@flex.test", "grant-1", nil)
 
@@ -330,7 +326,7 @@ func TestDeleteEmailSender_RevokesTheGrantOfAMailboxAwaitingReconnection(t *test
 	s, repo := emailSenderStoreTestService(t)
 	status := http.StatusOK
 	srv, revokes := fakeNylas(t, &status)
-	s.Config.Email.Nylas.BaseURL = srv.URL
+	s.NylasClient = testNylasClient(t, srv.URL)
 	ctx := testutil.SetupContext()
 	mailbox := storedMailbox(ctx, t, s, repo, "ar@flex.test", "grant-1", map[string]interface{}{types.MailboxMetaSenderStatus: string(types.MailboxStatusReauthRequired)})
 
@@ -349,7 +345,7 @@ func TestStoreEmailSender_RefusesAMailboxBeingRemoved(t *testing.T) {
 	ctx := testutil.SetupContext()
 	mailbox := storedMailbox(ctx, t, s, repo, "ar@flex.test", "grant-1", map[string]interface{}{types.MailboxMetaSenderStatus: string(types.MailboxStatusDisconnected)})
 
-	_, err := s.storeEmailSender(ctx, nylasAPI.URL, "grant-1", emailOAuthState{Provider: "google"})
+	_, err := s.storeEmailSender(ctx, testNylasClient(t, nylasAPI.URL), "grant-1", emailOAuthState{Provider: "google"})
 	require.True(t, ierr.IsVersionConflict(err), "refused: %v", err)
 	kept, err := repo.Get(ctx, mailbox.ID)
 	require.NoError(t, err)
@@ -377,7 +373,7 @@ func TestDeleteEmailSender_LeavesAMailboxReconnectedMidRemoval(t *testing.T) {
 	s.ConnectionRepo = reconnectsAfterMark{InMemoryConnectionStore: repo}
 	status := http.StatusOK
 	srv, revokes := fakeNylas(t, &status)
-	s.Config.Email.Nylas.BaseURL = srv.URL
+	s.NylasClient = testNylasClient(t, srv.URL)
 	ctx := testutil.SetupContext()
 	mailbox := storedMailbox(ctx, t, s, repo, "ar@flex.test", "grant-1", nil)
 
@@ -394,7 +390,7 @@ func TestDeleteConnection_RemovesAMailboxAndRevokesItsGrant(t *testing.T) {
 	s, repo := emailSenderStoreTestService(t)
 	status := http.StatusOK
 	srv, revokes := fakeNylas(t, &status)
-	s.Config.Email.Nylas.BaseURL = srv.URL
+	s.NylasClient = testNylasClient(t, srv.URL)
 	ctx := context.WithValue(testutil.SetupContext(), types.CtxRoles, []string{types.RoleSuperAdmin.String()})
 	mailbox := storedMailbox(ctx, t, s, repo, "ar@flex.test", "grant-1", nil)
 
@@ -402,4 +398,11 @@ func TestDeleteConnection_RemovesAMailboxAndRevokesItsGrant(t *testing.T) {
 	require.Equal(t, 1, *revokes)
 	_, err := repo.Get(ctx, mailbox.ID)
 	require.True(t, ierr.IsNotFound(err))
+}
+
+func testNylasClient(t *testing.T, baseURL string) *nylas.Client {
+	t.Helper()
+	client, err := nylas.New(nylas.Config{APIKey: "api-key", BaseURL: baseURL})
+	require.NoError(t, err)
+	return client
 }
