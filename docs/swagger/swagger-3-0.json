@@ -36941,6 +36941,12 @@
           "is_scheduled": {
             "type": "boolean"
           },
+          "removed_addons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortalRemovedAddon"
+            }
+          },
           "schedule_id": {
             "type": "string"
           },
@@ -37013,6 +37019,17 @@
             "$ref": "#/components/schemas/PortalScheduledPlanChange"
           },
           "subscription_id": {
+            "type": "string"
+          }
+        }
+      },
+      "PortalRemovedAddon": {
+        "type": "object",
+        "properties": {
+          "addon_id": {
+            "type": "string"
+          },
+          "name": {
             "type": "string"
           }
         }

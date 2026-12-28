@@ -47,6 +47,11 @@ func (r *PortalPlanChangeRequest) Validate() error {
 	return r.Checkout.RedirectionParams.Validate()
 }
 
+type PortalRemovedAddon struct {
+	AddonID string `json:"addon_id"`
+	Name    string `json:"name"`
+}
+
 type PortalPlanChangeResponse struct {
 	ChangeType          types.SubscriptionChangeType   `json:"change_type"`
 	Timing              types.PlanChangeTiming         `json:"timing"`
@@ -58,6 +63,7 @@ type PortalPlanChangeResponse struct {
 	ScheduledAt         *time.Time                     `json:"scheduled_at,omitempty"`
 	SupersededSchedules []string                       `json:"superseded_schedules,omitempty"`
 	ChangedResources    ChangedResources               `json:"changed_resources"`
+	RemovedAddons       []*PortalRemovedAddon          `json:"removed_addons,omitempty"`
 	Warnings            []string                       `json:"warnings,omitempty"`
 	CheckoutSession     *PortalCheckoutSessionResponse `json:"checkout_session,omitempty"`
 }

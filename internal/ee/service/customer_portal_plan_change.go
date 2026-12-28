@@ -7,7 +7,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
-	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/domain/addon"
 	"github.com/flexprice/flexprice/internal/domain/plan"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	domainSettings "github.com/flexprice/flexprice/internal/domain/settings"
@@ -101,7 +101,43 @@ func (s *customerPortalService) PreviewPlanChange(
 		return nil, err
 	}
 
-	return toPortalPlanChangeResponse(rule, change, nil), nil
+	resp := toPortalPlanChangeResponse(rule, change, nil)
+	resp.RemovedAddons, err = s.removedAddons(ctx, change.EntityChanges)
+	if err != nil {
+		return nil, err
+	}
+	return resp, nil
+}
+
+func (s *customerPortalService) removedAddons(ctx context.Context, changes []*dto.EntityChangeResult) ([]*dto.PortalRemovedAddon, error) {
+	addonIDs := make([]string, 0, len(changes))
+	for _, change := range changes {
+		isAddon := change.EntityType == types.SubscriptionChangeEntityTypeAddonAssociation
+		if isAddon && change.Behaviour == types.EntityChangeBehaviourDrop {
+			addonIDs = append(addonIDs, change.ReferenceID)
+		}
+	}
+	if len(addonIDs) == 0 {
+		return nil, nil
+	}
+
+	filter := types.NewNoLimitAddonFilter()
+	filter.AddonIDs = lo.Uniq(addonIDs)
+	addons, err := s.AddonRepo.List(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	addonsByID := lo.KeyBy(addons, func(a *addon.Addon) string { return a.ID })
+
+	removed := make([]*dto.PortalRemovedAddon, 0, len(addonIDs))
+	for _, id := range addonIDs {
+		name := id
+		if a, ok := addonsByID[id]; ok {
+			name = a.Name
+		}
+		removed = append(removed, &dto.PortalRemovedAddon{AddonID: id, Name: name})
+	}
+	return removed, nil
 }
 
 func (s *customerPortalService) ChangePlan(
@@ -142,7 +178,7 @@ func (s *customerPortalService) ChangePlan(
 		return toPortalPlanChangeResponse(rule, paid.change, paid.checkoutSession), nil
 	}
 
-	change, err := subSvc.ExecutePlanChange(ctx, pc.sub.ID, changeReq, clock.Now())
+	change, err := subSvc.executeUnchargedPlanChange(ctx, pc.sub.ID, changeReq)
 	if err != nil {
 		return nil, err
 	}

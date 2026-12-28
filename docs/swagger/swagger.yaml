@@ -8834,6 +8834,10 @@ definitions:
         $ref: '#/definitions/PlanSummary'
       is_scheduled:
         type: boolean
+      removed_addons:
+        items:
+          $ref: '#/definitions/PortalRemovedAddon'
+        type: array
       schedule_id:
         type: string
       scheduled_at:
@@ -8881,6 +8885,13 @@ definitions:
       scheduled_change:
         $ref: '#/definitions/PortalScheduledPlanChange'
       subscription_id:
+        type: string
+    type: object
+  PortalRemovedAddon:
+    properties:
+      addon_id:
+        type: string
+      name:
         type: string
     type: object
   PortalScheduledPlanChange:

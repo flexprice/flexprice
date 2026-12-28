@@ -12,6 +12,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	domainSettings "github.com/flexprice/flexprice/internal/domain/settings"
+	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -332,6 +333,84 @@ func (s *SubscriptionChangeV2Suite) TestPortalChangePlan_ChargedUpgradeWaitsForP
 	s.True(ierr.IsAlreadyExists(err), "a second payment-gated change waits for the open checkout: %v", err)
 	_, err = s.portalService().PreviewPlanChange(s.portalContext(s.td.customer.ID), s.td.sub.ID, &dto.PortalPlanChangeRequest{TargetPlanID: s.td.pro.ID})
 	s.True(ierr.IsAlreadyExists(err), "a preview is refused while the checkout is open: %v", err)
+}
+
+type renewingSubscriptionRepo struct {
+	subscription.Repository
+	renewOnLock int
+	locks       int
+	renew       func()
+}
+
+func (r *renewingSubscriptionRepo) GetForUpdate(ctx context.Context, id string) (*subscription.Subscription, error) {
+	r.locks++
+	if r.locks == r.renewOnLock {
+		r.renew()
+	}
+	return r.Repository.GetForUpdate(ctx, id)
+}
+
+func (s *SubscriptionChangeV2Suite) TestPortalChangePlan_RenewalMidRequestNeverAppliesAnUnpaidUpgrade() {
+	ctx := s.GetContext()
+	s.enableCheckout()
+	s.savePlanChangeConfig(nil)
+	repo := s.GetStores().SubscriptionRepo
+	sub := s.currentSub()
+	periodStart, periodEnd := sub.CurrentPeriodStart, sub.CurrentPeriodEnd
+	sub.CurrentPeriodStart = periodStart.AddDate(0, 0, -30)
+	sub.CurrentPeriodEnd = periodStart
+	s.Require().NoError(repo.Update(ctx, sub))
+
+	renewing := &renewingSubscriptionRepo{Repository: repo, renewOnLock: 2, renew: func() {
+		renewed := s.currentSub()
+		renewed.CurrentPeriodStart, renewed.CurrentPeriodEnd = periodStart, periodEnd
+		s.Require().NoError(repo.Update(ctx, renewed))
+	}}
+	params := s.portalParams()
+	params.SubRepo = renewing
+	svc := NewCustomerPortalService(params, NewCustomerService(params), nil)
+
+	req := &dto.PortalPlanChangeRequest{TargetPlanID: s.td.pro.ID, Checkout: s.portalCheckout()}
+	_, err := svc.ChangePlan(s.portalContext(s.td.customer.ID), sub.ID, req)
+
+	s.Require().GreaterOrEqual(renewing.locks, 2, "the renewal must land between the quote and the change")
+	s.True(ierr.IsVersionConflict(err), "error: %v", err)
+	s.Equal(s.td.starter.ID, s.currentPlanID(), "an unpaid upgrade is never applied")
+	s.Equal(0, s.countInvoices())
+
+	retried, err := svc.ChangePlan(s.portalContext(s.td.customer.ID), sub.ID, req)
+	s.Require().NoError(err)
+	s.NotNil(retried.CheckoutSession, "trying again collects the payment first")
+	s.Equal(s.td.starter.ID, s.currentPlanID())
+}
+
+func (s *SubscriptionChangeV2Suite) TestPortalPreviewPlanChange_ListsTheAddonsItRemoves() {
+	tests := []struct {
+		policy types.PlanSwitchAddonPolicy
+		timing types.PlanChangeTiming
+		want   []string
+	}{
+		{policy: types.PlanSwitchAddonPolicyRemove, timing: types.PlanChangeTimingNowProrated, want: []string{"priority_support", "extra_seats"}},
+		{policy: types.PlanSwitchAddonPolicyRemove, timing: types.PlanChangeTimingAtRenewal, want: []string{"priority_support", "extra_seats"}},
+		{policy: types.PlanSwitchAddonPolicyKeep, timing: types.PlanChangeTimingNowProrated},
+	}
+	for _, tt := range tests {
+		s.Run(string(tt.policy)+" "+string(tt.timing), func() {
+			s.SetupTest()
+			s.savePlanChangeConfig(func(c *domainSettings.CustomerPortalPlanChange) {
+				c.AddonsOnSwitch = tt.policy
+				c.Upgrade = tt.timing
+			})
+			s.attachAddon("priority_support", 10)
+			s.attachAddon("extra_seats", 5)
+
+			preview, err := s.portalService().PreviewPlanChange(s.portalContext(s.td.customer.ID), s.td.sub.ID, &dto.PortalPlanChangeRequest{TargetPlanID: s.td.pro.ID})
+
+			s.Require().NoError(err)
+			names := lo.Map(preview.RemovedAddons, func(a *dto.PortalRemovedAddon, _ int) string { return a.Name })
+			s.ElementsMatch(tt.want, names)
+		})
+	}
 }
 
 func (s *SubscriptionChangeV2Suite) TestPortalChangePlan_ChargedUpgradeNeedsCheckout() {

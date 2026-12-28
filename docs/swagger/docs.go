@@ -34874,6 +34874,12 @@ const docTemplate = `{
                 "is_scheduled": {
                     "type": "boolean"
                 },
+                "removed_addons": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/PortalRemovedAddon"
+                    }
+                },
                 "schedule_id": {
                     "type": "string"
                 },
@@ -34945,6 +34951,17 @@ const docTemplate = `{
                     "$ref": "#/definitions/PortalScheduledPlanChange"
                 },
                 "subscription_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "PortalRemovedAddon": {
+            "type": "object",
+            "properties": {
+                "addon_id": {
+                    "type": "string"
+                },
+                "name": {
                     "type": "string"
                 }
             }
