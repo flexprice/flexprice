@@ -50,8 +50,8 @@ func (s *emailSenderService) StartEmailSenderOAuth(ctx context.Context, req *dto
 	cfg := s.Config.Email.Nylas
 	// The webhook secret is required too: without it no reply notification can be verified, so a mailbox would
 	// send reminders whose replies never come back. The API key completes the code exchange.
-	if s.NylasClient == nil || cfg.ClientID == "" || cfg.ClientSecret == "" || cfg.WebhookSecret == "" || cfg.ConsoleURL == "" {
-		return nil, ierr.NewError("Nylas OAuth is not configured").WithHint("Configure the Nylas API key, client ID, client secret, webhook secret and console URL").Mark(ierr.ErrInvalidOperation)
+	if s.NylasClient == nil || cfg.ClientID == "" || cfg.ClientSecret == "" || cfg.WebhookSecret == "" || cfg.RedirectURL == "" {
+		return nil, ierr.NewError("Nylas OAuth is not configured").WithHint("Configure the Nylas API key, client ID, client secret, webhook secret and redirect URL").Mark(ierr.ErrInvalidOperation)
 	}
 	if req.Provider != "google" && req.Provider != "microsoft" {
 		return nil, ierr.NewError("unsupported mailbox provider").WithHint("provider must be google or microsoft").Mark(ierr.ErrValidation)
@@ -65,11 +65,11 @@ func (s *emailSenderService) StartEmailSenderOAuth(ctx context.Context, req *dto
 		return nil, ierr.WithError(err).WithHint("Could not start mailbox authorization").Mark(ierr.ErrInternal)
 	}
 	// Nylas sends the authorization code and state to the console in the browser, so that hop may not be plain HTTP.
-	if err := nylas.ValidateBaseURL(cfg.ConsoleURL); err != nil {
-		return nil, ierr.WithError(err).WithHint("The console URL for mailbox authorization must use https").Mark(ierr.ErrInvalidOperation)
+	if err := nylas.ValidateBaseURL(cfg.RedirectURL); err != nil {
+		return nil, ierr.WithError(err).WithHint("The redirect URL for mailbox authorization must use https").Mark(ierr.ErrInvalidOperation)
 	}
 	query := url.Values{
-		"client_id": {cfg.ClientID}, "redirect_uri": {s.emailOAuthRedirectURL()},
+		"client_id": {cfg.ClientID}, "redirect_uri": {cfg.RedirectURL},
 		"response_type": {"code"}, "provider": {req.Provider}, "state": {stateToken},
 	}
 	return &dto.StartEmailSenderOAuthResponse{AuthorizationURL: s.NylasClient.AuthorizationURL(query)}, nil
@@ -141,7 +141,7 @@ func (s *emailSenderService) connectEmailSender(ctx context.Context, code string
 	if err != nil {
 		return "", err
 	}
-	grantID, err := client.ExchangeCode(ctx, s.Config.Email.Nylas.ClientID, code, s.emailOAuthRedirectURL())
+	grantID, err := client.ExchangeCode(ctx, s.Config.Email.Nylas.ClientID, code, s.Config.Email.Nylas.RedirectURL)
 	if err != nil {
 		return "", s.nylasOAuthError(ctx, err, "Could not complete mailbox authorization; try again shortly")
 	}
@@ -247,12 +247,6 @@ func (s *emailSenderService) storeEmailSender(ctx context.Context, client *nylas
 		return "", err
 	}
 	return types.MailboxConnected, nil
-}
-
-// emailOAuthRedirectURL is where Nylas sends the browser after sign-in: the console's Integrations page, registered
-// exactly with Nylas, which posts the code to CompleteEmailSenderOAuth.
-func (s *emailSenderService) emailOAuthRedirectURL() string {
-	return strings.TrimRight(s.Config.Email.Nylas.ConsoleURL, "/") + "/integrations"
 }
 
 func (s *emailSenderService) DeleteEmailSender(ctx context.Context, id string) error {
