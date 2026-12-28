@@ -2,11 +2,16 @@ package middleware
 
 import (
 	"context"
+	"io"
 	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/gin-gonic/gin"
+	"github.com/samber/lo"
 )
 
 // LoggingMiddleware returns a gin middleware that logs HTTP requests using our
@@ -19,7 +24,7 @@ func LoggingMiddleware(log *logger.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		start := time.Now()
 		path := c.Request.URL.Path
-		raw := c.Request.URL.RawQuery
+		raw := redactQuery(c.Request.URL.RawQuery)
 
 		// Run the full handler + downstream middleware chain.
 		// otelgin (registered after this middleware) creates the OTel span during
@@ -84,4 +89,62 @@ func LoggingMiddleware(log *logger.Logger) gin.HandlerFunc {
 			log.Debug(spanCtx, "HTTP_REQUEST_INFO", fields...)
 		}
 	}
+}
+
+// sensitiveQueryParams are values that grant access, such as an OAuth callback's code and state; logs keep the key.
+var sensitiveQueryParams = []string{"code", "state"}
+
+// redactQuery hides sensitive values in a raw query string, leaving it unchanged when there are none.
+func redactQuery(raw string) string {
+	if raw == "" {
+		return raw
+	}
+	values, err := url.ParseQuery(raw)
+	if err != nil {
+		return "[unparseable query]"
+	}
+	redacted := false
+	for _, key := range sensitiveQueryParams {
+		if _, ok := values[key]; ok {
+			values.Set(key, "REDACTED")
+			redacted = true
+		}
+	}
+	if !redacted {
+		return raw
+	}
+	return values.Encode()
+}
+
+// loggedQuery matches a query string in a logged request line.
+var loggedQuery = regexp.MustCompile(`\?[^\s]*`)
+
+// redactLoggedQueries hides sensitive values in every query string of a logged line. Names are compared decoded,
+// as the handler reads them, so an encoded name such as %63ode is caught too.
+func redactLoggedQueries(line []byte) []byte {
+	return loggedQuery.ReplaceAllFunc(line, func(query []byte) []byte {
+		pairs := strings.Split(string(query[1:]), "&")
+		for i, pair := range pairs {
+			name, _, hasValue := strings.Cut(pair, "=")
+			if decoded, err := url.QueryUnescape(name); err == nil && hasValue && lo.Contains(sensitiveQueryParams, decoded) {
+				pairs[i] = name + "=REDACTED"
+			}
+		}
+		return []byte("?" + strings.Join(pairs, "&"))
+	})
+}
+
+// RedactQueryWriter hides sensitive query values in what is written through it, such as the request line gin's
+// recovery dumps when a handler panics.
+func RedactQueryWriter(w io.Writer) io.Writer {
+	return redactingWriter{w}
+}
+
+type redactingWriter struct{ w io.Writer }
+
+func (r redactingWriter) Write(p []byte) (int, error) {
+	if _, err := r.w.Write(redactLoggedQueries(p)); err != nil {
+		return 0, err
+	}
+	return len(p), nil
 }

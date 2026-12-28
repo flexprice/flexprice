@@ -1,0 +1,97 @@
+//go:build pgintegration
+
+package ent_test
+
+import (
+	"context"
+	"testing"
+
+	"github.com/lib/pq"
+	"github.com/samber/lo"
+	"github.com/stretchr/testify/require"
+
+	domainConnection "github.com/flexprice/flexprice/internal/domain/connection"
+	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/logger"
+	entrepo "github.com/flexprice/flexprice/internal/repository/ent"
+	"github.com/flexprice/flexprice/internal/testutil"
+	"github.com/flexprice/flexprice/internal/types"
+)
+
+func connectionFixture(t *testing.T) (*reminderFixture, domainConnection.Repository) {
+	f := pinnedFixture(t)
+	t.Cleanup(func() {
+		_, err := f.client.Writer(context.Background()).ExecContext(context.Background(),
+			"DELETE FROM connections WHERE tenant_id = ANY($1)", pq.Array([]string{types.GetTenantID(f.ctx), types.GetTenantID(f.other)}))
+		require.NoError(t, err)
+	})
+	return f, entrepo.NewConnectionRepository(f.client, logger.NewNoopLogger(), testutil.NewInMemoryRedis())
+}
+
+func createMailbox(ctx context.Context, t *testing.T, repo domainConnection.Repository, address, grantHash string) *domainConnection.Connection {
+	t.Helper()
+	c := &domainConnection.Connection{
+		ID: types.GenerateUUIDWithPrefix("conn"), Name: address, ProviderType: types.SecretProviderNylas,
+		EnvironmentID:       types.GetEnvironmentID(ctx),
+		EncryptedSecretData: types.ConnectionMetadata{Nylas: &types.NylasConnectionMetadata{GrantID: "enc-" + grantHash}},
+		Metadata:            map[string]interface{}{"email_address": address, "grant_hash": grantHash},
+		BaseModel:           types.GetDefaultBaseModel(ctx),
+	}
+	require.NoError(t, repo.Create(ctx, c))
+	return c
+}
+
+// The grant-hash filter counts a holder in another tenant only with the cross-tenant flag, and never an excluded or
+// archived one. List never reads another tenant.
+func TestConnectionListByGrantHash(t *testing.T) {
+	f, repo := connectionFixture(t)
+	hash := "hash-" + f.run
+	mine := createMailbox(f.ctx, t, repo, "ar-"+f.run+"@flex.test", hash)
+	createMailbox(f.ctx, t, repo, "ar2-"+f.run+"@flex.test", "hash-unrelated-"+f.run)
+
+	elsewhere := &types.ConnectionFilter{ProviderType: types.SecretProviderNylas, GrantHash: hash, ExcludeConnectionIDs: []string{mine.ID}, AcrossTenants: true}
+	n, err := repo.Count(f.ctx, elsewhere)
+	require.NoError(t, err)
+	require.Zero(t, n, "the connection itself is not another holder")
+
+	theirs := createMailbox(f.other, t, repo, "ar-"+f.run+"@flex.test", hash)
+	n, err = repo.Count(f.ctx, elsewhere)
+	require.NoError(t, err)
+	require.Equal(t, 1, n, "a connection in another tenant holds the grant")
+	scoped := *elsewhere
+	scoped.AcrossTenants = false
+	n, err = repo.Count(f.ctx, &scoped)
+	require.NoError(t, err)
+	require.Zero(t, n, "without the flag only the tenant in ctx is read")
+	holders, err := repo.List(f.ctx, &types.ConnectionFilter{GrantHash: hash, AcrossTenants: true})
+	require.NoError(t, err)
+	require.Equal(t, []string{mine.ID}, lo.Map(holders, func(c *domainConnection.Connection, _ int) string { return c.ID }),
+		"List stays in the tenant in ctx even with the flag")
+
+	require.NoError(t, repo.Delete(f.other, theirs))
+	n, err = repo.Count(f.ctx, elsewhere)
+	require.NoError(t, err)
+	require.Zero(t, n, "an archived connection no longer holds it")
+}
+
+// The locking reads return the row, archived or not, only in its own tenant and environment.
+func TestConnectionLockingReads(t *testing.T) {
+	f, repo := connectionFixture(t)
+	mailbox := createMailbox(f.ctx, t, repo, "ar-"+f.run+"@flex.test", "hash-"+f.run)
+	require.NoError(t, f.client.WithTx(f.ctx, func(txCtx context.Context) error {
+		locked, err := repo.GetForUpdate(txCtx, mailbox.ID)
+		require.NoError(t, err)
+		require.Equal(t, "hash-"+f.run, locked.Metadata["grant_hash"])
+		_, err = repo.GetForShare(txCtx, mailbox.ID)
+		return err
+	}))
+	_, err := repo.GetForShare(f.otherEnv, mailbox.ID)
+	require.True(t, ierr.IsNotFound(err), "another environment does not see the mailbox")
+	_, err = repo.GetForUpdate(f.other, mailbox.ID)
+	require.True(t, ierr.IsNotFound(err), "another tenant does not see the mailbox")
+
+	require.NoError(t, repo.Delete(f.ctx, mailbox))
+	archived, err := repo.GetForShare(f.ctx, mailbox.ID)
+	require.NoError(t, err)
+	require.Equal(t, types.StatusArchived, archived.Status)
+}

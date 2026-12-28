@@ -129,7 +129,7 @@ func NewRouter(
 	}
 
 	// Add recovery middleware (panic recovery)
-	router.Use(gin.RecoveryWithWriter(logger.GetGinLogger()))
+	router.Use(gin.RecoveryWithWriter(middleware.RedactQueryWriter(logger.GetGinLogger())))
 
 	// Add our custom middleware in order
 	router.Use(
@@ -847,6 +847,12 @@ func NewRouter(
 			integrations.POST("/sync", write(types.EntityIntegration, types.ActionWrite), handlers.Integration.Sync)
 			integrations.GET("/mappings", read(types.EntityIntegration, types.ActionRead), handlers.Integration.GetMappings)
 			integrations.GET("/config", read(types.EntityIntegration, types.ActionRead), handlers.Integration.GetConfig)
+			// Mailboxes connect through their provider's sign-in, so they have their own routes; changes stay super_admin only.
+			integrations.GET("/email-senders", read(types.EntityIntegration, types.ActionRead), handlers.Reminders.ListEmailSenders)
+			integrations.POST("/email-senders/oauth/start", write(types.EntityIntegration, types.ActionWrite, superAdminOnly), handlers.Reminders.StartEmailSenderOAuth)
+			integrations.POST("/email-senders/oauth/complete", write(types.EntityIntegration, types.ActionWrite, superAdminOnly), handlers.Reminders.CompleteEmailSenderOAuth)
+			integrations.PATCH("/email-senders/:id", write(types.EntityIntegration, types.ActionWrite, superAdminOnly), handlers.Reminders.UpdateEmailSender)
+			integrations.DELETE("/email-senders/:id", write(types.EntityIntegration, types.ActionWrite, superAdminOnly), handlers.Reminders.DeleteEmailSender)
 			// paddleGroup := integrations.Group("/paddle")
 			// {
 			// 	paddleGroup.POST("/invoices/:invoice_id/sync", handlers.Paddle.SyncInvoice)
@@ -1035,6 +1041,7 @@ func NewRouter(
 		middleware.WebhookBodyLimitMiddleware(middleware.MaxWebhookBodyBytes),
 		middleware.WebhookActorMiddleware,
 		handlers.Webhook.HandleEmailWebhook)
+	v1Public.GET("/integrations/email-senders/oauth/callback", handlers.Reminders.EmailSenderOAuthCallback)
 
 	// Settings routes.
 	//

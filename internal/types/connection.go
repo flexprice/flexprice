@@ -675,6 +675,10 @@ type GenericConnectionMetadata struct {
 	Data map[string]interface{} `json:"data"`
 }
 
+type NylasConnectionMetadata struct {
+	GrantID string `json:"grant_id"`
+}
+
 // Validate validates the generic connection metadata
 func (g *GenericConnectionMetadata) Validate() error {
 	if g.Data == nil {
@@ -703,12 +707,18 @@ type ConnectionMetadata struct {
 	GCPMarketplace   *GCPMarketplaceConnectionSecrets   `json:"gcp_marketplace,omitempty"`
 	AzureMarketplace *AzureMarketplaceConnectionSecrets `json:"azure_marketplace,omitempty"`
 	Generic          *GenericConnectionMetadata         `json:"generic,omitempty"`
+	Nylas            *NylasConnectionMetadata           `json:"nylas,omitempty"`
 	Settings         *ConnectionSettings                `json:"settings,omitempty"`
 }
 
 // Validate validates the connection metadata based on provider type
 func (c *ConnectionMetadata) Validate(providerType SecretProvider) error {
 	switch providerType {
+	case SecretProviderNylas:
+		if c.Nylas == nil || c.Nylas.GrantID == "" {
+			return ierr.NewError("nylas grant is required").WithHint("Nylas connection requires a grant id").Mark(ierr.ErrValidation)
+		}
+		return nil
 	case SecretProviderStripe:
 		if c.Stripe == nil {
 			return ierr.NewError("stripe metadata is required").
@@ -830,6 +840,16 @@ type ConnectionFilter struct {
 	ProviderType  SecretProvider     `json:"provider_type,omitempty" form:"provider_type" validate:"omitempty"`
 	// BillingEntityID keeps only connections owned by this billing entity
 	BillingEntityID string `json:"billing_entity_id,omitempty" form:"billing_entity_id" validate:"omitempty"`
+
+	// The fields below are set by services only; requests never bind them.
+
+	// ExcludeConnectionIDs leaves these connections out.
+	ExcludeConnectionIDs []string `json:"-" form:"-"`
+	// GrantHash keeps connections whose metadata holds this grant hash.
+	GrantHash string `json:"-" form:"-"`
+	// AcrossTenants drops the tenant and environment scope from Count only; List ignores it. It is the cross-tenant
+	// exception of the root AGENTS.md, for counting a Nylas grant's holders, so no other tenant's row is read.
+	AcrossTenants bool `json:"-" form:"-"`
 }
 
 // NewConnectionFilter creates a new ConnectionFilter with default values

@@ -91,6 +91,12 @@ func (s *InMemoryConnectionStore) ListPublishedInScope(ctx context.Context) ([]*
 }
 
 func (s *InMemoryConnectionStore) List(ctx context.Context, filter *types.ConnectionFilter) ([]*connection.Connection, error) {
+	// Like Postgres, List is always scoped: AcrossTenants applies to Count alone.
+	if filter != nil && filter.AcrossTenants {
+		scoped := *filter
+		scoped.AcrossTenants = false
+		filter = &scoped
+	}
 	items, err := s.store.List(ctx, filter, connectionFilterFn, connectionSortFn)
 	if err != nil {
 		return nil, err
@@ -144,14 +150,16 @@ func connectionFilterFn(ctx context.Context, c *connection.Connection, filter in
 		return false
 	}
 
-	// Apply tenant filter
+	// Apply tenant and environment filters, unless the filter reads across tenants
 	tenantID := types.GetTenantID(ctx)
-	if tenantID != "" && c.TenantID != tenantID {
+	if !f.AcrossTenants && ((tenantID != "" && c.TenantID != tenantID) || !CheckEnvironmentFilter(ctx, c.EnvironmentID)) {
 		return false
 	}
 
-	// Apply environment filter
-	if !CheckEnvironmentFilter(ctx, c.EnvironmentID) {
+	if lo.Contains(f.ExcludeConnectionIDs, c.ID) {
+		return false
+	}
+	if hash, _ := c.Metadata["grant_hash"].(string); f.GrantHash != "" && hash != f.GrantHash {
 		return false
 	}
 
@@ -276,4 +284,21 @@ func cloneEntitySyncConfig(c *types.EntitySyncConfig) *types.EntitySyncConfig {
 	}
 	clone := *c
 	return &clone
+}
+
+// GetForUpdate returns the connection of the tenant and environment in ctx, archived or not, as the repository does.
+func (s *InMemoryConnectionStore) GetForUpdate(ctx context.Context, id string) (*connection.Connection, error) {
+	item, err := s.store.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if item.TenantID != types.GetTenantID(ctx) || item.EnvironmentID != types.GetEnvironmentID(ctx) {
+		return nil, ierr.NewError("connection not found").WithHintf("Connection with ID %s was not found", id).Mark(ierr.ErrNotFound)
+	}
+	return copyConnection(item), nil
+}
+
+// GetForShare is GetForUpdate; the store takes no row locks.
+func (s *InMemoryConnectionStore) GetForShare(ctx context.Context, id string) (*connection.Connection, error) {
+	return s.GetForUpdate(ctx, id)
 }
