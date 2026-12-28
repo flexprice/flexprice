@@ -33,7 +33,6 @@ type emailOAuthState struct {
 	EnvironmentID string `json:"e"`
 	UserID        string `json:"u"`
 	Provider      string `json:"p"`
-	ReturnTo      string `json:"r"`
 	IssuedAt      int64  `json:"i"`
 }
 
@@ -87,12 +86,9 @@ func (s *reminderService) StartEmailSenderOAuth(ctx context.Context, req *dto.St
 	if req.Provider != "google" && req.Provider != "microsoft" {
 		return nil, ierr.NewError("unsupported mailbox provider").WithHint("provider must be google or microsoft").Mark(ierr.ErrValidation)
 	}
-	if req.ReturnTo != "settings" && req.ReturnTo != "integrations" {
-		return nil, ierr.NewError("unsupported return destination").WithHint("return_to must be settings or integrations").Mark(ierr.ErrValidation)
-	}
 	state := emailOAuthState{
 		TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx), UserID: types.GetUserID(ctx),
-		Provider: req.Provider, ReturnTo: req.ReturnTo, IssuedAt: clock.Now().Unix(),
+		Provider: req.Provider, IssuedAt: clock.Now().Unix(),
 	}
 	stateToken, err := signEmailOAuthState(state, cfg.ClientSecret)
 	if err != nil {
@@ -102,7 +98,10 @@ func (s *reminderService) StartEmailSenderOAuth(ctx context.Context, req *dto.St
 	if err != nil {
 		return nil, err
 	}
-	// The callback forwards the authorization code and state to the console, so that hop must not be plain HTTP.
+	// The authorization code and state travel to the callback, then on to the console, so neither hop may be plain HTTP.
+	if err := nylas.ValidateBaseURL(cfg.CallbackURL); err != nil {
+		return nil, ierr.WithError(err).WithHint("The callback URL for mailbox authorization must use https").Mark(ierr.ErrInvalidOperation)
+	}
 	if err := nylas.ValidateBaseURL(cfg.ConsoleURL); err != nil {
 		return nil, ierr.WithError(err).WithHint("The console URL for mailbox authorization must use https").Mark(ierr.ErrInvalidOperation)
 	}
@@ -152,8 +151,8 @@ func (s *reminderService) readEmailOAuthState(token string) (emailOAuthState, er
 	if state.TenantID == "" || state.EnvironmentID == "" || clock.Now().Sub(issuedAt) > 10*time.Minute || issuedAt.Sub(clock.Now()) > time.Minute {
 		return state, fmt.Errorf("expired state")
 	}
-	if (state.Provider != "google" && state.Provider != "microsoft") || (state.ReturnTo != "settings" && state.ReturnTo != "integrations") {
-		return state, fmt.Errorf("invalid state destination")
+	if state.Provider != "google" && state.Provider != "microsoft" {
+		return state, fmt.Errorf("invalid state provider")
 	}
 	return state, nil
 }
@@ -162,14 +161,13 @@ func (s *reminderService) readEmailOAuthState(token string) (emailOAuthState, er
 // the console, whose signed-in user completes the connection, so an authorization link started by someone else
 // cannot attach a mailbox to their tenant.
 func (s *reminderService) EmailSenderOAuthCallback(code, stateToken, providerError string) (string, error) {
-	state, err := s.readEmailOAuthState(stateToken)
-	if err != nil {
+	if _, err := s.readEmailOAuthState(stateToken); err != nil {
 		return "", ierr.WithError(err).WithHint("Mailbox authorization expired or could not be verified").Mark(ierr.ErrValidation)
 	}
 	if code == "" || providerError != "" {
-		return s.emailSenderReturnURL(state.ReturnTo, url.Values{"email_connection": {"failed"}}), nil
+		return s.emailSenderReturnURL(url.Values{"email_connection": {"failed"}}), nil
 	}
-	return s.emailSenderReturnURL(state.ReturnTo, url.Values{"email_oauth_code": {code}, "email_oauth_state": {stateToken}}), nil
+	return s.emailSenderReturnURL(url.Values{"email_oauth_code": {code}, "email_oauth_state": {stateToken}}), nil
 }
 
 // CompleteEmailSenderOAuth connects the mailbox of an authorization the calling user started in this environment.
@@ -382,12 +380,9 @@ func (s *reminderService) getNylasGrant(ctx context.Context, baseURL, grantID st
 	return &result, nil
 }
 
-func (s *reminderService) emailSenderReturnURL(returnTo string, params url.Values) string {
-	path := "/settings?section=notifications&tab=emails&"
-	if returnTo == "integrations" {
-		path = "/integrations?"
-	}
-	return strings.TrimRight(s.Config.Email.Nylas.ConsoleURL, "/") + path + params.Encode()
+// emailSenderReturnURL is the console's Integrations page, where mailboxes are connected and managed.
+func (s *reminderService) emailSenderReturnURL(params url.Values) string {
+	return strings.TrimRight(s.Config.Email.Nylas.ConsoleURL, "/") + "/integrations?" + params.Encode()
 }
 
 func (s *reminderService) UpdateEmailSender(ctx context.Context, id string, req *dto.UpdateEmailSenderRequest) error {
@@ -458,14 +453,9 @@ func (s *reminderService) DeleteEmailSender(ctx context.Context, id string) erro
 	if conn.ProviderType != types.SecretProviderNylas {
 		return ierr.NewError("email sender not found").WithHint("Email sender was not found").Mark(ierr.ErrNotFound)
 	}
-	// The grant is read before archiving, while the connection can still decrypt it. The archive runs under a lock
-	// that confirms the grant read with the row is still the stored one, so a reconnect cannot swap in a grant that
-	// is then never revoked; a reconnect waiting on the lock finds the mailbox archived and does not patch it.
-	_, grantID, grantErr := nylasGrant(ctx, s.ServiceParams, id)
-	readHash := ""
-	if conn.Status == types.StatusPublished {
-		readHash = metadataString(conn.Metadata, "grant_hash") // still fenced when the grant cannot be read
-	}
+	// The grant is read from the row, even while the mailbox awaits reauthorization, so removing it revokes the grant.
+	grantID, grantErr := s.storedGrantID(conn)
+	readHash := metadataString(conn.Metadata, "grant_hash") // still fenced when the grant cannot be read
 	if grantErr == nil {
 		readHash = s.EncryptionService.Hash(grantID)
 	}
@@ -475,17 +465,46 @@ func (s *reminderService) DeleteEmailSender(ctx context.Context, id string) erro
 		s.Logger.Error(ctx, "removing a mailbox without revoking its grant", "error", clientErr, "connection_id", id)
 	}
 	ctx = connection.WithOwner(ctx, conn)
+	if readHash == "" {
+		conn.Status = types.StatusArchived
+		return s.ConnectionRepo.Delete(ctx, conn)
+	}
+	// A revoke cannot roll back with the database, so the mailbox is first marked as needing reconnection: a removal
+	// that stops after the revoke leaves a mailbox nothing sends from and that reads as such, and removing it again
+	// finishes. Each step rechecks, under the grant's lock, that the mailbox still holds the grant it read.
+	if err := s.underGrantLock(ctx, id, readHash, func(txCtx context.Context) error {
+		return patchMailboxMetadata(txCtx, s.ServiceParams, conn, map[string]interface{}{"sender_status": "reauth_required"}, nil)
+	}); err != nil {
+		return err
+	}
 	conn.Status = types.StatusArchived
-	// The grant is revoked before the archive commits, so a failed revoke leaves the mailbox in place to remove again.
-	// Removals and connections of the grant take its lock, so two removals cannot each see the other as the holder.
-	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		if readHash == "" {
-			return s.ConnectionRepo.Delete(txCtx, conn)
+	// Not cancelled with the request, so a revoke Nylas applied is followed by the archive.
+	return s.underGrantLock(context.WithoutCancel(ctx), id, readHash, func(txCtx context.Context) error {
+		if grantErr == nil && clientErr == nil {
+			if err := revokeGrantIfUnshared(txCtx, s.ServiceParams, client, id, grantID, readHash); err != nil {
+				return ierr.WithError(err).WithHint("Could not disconnect the mailbox; try removing it again").Mark(ierr.ErrServiceUnavailable)
+			}
 		}
-		if err := s.DB.LockWithWait(txCtx, postgres.LockRequest{Key: nylasGrantLockKey(readHash), Timeout: lo.ToPtr(nylasGrantLockWait)}); err != nil {
+		return s.ConnectionRepo.Delete(txCtx, conn)
+	})
+}
+
+// storedGrantID decrypts the grant stored on a mailbox, whatever its sender status.
+func (s *reminderService) storedGrantID(conn *connection.Connection) (string, error) {
+	if conn.EncryptedSecretData.Nylas == nil || conn.EncryptedSecretData.Nylas.GrantID == "" {
+		return "", ierr.NewError("mailbox has no grant").Mark(ierr.ErrNotFound)
+	}
+	return s.EncryptionService.Decrypt(conn.EncryptedSecretData.Nylas.GrantID)
+}
+
+// underGrantLock runs fn in a transaction holding the grant's lock, once the mailbox is confirmed to still hold the
+// grant. Removals and connections of a grant take its lock, so two removals cannot each see the other as its holder.
+func (s *reminderService) underGrantLock(ctx context.Context, id, grantHash string, fn func(context.Context) error) error {
+	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if err := s.DB.LockWithWait(txCtx, postgres.LockRequest{Key: nylasGrantLockKey(grantHash), Timeout: lo.ToPtr(nylasGrantLockWait)}); err != nil {
 			return ierr.WithError(err).WithHint("The mailbox is being updated; try removing it again").Mark(ierr.ErrServiceUnavailable)
 		}
-		current, err := mailboxHoldsGrant(txCtx, s.ServiceParams, id, readHash, true)
+		current, err := mailboxHoldsGrant(txCtx, s.ServiceParams, id, grantHash, true)
 		if err != nil {
 			return err
 		}
@@ -494,12 +513,7 @@ func (s *reminderService) DeleteEmailSender(ctx context.Context, id string) erro
 				WithHint("The mailbox was reconnected while it was being removed; try removing it again").
 				Mark(ierr.ErrVersionConflict)
 		}
-		if grantErr == nil && clientErr == nil {
-			if err := revokeGrantIfUnshared(txCtx, s.ServiceParams, client, id, grantID, readHash); err != nil {
-				return ierr.WithError(err).WithHint("Could not disconnect the mailbox; try removing it again").Mark(ierr.ErrServiceUnavailable)
-			}
-		}
-		return s.ConnectionRepo.Delete(txCtx, conn)
+		return fn(txCtx)
 	})
 }
 

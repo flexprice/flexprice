@@ -1050,36 +1050,42 @@ func (r staleGrantMatch) List(ctx context.Context, filter *types.ConnectionFilte
 	return r.Repository.List(ctx, filter)
 }
 
-// staleConnections returns the connection as it was read before a reconnect committed a new grant hash.
+// staleConnections returns the connection as it was read before a reconnect committed a new grant.
 type staleConnections struct {
 	connection.Repository
-	hash string
+	hash, encryptedGrant string
 }
 
 func (r staleConnections) Get(ctx context.Context, id string) (*connection.Connection, error) {
 	conn, err := r.Repository.Get(ctx, id)
 	if err == nil {
 		conn.Metadata["grant_hash"] = r.hash
+		conn.EncryptedSecretData.Nylas = &types.NylasConnectionMetadata{GrantID: r.encryptedGrant}
 	}
 	return conn, err
 }
 
-// A mailbox whose grant cannot be read is still removed under the grant fence: the hash read with the row must still
-// be the stored one, so a reconnect committed meanwhile is not archived with its new grant left live at Nylas.
-func TestRemovingAMailboxWithAnUnreadableGrantIsStillFenced(t *testing.T) {
+// A mailbox awaiting reconnection is still removed under the grant fence: the grant read with the row must still be
+// the stored one, so a reconnect committed meanwhile is not archived with its new grant left live at Nylas.
+func TestRemovingAMailboxAwaitingReconnectionIsStillFenced(t *testing.T) {
 	f := newRecoveryFixture(t)
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
 	conns := f.svc.ConnectionRepo
 	conn, err := conns.Get(ctx, f.connID)
 	require.NoError(t, err)
+	encryptedOld := conn.EncryptedSecretData.Nylas.GrantID
+	encryptedNewer, err := f.svc.EncryptionService.Encrypt("newer-grant")
+	require.NoError(t, err)
+	secret := conn.EncryptedSecretData
+	secret.Nylas = &types.NylasConnectionMetadata{GrantID: encryptedNewer}
 	require.NoError(t, patchMailboxMetadata(ctx, f.svc.ServiceParams, conn, map[string]interface{}{
 		"sender_status": "reauth_required", "grant_hash": f.svc.EncryptionService.Hash("newer-grant"),
-	}, nil))
+	}, &secret))
 	_, _, grantErr := nylasGrant(ctx, f.svc.ServiceParams, f.connID)
-	require.Error(t, grantErr, "the grant cannot be read")
+	require.Error(t, grantErr, "the mailbox cannot send")
 
 	svc := *f.svc
-	svc.ConnectionRepo = staleConnections{Repository: conns, hash: f.svc.EncryptionService.Hash(recoveryGrant)}
+	svc.ConnectionRepo = staleConnections{Repository: conns, hash: f.svc.EncryptionService.Hash(recoveryGrant), encryptedGrant: encryptedOld}
 	err = svc.DeleteEmailSender(ctx, f.connID)
 	require.True(t, ierr.IsVersionConflict(err), "refused for another try: %v", err)
 	_, err = conns.Get(ctx, f.connID)

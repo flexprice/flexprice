@@ -851,6 +851,12 @@ func NewRouter(
 			integrations.POST("/sync", write(types.EntityIntegration, types.ActionWrite), handlers.Integration.Sync)
 			integrations.GET("/mappings", read(types.EntityIntegration, types.ActionRead), handlers.Integration.GetMappings)
 			integrations.GET("/config", read(types.EntityIntegration, types.ActionRead), handlers.Integration.GetConfig)
+			// Mailboxes connect through their provider's sign-in, so they have their own routes; changes stay super_admin only.
+			integrations.GET("/email-senders", read(types.EntityIntegration, types.ActionRead), handlers.Reminders.ListEmailSenders)
+			integrations.POST("/email-senders/oauth/start", write(types.EntityIntegration, types.ActionWrite, superAdminOnly), handlers.Reminders.StartEmailSenderOAuth)
+			integrations.POST("/email-senders/oauth/complete", write(types.EntityIntegration, types.ActionWrite, superAdminOnly), handlers.Reminders.CompleteEmailSenderOAuth)
+			integrations.PATCH("/email-senders/:id", write(types.EntityIntegration, types.ActionWrite, superAdminOnly), handlers.Reminders.UpdateEmailSender)
+			integrations.DELETE("/email-senders/:id", write(types.EntityIntegration, types.ActionWrite, superAdminOnly), handlers.Reminders.DeleteEmailSender)
 			// paddleGroup := integrations.Group("/paddle")
 			// {
 			// 	paddleGroup.POST("/invoices/:invoice_id/sync", handlers.Paddle.SyncInvoice)
@@ -1045,7 +1051,7 @@ func NewRouter(
 		middleware.WebhookBodyLimitMiddleware(middleware.MaxWebhookBodyBytes),
 		middleware.WebhookActorMiddleware,
 		handlers.Reminders.HandleNylasWebhook)
-	v1Public.GET("/settings/email-senders/oauth/callback", handlers.Reminders.EmailSenderOAuthCallback)
+	v1Public.GET("/integrations/email-senders/oauth/callback", handlers.Reminders.EmailSenderOAuthCallback)
 
 	// Settings routes.
 	//
@@ -1061,11 +1067,6 @@ func NewRouter(
 	// key is known.
 	settings := v1Private.Group("/settings")
 	{
-		settings.GET("/email-senders", read(types.EntitySetting, types.ActionRead), handlers.Reminders.ListEmailSenders)
-		settings.POST("/email-senders/oauth/start", write(types.EntitySetting, types.ActionWrite, superAdminOnly), handlers.Reminders.StartEmailSenderOAuth)
-		settings.POST("/email-senders/oauth/complete", write(types.EntitySetting, types.ActionWrite, superAdminOnly), handlers.Reminders.CompleteEmailSenderOAuth)
-		settings.PATCH("/email-senders/:id", write(types.EntitySetting, types.ActionWrite, superAdminOnly), handlers.Reminders.UpdateEmailSender)
-		settings.DELETE("/email-senders/:id", write(types.EntitySetting, types.ActionWrite, superAdminOnly), handlers.Reminders.DeleteEmailSender)
 		settings.GET("/:key", read(types.EntitySetting, types.ActionRead), handlers.Settings.GetSettingByKey)
 		settings.PUT("/:key", write(types.EntitySetting, types.ActionWrite, superAdminOnly), handlers.Settings.UpdateSettingByKey)
 		settings.DELETE("/:key", write(types.EntitySetting, types.ActionWrite, superAdminOnly), handlers.Settings.DeleteSettingByKey)

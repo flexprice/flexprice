@@ -987,7 +987,7 @@ func refuseMailboxConnection(conn *connection.Connection) error {
 		return nil
 	}
 	return ierr.NewError("mailbox connections are managed under email senders").
-		WithHint("Change or disconnect a mailbox from Settings > Email senders").
+		WithHint("Change or disconnect a mailbox from Integrations > Email").
 		Mark(ierr.ErrValidation)
 }
 
