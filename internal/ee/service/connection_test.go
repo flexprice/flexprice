@@ -1,11 +1,14 @@
 package service
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/cache"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/scheduledtask"
@@ -925,16 +928,33 @@ func fakeAWSMarketplaceSTS(t *testing.T) *[]string {
 	return &externalIDs
 }
 
+// issuedValuesRedis models a Redis whose reads fail.
+type issuedValuesRedis struct {
+	cache.RedisCache
+	readFails bool
+}
+
+func (r *issuedValuesRedis) ForceCacheGetWithError(ctx context.Context, key string) (interface{}, bool, error) {
+	if r.readFails {
+		return nil, false, errors.New("dial tcp: connection refused")
+	}
+	return r.RedisCache.ForceCacheGetWithError(ctx, key)
+}
+
 func TestCreateConnection_AWSMarketplace_UsesIssuedExternalID(t *testing.T) {
 	tests := []struct {
 		name              string
 		openSetup         bool
 		requestExternalID string
-		wantErr           bool
+		readFailsOnCreate bool
+		alreadyCreated    bool
+		wantErr           func(error) bool
 	}{
 		{name: "another tenant's external id in the request is replaced by the issued one", openSetup: true, requestExternalID: "attacker-chosen-id"},
 		{name: "a request without an external id gets the issued one", openSetup: true},
-		{name: "create without an issued external id is rejected before assuming the role", openSetup: false, wantErr: true},
+		{name: "create without an issued external id is rejected before assuming the role", openSetup: false, wantErr: ierr.IsValidation},
+		{name: "a redis read failure on create is a system error, not an expired setup", openSetup: true, readFailsOnCreate: true, wantErr: ierr.IsSystem},
+		{name: "retrying a create that already succeeded says the connection exists, not that setup expired", openSetup: true, alreadyCreated: true, wantErr: ierr.IsAlreadyExists},
 	}
 
 	for _, tt := range tests {
@@ -946,6 +966,8 @@ func TestCreateConnection_AWSMarketplace_UsesIssuedExternalID(t *testing.T) {
 			}
 			cfg.Marketplace.AWS = config.AWSMarketplaceConfig{Region: "us-east-1", CredentialSource: config.CredentialSourceAmbient}
 			svc, connRepo := newConnectionServiceWithRealFactoryForTest(t, cfg)
+			redis := &issuedValuesRedis{RedisCache: testutil.NewInMemoryRedis()}
+			svc.(*connectionService).RedisCache = redis
 			ctx := testutil.SetupContext()
 
 			issuedExternalID := ""
@@ -959,20 +981,30 @@ func TestCreateConnection_AWSMarketplace_UsesIssuedExternalID(t *testing.T) {
 				require.Regexp(t, `^[0-9a-f]{64}$`, issuedExternalID, "the external id must be an issued key, not one derived from tenant and environment ids")
 			}
 
-			resp, err := svc.CreateConnection(ctx, dto.CreateConnectionRequest{
-				Name:         "AWS Marketplace",
-				ProviderType: types.SecretProviderAWSMarketplace,
-				EncryptedSecretData: types.ConnectionMetadata{
-					AWSMarketplace: &types.AWSMarketplaceConnectionSecrets{
-						RoleArn:    "arn:aws:iam::123456789012:role/flexprice-marketplace-role",
-						ExternalID: tt.requestExternalID,
+			createRequest := func() dto.CreateConnectionRequest {
+				return dto.CreateConnectionRequest{
+					Name:         "AWS Marketplace",
+					ProviderType: types.SecretProviderAWSMarketplace,
+					EncryptedSecretData: types.ConnectionMetadata{
+						AWSMarketplace: &types.AWSMarketplaceConnectionSecrets{
+							RoleArn:    "arn:aws:iam::123456789012:role/flexprice-marketplace-role",
+							ExternalID: tt.requestExternalID,
+						},
 					},
-				},
-				SyncConfig: &types.SyncConfig{AWSMarketplace: &types.AWSMarketplaceSyncConfig{Region: "us-east-1"}},
-			})
-			if tt.wantErr {
-				require.True(t, ierr.IsValidation(err), "got %v", err)
-				require.Empty(t, *stsExternalIDs, "no role may be assumed without an issued external id")
+					SyncConfig: &types.SyncConfig{AWSMarketplace: &types.AWSMarketplaceSyncConfig{Region: "us-east-1"}},
+				}
+			}
+			if tt.alreadyCreated {
+				_, err := svc.CreateConnection(ctx, createRequest())
+				require.NoError(t, err)
+			}
+
+			stsCallsBefore := len(*stsExternalIDs)
+			redis.readFails = tt.readFailsOnCreate
+			resp, err := svc.CreateConnection(ctx, createRequest())
+			if tt.wantErr != nil {
+				require.True(t, tt.wantErr(err), "got %v", err)
+				require.Len(t, *stsExternalIDs, stsCallsBefore, "a rejected create must not assume the role")
 				return
 			}
 			require.NoError(t, err)

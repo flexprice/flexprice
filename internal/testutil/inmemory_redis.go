@@ -154,6 +154,12 @@ func (r *InMemoryRedis) TrySetNX(ctx context.Context, key string, value interfac
 	return true, nil
 }
 
+// ForceCacheGetWithError mirrors Get. The fake never fails a read.
+func (r *InMemoryRedis) ForceCacheGetWithError(_ context.Context, key string) (interface{}, bool, error) {
+	value, found := r.get(key)
+	return value, found, nil
+}
+
 func (r *InMemoryRedis) TrySetNXWithTTL(ctx context.Context, key string, value interface{}, expiration time.Duration) (bool, time.Duration, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

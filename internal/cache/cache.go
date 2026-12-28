@@ -52,6 +52,10 @@ type RedisCache interface {
 
 	ForceCacheGetWithTTL(ctx context.Context, key string) (interface{}, time.Duration, bool)
 
+	// ForceCacheGetWithError reads a value without checking if the cache is enabled. Unlike
+	// ForceCacheGet it returns a Redis failure as an error instead of reporting a miss.
+	ForceCacheGetWithError(ctx context.Context, key string) (_ interface{}, found bool, _ error)
+
 	// GetBulk retrieves many keys in one round trip, returning the values
 	// found (keyed by the original key) and the keys not found — callers
 	// fetch those from the DB and Set them back. A disabled cache reports

@@ -62,6 +62,10 @@ func (noopRedisCache) TrySetNX(_ context.Context, _ string, _ interface{}, _ tim
 	return false, nil
 }
 
+func (noopRedisCache) ForceCacheGetWithError(_ context.Context, _ string) (interface{}, bool, error) {
+	return nil, false, nil
+}
+
 var _ cache.RedisCache = noopRedisCache{}
 
 // newRealPostgresTestClient builds a real postgres.IClient backed by an actual

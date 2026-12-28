@@ -528,8 +528,8 @@ func (t *TabsConnectionMetadata) Validate() error {
 // stored encrypted, so a single decrypt at cron time yields everything AssumeRole needs.
 type AWSMarketplaceConnectionSecrets struct {
 	RoleArn string `json:"role_arn"`
-	// Deprecated: ignored when sent on create. Flexprice sets it from the external ID issued by
-	// POST /connections/setup. The field stays because stored connections carry it.
+	// ExternalID is set by Flexprice from the external ID issued by POST /connections/setup. A value
+	// sent on create is ignored.
 	ExternalID string `json:"external_id"`
 }
 

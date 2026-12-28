@@ -28,8 +28,9 @@ const awsMarketplaceRoleVerificationDuration = 15 * time.Minute
 
 // connectionIssuedValuesTTL is how long values issued at setup stay usable for creating their
 // connection. It covers the tenant's work on the provider side, such as creating an AWS IAM role,
-// including waiting on someone else to approve it.
-const connectionIssuedValuesTTL = time.Hour
+// including an approval requested before a weekend and granted after it. Reopening setup does not
+// extend it, so a pending value always has a fixed end.
+const connectionIssuedValuesTTL = 72 * time.Hour
 
 const connectionExistsHint = "A published connection for provider '%s' already exists"
 
@@ -610,6 +611,12 @@ func (s *connectionService) CreateConnection(ctx context.Context, req dto.Create
 				WithHint("encrypted_secret_data.aws_marketplace with role_arn is required").
 				Mark(ierr.ErrValidation)
 		}
+		// A retry of a create that already succeeded must say so. Its issued values are gone, so
+		// without this check it would tell the tenant to configure new ones, and doing that breaks
+		// the live connection's role. A tenant has one AWS Marketplace connection per environment.
+		if err := requireNoDuplicateConnection(ctx, s.ConnectionRepo, conn.ProviderType, nil); err != nil {
+			return nil, err
+		}
 		// Any external_id in the request is ignored: only the value this environment was issued
 		// at setup may be used, so a tenant cannot assume a role set up for another tenant.
 		issued, err := s.getConnectionIssuedValues(ctx, types.SecretProviderAWSMarketplace)
@@ -815,9 +822,10 @@ func (s *connectionService) CreateConnection(ctx context.Context, req dto.Create
 	s.Logger.Info(ctx, "connection created successfully", "connection_id", conn.ID)
 
 	// The issued values now live on this connection. Dropping them means the next setup issues new
-	// ones, so a recreated connection never reuses a value that may have leaked.
+	// ones, so a recreated connection never reuses a value that may have leaked. The connection is
+	// already saved, so a client that disconnects now must not stop the delete.
 	if conn.ProviderType == types.SecretProviderAWSMarketplace {
-		s.RedisCache.ForceCacheDelete(ctx, cache.GenerateKey(ctx, cache.PrefixConnectionIssuedValues, conn.ProviderType))
+		s.RedisCache.ForceCacheDelete(context.WithoutCancel(ctx), cache.GenerateKey(ctx, cache.PrefixConnectionIssuedValues, conn.ProviderType))
 	}
 
 	// For QuickBooks connections with auth_code, exchange it immediately for tokens
@@ -989,7 +997,9 @@ func (s *connectionService) SetupConnection(ctx context.Context, req dto.Connect
 }
 
 // getConnectionIssuedValues returns the values SetupConnection issued for the provider, or a
-// validation error when setup was never opened or the values have expired.
+// validation error when setup was never opened or the values have expired. A Redis failure is a
+// system error, so the tenant retries instead of replacing values already configured with the
+// provider.
 func (s *connectionService) getConnectionIssuedValues(ctx context.Context, provider types.SecretProvider) (*types.ConnectionIssuedValues, error) {
 	if s.RedisCache == nil || !s.RedisCache.IsEnabled() {
 		return nil, ierr.NewError("connection setup requires redis").
@@ -997,7 +1007,13 @@ func (s *connectionService) getConnectionIssuedValues(ctx context.Context, provi
 			Mark(ierr.ErrSystem)
 	}
 
-	value, found := s.RedisCache.ForceCacheGet(ctx, cache.GenerateKey(ctx, cache.PrefixConnectionIssuedValues, provider))
+	value, found, err := s.RedisCache.ForceCacheGetWithError(ctx, cache.GenerateKey(ctx, cache.PrefixConnectionIssuedValues, provider))
+	if err != nil {
+		s.Logger.Error(ctx, "failed to read connection issued values", "provider_type", provider, "error", err)
+		return nil, ierr.WithError(err).
+			WithHint("Could not read the connection setup. Please try again in a few minutes before changing anything with the provider.").
+			Mark(ierr.ErrSystem)
+	}
 	encoded, isString := value.(string)
 	if !found || !isString {
 		return nil, ierr.NewErrorf("no issued connection values for provider %s", provider).
