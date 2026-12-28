@@ -12,6 +12,7 @@ import (
 	domainPOB "github.com/flexprice/flexprice/internal/domain/pob"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
+	journalsvc "github.com/flexprice/flexprice/internal/ee/service/journal"
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
@@ -153,7 +154,7 @@ func TestGetReviewSchedules(t *testing.T) {
 				require.NoError(t, pobStore.Create(ctx, domainPOB.NewBuilder(nil).WithID("pob_1").WithContractID(c.ID()).
 					WithAmortizationMethod(tt.amortization).WithStatus(types.StatusPublished).Build()))
 			}
-			pobs := pobsvc.NewPerformanceObligationService(pobStore, contracts, nil, nil, nil, nil, nil, testutil.NewInMemoryJournalStore(testutil.NewInMemoryAccountingPeriodStore()))
+			pobs := pobsvc.NewPerformanceObligationService(pobStore, contracts, nil, nil, nil, nil, nil, nil, journalsvc.NewJournalService(testutil.NewInMemoryJournalStore(testutil.NewInMemoryAccountingPeriodStore()), nil))
 			ingest := contractsvc.NewContractIngestService(contracts, nil, nil, contractsvc.NewContractService(contracts), pobs, nil, nil, nil, nil,
 				testutil.NewStoreCustomerService(customers), noProducts{}, nil, nil, logger.NewNoopLogger())
 			if tt.timezone != "" {

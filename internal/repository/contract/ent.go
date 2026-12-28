@@ -9,6 +9,7 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"github.com/lib/pq"
 	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
 
 	"github.com/flexprice/flexprice/ent"
 	entContract "github.com/flexprice/flexprice/ent/contract"
@@ -16,6 +17,7 @@ import (
 	entPOB "github.com/flexprice/flexprice/ent/performanceobligation"
 	"github.com/flexprice/flexprice/ent/predicate"
 	"github.com/flexprice/flexprice/ent/schema"
+	entSubscriptionLineItem "github.com/flexprice/flexprice/ent/subscriptionlineitem"
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/dsl"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -153,6 +155,42 @@ func (r *repository) GetByID(ctx context.Context, id string) (*domainContract.Co
 
 	entRepo.SetSpanSuccess(span)
 	return FromEnt(c), nil
+}
+
+func (r *repository) ListPriceIDs(ctx context.Context) ([]string, error) {
+	span := entRepo.StartRepositorySpan(ctx, "contract", "list_price_ids", nil)
+	defer entRepo.FinishSpan(span)
+
+	tenantID, envID := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
+	inContract := func(s *sql.Selector) {
+		association := sql.Table(entContractAssociation.Table)
+		s.Where(sql.In(s.C(entSubscriptionLineItem.FieldSubscriptionID),
+			sql.Select(association.C(entContractAssociation.FieldEntityID)).
+				From(association).
+				Where(sql.And(
+					sql.EQ(association.C(entContractAssociation.FieldTenantID), tenantID),
+					sql.EQ(association.C(entContractAssociation.FieldEnvironmentID), envID),
+					sql.EQ(association.C(entContractAssociation.FieldEntityType), string(types.RevRecEntityTypeSubscription)),
+					sql.EQ(association.C(entContractAssociation.FieldStatus), string(types.StatusPublished)),
+				)),
+		))
+	}
+
+	priceIDs, err := r.client.Reader(ctx).SubscriptionLineItem.Query().
+		Where(
+			entSubscriptionLineItem.TenantID(tenantID),
+			entSubscriptionLineItem.EnvironmentID(envID),
+			entSubscriptionLineItem.Status(string(types.StatusPublished)),
+			inContract,
+		).
+		Unique(true).
+		Select(entSubscriptionLineItem.FieldPriceID).
+		Strings(ctx)
+	if err != nil {
+		entRepo.SetSpanError(span, err)
+		return nil, ierr.WithError(err).WithHint("Failed to list the prices used by contracts").Mark(ierr.ErrDatabase)
+	}
+	return priceIDs, nil
 }
 
 // GetBySubscriptionID returns the contract linked to the subscription by a published association, in any status.
@@ -305,6 +343,47 @@ func (r *repository) CountByProduct(ctx context.Context, filter *Filter) (map[st
 
 	entRepo.SetSpanSuccess(span)
 	return countByProduct, nil
+}
+
+func (r *repository) ProductValuesByContract(ctx context.Context, contractIDs []string) (map[string]map[string]decimal.Decimal, error) {
+	span := entRepo.StartRepositorySpan(ctx, "contract", "product_values_by_contract", map[string]interface{}{
+		"contract_ids": contractIDs,
+	})
+	defer entRepo.FinishSpan(span)
+
+	var rows []struct {
+		ContractID string          `json:"contract_id"`
+		ProductID  string          `json:"product_id"`
+		Value      decimal.Decimal `json:"value"`
+	}
+	err := r.client.Reader(ctx).PerformanceObligation.Query().
+		Where(
+			entPOB.TenantID(types.GetTenantID(ctx)),
+			entPOB.EnvironmentID(types.GetEnvironmentID(ctx)),
+			entPOB.Status(string(types.StatusPublished)),
+			entPOB.ContractIDIn(contractIDs...),
+			entPOB.ProductIDNEQ(""),
+		).
+		GroupBy(entPOB.FieldContractID, entPOB.FieldProductID).
+		Aggregate(ent.As(ent.Sum(entPOB.FieldAllocatedAmount), "value")).
+		Scan(ctx, &rows)
+	if err != nil {
+		entRepo.SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to read the products' share of the contracts").
+			Mark(ierr.ErrDatabase)
+	}
+
+	valuesByContract := map[string]map[string]decimal.Decimal{}
+	for _, row := range rows {
+		if valuesByContract[row.ContractID] == nil {
+			valuesByContract[row.ContractID] = map[string]decimal.Decimal{}
+		}
+		valuesByContract[row.ContractID][row.ProductID] = row.Value
+	}
+
+	entRepo.SetSpanSuccess(span)
+	return valuesByContract, nil
 }
 
 func (r *repository) Update(ctx context.Context, c *domainContract.Contract) error {

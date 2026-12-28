@@ -547,6 +547,7 @@ type PriceFilter struct {
 	EntityIDs          []string         `json:"entity_ids,omitempty" form:"entity_ids"`
 	SubscriptionID     *string          `json:"subscription_id,omitempty" form:"subscription_id"`
 	ParentPriceID      *string          `json:"parent_price_id,omitempty" form:"parent_price_id"`
+	ParentPriceIDs     []string         `json:"-" form:"-"`
 	MeterIDs           []string         `json:"meter_ids,omitempty" form:"meter_ids"`
 	ProductIDs         []string         `json:"product_ids,omitempty" form:"product_ids"`
 	AllowExpiredPrices bool             `json:"allow_expired_prices,omitempty" form:"allow_expired_prices" default:"false"`
@@ -557,6 +558,9 @@ type PriceFilter struct {
 	ExcludeOverrides bool `json:"exclude_overrides,omitempty" form:"exclude_overrides"`
 	// ExcludeContractCharges leaves out prices of a subscription that belongs to a contract.
 	ExcludeContractCharges bool `json:"exclude_contract_charges,omitempty" form:"exclude_contract_charges"`
+
+	// ExcludeCostsheets leaves out what usage costs the tenant, which is never billed to a customer.
+	ExcludeCostsheets bool `json:"-" form:"-"`
 
 	StartDateLT *time.Time `json:"start_date_lt,omitempty" form:"start_date_lt"`
 

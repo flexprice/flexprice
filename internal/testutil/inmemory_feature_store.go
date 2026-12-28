@@ -243,6 +243,21 @@ func (s *InMemoryFeatureStore) Update(ctx context.Context, f *feature.Feature) e
 	return nil
 }
 
+func (s *InMemoryFeatureStore) SetProduct(ctx context.Context, ids []string, productID string) error {
+	features, err := s.ListByIDs(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for _, f := range features {
+		updated := *f
+		updated.ProductID = productID
+		if err := s.InMemoryStore.Update(ctx, f.ID, &updated); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *InMemoryFeatureStore) Delete(ctx context.Context, id string) error {
 	err := s.InMemoryStore.Delete(ctx, id)
 	if err != nil {

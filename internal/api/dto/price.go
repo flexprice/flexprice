@@ -132,7 +132,7 @@ type UpdatePriceRequest struct {
 	// If provided as a group ID, the price will be assigned to that group (must exist and be published)
 	GroupID *string `json:"group_id,omitempty"`
 
-	// ProductID sets the price's product while it has none; once set it never changes.
+	// ProductID sets the price's product while it has none; change product moves it to another one.
 	ProductID string `json:"product_id,omitempty"`
 }
 
@@ -146,7 +146,8 @@ type PriceResponse struct {
 	Feature     *PriceFeatureResponse `json:"feature,omitempty"`
 	// Warnings lists defaults applied on create that the caller may want to set explicitly.
 	Warnings []string `json:"warnings,omitempty"`
-	// OverrideCount is the number of subscription overrides of a plan or add-on price. Set only in a product's references.
+	// OverrideCount is the number of subscription overrides of a plan or add-on price. Set only when the request expands
+	// override_count.
 	OverrideCount *int `json:"override_count,omitempty"`
 }
 

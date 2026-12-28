@@ -245,6 +245,8 @@ func (s *InMemoryInvoiceStore) GetWithoutLineItems(ctx context.Context, id strin
 	return inv, nil
 }
 
+func (s *InMemoryInvoiceStore) LockForUpdate(context.Context, []string) error { return nil }
+
 // GetForUpdate returns the invoice; the in-memory store has no row locking, so
 // it cannot provide real mutual exclusion (that is SELECT ... FOR UPDATE in
 // Postgres). It records the access so tests can assert that a code path takes
@@ -651,7 +653,10 @@ func invoiceFilterFn(ctx context.Context, inv *invoice.Invoice, filter interface
 		return false
 	}
 
-	// Filter by status
+	// Mirror InvoiceQueryOptions.ApplyStatusFilter: an unset status leaves out archived and deleted invoices.
+	if f.Status == nil && (inv.Status == types.StatusArchived || inv.Status == types.StatusDeleted) {
+		return false
+	}
 	if f.Status != nil && inv.Status != *f.Status {
 		return false
 	}

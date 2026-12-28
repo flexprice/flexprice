@@ -10,6 +10,7 @@ import (
 	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
 )
 
 // InMemoryContractStore implements contractRepo.Repository
@@ -19,7 +20,9 @@ type InMemoryContractStore struct {
 	associations *InMemoryStore[*contract.Association]
 	// pobs resolves the product filter; NewInMemoryPOBStore sets it.
 	pobs *InMemoryPOBStore
-	mu   sync.Mutex
+	// LineItems resolves ListPriceIDs; tests that use it set it.
+	LineItems *InMemorySubscriptionLineItemStore
+	mu        sync.Mutex
 }
 
 func NewInMemoryContractStore() *InMemoryContractStore {
@@ -36,6 +39,25 @@ func associationKey(entityType types.RevRecEntityType, entityID string) string {
 func (s *InMemoryContractStore) hasContract(ctx context.Context, subscriptionID string) bool {
 	a, err := s.associations.Get(ctx, associationKey(types.RevRecEntityTypeSubscription, subscriptionID))
 	return err == nil && a.Status() == types.StatusPublished
+}
+
+func (s *InMemoryContractStore) ListPriceIDs(ctx context.Context) ([]string, error) {
+	if s.LineItems == nil {
+		return nil, nil
+	}
+	filter := types.NewNoLimitSubscriptionLineItemFilter()
+	filter.QueryFilter.Status = lo.ToPtr(types.StatusPublished)
+	lines, err := s.LineItems.InMemoryStore.List(ctx, filter, lineItemFilterFn, nil)
+	if err != nil {
+		return nil, err
+	}
+	var priceIDs []string
+	for _, line := range lines {
+		if s.hasContract(ctx, line.SubscriptionID) {
+			priceIDs = append(priceIDs, line.PriceID)
+		}
+	}
+	return lo.Uniq(priceIDs), nil
 }
 
 func (s *InMemoryContractStore) Create(ctx context.Context, c *contract.Contract) error {
@@ -154,6 +176,27 @@ func (s *InMemoryContractStore) CountByProduct(ctx context.Context, filter *cont
 		}
 	}
 	return countByProduct, nil
+}
+
+func (s *InMemoryContractStore) ProductValuesByContract(ctx context.Context, contractIDs []string) (map[string]map[string]decimal.Decimal, error) {
+	valuesByContract := map[string]map[string]decimal.Decimal{}
+	if s.pobs == nil {
+		return valuesByContract, nil
+	}
+	matching, err := s.pobs.InMemoryStore.List(ctx, nil, func(_ context.Context, p *pob.PerformanceObligation, _ interface{}) bool {
+		return p.Status() == types.StatusPublished && p.ProductID() != "" && lo.Contains(contractIDs, p.ContractID())
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range matching {
+		if valuesByContract[p.ContractID()] == nil {
+			valuesByContract[p.ContractID()] = map[string]decimal.Decimal{}
+		}
+		values := valuesByContract[p.ContractID()]
+		values[p.ProductID()] = values[p.ProductID()].Add(p.AllocatedAmount())
+	}
+	return valuesByContract, nil
 }
 
 func (s *InMemoryContractStore) filterFn(ctx context.Context, c *contract.Contract, filter interface{}) bool {

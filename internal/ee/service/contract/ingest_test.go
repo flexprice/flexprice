@@ -509,7 +509,7 @@ func newCompleteFixture(t *testing.T, ctx context.Context, contract *domainContr
 	require.NoError(t, contracts.Create(ctx, contract.WithID("contract_1").WithStatus(types.StatusPublished).Build()))
 
 	aliases := testutil.NewInMemoryAliasStore()
-	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, nil, nil, nil, nil, nil, nil)
+	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, nil, nil, nil, nil, nil, nil, nil)
 	svc := NewContractIngestService(contracts, testutil.NewMockPostgresClient(nil), subs, NewContractService(contracts), pobService,
 		nil, nil, nil, aliases, catalog, catalog, plans, &config.Configuration{}, logger.NewNoopLogger()).(*contractIngestService)
 	return &completeFixture{svc: svc, aliases: aliases, pobs: pobs, subs: subs, plans: plans, catalog: catalog}
@@ -1015,7 +1015,7 @@ func TestDraftingIsLoggedOnce(t *testing.T) {
 	f.svc.contracts = logged
 
 	id := extractedContract(t, ctx, f)
-	_, err := f.svc.SaveReviewStep(ctx, id, stepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_name": "Northwind MSA"}})
+	_, err := f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_name": "Northwind MSA"}})
 	require.NoError(t, err)
 	require.Equal(t, []activity.Action{activity.ContractDrafted}, logged.actions)
 }

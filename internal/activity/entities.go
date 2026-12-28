@@ -92,13 +92,13 @@ func Registrations() *Registry {
 			EntityType: types.SystemEntityTypePrice, EntName: "Price",
 			Snapshot: snapshotOf(price.FromEnt),
 			Label:    []string{"display_name", "lookup_key"},
-			Actions:  []Action{PriceTerminated},
+			Actions:  []Action{PriceTerminated, PriceProductChanged},
 		},
 		Registration{
 			EntityType: types.SystemEntityTypeFeature, EntName: "Feature",
 			Snapshot: snapshotOf(feature.FromEnt),
 			Label:    []string{"name"},
-			Actions:  []Action{FeatureArchived},
+			Actions:  []Action{FeatureArchived, FeatureProductChanged},
 		},
 		// The domain product has no exported fields, so the stored row is the snapshot.
 		Registration{

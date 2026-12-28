@@ -38,6 +38,10 @@ func (s *InMemoryPriceStore) filterFn(ctx context.Context, p *price.Price, filte
 		return false
 	}
 
+	if f.ExcludeCostsheets && p.EntityType == types.PRICE_ENTITY_TYPE_COSTSHEET {
+		return false
+	}
+
 	if p.EntityType != types.PRICE_ENTITY_TYPE_SUBSCRIPTION {
 		return true
 	}
@@ -88,6 +92,9 @@ func priceFilterFn(ctx context.Context, p *price.Price, filter interface{}) bool
 		}
 	}
 
+	if len(f.ParentPriceIDs) > 0 && !lo.Contains(f.ParentPriceIDs, p.ParentPriceID) {
+		return false
+	}
 	if f.ParentPriceID != nil && p.ParentPriceID != *f.ParentPriceID {
 		return false
 	}
@@ -209,7 +216,8 @@ func (s *InMemoryPriceStore) List(ctx context.Context, filter *types.PriceFilter
 
 func (s *InMemoryPriceStore) CountBy(ctx context.Context, filter *types.PriceFilter, column string) (map[string]int, error) {
 	matching, err := s.InMemoryStore.List(ctx, nil, func(ctx context.Context, p *price.Price, _ interface{}) bool {
-		return s.filterFn(ctx, p, filter)
+		// Like the ent repository, a filter without a status counts published prices.
+		return s.filterFn(ctx, p, filter) && (filter.Status != nil || p.Status == types.StatusPublished)
 	}, nil)
 	if err != nil {
 		return nil, err
@@ -223,6 +231,8 @@ func (s *InMemoryPriceStore) CountBy(ctx context.Context, filter *types.PriceFil
 			value = p.ProductID
 		case "parent_price_id":
 			value = p.ParentPriceID
+		case "meter_id":
+			value = p.MeterID
 		default:
 			return nil, ierr.NewErrorf("unsupported column '%s' in the in-memory price count", column).
 				Mark(ierr.ErrValidation)
@@ -270,6 +280,21 @@ func (s *InMemoryPriceStore) Update(ctx context.Context, p *price.Price, bumpSeq
 		return ierr.WithError(err).
 			WithHint("Failed to update price").
 			Mark(ierr.ErrDatabase)
+	}
+	return nil
+}
+
+func (s *InMemoryPriceStore) SetProduct(ctx context.Context, ids []string, productID string) error {
+	prices, err := s.ListByIDs(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for _, p := range prices {
+		updated := *p
+		updated.ProductID = productID
+		if err := s.InMemoryStore.Update(ctx, p.ID, &updated); err != nil {
+			return err
+		}
 	}
 	return nil
 }

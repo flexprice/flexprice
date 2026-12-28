@@ -14,6 +14,7 @@ import (
 	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/ent/predicate"
 	"github.com/flexprice/flexprice/ent/price"
+	"github.com/flexprice/flexprice/internal/activity"
 	"github.com/flexprice/flexprice/internal/cache"
 	domainPrice "github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/dsl"
@@ -576,6 +577,41 @@ func (r *priceRepository) CreateBulk(ctx context.Context, prices []*domainPrice.
 	return nil
 }
 
+func (r *priceRepository) SetProduct(ctx context.Context, ids []string, productID string) error {
+	span, ctx := startRepositorySpanWithContext(ctx, "price", "set_product", map[string]interface{}{
+		"count":      len(ids),
+		"product_id": productID,
+	})
+	defer FinishSpan(span)
+
+	writeCtx := ctx
+	for _, id := range ids {
+		writeCtx = activity.WithAction(writeCtx, id, activity.PriceProductChanged)
+	}
+	_, err := r.client.Writer(ctx).Price.Update().
+		Where(
+			price.IDIn(ids...),
+			price.TenantID(types.GetTenantID(ctx)),
+			price.EnvironmentID(types.GetEnvironmentID(ctx)),
+		).
+		SetProductID(productID).
+		SetUpdatedAt(clock.Now()).
+		SetUpdatedBy(types.GetUserID(ctx)).
+		SaveReturning(writeCtx)
+	if err != nil {
+		SetSpanError(span, err)
+		return ierr.WithError(err).WithHint("Failed to update the product of prices").Mark(ierr.ErrDatabase)
+	}
+
+	afterCommit(ctx, func() {
+		for _, id := range ids {
+			r.DeleteCache(ctx, id)
+		}
+	})
+	SetSpanSuccess(span)
+	return nil
+}
+
 func (r *priceRepository) DeleteBulk(ctx context.Context, ids []string) error {
 	r.log.Debug(ctx, "bulk deleting prices",
 		"count", len(ids),
@@ -654,7 +690,8 @@ func (o PriceQueryOptions) ApplySortFilter(query PriceQuery, field string, order
 	if order == "asc" {
 		orderFunc = ent.Asc
 	}
-	return query.Order(orderFunc(o.GetFieldName(field)))
+	// Prices of one plan share an entity_id, so the id keeps pages from repeating or missing rows.
+	return query.Order(orderFunc(o.GetFieldName(field)), ent.Asc(price.FieldID))
 }
 
 func (o PriceQueryOptions) ApplyPaginationFilter(query PriceQuery, limit int, offset int) PriceQuery {
@@ -698,6 +735,9 @@ func (o PriceQueryOptions) applyEntityQueryOptions(ctx context.Context, f *types
 		query = query.Where(price.EntityIDIn(f.EntityIDs...))
 	}
 
+	if len(f.ParentPriceIDs) > 0 {
+		query = query.Where(price.ParentPriceIDIn(f.ParentPriceIDs...))
+	}
 	if f.ParentPriceID != nil {
 		query = query.Where(price.ParentPriceID(*f.ParentPriceID))
 	}
@@ -708,6 +748,10 @@ func (o PriceQueryOptions) applyEntityQueryOptions(ctx context.Context, f *types
 
 	if f.NoProduct {
 		query = query.Where(price.ProductIDIsNil())
+	}
+
+	if f.ExcludeCostsheets {
+		query = query.Where(price.EntityTypeNEQ(types.PRICE_ENTITY_TYPE_COSTSHEET))
 	}
 
 	if f.ExcludeOverrides {

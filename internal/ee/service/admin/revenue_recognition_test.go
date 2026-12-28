@@ -83,6 +83,23 @@ func TestRevenueRecognitionStartBackfill(t *testing.T) {
 		_, err = svc.StartBackfill(context.Background(), req)
 		require.True(t, ierr.IsAlreadyExists(err))
 	})
+
+	t.Run("no tenant starts every enabled environment, and one already running is passed over", func(t *testing.T) {
+		svc, runs, d := newRevenueRecognitionTestService(t)
+		_, err := svc.StartBackfill(context.Background(), admindto.StartRevenueRecognitionBackfillRequest{})
+		require.NoError(t, err)
+		require.Nil(t, runs.started, "the global switch is off and no environment is enabled")
+
+		ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), settingsTenantID), revrecEnvironmentID)
+		require.NoError(t, d.settings.Create(ctx, &settings.Setting{
+			ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SETTING), Key: types.SettingKeyRevenueRecognitionConfig, EnvironmentID: revrecEnvironmentID,
+			Value: map[string]interface{}{"enabled": true}, BaseModel: types.BaseModel{TenantID: settingsTenantID, Status: types.StatusPublished},
+		}))
+		runs.startErr = serviceerror.NewWorkflowExecutionAlreadyStarted("running", "", "")
+		_, err = svc.StartBackfill(context.Background(), admindto.StartRevenueRecognitionBackfillRequest{})
+		require.NoError(t, err)
+		require.Equal(t, tmodels.RevenueRecognitionBackfillInput{TenantID: settingsTenantID, EnvironmentID: revrecEnvironmentID}, runs.started)
+	})
 }
 
 func TestRevenueRecognitionStartRun(t *testing.T) {

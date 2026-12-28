@@ -15347,6 +15347,178 @@
         ]
       }
     },
+    "/products/{id}/assign": {
+      "post": {
+        "tags": [
+          "Products"
+        ],
+        "summary": "Assign product",
+        "description": "Use when features, prices or commitments have no product yet. Past invoices and revenue of the items move to the product in the background. Set preview to see what would move without changing anything.",
+        "operationId": "assignProduct",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Product ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Items",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductItemsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductItemsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "write",
+        "x-codegen-request-body-name": "items"
+      }
+    },
+    "/products/{id}/change": {
+      "post": {
+        "tags": [
+          "Products"
+        ],
+        "summary": "Change product",
+        "description": "Use when moving one feature, price or commitment from its current product to this one. Its past invoices and revenue move in the background. Set preview to see what would move without changing anything. An item whose last change is still running is refused.",
+        "operationId": "changeProduct",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Product ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Items",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductItemsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductItemsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Last product change already in progress",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "write",
+        "x-codegen-request-body-name": "items"
+      }
+    },
     "/rbac/roles": {
       "get": {
         "tags": [
@@ -15772,7 +15944,7 @@
           "Revenue Recognition"
         ],
         "summary": "Recognize revenue",
-        "description": "Use to recognize revenue now instead of waiting for the daily run, for one contract, one customer or the whole environment. Posts billing the hooks missed, then recomputes the non-finalized (preview and draft) recognition entries; finalized entries are never changed. Runs in the background; poll GET /revenue_recognition/recognize/{workflow_id}.",
+        "description": "Use to recognize revenue now instead of waiting for the daily run, for one contract, one customer or the whole environment. Posts billing the hooks missed, then recomputes the recognition entries. Runs in the background; poll GET /revenue_recognition/recognize/{workflow_id}.",
         "operationId": "recognizeRevenue",
         "requestBody": {
           "description": "Scope: contract_id, customer_id, or empty for the whole environment",
@@ -16039,7 +16211,7 @@
           "Revenue Reports"
         ],
         "summary": "Get revenue rollforward",
-        "description": "Use when explaining how deferred revenue, unbilled receivable or another ledger account moved in ended months: opening balance, movements by category (invoiced, earned, adjustments, payments, refunds) and closing balance, optionally per customer, contract or performance obligation.",
+        "description": "Use when explaining how deferred revenue, unbilled receivable or another ledger account moved in ended months: opening balance, movements by category (invoiced, earned, adjustments, payments, refunds) and closing balance, optionally per customer, contract, performance obligation or product.",
         "operationId": "getRevenueRollforward",
         "requestBody": {
           "description": "Rollforward request",
@@ -16099,7 +16271,7 @@
           "Revenue Reports"
         ],
         "summary": "Get revenue waterfall",
-        "description": "Use when showing revenue per customer, contract or performance obligation and month: actual (posted), pending (earned, not yet posted) and scheduled (invoiced, not yet earned), with optional month-end deferred and unbilled balances. Covers at most 36 months.",
+        "description": "Use when showing revenue per customer, contract, performance obligation or product and month: actual (posted), pending (earned, not yet posted) and scheduled (invoiced, not yet earned), with optional month-end deferred and unbilled balances. Covers at most 36 months.",
         "operationId": "getRevenueWaterfall",
         "requestBody": {
           "description": "Waterfall request",
@@ -28660,6 +28832,13 @@
             "type": "string",
             "description": "Name is the contract's name: the reviewer's, else \"Customer \u00b7 Contract type \u00b7 Start month\"."
           },
+          "product_values": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "ProductValues is how the contract value splits across its products, by product ID. Set only by a search with product_ids."
+          },
           "status": {
             "$ref": "#/components/schemas/types.Status"
           },
@@ -33033,6 +33212,10 @@
           "name": {
             "type": "string"
           },
+          "price_count": {
+            "type": "integer",
+            "description": "PriceCount is the number of current prices on the feature, overrides left out. Set only when the request expands\nprice_count."
+          },
           "product_id": {
             "type": "string"
           },
@@ -35979,7 +36162,7 @@
           },
           "earned_to_date": {
             "type": "string",
-            "description": "EarnedToDate is the revenue its posted (draft and finalized) journal entries recognized; previews are left out."
+            "description": "EarnedToDate is the revenue its posted journal entries recognized; previews are left out."
           },
           "id": {
             "type": "string"
@@ -36321,7 +36504,7 @@
           },
           "override_count": {
             "type": "integer",
-            "description": "OverrideCount is the number of subscription overrides of a plan or add-on price. Set only in a product's references."
+            "description": "OverrideCount is the number of subscription overrides of a plan or add-on price. Set only when the request expands\noverride_count."
           },
           "override_source": {
             "$ref": "#/components/schemas/types.PriceOverrideSource"
@@ -36480,6 +36663,81 @@
           }
         }
       },
+      "ProductItemsRequest": {
+        "type": "object",
+        "properties": {
+          "commitment_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "feature_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "preview": {
+            "type": "boolean",
+            "description": "Preview returns what would move and changes nothing."
+          },
+          "price_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ProductItemsResponse": {
+        "type": "object",
+        "properties": {
+          "movements": {
+            "$ref": "#/components/schemas/ProductMovements"
+          },
+          "workflow_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ProductMovementItems": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "total": {
+            "type": "integer"
+          }
+        }
+      },
+      "ProductMovements": {
+        "type": "object",
+        "properties": {
+          "active_subscriptions": {
+            "$ref": "#/components/schemas/ProductMovementItems"
+          },
+          "draft_invoices": {
+            "$ref": "#/components/schemas/ProductMovementItems"
+          },
+          "finalized_invoices": {
+            "$ref": "#/components/schemas/ProductMovementItems"
+          },
+          "kept_contract_prices": {
+            "$ref": "#/components/schemas/ProductMovementItems"
+          },
+          "overrides": {
+            "$ref": "#/components/schemas/ProductMovementItems"
+          },
+          "prices": {
+            "$ref": "#/components/schemas/ProductMovementItems"
+          }
+        }
+      },
       "ProductReferenceCounts": {
         "type": "object",
         "properties": {
@@ -36500,6 +36758,9 @@
       "ProductReferences": {
         "type": "object",
         "properties": {
+          "addon_prices": {
+            "$ref": "#/components/schemas/ListPricesResponse"
+          },
           "commitments": {
             "$ref": "#/components/schemas/ListCommitmentsResponse"
           },
@@ -36509,7 +36770,10 @@
           "features": {
             "$ref": "#/components/schemas/ListFeaturesResponse"
           },
-          "prices": {
+          "plan_prices": {
+            "$ref": "#/components/schemas/ListPricesResponse"
+          },
+          "subscription_prices": {
             "$ref": "#/components/schemas/ListPricesResponse"
           }
         }
@@ -36666,9 +36930,6 @@
       "RecognizeRevenueRequest": {
         "type": "object",
         "properties": {
-          "as_of": {
-            "type": "string"
-          },
           "contract_id": {
             "type": "string"
           },
@@ -37436,10 +37697,6 @@
             "items": {
               "type": "string"
             }
-          },
-          "posted_by": {
-            "type": "string",
-            "description": "only entries posted at or before it: the books as they were then"
           }
         }
       },
@@ -37506,6 +37763,9 @@
             "description": "YYYY-MM"
           },
           "pob_id": {
+            "type": "string"
+          },
+          "product_id": {
             "type": "string"
           }
         }
@@ -41164,7 +41424,7 @@
           },
           "product_id": {
             "type": "string",
-            "description": "ProductID sets the price's product while it has none; once set it never changes."
+            "description": "ProductID sets the price's product while it has none; change product moves it to another one."
           },
           "tier_mode": {
             "$ref": "#/components/schemas/types.BillingTier"
@@ -42467,6 +42727,12 @@
               "type": "string"
             }
           },
+          "product_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "subscription_ids": {
             "type": "array",
             "description": "SubscriptionIDs keeps what the subscriptions' invoices and credit notes posted; contract revenue is not by subscription.",
@@ -42526,6 +42792,13 @@
           },
           "pob_id": {
             "type": "string"
+          },
+          "product_id": {
+            "type": "string"
+          },
+          "product_name": {
+            "type": "string",
+            "description": "set with product_id, also for an archived product"
           }
         }
       },
@@ -45302,14 +45575,14 @@
           }
         },
         "enum": [
+          "604800000000000",
           "7200000000000",
-          "3600000000000",
-          "604800000000000"
+          "3600000000000"
         ],
         "x-enum-varnames": [
+          "CollectionsPaidWindow",
           "ExportWorkflowTimeout",
-          "EntitlementGrantMinDuration",
-          "CollectionsPaidWindow"
+          "EntitlementGrantMinDuration"
         ],
         "x-speakeasy-name-override": "Duration"
       },
@@ -47835,12 +48108,14 @@
         "enum": [
           "customer_id",
           "contract_id",
-          "pob_id"
+          "pob_id",
+          "product_id"
         ],
         "x-enum-varnames": [
           "RevenueReportGroupByCustomer",
           "RevenueReportGroupByContract",
-          "RevenueReportGroupByPOB"
+          "RevenueReportGroupByPOB",
+          "RevenueReportGroupByProduct"
         ],
         "x-speakeasy-name-override": "RevenueReportGroupBy"
       },
@@ -51600,13 +51875,11 @@
         "type": "string",
         "enum": [
           "preview",
-          "draft",
-          "finalized"
+          "draft"
         ],
         "x-enum-varnames": [
           "JournalEntryStatusPreview",
-          "JournalEntryStatusDraft",
-          "JournalEntryStatusFinalized"
+          "JournalEntryStatusDraft"
         ],
         "x-speakeasy-name-override": "JournalEntryStatus"
       },
