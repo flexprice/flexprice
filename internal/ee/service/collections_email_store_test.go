@@ -15,6 +15,7 @@ import (
 	"github.com/flexprice/flexprice/internal/security"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/utils"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
 )
@@ -196,7 +197,7 @@ func TestMarkGrantDisconnected_TriesEveryMailboxOfTheGrant(t *testing.T) {
 	for _, env := range []string{"env_a", "env_b"} {
 		c, err := conns.Get(reminderCtxFor("tenant_a", env), "conn_"+env)
 		require.NoError(t, err)
-		statuses = append(statuses, metadataString(c.Metadata, types.MailboxMetaSenderStatus))
+		statuses = append(statuses, utils.MapString(c.Metadata, types.MailboxMetaSenderStatus))
 	}
 	require.ElementsMatch(t, []string{"connected", "reauth_required"}, statuses, "the mailbox after the failed one is still marked")
 }
@@ -224,7 +225,7 @@ func TestMarkGrantDisconnected_LeavesAMailboxBeingRemoved(t *testing.T) {
 	for id, want := range map[string]string{"conn_live": "reauth_required", "conn_removing": string(types.MailboxStatusDisconnected)} {
 		c, err := conns.Get(ctx, id)
 		require.NoError(t, err)
-		require.Equal(t, want, metadataString(c.Metadata, types.MailboxMetaSenderStatus), id)
+		require.Equal(t, want, utils.MapString(c.Metadata, types.MailboxMetaSenderStatus), id)
 	}
 }
 

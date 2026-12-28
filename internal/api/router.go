@@ -129,7 +129,7 @@ func NewRouter(
 	}
 
 	// Add recovery middleware (panic recovery)
-	router.Use(gin.RecoveryWithWriter(middleware.RedactQueryWriter(logger.GetGinLogger())))
+	router.Use(gin.RecoveryWithWriter(logger.GetGinLogger()))
 
 	// Add our custom middleware in order
 	router.Use(
@@ -1034,8 +1034,6 @@ func NewRouter(
 		webhooks.POST("/zoho_books/:tenant_id/:environment_id", handlers.Webhook.HandleZohoBooksWebhook)
 		// Whop webhook endpoint: POST /v1/webhooks/whop/{tenant_id}/{environment_id}
 		webhooks.POST("/whop/:tenant_id/:environment_id", handlers.Webhook.HandleWhopWebhook)
-		// Nylas sends the browser back here after a mailbox sign-in, so it is a GET with the code in the query.
-		webhooks.GET("/nylas/oauth/callback", handlers.Connection.EmailSenderOAuthCallback)
 	}
 
 	// Email delivery events: POST /v1/webhooks/email/{provider}. One URL per deployment serves every

@@ -11,6 +11,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/utils"
 	"github.com/samber/lo"
 )
 
@@ -311,7 +312,7 @@ func replyTarget(ctx context.Context, p ServiceParams, invoiceID, threadID strin
 			return nil, nil, err
 		}
 		if conn != nil {
-			mailbox = metadataString(conn.Metadata, "email_address")
+			mailbox = utils.MapString(conn.Metadata, "email_address")
 		}
 	}
 	logs, err := threadLogs(ctx, p, threadID)

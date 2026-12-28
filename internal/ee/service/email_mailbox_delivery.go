@@ -17,6 +17,7 @@ import (
 	"github.com/flexprice/flexprice/internal/email/nylas"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/utils"
 	"github.com/samber/lo"
 )
 
@@ -190,7 +191,7 @@ func (s *emailNotificationService) recordMailboxSend(ctx context.Context, cur *e
 		attachments := lo.Map(send.composed.attachments, func(a email.Attachment, _ int) string { return a.Filename })
 		// The thread shows what the person wrote, not the layout around it.
 		bodyText := lo.CoalesceOrEmpty(cur.Metadata[emailMetaReminderBody], send.composed.content.Text)
-		b = b.WithThreadMessage(threadID, metadataString(send.conn.Metadata, "display_name"), bodyText, attachments)
+		b = b.WithThreadMessage(threadID, utils.MapString(send.conn.Metadata, "display_name"), bodyText, attachments)
 		if send.resumed && res.ProviderThreadID != "" {
 			// Saved with the sent status: replies may already be in the thread, and are read from the mailbox until
 			// that succeeds (reconcileMailboxThread).

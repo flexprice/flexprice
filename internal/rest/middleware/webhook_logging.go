@@ -21,11 +21,6 @@ func WebhookLoggingMiddleware(
 	repo domainIncomingWebhookEvent.Repository,
 ) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		// A route with no tenant in its path, such as a browser's OAuth return, has no tenant to store the event for.
-		if c.Param("tenant_id") == "" {
-			c.Next()
-			return
-		}
 		peek, readErr := io.ReadAll(c.Request.Body)
 		if readErr != nil {
 			if log != nil {

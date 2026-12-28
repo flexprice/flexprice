@@ -6,13 +6,14 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/utils"
 	"github.com/samber/lo"
 )
 
 // A Nylas notification names only the grant, so the reads here find its mailboxes, threads and emails across tenants
-// through the filters' AcrossTenants flag (the root AGENTS.md Multi-tenancy exception). Each row is kept only when it
-// shares its mailbox's tenant and environment, and every follow-up runs scoped to them. They read the writer: a row
-// committed moments ago may not have reached a replica yet.
+// through the filters' AcrossTenants flag. Each row is kept only when it shares its mailbox's tenant and environment,
+// and every follow-up runs scoped to them. They read the writer: a row committed moments ago may not have reached a
+// replica yet.
 
 // grantThreadMatch is a live thread of a grant's provider conversation, found across tenants.
 type grantThreadMatch struct {
@@ -68,7 +69,7 @@ func grantThreads(ctx context.Context, p ServiceParams, mailboxes grantMailboxes
 		}
 		matches = append(matches, &grantThreadMatch{
 			ThreadID: t.ID, TenantID: t.TenantID, EnvironmentID: t.EnvironmentID, EntityType: t.EntityType, EntityID: t.EntityID,
-			ConnectionID: c.ID, MailboxAddress: metadataString(c.Metadata, "email_address"),
+			ConnectionID: c.ID, MailboxAddress: utils.MapString(c.Metadata, "email_address"),
 		})
 		if len(matches) == 2 {
 			break

@@ -307,3 +307,34 @@ func TestGetMessageAsksForHeadersAndKeysThemCanonically(t *testing.T) {
 	require.NotNil(t, msg.Headers, "a read that asked for headers carries them")
 	require.Equal(t, "auto-replied", msg.MIMEHeader().Get("Auto-Submitted"))
 }
+
+// The code exchange carries the API key as the client secret in the body, never as a bearer header; the grant lookup
+// authenticates with it.
+func TestExchangeCodeAndGetGrant(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v3/connect/token":
+			assert.NotContains(t, r.Header, "Authorization")
+			var body map[string]string
+			assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+			assert.Equal(t, "key", body["client_secret"])
+			assert.Equal(t, "https://console.test/integrations", body["redirect_uri"])
+			_, _ = w.Write([]byte(`{"grant_id":"grant-1"}`))
+		case "/v3/grants/grant-1":
+			assert.Equal(t, "Bearer key", r.Header.Get("Authorization"))
+			_, _ = w.Write([]byte(`{"data":{"email":"ar@flex.test","name":"AR"}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	c, err := New(Config{APIKey: "key", BaseURL: srv.URL})
+	require.NoError(t, err)
+
+	grantID, err := c.ExchangeCode(context.Background(), "client", "code-1", "https://console.test/integrations")
+	require.NoError(t, err)
+	require.Equal(t, "grant-1", grantID)
+	grant, err := c.GetGrant(context.Background(), grantID)
+	require.NoError(t, err)
+	require.Equal(t, "ar@flex.test", grant.Email)
+}

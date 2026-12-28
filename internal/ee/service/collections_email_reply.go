@@ -14,6 +14,7 @@ import (
 	"github.com/flexprice/flexprice/internal/email/nylas"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/utils"
 	"github.com/samber/lo"
 )
 
@@ -68,11 +69,11 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_LOG), EnvironmentID: types.GetEnvironmentID(ctx),
 		EntityType: types.SystemEntityTypeInvoice, EntityID: invoiceID, CustomerID: inv.CustomerID,
 		TemplateKey: types.EmailTemplateDunningReply, Trigger: types.EmailTriggerManual,
-		FromAddress: metadataString(conn.Metadata, "email_address"), ReplyTo: metadataString(conn.Metadata, "email_address"),
+		FromAddress: utils.MapString(conn.Metadata, "email_address"), ReplyTo: utils.MapString(conn.Metadata, "email_address"),
 		ToAddresses: []string{thread.recipient}, Subject: thread.subject, Provider: types.EmailProviderNylas,
 		DeliveryStatus: types.EmailDeliveryStatusQueued, IdempotencyKey: &idempotencyKey, Metadata: types.Metadata{},
 		Direction: types.EmailDirectionOutbound, EmailThreadID: &threadID, ConnectionID: &conn.ID,
-		FromName: lo.EmptyableToPtr(metadataString(conn.Metadata, "display_name")), BodyText: &bodyText,
+		FromName: lo.EmptyableToPtr(utils.MapString(conn.Metadata, "display_name")), BodyText: &bodyText,
 		AnsweredEmailLogID: lo.EmptyableToPtr(thread.answeredID), BaseModel: types.GetDefaultBaseModel(ctx),
 	}
 	if replayed, err := s.reserveThreadReply(ctx, invoiceID, log); replayed != nil || err != nil {

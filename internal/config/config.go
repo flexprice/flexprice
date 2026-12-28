@@ -1492,11 +1492,11 @@ type NylasEmailConfig struct {
 	APIKey        string `mapstructure:"api_key" validate:"omitempty"`
 	ClientID      string `mapstructure:"client_id" validate:"omitempty"`
 	ClientSecret  string `mapstructure:"client_secret" validate:"omitempty"`
-	CallbackURL   string `mapstructure:"callback_url" validate:"omitempty,url"`
 	WebhookSecret string `mapstructure:"webhook_secret" validate:"omitempty"`
 	BaseURL       string `mapstructure:"base_url" validate:"omitempty,url"`
-	// ConsoleURL is the merchant console root the OAuth callback returns the browser to.
-	ConsoleURL string `mapstructure:"console_url" validate:"omitempty,url"`
+	// RedirectURL is where Nylas returns the browser after sign-in, the console's Integrations page. It must match
+	// the Nylas app's callback URI exactly.
+	RedirectURL string `mapstructure:"redirect_url" validate:"omitempty,url"`
 }
 
 // EmailEventsConfig is the consumer group that auto-sends customer emails from webhook.topic events.

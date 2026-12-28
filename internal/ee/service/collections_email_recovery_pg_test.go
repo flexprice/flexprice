@@ -132,6 +132,7 @@ func newRecoveryFixture(t *testing.T) *recoveryFixture {
 		EmailThreadRepo: entrepo.NewEmailThreadRepository(db, log), InvoiceRepo: invoices,
 		SuggestionRepo: entrepo.NewSuggestionRepository(db, log), PromiseRepo: entrepo.NewPromiseRepository(db, log),
 		SettingsRepo: testutil.NewInMemorySettingsStore(), CustomerRepo: testutil.NewInMemoryCustomerStore(), TenantRepo: testutil.NewInMemoryTenantStore(),
+		NylasClient: testNylasClient(t, srv.URL),
 	}}
 	meta, err := json.Marshal(map[string]string{"grant_hash": enc.Hash(recoveryGrant), "email_address": "ar@flex.test"})
 	require.NoError(t, err)
@@ -1073,7 +1074,7 @@ func TestRemovingAMailboxRetiresTheGrantItRead(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, patchMailboxMetadata(ctx, f.svc.ServiceParams, conn, map[string]interface{}{"grant_hash": f.svc.EncryptionService.Hash(tc.storedHash)}, nil))
 
-			err = f.svc.DeleteEmailSender(ctx, f.connID)
+			err = (&emailSenderService{ServiceParams: f.svc.ServiceParams}).DeleteEmailSender(ctx, f.connID)
 			_, getErr := conns.Get(ctx, f.connID)
 			if tc.archived {
 				require.NoError(t, err)
@@ -1160,7 +1161,7 @@ func TestRemovingAMailboxAwaitingReconnectionIsStillFenced(t *testing.T) {
 	_, _, grantErr := nylasGrant(ctx, f.svc.ServiceParams, f.connID)
 	require.Error(t, grantErr, "the mailbox cannot send")
 
-	svc := *f.svc
+	svc := emailSenderService{ServiceParams: f.svc.ServiceParams}
 	svc.ConnectionRepo = staleConnections{Repository: conns, hash: f.svc.EncryptionService.Hash(recoveryGrant), encryptedGrant: encryptedOld}
 	err = svc.DeleteEmailSender(ctx, f.connID)
 	require.True(t, ierr.IsVersionConflict(err), "refused for another try: %v", err)
@@ -1302,16 +1303,16 @@ func TestGrantRevokeAndMailboxConnectTakeTheGrantLock(t *testing.T) {
 	_, err = holder.Exec(`SELECT pg_advisory_xact_lock(hashtext($1))`, nylasGrantLockKey(f.svc.EncryptionService.Hash(recoveryGrant)))
 	require.NoError(t, err)
 
-	_, err = f.svc.connectEmailSender(ctx, "code", emailOAuthState{Provider: "google"})
+	_, err = (&emailSenderService{ServiceParams: f.svc.ServiceParams}).connectEmailSender(ctx, "code", emailOAuthState{Provider: "google"})
 	require.True(t, ierr.IsServiceUnavailable(err), "waits for the grant's lock: %v", err)
-	err = f.svc.DeleteEmailSender(ctx, f.connID)
+	err = (&emailSenderService{ServiceParams: f.svc.ServiceParams}).DeleteEmailSender(ctx, f.connID)
 	require.True(t, ierr.IsServiceUnavailable(err), "the removal waits for the grant's lock: %v", err)
 	require.Zero(t, f.revokes, "nothing is revoked while another holds the grant's lock")
 	_, err = f.svc.ConnectionRepo.Get(ctx, f.connID)
 	require.NoError(t, err, "the mailbox is kept to remove again")
 
 	require.NoError(t, holder.Rollback())
-	require.NoError(t, f.svc.DeleteEmailSender(ctx, f.connID), "the mailbox is removed once the lock is free")
+	require.NoError(t, (&emailSenderService{ServiceParams: f.svc.ServiceParams}).DeleteEmailSender(ctx, f.connID), "the mailbox is removed once the lock is free")
 	require.Equal(t, 1, f.revokes)
 }
 

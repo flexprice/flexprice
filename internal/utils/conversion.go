@@ -58,6 +58,12 @@ func ToMap[T any](value T) (map[string]interface{}, error) {
 	return result, nil
 }
 
+// MapString reads a string value from a string-keyed map, or "" when the key is missing or not a string.
+func MapString(m map[string]interface{}, key string) string {
+	value, _ := m[key].(string)
+	return value
+}
+
 // MapInt reads an integer value from a string-keyed map, accepting int, int64, and whole float64
 // (as produced by encoding/json unmarshaling into map[string]interface{}).
 func MapInt(m map[string]interface{}, key string) (int, bool) {

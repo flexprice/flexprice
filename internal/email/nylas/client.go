@@ -402,6 +402,50 @@ func (c *Client) RevokeGrant(ctx context.Context, grantID string) error {
 	return err
 }
 
+// AuthorizationURL is the Hosted Auth sign-in page for query.
+func (c *Client) AuthorizationURL(query url.Values) string {
+	return c.cfg.BaseURL + "/v3/connect/auth?" + query.Encode()
+}
+
+// ExchangeCode trades a Hosted Auth code for its grant ID. The API key is the client secret, sent in the body only.
+func (c *Client) ExchangeCode(ctx context.Context, clientID, code, redirectURI string) (string, error) {
+	body := map[string]string{
+		"client_id": clientID, "client_secret": c.cfg.APIKey,
+		"grant_type": "authorization_code", "code": code, "redirect_uri": redirectURI,
+	}
+	var out struct {
+		GrantID string `json:"grant_id"`
+	}
+	if err := c.do(ctx, http.MethodPost, "/v3/connect/token", body, map[string]string{"Authorization": ""}, &out); err != nil {
+		return "", err
+	}
+	if out.GrantID == "" {
+		return "", fmt.Errorf("nylas returned no grant id")
+	}
+	return out.GrantID, nil
+}
+
+// Grant is the mailbox a grant reads and sends from.
+type Grant struct {
+	Email    string `json:"email"`
+	Name     string `json:"name"`
+	Provider string `json:"provider"`
+}
+
+// GetGrant reads the mailbox behind grantID.
+func (c *Client) GetGrant(ctx context.Context, grantID string) (*Grant, error) {
+	var out struct {
+		Data Grant `json:"data"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/v3/grants/"+url.PathEscape(grantID), nil, nil, &out); err != nil {
+		return nil, err
+	}
+	if out.Data.Email == "" {
+		return nil, fmt.Errorf("nylas grant has no email address")
+	}
+	return &out.Data, nil
+}
+
 func (c *Client) do(ctx context.Context, method, path string, body any, headers map[string]string, out any) error {
 	var reader io.Reader
 	if body != nil {
@@ -421,6 +465,10 @@ func (c *Client) do(ctx context.Context, method, path string, body any, headers 
 		req.Header.Set("Content-Type", "application/json")
 	}
 	for k, v := range headers {
+		if v == "" {
+			req.Header.Del(k)
+			continue
+		}
 		req.Header.Set(k, v)
 	}
 	resp, err := c.httpClient.Do(req)

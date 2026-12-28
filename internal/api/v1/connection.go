@@ -172,25 +172,6 @@ func (h *ConnectionHandler) StartEmailSenderOAuth(c *gin.Context) {
 	c.JSON(http.StatusOK, resp)
 }
 
-// EmailSenderOAuthCallback handles the Nylas Hosted OAuth redirect by handing the code to the console.
-// @Summary Return from Nylas mailbox authorization
-// @ID emailSenderOAuthCallback
-// @Tags Connections
-// @Produce plain
-// @Param code query string false "Nylas authorization code"
-// @Param state query string true "Signed connection state"
-// @Param error query string false "Provider error when authorization was declined"
-// @Success 302 {string} string "Redirects to the console Integrations page"
-// @Router /webhooks/nylas/oauth/callback [get]
-func (h *ConnectionHandler) EmailSenderOAuthCallback(c *gin.Context) {
-	redirectURL, err := h.emailSenders.EmailSenderOAuthCallback(c.Query("code"), c.Query("state"), c.Query("error"))
-	if err != nil {
-		c.Error(err)
-		return
-	}
-	c.Redirect(http.StatusFound, redirectURL)
-}
-
 // CompleteEmailSenderOAuth connects the mailbox of an authorization this user started.
 // @Summary Complete a Nylas mailbox connection
 // @ID completeEmailSenderOAuth

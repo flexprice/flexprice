@@ -20,6 +20,7 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	pubsubRouter "github.com/flexprice/flexprice/internal/pubsub/router"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/utils"
 	"github.com/samber/lo"
 )
 
@@ -320,7 +321,7 @@ func (s *emailNotificationService) queue(ctx context.Context, out outgoingEmail)
 	replyTo := lo.CoalesceOrEmpty(out.replyTo, t.BillingDetails.ReplyToEmail())
 	if out.mailbox != nil {
 		// Replies land in the connected mailbox, where the Nylas webhook threads them onto the invoice.
-		replyTo = metadataString(out.mailbox.Metadata, "email_address")
+		replyTo = utils.MapString(out.mailbox.Metadata, "email_address")
 	}
 	auto := out.trigger == types.EmailTriggerAuto
 
@@ -347,7 +348,7 @@ func (s *emailNotificationService) queue(ctx context.Context, out outgoingEmail)
 	provider := s.EmailProvider.Name()
 	var connectionID *string
 	if out.mailbox != nil {
-		from = (&mail.Address{Name: lo.CoalesceOrEmpty(metadataString(out.mailbox.Metadata, "display_name"), out.senderName, t.Name), Address: replyTo}).String()
+		from = (&mail.Address{Name: lo.CoalesceOrEmpty(utils.MapString(out.mailbox.Metadata, "display_name"), out.senderName, t.Name), Address: replyTo}).String()
 		provider = types.EmailProviderNylas
 		connectionID = lo.ToPtr(out.mailbox.ID)
 	}
