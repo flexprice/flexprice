@@ -272,11 +272,9 @@ func (r *connectionRepository) List(ctx context.Context, filter *types.Connectio
 	client := r.client.Reader(ctx)
 
 	query := client.Connection.Query()
-	// AcrossTenants is the cross-tenant exception of the root AGENTS.md; see types.ConnectionFilter.
-	if filter == nil || !filter.AcrossTenants {
-		query = r.queryOpts.ApplyTenantFilter(ctx, query)
-		query = r.queryOpts.ApplyEnvironmentFilter(ctx, query)
-	}
+	// Always scoped: AcrossTenants applies to Count alone, which returns no row data.
+	query = r.queryOpts.ApplyTenantFilter(ctx, query)
+	query = r.queryOpts.ApplyEnvironmentFilter(ctx, query)
 	query = r.queryOpts.ApplyStatusFilter(query, string(types.StatusPublished))
 
 	query, err := r.queryOpts.applyEntityQueryOptions(ctx, filter, query)

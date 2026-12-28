@@ -56,11 +56,14 @@ func (s *reminderService) ListEmailSenders(ctx context.Context) (*dto.ListEmailS
 			IsDefault: metadataBool(metadata, "is_default"),
 		})
 	}
-	resp.Senders = append(resp.Senders, dto.EmailSender{
-		ID: "resend_fallback", Provider: "resend",
-		EmailAddress: s.Config.Email.SenderLocalPart + "@" + s.Config.Email.SenderDomain,
-		DisplayName:  "Flexprice Default", Purpose: "fallback", Status: "built_in",
-	})
+	// The built-in sender is listed only where this deployment actually sends through Resend.
+	if s.Config.Email.IsProviderConfigured() && s.Config.Email.Provider == string(types.EmailProviderResend) {
+		resp.Senders = append(resp.Senders, dto.EmailSender{
+			ID: "resend_fallback", Provider: string(types.EmailProviderResend),
+			EmailAddress: s.Config.Email.SenderLocalPart + "@" + s.Config.Email.SenderDomain,
+			DisplayName:  "Flexprice Default", Purpose: "fallback", Status: "built_in",
+		})
+	}
 	return resp, nil
 }
 
@@ -98,6 +101,10 @@ func (s *reminderService) StartEmailSenderOAuth(ctx context.Context, req *dto.St
 	baseURL, err := nylasBaseURL(cfg.BaseURL)
 	if err != nil {
 		return nil, err
+	}
+	// The callback forwards the authorization code and state to the console, so that hop must not be plain HTTP.
+	if err := nylas.ValidateBaseURL(cfg.ConsoleURL); err != nil {
+		return nil, ierr.WithError(err).WithHint("The console URL for mailbox authorization must use https").Mark(ierr.ErrInvalidOperation)
 	}
 	query := url.Values{
 		"client_id": {cfg.ClientID}, "redirect_uri": {cfg.CallbackURL},
@@ -224,7 +231,39 @@ func (s *reminderService) connectEmailSender(ctx context.Context, code string, s
 		// A concurrent authorization of the same mailbox connected it first.
 		return "already_connected", nil
 	}
+	if err != nil {
+		// A rollback does not undo the authorization at Nylas, so the grant would be left with no mailbox to remove.
+		s.revokeUnheldGrant(context.WithoutCancel(ctx), grant.GrantID)
+	}
 	return result, err
+}
+
+// revokeUnheldGrant revokes a grant that could not be stored, unless a mailbox in any environment holds it. Best
+// effort: reconnecting the mailbox gets the same grant back and stores it.
+func (s *reminderService) revokeUnheldGrant(ctx context.Context, grantID string) {
+	hash := s.EncryptionService.Hash(grantID)
+	client, err := nylasClient(s.ServiceParams)
+	if err == nil {
+		err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
+			if err := s.DB.LockWithWait(txCtx, postgres.LockRequest{Key: nylasGrantLockKey(hash), Timeout: lo.ToPtr(nylasGrantLockWait)}); err != nil {
+				return err
+			}
+			return revokeGrantIfUnshared(txCtx, s.ServiceParams, client, "", grantID, hash)
+		})
+	}
+	if err != nil {
+		s.Logger.Error(ctx, "failed to revoke an unstored Nylas grant", "error", err)
+	}
+}
+
+// revokeGrantIfUnshared revokes grantID at Nylas unless a published mailbox other than connectionID holds it. The
+// caller holds the grant's lock, so no mailbox can store the grant between the check and the revoke.
+func revokeGrantIfUnshared(ctx context.Context, p ServiceParams, client *nylas.Client, connectionID, grantID, grantHash string) error {
+	shared, err := grantHeldElsewhere(ctx, p, connectionID, grantHash)
+	if err != nil || shared {
+		return err
+	}
+	return client.RevokeGrant(ctx, grantID)
 }
 
 // storeEmailSender stores the mailbox for a newly authorized grant, reconnecting the one already stored for it.
@@ -374,28 +413,41 @@ func (s *reminderService) UpdateEmailSender(ctx context.Context, id string, req 
 		return patchMailboxMetadata(ctx, s.ServiceParams, conn, patch, nil)
 	}
 	patch["is_default"] = *req.IsDefault
-	// Demoting the old default and promoting this one commit together, so reminders never find no default.
+	// Demoting the old default and promoting this one commit together, so reminders never find no default. WithMode
+	// holds off billing entity enablement, and the mailbox is read again inside it, so its owner cannot change
+	// between reading it and demoting that owner's default. Locks are taken in the order connecting takes them.
 	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		if err := lockMailboxDefaults(txCtx, s.ServiceParams); err != nil {
 			return err
 		}
-		if *req.IsDefault {
-			connections, err := s.ConnectionRepo.List(txCtx, types.NewNoLimitConnectionFilter())
-			if err != nil {
-				return err
-			}
-			for _, existing := range connections {
-				// Each billing entity, and the environment-wide scope, keeps its own default.
-				sameOwner := lo.FromPtr(existing.BillingEntityID) == lo.FromPtr(conn.BillingEntityID)
-				if existing.ProviderType == types.SecretProviderNylas && existing.ID != id && sameOwner && metadataBool(existing.Metadata, "is_default") {
-					if err := patchMailboxMetadata(txCtx, s.ServiceParams, existing, map[string]interface{}{"is_default": false}, nil); err != nil {
-						return err
-					}
+		return NewBillingEntityService(s.ServiceParams).WithMode(txCtx, func(modeCtx context.Context, _ types.BillingEntityMode) error {
+			return s.setDefaultEmailSender(modeCtx, id, *req.IsDefault, patch)
+		})
+	})
+}
+
+// setDefaultEmailSender writes patch to the mailbox, first demoting its owner's other default when promoting it.
+func (s *reminderService) setDefaultEmailSender(ctx context.Context, id string, promote bool, patch map[string]interface{}) error {
+	conn, err := s.ConnectionRepo.GetForUpdate(ctx, id)
+	if err != nil {
+		return err
+	}
+	if promote {
+		connections, err := s.ConnectionRepo.List(ctx, types.NewNoLimitConnectionFilter())
+		if err != nil {
+			return err
+		}
+		for _, existing := range connections {
+			// Each billing entity, and the environment-wide scope, keeps its own default.
+			sameOwner := lo.FromPtr(existing.BillingEntityID) == lo.FromPtr(conn.BillingEntityID)
+			if existing.ProviderType == types.SecretProviderNylas && existing.ID != id && sameOwner && metadataBool(existing.Metadata, "is_default") {
+				if err := patchMailboxMetadata(ctx, s.ServiceParams, existing, map[string]interface{}{"is_default": false}, nil); err != nil {
+					return err
 				}
 			}
 		}
-		return patchMailboxMetadata(txCtx, s.ServiceParams, conn, patch, nil)
-	})
+	}
+	return patchMailboxMetadata(ctx, s.ServiceParams, conn, patch, nil)
 }
 
 func (s *reminderService) DeleteEmailSender(ctx context.Context, id string) error {
@@ -417,47 +469,38 @@ func (s *reminderService) DeleteEmailSender(ctx context.Context, id string) erro
 	if grantErr == nil {
 		readHash = s.EncryptionService.Hash(grantID)
 	}
+	// Without Nylas configured the grant cannot be revoked, which must not stop the mailbox being removed.
+	client, clientErr := nylasClient(s.ServiceParams)
+	if clientErr != nil && grantErr == nil {
+		s.Logger.Error(ctx, "removing a mailbox without revoking its grant", "error", clientErr, "connection_id", id)
+	}
+	ctx = connection.WithOwner(ctx, conn)
 	conn.Status = types.StatusArchived
-	if err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		if readHash != "" {
-			current, err := mailboxHoldsGrant(txCtx, s.ServiceParams, id, readHash, false)
-			if err != nil {
-				return err
-			}
-			if !current {
-				return ierr.NewError("email sender changed").
-					WithHint("The mailbox was reconnected while it was being removed; try removing it again").
-					Mark(ierr.ErrVersionConflict)
-			}
+	// The grant is revoked before the archive commits, so a failed revoke leaves the mailbox in place to remove again.
+	// Removals and connections of the grant take its lock, so two removals cannot each see the other as the holder.
+	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if readHash == "" {
+			return s.ConnectionRepo.Delete(txCtx, conn)
 		}
-		return s.ConnectionRepo.Delete(txCtx, conn)
-	}); err != nil {
-		return err
-	}
-	// Revoke unless another environment still holds the grant; checked after the archive committed, so two removals
-	// cannot each see the other as the holder. Connecting takes the same grant lock, so a reconnect is either seen
-	// here as a holder or reads the grant after the revoke. Best effort.
-	if grantErr != nil {
-		return nil
-	}
-	hash := s.EncryptionService.Hash(grantID)
-	if err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		if err := s.DB.LockWithWait(txCtx, postgres.LockRequest{Key: nylasGrantLockKey(hash), Timeout: lo.ToPtr(nylasGrantLockWait)}); err != nil {
-			return err
+		if err := s.DB.LockWithWait(txCtx, postgres.LockRequest{Key: nylasGrantLockKey(readHash), Timeout: lo.ToPtr(nylasGrantLockWait)}); err != nil {
+			return ierr.WithError(err).WithHint("The mailbox is being updated; try removing it again").Mark(ierr.ErrServiceUnavailable)
 		}
-		shared, err := grantHeldElsewhere(txCtx, s.ServiceParams, conn.ID, hash)
-		if err != nil || shared {
-			return err
-		}
-		client, err := nylasClient(s.ServiceParams)
+		current, err := mailboxHoldsGrant(txCtx, s.ServiceParams, id, readHash, true)
 		if err != nil {
 			return err
 		}
-		return client.RevokeGrant(txCtx, grantID)
-	}); err != nil {
-		s.Logger.Error(ctx, "failed to revoke Nylas grant", "error", err, "connection_id", id)
-	}
-	return nil
+		if !current {
+			return ierr.NewError("email sender changed").
+				WithHint("The mailbox was reconnected while it was being removed; try removing it again").
+				Mark(ierr.ErrVersionConflict)
+		}
+		if grantErr == nil && clientErr == nil {
+			if err := revokeGrantIfUnshared(txCtx, s.ServiceParams, client, id, grantID, readHash); err != nil {
+				return ierr.WithError(err).WithHint("Could not disconnect the mailbox; try removing it again").Mark(ierr.ErrServiceUnavailable)
+			}
+		}
+		return s.ConnectionRepo.Delete(txCtx, conn)
+	})
 }
 
 // nylasGrantLockWait bounds the wait for a grant's lock, held only while a mailbox is stored or its grant revoked.

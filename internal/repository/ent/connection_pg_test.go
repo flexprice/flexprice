@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/lib/pq"
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
 
 	domainConnection "github.com/flexprice/flexprice/internal/domain/connection"
@@ -40,8 +41,8 @@ func createMailbox(ctx context.Context, t *testing.T, repo domainConnection.Repo
 	return c
 }
 
-// The grant-hash filter sees a holder in another tenant only with the cross-tenant flag, and never an excluded or
-// archived connection.
+// The grant-hash filter counts a holder in another tenant only with the cross-tenant flag, and never an excluded or
+// archived one. List never reads another tenant.
 func TestConnectionListByGrantHash(t *testing.T) {
 	f, repo := connectionFixture(t)
 	hash := "hash-" + f.run
@@ -64,7 +65,8 @@ func TestConnectionListByGrantHash(t *testing.T) {
 	require.Zero(t, n, "without the flag only the tenant in ctx is read")
 	holders, err := repo.List(f.ctx, &types.ConnectionFilter{GrantHash: hash, AcrossTenants: true})
 	require.NoError(t, err)
-	require.ElementsMatch(t, []string{mine.ID, theirs.ID}, []string{holders[0].ID, holders[1].ID})
+	require.Equal(t, []string{mine.ID}, lo.Map(holders, func(c *domainConnection.Connection, _ int) string { return c.ID }),
+		"List stays in the tenant in ctx even with the flag")
 
 	require.NoError(t, repo.Delete(f.other, theirs))
 	n, err = repo.Count(f.ctx, elsewhere)
