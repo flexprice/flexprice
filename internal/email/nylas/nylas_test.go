@@ -55,6 +55,11 @@ func TestSplitQuoted(t *testing.T) {
 		{"no quote", "Just a note", "Just a note", ""},
 		// A message that is only a quote keeps its text as the reply rather than coming back empty.
 		{"quote only", "> old text", "> old text", ""},
+		// An answer written below the line it answers stays in the reply.
+		{"inline answer", "Thanks,\n\n> When will you pay?\n\nFriday\n\n> Which account?\nThe usual one",
+			"Thanks,\n\nFriday\n\nThe usual one", "> When will you pay?\n\n> Which account?"},
+		{"inline answer then history", "Hi\n> When?\nFriday\nOn Mon, Acme wrote:\n> old",
+			"Hi\nFriday", "> When?\nOn Mon, Acme wrote:\n> old"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

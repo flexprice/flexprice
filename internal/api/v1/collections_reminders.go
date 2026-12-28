@@ -1,7 +1,6 @@
 package v1
 
 import (
-	"io"
 	"net/http"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
@@ -137,26 +136,6 @@ func (h *ReminderHandler) ReplyToReminderThread(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, resp)
-}
-
-// NylasWebhookChallenge answers the verification GET Nylas sends when the webhook is created.
-func (h *ReminderHandler) NylasWebhookChallenge(c *gin.Context) {
-	c.Data(http.StatusOK, "text/plain", []byte(c.Query("challenge")))
-}
-
-// HandleNylasWebhook records mailbox notifications from Nylas: replies to dunning emails and expired grants.
-// One URL per deployment serves every tenant; the signature is checked against the deployment's webhook secret.
-func (h *ReminderHandler) HandleNylasWebhook(c *gin.Context) {
-	body, err := io.ReadAll(c.Request.Body)
-	if err != nil {
-		c.Error(ierr.WithError(err).WithHint("Failed to read request body").Mark(ierr.ErrValidation))
-		return
-	}
-	if err := h.service.HandleNylasWebhook(c.Request.Context(), body, c.Request.Header); err != nil {
-		c.Error(err)
-		return
-	}
-	c.Status(http.StatusOK)
 }
 
 // UpdateReminder godoc

@@ -41,7 +41,8 @@ func newConversationFixture(t *testing.T) *conversationFixture {
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		for _, table := range []string{"email_threads", "email_logs", "connections"} {
-			_, _ = raw.Exec(`DELETE FROM `+table+` WHERE tenant_id = $1`, f.tenantID)
+			_, err := raw.Exec(`DELETE FROM `+table+` WHERE tenant_id = $1 AND environment_id = 'env_thread'`, f.tenantID)
+			require.NoError(t, err)
 		}
 	})
 	return f
@@ -278,6 +279,25 @@ func TestConversationReopenedThreadTakesALaterMailboxAnswer(t *testing.T) {
 	require.False(t, awaiting, "a message written before the answer stays covered")
 }
 
+// A merchant follow-up before the customer has written is no exchange: the invoice is neither awaiting nor answered,
+// and its newest exchange stays in the thread the customer wrote in.
+func TestConversationMerchantFollowUpAloneIsNoExchange(t *testing.T) {
+	f := newConversationFixture(t)
+	noon := time.Now().UTC().Truncate(time.Hour)
+	threadID := f.upsert(f.ctx, t, "inv_thread", "pthread-follow-up", noon)
+	f.record(t, threadID, "msg-follow-up", types.EmailDirectionOutbound, noon.Add(time.Minute))
+	require.NoError(t, recomputeReplyState(f.ctx, f.p, threadID, "ar@flex.test"))
+	awaiting, at := f.replyState(t, threadID)
+	require.False(t, awaiting)
+	require.Nil(t, at, "a follow-up alone is not counted as an answer")
+
+	f.record(t, threadID, "msg-customer", types.EmailDirectionInbound, noon.Add(2*time.Minute))
+	require.NoError(t, recomputeReplyState(f.ctx, f.p, threadID, "ar@flex.test"))
+	awaiting, at = f.replyState(t, threadID)
+	require.True(t, awaiting, "the customer's message after the follow-up awaits an answer")
+	require.True(t, lo.FromPtr(at).Equal(noon.Add(2*time.Minute)))
+}
+
 // Settling a held answer reads the newest message that is not a recorded console reply, and whether it was recorded
 // once the chain of console replies holding it began: each reply queued within the window of the next.
 func TestConversationLatestUnrecordedMessageForSettle(t *testing.T) {
@@ -400,4 +420,26 @@ func TestConversationWritesByIDReportAMissingRow(t *testing.T) {
 	}
 	require.True(t, ierr.IsNotFound(setAnswerHeld(f.ctx, f.p, threadID, "log_missing", true)))
 	require.NoError(t, setAnswerHeld(f.ctx, f.p, threadID, msgID, true))
+}
+
+// A removed mailbox's copies of its own messages still are not customer replies: its address is read from the
+// archived connection.
+func TestConversationRemovedMailboxCopiesAreNotCustomerReplies(t *testing.T) {
+	f := newConversationFixture(t)
+	f.p.ConnectionRepo = entrepo.NewConnectionRepository(f.p.DB, f.p.Logger, nil)
+	_, err := f.raw.Exec(`UPDATE connections SET metadata = '{"email_address":"ar@flex.test"}', status = 'archived' WHERE id = $1`, f.connID)
+	require.NoError(t, err)
+	noon := time.Now().UTC().Truncate(time.Hour)
+	threadID := f.upsert(f.ctx, t, "inv_thread", "pthread-removed", noon)
+	customer := f.record(t, threadID, "msg-customer", types.EmailDirectionInbound, noon)
+	copyRow := threadMessage(f.ctx, threadID, "msg-copy", types.EmailDirectionInbound, noon.Add(time.Minute))
+	copyRow.FromAddress = "AR@flex.test"
+	_, _, err = recordThreadMessage(f.ctx, f.p, copyRow)
+	require.NoError(t, err)
+
+	threads, err := listInvoiceThreadRows(f.ctx, f.p, []string{"inv_thread"})
+	require.NoError(t, err)
+	replies, err := listCustomerReplies(f.ctx, f.p, threads)
+	require.NoError(t, err)
+	require.Equal(t, []string{customer}, lo.Map(replies, func(e *emaillog.EmailLog, _ int) string { return e.ID }))
 }

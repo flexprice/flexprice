@@ -1545,6 +1545,10 @@ func init() {
 	emaillogDescDirection := emaillogFields[19].Descriptor()
 	// emaillog.DefaultDirection holds the default value on creation for the direction field.
 	emaillog.DefaultDirection = types.EmailDirection(emaillogDescDirection.Default.(string))
+	// emaillogDescSendUncertain is the schema descriptor for send_uncertain field.
+	emaillogDescSendUncertain := emaillogFields[29].Descriptor()
+	// emaillog.DefaultSendUncertain holds the default value on creation for the send_uncertain field.
+	emaillog.DefaultSendUncertain = emaillogDescSendUncertain.Default.(bool)
 	emailthreadMixin := schema.EmailThread{}.Mixin()
 	emailthreadMixinFields0 := emailthreadMixin[0].Fields()
 	_ = emailthreadMixinFields0
@@ -1598,6 +1602,10 @@ func init() {
 	emailthreadDescAwaitingReply := emailthreadFields[9].Descriptor()
 	// emailthread.DefaultAwaitingReply holds the default value on creation for the awaiting_reply field.
 	emailthread.DefaultAwaitingReply = emailthreadDescAwaitingReply.Default.(bool)
+	// emailthreadDescReplyCount is the schema descriptor for reply_count field.
+	emailthreadDescReplyCount := emailthreadFields[11].Descriptor()
+	// emailthread.DefaultReplyCount holds the default value on creation for the reply_count field.
+	emailthread.DefaultReplyCount = emailthreadDescReplyCount.Default.(int)
 	entitlementMixin := schema.Entitlement{}.Mixin()
 	entitlementMixinFields0 := entitlementMixin[0].Fields()
 	_ = entitlementMixinFields0

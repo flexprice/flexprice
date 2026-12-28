@@ -8,9 +8,6 @@ import (
 	"github.com/samber/lo"
 )
 
-// MetaSendUncertain marks a mailbox send an earlier attempt may have completed; the console reply queries read it.
-const MetaSendUncertain = "nylas_send_uncertain"
-
 // MetaHeldForConsoleReply marks a mailbox answer recorded while a console reply held the thread's reply state; the
 // state leaves it out until a settlement releases it.
 const MetaHeldForConsoleReply = "held_for_console_reply"
@@ -54,6 +51,8 @@ type EmailLog struct {
 	// PendingProviderThreadCursor the page of it to read next.
 	PendingProviderThreadID     *string `json:"pending_provider_thread_id,omitempty"`
 	PendingProviderThreadCursor *string `json:"pending_provider_thread_cursor,omitempty"`
+	// SendUncertain marks a queued email an earlier attempt may have sent.
+	SendUncertain bool `json:"send_uncertain,omitempty"`
 	types.BaseModel
 }
 
@@ -94,6 +93,7 @@ func FromEnt(e *ent.EmailLog) *EmailLog {
 
 		PendingProviderThreadID:     e.PendingProviderThreadID,
 		PendingProviderThreadCursor: e.PendingProviderThreadCursor,
+		SendUncertain:               e.SendUncertain,
 		BaseModel: types.BaseModel{
 			TenantID:  e.TenantID,
 			Status:    types.Status(e.Status),

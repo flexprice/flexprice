@@ -229,6 +229,8 @@ type EmailLogFilter struct {
 	// MetadataTrue keeps emails whose metadata sets every key to "true"; MetadataNotTrue, those setting none of them.
 	MetadataTrue    []string `json:"-" form:"-"`
 	MetadataNotTrue []string `json:"-" form:"-"`
+	// SendUncertain, when set, keeps emails marked as possibly sent (true) or not so marked (false).
+	SendUncertain *bool `json:"-" form:"-"`
 	// RetryWaitingAt keeps emails whose next attempt is after this time.
 	RetryWaitingAt *time.Time `json:"-" form:"-"`
 	// ExcludeConnectionIDs leaves out emails of these connections; emails without one are kept.

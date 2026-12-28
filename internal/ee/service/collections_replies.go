@@ -26,7 +26,8 @@ func listInvoiceThreadRows(ctx context.Context, p ServiceParams, invoiceIDs []st
 	})
 }
 
-// threadMailboxes maps each thread id to the address of its live mailbox connection; a thread without one is absent.
+// threadMailboxes maps each thread id to the address of its mailbox connection, removed or not: copies of a removed
+// mailbox's own messages are still not the customer's. A thread without one is absent.
 func threadMailboxes(ctx context.Context, p ServiceParams, threads []*emailthread.EmailThread) (map[string]string, error) {
 	connIDs := lo.Uniq(lo.FilterMap(threads, func(t *emailthread.EmailThread, _ int) (string, bool) {
 		return lo.FromPtr(t.ConnectionID), lo.FromPtr(t.ConnectionID) != ""
@@ -37,6 +38,7 @@ func threadMailboxes(ctx context.Context, p ServiceParams, threads []*emailthrea
 	}
 	filter := types.NewNoLimitConnectionFilter()
 	filter.ConnectionIDs = connIDs
+	filter.AnyStatus = true
 	conns, err := p.ConnectionRepo.List(ctx, filter)
 	if err != nil {
 		return nil, err

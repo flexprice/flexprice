@@ -113,10 +113,6 @@ func (r *fakeConnectionRepo) GetForUpdate(ctx context.Context, id string) (*conn
 	return r.Get(ctx, id)
 }
 
-func (r *fakeConnectionRepo) GetForShare(ctx context.Context, id string) (*connection.Connection, error) {
-	return r.Get(ctx, id)
-}
-
 func mustTestLogger(t *testing.T) *logger.Logger {
 	t.Helper()
 	cfg := &config.Configuration{

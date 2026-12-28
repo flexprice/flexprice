@@ -201,7 +201,7 @@ func (s *reminderService) recordSentThread(ctx context.Context, logID, grantID s
 }
 
 // mailboxStillHolds refuses once the mailbox no longer holds the grant its thread is being read with; in a
-// transaction it share-locks the mailbox, so it cannot change before the transaction commits.
+// transaction it holds the mailbox's shared lock, so the mailbox cannot change before the transaction commits.
 func (s *reminderService) mailboxStillHolds(ctx context.Context, connID, grantID string) error {
 	live, err := mailboxHoldsGrant(ctx, s.ServiceParams, connID, s.EncryptionService.Hash(grantID), false)
 	if err != nil {
@@ -255,10 +255,8 @@ func unrecordedSends(logs []*emaillog.EmailLog) []unrecordedSend {
 // settleStalledConsoleReplies takes over console replies whose request stopped mid-send and is past the console
 // reply window. Each is marked as possibly sent, so it is not offered for sending again, and a mailbox answer held
 // for it applies: past the window, outbound messages count as the merchant's own answers.
+// It reads only the database, so it runs without Nylas: a reply stopped before the key was removed still settles.
 func (s *reminderService) settleStalledConsoleReplies(ctx context.Context) {
-	if s.Config.Email.Nylas.APIKey == "" {
-		return // console replies are sent through Nylas, so without it there are none
-	}
 	logs, err := s.stalledConsoleReplies(ctx)
 	if err != nil {
 		s.Logger.Error(ctx, "could not list stalled console replies", "error", err)
@@ -282,7 +280,7 @@ func (s *reminderService) stalledConsoleReplies(ctx context.Context) ([]*emaillo
 		AcrossTenants:   true, AllDirections: true,
 		TemplateKeys:     []types.EmailTemplateKey{types.EmailTemplateDunningReply},
 		DeliveryStatuses: []types.EmailDeliveryStatus{types.EmailDeliveryStatusQueued},
-		MetadataNotTrue:  []string{emailMetaSendUncertain},
+		SendUncertain:    lo.ToPtr(false),
 	})
 }
 
@@ -303,11 +301,11 @@ func (s *reminderService) takeOverStalledReply(ctx context.Context, logID string
 			}
 		}
 		cur, err := s.EmailLogRepo.GetForUpdate(txCtx, logID)
-		if err != nil || cur.DeliveryStatus != types.EmailDeliveryStatusQueued || cur.Metadata[emailMetaSendUncertain] == "true" {
+		if err != nil || cur.DeliveryStatus != types.EmailDeliveryStatusQueued || cur.SendUncertain {
 			return err
 		}
 		next := *cur
-		next.Metadata = lo.Assign(types.Metadata{}, cur.Metadata, types.Metadata{emailMetaSendUncertain: "true"})
+		next.SendUncertain = true
 		if err := s.EmailLogRepo.Update(txCtx, &next); err != nil || threadID == "" {
 			return err
 		}

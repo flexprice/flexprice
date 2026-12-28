@@ -68,8 +68,8 @@ func (s *reminderService) HandleNylasWebhook(ctx context.Context, body []byte, h
 	return nil
 }
 
-// recordNylasMessage stores a created message. An update matters only for the mailbox's own message reaching Sent,
-// so updates to other messages (read state, labels) are ignored before any provider call.
+// recordNylasMessage stores a created message. An update matters only for a message reaching the mailbox's Sent folder,
+// so other updates (read state, labels) are ignored.
 func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Message, truncated, updated bool) error {
 	if msg.ID == "" || msg.GrantID == "" || msg.ThreadID == "" {
 		return nil
@@ -81,13 +81,16 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 	if err != nil || match == nil {
 		return err
 	}
-	if updated && (len(msg.From) == 0 || !strings.EqualFold(msg.From[0].Email, match.MailboxAddress)) {
-		return nil
-	}
 	ctx = types.SetEnvironmentID(types.SetTenantID(ctx, match.TenantID), match.EnvironmentID)
 	client, err := nylasClient(s.ServiceParams)
 	if err != nil {
 		return err
+	}
+	if updated && !claimsMailbox(msg, match.MailboxAddress) {
+		// A send-as alias's message is the merchant's only once filed in Sent.
+		if sent, err := client.IsSent(ctx, msg); err != nil || !sent {
+			return err
+		}
 	}
 	grantID := msg.GrantID
 	if truncated || msg.Body == "" {
@@ -105,20 +108,17 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 	}
 
 	row := nylasMessageRow(match, inv.CustomerID, msg)
-	// From names the mailbox for the merchant's own messages, but anyone can forge it. Only a message the provider
-	// filed as sent is the merchant's: it is outbound and answers the customer. Until then it is stored inbound and leaves
-	// the reply state alone, so the console never shows a forged message as the merchant's.
-	fromMailbox := row.FromAddress != "" && strings.EqualFold(row.FromAddress, match.MailboxAddress)
-	if fromMailbox {
-		sent, err := client.IsSent(ctx, msg)
-		if err != nil {
-			return err
-		}
-		if sent {
-			asMailboxMessage(row, match.MailboxAddress)
-		}
+	// Anyone can forge From, and the merchant may send as an alias, so only the provider's Sent folder makes a message
+	// the merchant's: outbound, answering the customer. A copy claiming the mailbox outside Sent is stored inbound and
+	// leaves the reply state alone, so the console never shows a forged message as the merchant's.
+	sent, err := client.IsSent(ctx, msg)
+	if err != nil {
+		return err
 	}
-	if fromMailbox && row.Direction == types.EmailDirectionInbound {
+	if sent {
+		asMailboxMessage(row, match.MailboxAddress)
+	}
+	if !sent && claimsMailbox(msg, match.MailboxAddress) {
 		s.Logger.Info(ctx, "message claims the mailbox as sender but is not in its Sent folder", "thread_id", match.ThreadID)
 	}
 	recorded, err := s.storeNylasMessage(ctx, row, grantID, match.MailboxAddress)
@@ -133,7 +133,7 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 
 // storeNylasMessage records the message, read with grantID, in its thread and recomputes the thread's reply state. It
 // reports whether the message was new to the thread or newly known as sent. A message of a grant the mailbox no longer
-// holds is skipped: the share lock keeps the mailbox from changing until the message is stored.
+// holds is skipped: the mailbox's shared lock keeps it from changing until the message is stored.
 func (s *reminderService) storeNylasMessage(ctx context.Context, row *emaillog.EmailLog, grantID, mailbox string) (bool, error) {
 	recorded := false
 	threadID, providerMessageID, sentAt := lo.FromPtr(row.EmailThreadID), lo.FromPtr(row.ProviderMessageID), lo.FromPtr(row.SentAt)
@@ -208,6 +208,11 @@ func nylasMessageRow(match *grantThreadMatch, customerID string, msg *nylas.Mess
 	if len(msg.From) > 0 {
 		from, fromName = strings.ToLower(msg.From[0].Email), msg.From[0].Name
 	}
+	// Where the sender asked for answers: their Reply-To, else From.
+	replyTo := from
+	if len(msg.ReplyTo) > 0 && strings.TrimSpace(msg.ReplyTo[0].Email) != "" {
+		replyTo = strings.ToLower(strings.TrimSpace(msg.ReplyTo[0].Email))
+	}
 	to := make([]string, 0, len(msg.To))
 	for _, a := range msg.To {
 		to = append(to, strings.ToLower(a.Email))
@@ -228,7 +233,7 @@ func nylasMessageRow(match *grantThreadMatch, customerID string, msg *nylas.Mess
 		TemplateKey:       types.EmailTemplateCustomerReply,
 		Trigger:           types.EmailTriggerInbound,
 		FromAddress:       from,
-		ReplyTo:           from,
+		ReplyTo:           replyTo,
 		ToAddresses:       to,
 		Subject:           msg.Subject,
 		Provider:          types.EmailProviderNylas,
@@ -241,6 +246,11 @@ func nylasMessageRow(match *grantThreadMatch, customerID string, msg *nylas.Mess
 		FromName:          lo.EmptyableToPtr(fromName),
 		BodyText:          lo.EmptyableToPtr(reply),
 	}
+}
+
+// claimsMailbox reports whether msg names mailbox as its sender.
+func claimsMailbox(msg *nylas.Message, mailbox string) bool {
+	return len(msg.From) > 0 && msg.From[0].Email != "" && strings.EqualFold(msg.From[0].Email, mailbox)
 }
 
 // asMailboxMessage makes a message one the merchant sent from the mailbox itself.

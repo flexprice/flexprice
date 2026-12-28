@@ -479,14 +479,55 @@ func nylasGrantLockKey(grantHash string) string {
 	return "nylas_grant:" + grantHash
 }
 
-// mailboxHoldsGrant locks the mailbox's row until the transaction ends, shared unless forUpdate, and reports whether it
-// is still published with the grant whose hash is grantHash. A missing mailbox does not hold it.
-func mailboxHoldsGrant(ctx context.Context, p ServiceParams, id, grantHash string, forUpdate bool) (bool, error) {
-	get := p.ConnectionRepo.GetForShare
-	if forUpdate {
-		get = p.ConnectionRepo.GetForUpdate
+// mailboxLockKey is the advisory lock of a mailbox: shared while sending from it, exclusive while it changes.
+func mailboxLockKey(id string) string {
+	return "nylas_mailbox:" + id
+}
+
+// lockMailbox holds the mailbox's lock until the transaction ends. Sends share it, so they never wait for each other;
+// a change takes it exclusively and waits for the sends in flight, and a send after the change reads the new mailbox.
+func lockMailbox(ctx context.Context, p ServiceParams, id string, exclusive bool) error {
+	lock := p.DB.LockSharedWithWait
+	if exclusive {
+		lock = p.DB.LockWithWait
 	}
-	conn, err := get(ctx, id)
+	if err := lock(ctx, postgres.LockRequest{Key: mailboxLockKey(id), Timeout: lo.ToPtr(nylasGrantLockWait)}); err != nil {
+		return ierr.WithError(err).WithHint("The mailbox is being updated; try again").Mark(ierr.ErrServiceUnavailable)
+	}
+	return nil
+}
+
+// currentConnection reads a connection, archived or not, in the transaction in ctx: from the primary, past the cache.
+func currentConnection(ctx context.Context, p ServiceParams, id string) (*connection.Connection, error) {
+	filter := types.NewNoLimitConnectionFilter()
+	filter.ConnectionIDs, filter.AnyStatus = []string{id}, true
+	conns, err := p.ConnectionRepo.List(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	if len(conns) == 0 {
+		return nil, ierr.NewError("connection not found").WithHintf("Connection with ID %s was not found", id).Mark(ierr.ErrNotFound)
+	}
+	return conns[0], nil
+}
+
+// mailboxHoldsGrant holds the mailbox's lock until the transaction ends, exclusive and with its row locked when
+// forUpdate, and reports whether it is still published with the grant whose hash is grantHash. A missing mailbox does
+// not hold it. Outside a transaction it only checks.
+func mailboxHoldsGrant(ctx context.Context, p ServiceParams, id, grantHash string, forUpdate bool) (bool, error) {
+	var conn *connection.Connection
+	err := p.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if err := lockMailbox(txCtx, p, id, forUpdate); err != nil {
+			return err
+		}
+		var err error
+		if forUpdate {
+			conn, err = p.ConnectionRepo.GetForUpdate(txCtx, id)
+		} else {
+			conn, err = currentConnection(txCtx, p, id)
+		}
+		return err
+	})
 	if ierr.IsNotFound(err) {
 		return false, nil
 	}
@@ -501,6 +542,9 @@ func mailboxHoldsGrant(ctx context.Context, p ServiceParams, id, grantHash strin
 // updated to match.
 func patchMailboxMetadata(ctx context.Context, p ServiceParams, conn *connection.Connection, patch map[string]interface{}, secret *types.ConnectionMetadata) error {
 	return p.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if err := lockMailbox(txCtx, p, conn.ID, true); err != nil {
+			return err
+		}
 		cur, err := p.ConnectionRepo.GetForUpdate(txCtx, conn.ID)
 		if err != nil {
 			return err

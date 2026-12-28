@@ -116,7 +116,7 @@ func (s *InMemoryEmailLogStore) Update(ctx context.Context, e *emaillog.EmailLog
 	next.SentAt, next.DeliveredAt, next.Metadata = e.SentAt, e.DeliveredAt, e.Metadata
 	next.EmailThreadID = e.EmailThreadID
 	next.FromName, next.BodyText, next.Attachments = e.FromName, e.BodyText, e.Attachments
-	next.NextAttemptAt = e.NextAttemptAt
+	next.NextAttemptAt, next.SendUncertain = e.NextAttemptAt, e.SendUncertain
 	next.PendingProviderThreadID, next.PendingProviderThreadCursor = e.PendingProviderThreadID, e.PendingProviderThreadCursor
 	if e.Status != "" {
 		next.Status = e.Status
@@ -224,6 +224,9 @@ func emailLogMatchesConversation(e *emaillog.EmailLog, f *types.EmailLogFilter) 
 		return false
 	}
 	if (f.HasPendingProviderThread || len(f.PendingProviderThreadIDs) > 0) && e.PendingProviderThreadID == nil {
+		return false
+	}
+	if f.SendUncertain != nil && e.SendUncertain != *f.SendUncertain {
 		return false
 	}
 	if f.RetryWaitingAt != nil && (e.NextAttemptAt == nil || !e.NextAttemptAt.After(*f.RetryWaitingAt)) {

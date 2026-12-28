@@ -19,7 +19,8 @@ func TestRepliedInvoiceLeavesItsStatusTab(t *testing.T) {
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), envID)
 	t.Cleanup(func() {
 		for _, table := range []string{"email_threads", "invoice_reminders", "invoices"} {
-			_, _ = raw.Exec(`DELETE FROM `+table+` WHERE tenant_id = $1`, tenantID)
+			_, err := raw.Exec(`DELETE FROM `+table+` WHERE tenant_id = $1 AND environment_id = $2`, tenantID, envID)
+			require.NoError(t, err)
 		}
 	})
 	now := time.Now().UTC()
@@ -63,6 +64,50 @@ func TestRepliedInvoiceLeavesItsStatusTab(t *testing.T) {
 	require.Equal(t, 3, summary.InvoiceCount, "the overall count still covers every overdue invoice")
 }
 
+// A board row counts the customer's replies across the invoice's threads and shows the latest, as the threads keep them.
+func TestBoardRowSumsRepliesAcrossThreads(t *testing.T) {
+	raw, db, log := realPostgres(t)
+	tenantID, envID := types.GenerateUUIDWithPrefix("tenant"), "env_tabs_count"
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), envID)
+	t.Cleanup(func() {
+		for _, table := range []string{"email_threads", "invoices"} {
+			_, err := raw.Exec(`DELETE FROM `+table+` WHERE tenant_id = $1 AND environment_id = $2`, tenantID, envID)
+			require.NoError(t, err)
+		}
+	})
+	now := time.Now().UTC().Truncate(time.Second)
+	_, err := raw.Exec(`INSERT INTO invoices (id, tenant_id, environment_id, status, created_at, updated_at, customer_id, invoice_type,
+		currency, amount_due, amount_paid, amount_remaining, invoice_status, payment_status, due_date)
+		VALUES ('inv_count', $1, $2, 'published', $3, $3, 'cust_count', 'ONE_OFF', 'usd', 100, 0, 100, 'FINALIZED', 'PENDING', $4)`,
+		tenantID, envID, now, now.Add(-5*24*time.Hour))
+	require.NoError(t, err)
+	for i, th := range []struct {
+		id      string
+		replies int
+		last    time.Time
+	}{{"thr_count_a", 2, now.Add(-3 * time.Hour)}, {"thr_count_b", 1, now.Add(-time.Hour)}} {
+		_, err := raw.Exec(`INSERT INTO email_threads (id, tenant_id, environment_id, created_at, updated_at, entity_type, entity_id, provider,
+			provider_thread_id, awaiting_reply, last_exchange_at, reply_count, last_reply_at)
+			VALUES ($1, $2, $3, $4, $4, 'invoice', 'inv_count', 'nylas', $1, $5, $6, $7, $6)`,
+			th.id, tenantID, envID, now, i == 1, th.last, th.replies)
+		require.NoError(t, err)
+	}
+
+	repo := entrepo.NewCollectionsRepository(db, log)
+	rows, _, err := repo.ListInvoicesWithReminders(ctx, collections.Query{AsOf: now}, collections.InvoiceFilter{
+		Column: types.CollectionsColumnOverdue, AwaitingReply: lo.ToPtr(true),
+	}, 0, 50)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.Equal(t, 3, rows[0].ReplyCount)
+	require.NotNil(t, rows[0].LastReplyAt)
+	require.True(t, rows[0].LastReplyAt.Equal(now.Add(-time.Hour)), "the latest reply of either thread")
+	rows, _, err = repo.ListInvoicesWithReminders(ctx, collections.Query{AsOf: now}, collections.InvoiceFilter{Column: types.CollectionsColumnOverdue}, 0, 50)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.Equal(t, 3, rows[0].ReplyCount, "the status tabs read the same counts")
+}
+
 // Two threads with the same latest exchange time are ordered by thread, not by which was touched last, so a stale
 // message arriving in the other thread cannot move an answered invoice back into Replies.
 func TestTiedThreadsKeepTheirOrderWhenOneIsTouched(t *testing.T) {
@@ -71,7 +116,8 @@ func TestTiedThreadsKeepTheirOrderWhenOneIsTouched(t *testing.T) {
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), envID)
 	t.Cleanup(func() {
 		for _, table := range []string{"email_threads", "invoice_reminders", "invoices"} {
-			_, _ = raw.Exec(`DELETE FROM `+table+` WHERE tenant_id = $1`, tenantID)
+			_, err := raw.Exec(`DELETE FROM `+table+` WHERE tenant_id = $1 AND environment_id = $2`, tenantID, envID)
+			require.NoError(t, err)
 		}
 	})
 	now := time.Now().UTC().Truncate(time.Second)

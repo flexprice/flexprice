@@ -194,6 +194,11 @@ func (EmailLog) Fields() []ent.Field {
 		field.Text("pending_provider_thread_cursor").
 			Optional().
 			Nillable(),
+
+		// send_uncertain marks a queued email an earlier attempt may have sent, so a retry reuses its idempotency key
+		// and the console reply that may have gone out keeps holding the answer it was sent for.
+		field.Bool("send_uncertain").
+			Default(false),
 	}
 }
 

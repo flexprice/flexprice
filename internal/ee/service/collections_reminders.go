@@ -165,13 +165,15 @@ func (s *reminderService) Get(ctx context.Context, invoiceID string) (*dto.Invoi
 	if err != nil {
 		return nil, err
 	}
-	if v.EmailExtras, err = s.emailExtras(ctx, invoiceID); err != nil {
+	extras, err := s.emailExtras(ctx, invoiceID)
+	if err != nil {
 		return nil, err
 	}
+	v.EmailExtras = []*dto.ReminderEmailExtras{extras}
 	return &v, nil
 }
 
-// emailExtras reads what the reminder email would carry if it were sent now.
+// emailExtras reads what the reminder email would carry for the invoice if it were sent now.
 func (s *reminderService) emailExtras(ctx context.Context, invoiceID string) (*dto.ReminderEmailExtras, error) {
 	cfg, err := GetSetting[types.EmailNotificationConfig](NewSettingsService(s.ServiceParams).(*settingsService), ctx, types.SettingKeyEmailNotificationConfig)
 	if err != nil {
@@ -185,7 +187,7 @@ func (s *reminderService) emailExtras(ctx context.Context, invoiceID string) (*d
 	if err != nil {
 		return nil, err
 	}
-	return &dto.ReminderEmailExtras{InvoiceURL: url, Payable: payable, AttachPDF: cfg.AttachInvoicePDF}, nil
+	return &dto.ReminderEmailExtras{InvoiceID: invoiceID, InvoiceURL: url, Payable: payable, AttachPDF: cfg.AttachInvoicePDF}, nil
 }
 
 func (s *reminderService) UpdateReminder(ctx context.Context, invoiceID string, req *dto.UpdateReminderRequest) (*dto.InvoiceReminderResponse, error) {

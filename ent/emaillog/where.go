@@ -231,6 +231,11 @@ func PendingProviderThreadCursor(v string) predicate.EmailLog {
 	return predicate.EmailLog(sql.FieldEQ(FieldPendingProviderThreadCursor, v))
 }
 
+// SendUncertain applies equality check predicate on the "send_uncertain" field. It's identical to SendUncertainEQ.
+func SendUncertain(v bool) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldEQ(FieldSendUncertain, v))
+}
+
 // TenantIDEQ applies the EQ predicate on the "tenant_id" field.
 func TenantIDEQ(v string) predicate.EmailLog {
 	return predicate.EmailLog(sql.FieldEQ(FieldTenantID, v))
@@ -2463,6 +2468,16 @@ func PendingProviderThreadCursorEqualFold(v string) predicate.EmailLog {
 // PendingProviderThreadCursorContainsFold applies the ContainsFold predicate on the "pending_provider_thread_cursor" field.
 func PendingProviderThreadCursorContainsFold(v string) predicate.EmailLog {
 	return predicate.EmailLog(sql.FieldContainsFold(FieldPendingProviderThreadCursor, v))
+}
+
+// SendUncertainEQ applies the EQ predicate on the "send_uncertain" field.
+func SendUncertainEQ(v bool) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldEQ(FieldSendUncertain, v))
+}
+
+// SendUncertainNEQ applies the NEQ predicate on the "send_uncertain" field.
+func SendUncertainNEQ(v bool) predicate.EmailLog {
+	return predicate.EmailLog(sql.FieldNEQ(FieldSendUncertain, v))
 }
 
 // And groups predicates with the AND operator between them.

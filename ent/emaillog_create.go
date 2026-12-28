@@ -394,6 +394,20 @@ func (_c *EmailLogCreate) SetNillablePendingProviderThreadCursor(v *string) *Ema
 	return _c
 }
 
+// SetSendUncertain sets the "send_uncertain" field.
+func (_c *EmailLogCreate) SetSendUncertain(v bool) *EmailLogCreate {
+	_c.mutation.SetSendUncertain(v)
+	return _c
+}
+
+// SetNillableSendUncertain sets the "send_uncertain" field if the given value is not nil.
+func (_c *EmailLogCreate) SetNillableSendUncertain(v *bool) *EmailLogCreate {
+	if v != nil {
+		_c.SetSendUncertain(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *EmailLogCreate) SetID(v string) *EmailLogCreate {
 	_c.mutation.SetID(v)
@@ -462,6 +476,10 @@ func (_c *EmailLogCreate) defaults() {
 	if _, ok := _c.mutation.Direction(); !ok {
 		v := emaillog.DefaultDirection
 		_c.mutation.SetDirection(v)
+	}
+	if _, ok := _c.mutation.SendUncertain(); !ok {
+		v := emaillog.DefaultSendUncertain
+		_c.mutation.SetSendUncertain(v)
 	}
 }
 
@@ -569,6 +587,9 @@ func (_c *EmailLogCreate) check() error {
 		if err := v.Validate(); err != nil {
 			return &ValidationError{Name: "direction", err: fmt.Errorf(`ent: validator failed for field "EmailLog.direction": %w`, err)}
 		}
+	}
+	if _, ok := _c.mutation.SendUncertain(); !ok {
+		return &ValidationError{Name: "send_uncertain", err: errors.New(`ent: missing required field "EmailLog.send_uncertain"`)}
 	}
 	return nil
 }
@@ -745,6 +766,10 @@ func (_c *EmailLogCreate) createSpec() (*EmailLog, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.PendingProviderThreadCursor(); ok {
 		_spec.SetField(emaillog.FieldPendingProviderThreadCursor, field.TypeString, value)
 		_node.PendingProviderThreadCursor = &value
+	}
+	if value, ok := _c.mutation.SendUncertain(); ok {
+		_spec.SetField(emaillog.FieldSendUncertain, field.TypeBool, value)
+		_node.SendUncertain = value
 	}
 	return _node, _spec
 }
@@ -1065,6 +1090,18 @@ func (u *EmailLogUpsert) UpdatePendingProviderThreadCursor() *EmailLogUpsert {
 // ClearPendingProviderThreadCursor clears the value of the "pending_provider_thread_cursor" field.
 func (u *EmailLogUpsert) ClearPendingProviderThreadCursor() *EmailLogUpsert {
 	u.SetNull(emaillog.FieldPendingProviderThreadCursor)
+	return u
+}
+
+// SetSendUncertain sets the "send_uncertain" field.
+func (u *EmailLogUpsert) SetSendUncertain(v bool) *EmailLogUpsert {
+	u.Set(emaillog.FieldSendUncertain, v)
+	return u
+}
+
+// UpdateSendUncertain sets the "send_uncertain" field to the value that was provided on create.
+func (u *EmailLogUpsert) UpdateSendUncertain() *EmailLogUpsert {
+	u.SetExcluded(emaillog.FieldSendUncertain)
 	return u
 }
 
@@ -1485,6 +1522,20 @@ func (u *EmailLogUpsertOne) UpdatePendingProviderThreadCursor() *EmailLogUpsertO
 func (u *EmailLogUpsertOne) ClearPendingProviderThreadCursor() *EmailLogUpsertOne {
 	return u.Update(func(s *EmailLogUpsert) {
 		s.ClearPendingProviderThreadCursor()
+	})
+}
+
+// SetSendUncertain sets the "send_uncertain" field.
+func (u *EmailLogUpsertOne) SetSendUncertain(v bool) *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.SetSendUncertain(v)
+	})
+}
+
+// UpdateSendUncertain sets the "send_uncertain" field to the value that was provided on create.
+func (u *EmailLogUpsertOne) UpdateSendUncertain() *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.UpdateSendUncertain()
 	})
 }
 
@@ -2072,6 +2123,20 @@ func (u *EmailLogUpsertBulk) UpdatePendingProviderThreadCursor() *EmailLogUpsert
 func (u *EmailLogUpsertBulk) ClearPendingProviderThreadCursor() *EmailLogUpsertBulk {
 	return u.Update(func(s *EmailLogUpsert) {
 		s.ClearPendingProviderThreadCursor()
+	})
+}
+
+// SetSendUncertain sets the "send_uncertain" field.
+func (u *EmailLogUpsertBulk) SetSendUncertain(v bool) *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.SetSendUncertain(v)
+	})
+}
+
+// UpdateSendUncertain sets the "send_uncertain" field to the value that was provided on create.
+func (u *EmailLogUpsertBulk) UpdateSendUncertain() *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.UpdateSendUncertain()
 	})
 }
 

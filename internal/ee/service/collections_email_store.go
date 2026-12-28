@@ -6,7 +6,6 @@ import (
 
 	"github.com/flexprice/flexprice/internal/domain/collections"
 	"github.com/flexprice/flexprice/internal/domain/connection"
-	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/email/nylas"
@@ -24,8 +23,6 @@ import (
 const (
 	// emailMetaSendAttempt numbers retries after Nylas rate limited a send, to give each a fresh idempotency key.
 	emailMetaSendAttempt = "nylas_send_attempt"
-	// emailMetaSendUncertain marks a mailbox email an earlier attempt may have sent, so a retry reuses its key.
-	emailMetaSendUncertain = emaillog.MetaSendUncertain
 	// emailMetaKeyFirstUsed holds when the current idempotency key was first sent to Nylas (RFC 3339).
 	emailMetaKeyFirstUsed = "nylas_key_first_used_at"
 	// emailMetaKeyGrant is the hash of the grant the current key was first sent through; Nylas keys are per grant.
@@ -130,19 +127,42 @@ func defaultNylasSender(ctx context.Context, p ServiceParams) (*connection.Conne
 	return shared, nil
 }
 
+// nylasMailboxUsable reports a published, connected Nylas mailbox with a grant.
+func nylasMailboxUsable(conn *connection.Connection) bool {
+	return conn.ProviderType == types.SecretProviderNylas && conn.EncryptedSecretData.Nylas != nil &&
+		conn.Status == types.StatusPublished && mailboxSendable(conn)
+}
+
+// primaryConnection reads a published connection from the primary, past the cache, in a short transaction of its own.
+func primaryConnection(ctx context.Context, p ServiceParams, connectionID string) (*connection.Connection, error) {
+	var conn *connection.Connection
+	err := p.DB.WithTx(ctx, func(txCtx context.Context) error {
+		var err error
+		conn, err = currentConnection(txCtx, p, connectionID)
+		return err
+	})
+	if err == nil && conn.Status != types.StatusPublished {
+		return nil, ierr.NewError("connection not found").WithHintf("Connection with ID %s was not found", connectionID).Mark(ierr.ErrNotFound)
+	}
+	return conn, err
+}
+
 // mailboxSendable reports a mailbox that is connected: not awaiting reconnection and not being removed.
 func mailboxSendable(conn *connection.Connection) bool {
 	return metadataString(conn.Metadata, "sender_status") == "connected"
 }
 
-// nylasGrant loads a connected mailbox and its decrypted grant id.
+// nylasGrant loads a connected mailbox and its decrypted grant id. A mailbox that reads as lost is read again from the
+// primary, past the cache, before it is reported lost: a lagging replica can still show a reconnected one as expired.
 func nylasGrant(ctx context.Context, p ServiceParams, connectionID string) (*connection.Connection, string, error) {
 	conn, err := p.ConnectionRepo.Get(ctx, connectionID)
+	if ierr.IsNotFound(err) || (err == nil && !nylasMailboxUsable(conn)) {
+		conn, err = primaryConnection(ctx, p, connectionID)
+	}
 	if err != nil {
 		return nil, "", err
 	}
-	if conn.ProviderType != types.SecretProviderNylas || conn.EncryptedSecretData.Nylas == nil || conn.Status != types.StatusPublished ||
-		!mailboxSendable(conn) {
+	if !nylasMailboxUsable(conn) {
 		return nil, "", ierr.NewError("mailbox is not connected").
 			WithHint("Reconnect the mailbox this email is sent from").
 			Mark(ierr.ErrInvalidOperation)

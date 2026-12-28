@@ -362,7 +362,7 @@ func TestReminderEmail_WithoutObjectStorageThePDFIsRenderedIntoTheEmail(t *testi
 
 	got, err := f.svc.Get(ctx, "a1")
 	require.NoError(t, err)
-	require.Equal(t, &dto.ReminderEmailExtras{AttachPDF: true}, got.EmailExtras, "no hosted invoice page here, only the PDF")
+	require.Equal(t, []*dto.ReminderEmailExtras{{InvoiceID: "a1", AttachPDF: true}}, got.EmailExtras, "no hosted invoice page here, only the PDF")
 
 	_, err = f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
 	require.NoError(t, err)
@@ -436,9 +436,11 @@ func TestReminderEmail_LinksTheHostedInvoiceAndSaysPayOnlyWhereTheCustomerCanPay
 
 			got, err := f.svc.Get(ctx, "a1")
 			require.NoError(t, err)
-			require.NotNil(t, got.EmailExtras)
-			require.True(t, strings.HasPrefix(got.EmailExtras.InvoiceURL, "https://pay.test/hit_1."), got.EmailExtras.InvoiceURL)
-			require.Equal(t, tc.payable, got.EmailExtras.Payable, "the reminder shows the button its email will carry")
+			require.Len(t, got.EmailExtras, 1)
+			extras := got.EmailExtras[0]
+			require.Equal(t, "a1", extras.InvoiceID)
+			require.True(t, strings.HasPrefix(extras.InvoiceURL, "https://pay.test/hit_1."), extras.InvoiceURL)
+			require.Equal(t, tc.payable, extras.Payable, "the reminder shows the button its email will carry")
 
 			_, err = f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
 			require.NoError(t, err)
@@ -795,6 +797,7 @@ func TestReplyToThread_SendsAreBoundedPerProcess(t *testing.T) {
 	t.Cleanup(func() { replySendWait = wait })
 	for range cap(replySendSlots) {
 		replySendSlots <- struct{}{} // every slot is taken by a reply already sending
+		t.Cleanup(func() { <-replySendSlots })
 	}
 
 	_, err := svc.ReplyToThread(ctx, "inv_1", "thr_1", "key-1", &dto.SendEmailThreadReplyRequest{BodyText: "We will look into it."})
@@ -804,13 +807,12 @@ func TestReplyToThread_SendsAreBoundedPerProcess(t *testing.T) {
 	require.NoError(t, err, "no log is left, so the same key can be sent again")
 	require.Nil(t, replayed)
 
-	for range cap(replySendSlots) {
-		<-replySendSlots
-	}
+	<-replySendSlots // one reply finishes
 	replySendWait = wait
 	release, err := acquireReplySendSlot(ctx)
 	require.NoError(t, err, "a freed slot is taken")
 	release()
+	replySendSlots <- struct{}{} // so cleanup frees exactly the slots this test took
 }
 
 // A reply Nylas may have accepted is not offered for sending again: a retry with the same key of its uncertain log
@@ -835,7 +837,7 @@ func TestReplyToThread_ReplyThatMayHaveGoneOutIsNotOfferedAgain(t *testing.T) {
 	log := &emaillog.EmailLog{
 		ID: "elog_reply", EnvironmentID: types.GetEnvironmentID(ctx), EntityType: types.SystemEntityTypeInvoice, EntityID: "inv_1",
 		TemplateKey: types.EmailTemplateDunningReply, Provider: types.EmailProviderNylas, DeliveryStatus: types.EmailDeliveryStatusQueued,
-		IdempotencyKey: &key, Metadata: types.Metadata{emailMetaSendUncertain: "true"}, EmailThreadID: lo.ToPtr("thr_1"),
+		IdempotencyKey: &key, SendUncertain: true, EmailThreadID: lo.ToPtr("thr_1"),
 		BaseModel: types.GetDefaultBaseModel(ctx),
 	}
 	require.NoError(t, f.logs.Create(ctx, log)) // as abandonThreadReply leaves it (TestEchoOfAPossiblySentConsoleReplyRecordsTheAnswer)

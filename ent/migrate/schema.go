@@ -1475,6 +1475,7 @@ var (
 		{Name: "next_attempt_at", Type: field.TypeTime, Nullable: true, SchemaType: map[string]string{"postgres": "timestamptz"}},
 		{Name: "pending_provider_thread_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(255)"}},
 		{Name: "pending_provider_thread_cursor", Type: field.TypeString, Nullable: true, Size: 2147483647},
+		{Name: "send_uncertain", Type: field.TypeBool, Default: false},
 	}
 	// EmailLogsTable holds the schema information for the "email_logs" table.
 	EmailLogsTable = &schema.Table{
@@ -1567,6 +1568,8 @@ var (
 		{Name: "last_message_at", Type: field.TypeTime, Nullable: true},
 		{Name: "awaiting_reply", Type: field.TypeBool, Default: false},
 		{Name: "last_exchange_at", Type: field.TypeTime, Nullable: true},
+		{Name: "reply_count", Type: field.TypeInt, Default: 0},
+		{Name: "last_reply_at", Type: field.TypeTime, Nullable: true},
 	}
 	// EmailThreadsTable holds the schema information for the "email_threads" table.
 	EmailThreadsTable = &schema.Table{

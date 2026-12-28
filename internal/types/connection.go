@@ -845,6 +845,8 @@ type ConnectionFilter struct {
 
 	// GrantHash keeps connections whose metadata holds this grant hash.
 	GrantHash string `json:"-" form:"-"`
+	// AnyStatus lists archived connections too, for reading what a removed one was.
+	AnyStatus bool `json:"-" form:"-"`
 	// AcrossTenants drops the tenant and environment scope. It is the cross-tenant exception of the root AGENTS.md,
 	// only for finding a Nylas grant's holders; every follow-up runs scoped to each holder's tenant and environment.
 	AcrossTenants bool `json:"-" form:"-"`
