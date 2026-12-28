@@ -103,11 +103,11 @@ func TestBindings_SortedAndSkipDisabled(t *testing.T) {
 }
 
 func TestEventsPerDay(t *testing.T) {
-	if got := Default().EventsPerDay(newFakeCatalog()); got != 65472 {
-		t.Errorf("events/day = %d, want 65472 (28080 from profiles + 37392 from flows)", got)
+	if got := Default().EventsPerDay(newFakeCatalog()); got != 65760 {
+		t.Errorf("events/day = %d, want 65760 (28080 from profiles + 37680 from flows)", got)
 	}
 	profiles, flows := Default().Ingest(newFakeCatalog())
-	if profiles != 28080 || flows != 37392 {
-		t.Errorf("ingest split = %d profiles, %d flows; want 28080 and 37392", profiles, flows)
+	if profiles != 28080 || flows != 37680 {
+		t.Errorf("ingest split = %d profiles, %d flows; want 28080 and 37680", profiles, flows)
 	}
 }

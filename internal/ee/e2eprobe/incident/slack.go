@@ -179,6 +179,7 @@ func FormatOpened(inc Incident, st BindingState, id Identity) string {
 	b.WriteString(header(sev.emoji+" *"+sev.word+"*", name(inc), id.Where()))
 	if inc.Kind == KindInfra {
 		b.WriteString("\n• " + inc.Summary)
+		writeLines(&b, inc.Verdict.Mismatches)
 	} else {
 		judged := verdict(inc, st.Last)
 		writeLines(&b, linesOf(judged))

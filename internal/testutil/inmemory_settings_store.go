@@ -188,15 +188,15 @@ func (s *InMemorySettingsStore) ListByEnvironment(ctx context.Context) ([]*domai
 }
 
 // ListAllTenantEnvSettingsByKey returns all settings for a given key across all tenants and environments
-func (s *InMemorySettingsStore) ListAllTenantEnvSettingsByKey(ctx context.Context, key types.SettingKey) ([]*types.TenantEnvConfig, error) {
+func (s *InMemorySettingsStore) ListAllTenantEnvSettingsByKey(ctx context.Context, key types.SettingKey) ([]*domainSettings.TenantEnvConfig, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	var configs []*types.TenantEnvConfig
+	var configs []*domainSettings.TenantEnvConfig
 
 	for _, setting := range s.items {
 		if setting.Key == key && setting.Status == types.StatusPublished {
-			config := &types.TenantEnvConfig{
+			config := &domainSettings.TenantEnvConfig{
 				TenantID:      setting.TenantID,
 				EnvironmentID: setting.EnvironmentID,
 				Config:        setting.Value,
