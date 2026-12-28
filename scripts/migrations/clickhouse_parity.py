@@ -96,10 +96,18 @@ def apply_item(t, item):
 def load(path, dbmate):
     tables = {}
     for f in sorted(glob.glob(os.path.join(path, "*.sql"))):
-        body = strip_comments(up_section(open(f).read(), dbmate))
+        with open(f) as source:
+            body = strip_comments(up_section(source.read(), dbmate))
         for stmt in body.split(";"):
             stmt = stmt.strip()
             if not stmt:
+                continue
+            # Check the full target and SELECT, ignoring the replicated cluster clause.
+            view = re.fullmatch(
+                r"CREATE MATERIALIZED VIEW (?:IF NOT EXISTS )?flexprice\.(\w+)"
+                r"(?: ON CLUSTER '[^']*')? (TO flexprice\.\w+ AS SELECT .+)", norm(stmt), re.I)
+            if view:
+                tables.setdefault(view.group(1), new_table())["view"] = view.group(2)
                 continue
             m = re.match(r"CREATE TABLE\s+(?:IF NOT EXISTS\s+)?flexprice\.(\w+)", stmt, re.I)
             if m:
@@ -134,6 +142,8 @@ def main():
                 problems.append("%s: table %s extra (absent in replicated)" % (name, t))
                 continue
             a, b = base[t], tabs[t]
+            if a.get("view") != b.get("view"):
+                problems.append("%s.%s: materialized view definitions differ" % (name, t))
             for label, x, y in (("columns", a["cols"], b["cols"]), ("projections", a["proj"], b["proj"])):
                 if x != y:
                     problems.append("%s.%s %s: only in replicated %s; only in %s %s" % (
