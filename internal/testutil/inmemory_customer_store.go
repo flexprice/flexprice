@@ -31,37 +31,12 @@ func copyCustomer(c *customer.Customer) *customer.Customer {
 		return nil
 	}
 
-	// Deep copy of customer
-	c = &customer.Customer{
-		ID:                c.ID,
-		ExternalID:        c.ExternalID,
-		Name:              c.Name,
-		Email:             c.Email,
-		BillingCurrency:   clonePtr(c.BillingCurrency),
-		BillingEntityID:   clonePtr(c.BillingEntityID),
-		AddressLine1:      c.AddressLine1,
-		AddressLine2:      c.AddressLine2,
-		AddressCity:       c.AddressCity,
-		AddressState:      c.AddressState,
-		AddressPostalCode: c.AddressPostalCode,
-		AddressCountry:    c.AddressCountry,
-		Timezone:          c.Timezone,
-		TaxTreatment:      c.TaxTreatment,
-		ContactPersons:    c.ContactPersons,
-		Settings:          c.Settings,
-		Metadata:          lo.Assign(map[string]string{}, c.Metadata),
-		EnvironmentID:     c.EnvironmentID,
-		BaseModel: types.BaseModel{
-			TenantID:  c.TenantID,
-			Status:    c.Status,
-			CreatedAt: c.CreatedAt,
-			UpdatedAt: c.UpdatedAt,
-			CreatedBy: c.CreatedBy,
-			UpdatedBy: c.UpdatedBy,
-		},
-	}
-
-	return c
+	copied := *c
+	copied.Contact = clonePtr(c.Contact)
+	copied.BillingCurrency = clonePtr(c.BillingCurrency)
+	copied.BillingEntityID = clonePtr(c.BillingEntityID)
+	copied.Metadata = lo.Assign(map[string]string{}, c.Metadata)
+	return &copied
 }
 
 func (s *InMemoryCustomerStore) Create(ctx context.Context, c *customer.Customer) error {

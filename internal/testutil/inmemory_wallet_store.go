@@ -132,11 +132,11 @@ func transactionFilterFn(ctx context.Context, t *wallet.Transaction, filter inte
 		return false
 	}
 
-	if f.ExpiryDateBefore != nil && t.ExpiryDate != nil && t.ExpiryDate.After(*f.ExpiryDateBefore) {
+	if f.ExpiryDateBefore != nil && (t.ExpiryDate == nil || t.ExpiryDate.After(*f.ExpiryDateBefore)) {
 		return false
 	}
 
-	if f.ExpiryDateAfter != nil && t.ExpiryDate != nil && t.ExpiryDate.Before(*f.ExpiryDateAfter) {
+	if f.ExpiryDateAfter != nil && (t.ExpiryDate == nil || t.ExpiryDate.Before(*f.ExpiryDateAfter)) {
 		return false
 	}
 

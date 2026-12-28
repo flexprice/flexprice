@@ -1,6 +1,7 @@
 package testutil
 
 import (
+	"cmp"
 	"context"
 	"sort"
 	"time"
@@ -50,6 +51,11 @@ func subscriptionFilterFn(_ context.Context, sub *subscription.Subscription, fil
 	f, ok := filter.(*types.SubscriptionFilter)
 	if !ok || f == nil {
 		return true
+	}
+
+	// Mirror the ent repo: no status filter means published only.
+	if string(sub.Status) != cmp.Or(f.GetStatus(), string(types.StatusPublished)) {
+		return false
 	}
 
 	// Filter by customer ID

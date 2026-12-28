@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"context"
+	"sync"
 
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/price"
@@ -13,6 +14,8 @@ import (
 // InMemoryPriceStore implements price.Repository
 type InMemoryPriceStore struct {
 	*InMemoryStore[*price.Price]
+	sequenceMu   sync.Mutex
+	lastSequence int64
 }
 
 func NewInMemoryPriceStore() *InMemoryPriceStore {
@@ -129,6 +132,7 @@ func (s *InMemoryPriceStore) Create(ctx context.Context, p *price.Price) error {
 	if p.EnvironmentID == "" {
 		p.EnvironmentID = types.GetEnvironmentID(ctx)
 	}
+	s.setSequence(p)
 
 	err := s.InMemoryStore.Create(ctx, p.ID, p)
 	if err != nil {
@@ -145,6 +149,17 @@ func (s *InMemoryPriceStore) Create(ctx context.Context, p *price.Price) error {
 			Mark(ierr.ErrDatabase)
 	}
 	return nil
+}
+
+// setSequence numbers a price without a sequence after every earlier one, as the Postgres sequence does. The plan
+// price sync only sees prices numbered above the last one it synced.
+func (s *InMemoryPriceStore) setSequence(p *price.Price) {
+	s.sequenceMu.Lock()
+	defer s.sequenceMu.Unlock()
+	if p.Sequence == 0 {
+		p.Sequence = s.lastSequence + 1
+	}
+	s.lastSequence = max(s.lastSequence, p.Sequence)
 }
 
 func (s *InMemoryPriceStore) Get(ctx context.Context, id string) (*price.Price, error) {
@@ -191,11 +206,9 @@ func (s *InMemoryPriceStore) Update(ctx context.Context, p *price.Price, bumpSeq
 			WithHint("Price data is required").
 			Mark(ierr.ErrValidation)
 	}
-	// bumpSequence is a no-op for the in-memory store; the sequence column
-	// is only meaningful when run against Postgres where the plan-price sync
-	// observes it.
 	if bumpSequence {
-		p.Sequence++
+		p.Sequence = 0
+		s.setSequence(p)
 	}
 
 	err := s.InMemoryStore.Update(ctx, p.ID, p)
