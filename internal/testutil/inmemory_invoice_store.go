@@ -96,6 +96,7 @@ func copyInvoice(inv *invoice.Invoice) *invoice.Invoice {
 			SubscriptionLineItemID:      item.SubscriptionLineItemID,
 			CommitmentID:                item.CommitmentID,
 			BillingInstalmentID:         item.BillingInstalmentID,
+			ProductID:                   item.ProductID,
 			ParentLineItemID:            item.ParentLineItemID,
 			EnvironmentID:               item.EnvironmentID,
 			BaseModel:                   item.BaseModel,
@@ -243,6 +244,8 @@ func (s *InMemoryInvoiceStore) GetWithoutLineItems(ctx context.Context, id strin
 	inv.LineItems = nil
 	return inv, nil
 }
+
+func (s *InMemoryInvoiceStore) LockForUpdate(context.Context, []string) error { return nil }
 
 // GetForUpdate returns the invoice; the in-memory store has no row locking, so
 // it cannot provide real mutual exclusion (that is SELECT ... FOR UPDATE in

@@ -230,10 +230,7 @@ func TestReminder_ToneBands(t *testing.T) {
 	}
 }
 
-func TestReminder_MoneyAndText(t *testing.T) {
-	require.Equal(t, "$37,000", reminderMoney(decimal.NewFromInt(37000), "usd"))
-	require.Equal(t, "$1,234.50", reminderMoney(decimal.RequireFromString("1234.5"), "usd"))
-
+func TestReminder_Text(t *testing.T) {
 	now := time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC)
 	inv := reminderInvoice{number: "INV-9", currency: "usd", remaining: decimal.NewFromInt(4200), due: now.Add(-10 * day)}
 	subject, body, err := renderReminder(types.ReminderToneFriendly, "Acme", "Flex", inv, now)

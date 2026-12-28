@@ -70,38 +70,6 @@ func (f CustomerFilter) Validate() error {
 	return nil
 }
 
-// GetLimit implements BaseFilter interface
-func (f *CustomerFilter) GetLimit() int {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetLimit()
-	}
-	return f.QueryFilter.GetLimit()
-}
-
-// GetOffset implements BaseFilter interface
-func (f *CustomerFilter) GetOffset() int {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetOffset()
-	}
-	return f.QueryFilter.GetOffset()
-}
-
-// GetSort implements BaseFilter interface
-func (f *CustomerFilter) GetSort() string {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetSort()
-	}
-	return f.QueryFilter.GetSort()
-}
-
-// GetOrder implements BaseFilter interface
-func (f *CustomerFilter) GetOrder() string {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetOrder()
-	}
-	return f.QueryFilter.GetOrder()
-}
-
 // GetStatus implements BaseFilter interface.
 // An unset query status defaults to published so internal lists hide archived customers.
 // Search requests send a filters array (possibly empty); return empty then so
@@ -119,21 +87,6 @@ func (f *CustomerFilter) GetStatus() string {
 		return ""
 	}
 	return string(StatusPublished)
-}
-
-// GetExpand implements BaseFilter interface
-func (f *CustomerFilter) GetExpand() Expand {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetExpand()
-	}
-	return f.QueryFilter.GetExpand()
-}
-
-func (f *CustomerFilter) IsUnlimited() bool {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().IsUnlimited()
-	}
-	return f.QueryFilter.IsUnlimited()
 }
 
 // Common validation rules for IDs

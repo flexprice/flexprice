@@ -18,7 +18,7 @@ func ErrorHandler() gin.HandlerFunc {
 			// Single call resolves both HTTP status and machine-readable code
 			status, code := ierr.ResolveError(err)
 
-			trace.SpanFromContext(c.Request.Context()).SetAttributes(attribute.String("app.error_code", string(code)))
+			trace.SpanFromContext(c.Request.Context()).SetAttributes(attribute.String("error_code", string(code)))
 
 			response := ierr.ErrorResponse{
 				Code:           code,

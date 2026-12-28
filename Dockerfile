@@ -78,7 +78,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 FROM ghcr.io/typst/typst:0.15.1 AS typst
 
 # Final stage
-FROM alpine:3.24
+FROM alpine:3.25
 # Pick up base-package fixes the tag lags.
 RUN apk --no-cache upgrade && \
     apk --no-cache add ca-certificates tzdata && \

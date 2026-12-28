@@ -1,6 +1,7 @@
 package activity
 
 import (
+	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/internal/domain/alias"
 	"github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/domain/billingterm"
@@ -99,6 +100,13 @@ func Registrations() *Registry {
 			Label:    []string{"name"},
 			Actions:  []Action{FeatureArchived},
 		},
+		// The domain product has no exported fields, so the stored row is the snapshot.
+		Registration{
+			EntityType: types.SystemEntityTypeProduct, EntName: "Product",
+			Snapshot: snapshotOf(func(e *ent.Product) *ent.Product { return e }),
+			Label:    []string{"name"},
+			Actions:  []Action{ProductArchived},
+		},
 		Registration{
 			EntityType: types.SystemEntityTypeBillingTerm, EntName: "BillingTerm",
 			Snapshot: snapshotOf(billingterm.TermFromEnt),
@@ -108,6 +116,12 @@ func Registrations() *Registry {
 			EntityType: types.SystemEntityTypeBillingInstalment, EntName: "BillingInstalment",
 			Snapshot: snapshotOf(billingterm.InstalmentFromEnt),
 			Label:    []string{"invoice_label"},
+		},
+		Registration{
+			EntityType: types.SystemEntityTypeContract, EntName: "Contract",
+			Snapshot:   snapshotOf(contractSnapshotFromEnt),
+			Actions:    []Action{ContractArchived, ContractCancelled, ContractEnded, ContractActivated, ContractDrafted},
+			SkipUpdate: isDraftContract,
 		},
 	)
 	if err != nil {

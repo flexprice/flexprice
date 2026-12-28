@@ -354,42 +354,6 @@ func (m *InMemoryPaymentStore) ListAttempts(ctx context.Context, paymentID strin
 	return result, nil
 }
 
-// GetLatestAttempt retrieves the latest attempt for a payment
-func (m *InMemoryPaymentStore) GetLatestAttempt(ctx context.Context, paymentID string) (*payment.PaymentAttempt, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	var latest *payment.PaymentAttempt
-
-	for _, a := range m.attempts {
-		if a.PaymentID == paymentID {
-			// Check tenant ID if present in context
-			if tenantID, ok := ctx.Value(types.CtxTenantID).(string); ok {
-				if a.TenantID != tenantID {
-					continue
-				}
-			}
-
-			// Apply environment filter
-			if !CheckEnvironmentFilter(ctx, a.EnvironmentID) {
-				continue
-			}
-
-			if latest == nil || a.AttemptNumber > latest.AttemptNumber {
-				latest = a
-			}
-		}
-	}
-
-	if latest == nil {
-		return nil, ierr.NewError("no attempts found").
-			WithHint(fmt.Sprintf("No attempts found for payment: %s", paymentID)).
-			Mark(ierr.ErrNotFound)
-	}
-
-	return latest, nil
-}
-
 // paymentFilterFn implements filtering logic for payments
 func paymentFilterFn(ctx context.Context, p *payment.Payment, filter interface{}) bool {
 	if p == nil {

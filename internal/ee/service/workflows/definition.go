@@ -1,6 +1,7 @@
 package workflows
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -79,7 +80,12 @@ func (s *definitionService) CreateWorkflowDefinition(ctx context.Context, req dt
 		return nil, err
 	}
 
-	return &dto.WorkflowDefinitionResponse{WorkflowDefinition: f, CurrentVersion: 1, Definition: def}, nil
+	object, err := decodeObject(definition)
+	if err != nil {
+		return nil, err
+	}
+
+	return &dto.WorkflowDefinitionResponse{WorkflowDefinition: f, CurrentVersion: 1, Definition: object}, nil
 }
 
 func (s *definitionService) GetWorkflowDefinition(ctx context.Context, id string) (*dto.WorkflowDefinitionResponse, error) {
@@ -205,7 +211,12 @@ func (s *definitionService) UpdateWorkflowDefinition(ctx context.Context, id str
 		return nil, err
 	}
 
-	return &dto.WorkflowDefinitionResponse{WorkflowDefinition: updated, CurrentVersion: version.Version, Definition: def}, nil
+	object, err := decodeObject(definition)
+	if err != nil {
+		return nil, err
+	}
+
+	return &dto.WorkflowDefinitionResponse{WorkflowDefinition: updated, CurrentVersion: version.Version, Definition: object}, nil
 }
 
 func (s *definitionService) GetWorkflowDefinitionVersion(ctx context.Context, id string, version int) (*dto.WorkflowDefinitionVersionResponse, error) {
@@ -222,12 +233,12 @@ func (s *definitionService) GetWorkflowDefinitionVersion(ctx context.Context, id
 		return nil, err
 	}
 
-	def, err := engine.ParseDefinition(v.Definition)
+	object, err := decodeObject(v.Definition)
 	if err != nil {
 		return nil, err
 	}
 
-	return &dto.WorkflowDefinitionVersionResponse{WorkflowDefinitionVersion: v, Definition: def}, nil
+	return &dto.WorkflowDefinitionVersionResponse{WorkflowDefinitionVersion: v, Definition: object}, nil
 }
 
 func (s *definitionService) ArchiveWorkflowDefinition(ctx context.Context, id string) error {
@@ -299,15 +310,32 @@ func (s *definitionService) GetAction(ctx context.Context, name string) (*dto.Wo
 			Mark(ierr.ErrSystem)
 	}
 
+	inputSchema, err := decodeObject(input)
+	if err != nil {
+		return nil, err
+	}
+
+	outputSchema, err := decodeObject(output)
+	if err != nil {
+		return nil, err
+	}
+
 	return &dto.WorkflowActionSchemaResponse{
 		WorkflowActionResponse: dto.ToWorkflowActionResponse(a),
-		InputSchema:            input,
-		OutputSchema:           output,
+		InputSchema:            inputSchema,
+		OutputSchema:           outputSchema,
 	}, nil
 }
 
 // prepareDefinition validates a definition, the plans it names and the caller's right to save it, and returns it encoded for storage.
-func (s *definitionService) prepareDefinition(ctx context.Context, raw json.RawMessage) (*engine.Definition, json.RawMessage, error) {
+func (s *definitionService) prepareDefinition(ctx context.Context, requested map[string]interface{}) (*engine.Definition, json.RawMessage, error) {
+	raw, err := json.Marshal(requested)
+	if err != nil {
+		return nil, nil, ierr.WithError(err).
+			WithHint("Failed to read the workflow definition").
+			Mark(ierr.ErrSystem)
+	}
+
 	if len(raw) > engine.MaxDefinitionBytes {
 		return nil, nil, ierr.FieldErrors{ierr.NewFieldError("definition", fmt.Sprintf("must be at most %d KB.", engine.MaxDefinitionBytes>>10))}.Err()
 	}
@@ -383,10 +411,25 @@ func (s *definitionService) withCurrentDefinition(ctx context.Context, f *workfl
 		return nil, err
 	}
 
-	def, err := engine.ParseDefinition(version.Definition)
+	object, err := decodeObject(version.Definition)
 	if err != nil {
 		return nil, err
 	}
 
-	return &dto.WorkflowDefinitionResponse{WorkflowDefinition: f, CurrentVersion: version.Version, Definition: def}, nil
+	return &dto.WorkflowDefinitionResponse{WorkflowDefinition: f, CurrentVersion: version.Version, Definition: object}, nil
+}
+
+// decodeObject decodes stored JSON for a response field the API documents as an open object; numbers keep their exact text.
+func decodeObject(raw json.RawMessage) (map[string]interface{}, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+
+	var object map[string]interface{}
+	if err := dec.Decode(&object); err != nil {
+		return nil, ierr.WithError(err).
+			WithHint("Failed to read stored workflow data").
+			Mark(ierr.ErrSystem)
+	}
+
+	return object, nil
 }

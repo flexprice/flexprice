@@ -455,6 +455,20 @@ func (_c *InvoiceLineItemCreate) SetNillableBillingInstalmentID(v *string) *Invo
 	return _c
 }
 
+// SetProductID sets the "product_id" field.
+func (_c *InvoiceLineItemCreate) SetProductID(v string) *InvoiceLineItemCreate {
+	_c.mutation.SetProductID(v)
+	return _c
+}
+
+// SetNillableProductID sets the "product_id" field if the given value is not nil.
+func (_c *InvoiceLineItemCreate) SetNillableProductID(v *string) *InvoiceLineItemCreate {
+	if v != nil {
+		_c.SetProductID(*v)
+	}
+	return _c
+}
+
 // SetAdjustedEntitlementQuantity sets the "adjusted_entitlement_quantity" field.
 func (_c *InvoiceLineItemCreate) SetAdjustedEntitlementQuantity(v decimal.Decimal) *InvoiceLineItemCreate {
 	_c.mutation.SetAdjustedEntitlementQuantity(v)
@@ -819,6 +833,10 @@ func (_c *InvoiceLineItemCreate) createSpec() (*InvoiceLineItem, *sqlgraph.Creat
 		_spec.SetField(invoicelineitem.FieldBillingInstalmentID, field.TypeString, value)
 		_node.BillingInstalmentID = &value
 	}
+	if value, ok := _c.mutation.ProductID(); ok {
+		_spec.SetField(invoicelineitem.FieldProductID, field.TypeString, value)
+		_node.ProductID = &value
+	}
 	if value, ok := _c.mutation.AdjustedEntitlementQuantity(); ok {
 		_spec.SetField(invoicelineitem.FieldAdjustedEntitlementQuantity, field.TypeOther, value)
 		_node.AdjustedEntitlementQuantity = &value
@@ -1121,6 +1139,24 @@ func (u *InvoiceLineItemUpsert) UpdateInvoiceLevelDiscount() *InvoiceLineItemUps
 // ClearInvoiceLevelDiscount clears the value of the "invoice_level_discount" field.
 func (u *InvoiceLineItemUpsert) ClearInvoiceLevelDiscount() *InvoiceLineItemUpsert {
 	u.SetNull(invoicelineitem.FieldInvoiceLevelDiscount)
+	return u
+}
+
+// SetProductID sets the "product_id" field.
+func (u *InvoiceLineItemUpsert) SetProductID(v string) *InvoiceLineItemUpsert {
+	u.Set(invoicelineitem.FieldProductID, v)
+	return u
+}
+
+// UpdateProductID sets the "product_id" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsert) UpdateProductID() *InvoiceLineItemUpsert {
+	u.SetExcluded(invoicelineitem.FieldProductID)
+	return u
+}
+
+// ClearProductID clears the value of the "product_id" field.
+func (u *InvoiceLineItemUpsert) ClearProductID() *InvoiceLineItemUpsert {
+	u.SetNull(invoicelineitem.FieldProductID)
 	return u
 }
 
@@ -1527,6 +1563,27 @@ func (u *InvoiceLineItemUpsertOne) UpdateInvoiceLevelDiscount() *InvoiceLineItem
 func (u *InvoiceLineItemUpsertOne) ClearInvoiceLevelDiscount() *InvoiceLineItemUpsertOne {
 	return u.Update(func(s *InvoiceLineItemUpsert) {
 		s.ClearInvoiceLevelDiscount()
+	})
+}
+
+// SetProductID sets the "product_id" field.
+func (u *InvoiceLineItemUpsertOne) SetProductID(v string) *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.SetProductID(v)
+	})
+}
+
+// UpdateProductID sets the "product_id" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsertOne) UpdateProductID() *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.UpdateProductID()
+	})
+}
+
+// ClearProductID clears the value of the "product_id" field.
+func (u *InvoiceLineItemUpsertOne) ClearProductID() *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.ClearProductID()
 	})
 }
 
@@ -2109,6 +2166,27 @@ func (u *InvoiceLineItemUpsertBulk) UpdateInvoiceLevelDiscount() *InvoiceLineIte
 func (u *InvoiceLineItemUpsertBulk) ClearInvoiceLevelDiscount() *InvoiceLineItemUpsertBulk {
 	return u.Update(func(s *InvoiceLineItemUpsert) {
 		s.ClearInvoiceLevelDiscount()
+	})
+}
+
+// SetProductID sets the "product_id" field.
+func (u *InvoiceLineItemUpsertBulk) SetProductID(v string) *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.SetProductID(v)
+	})
+}
+
+// UpdateProductID sets the "product_id" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsertBulk) UpdateProductID() *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.UpdateProductID()
+	})
+}
+
+// ClearProductID clears the value of the "product_id" field.
+func (u *InvoiceLineItemUpsertBulk) ClearProductID() *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.ClearProductID()
 	})
 }
 
