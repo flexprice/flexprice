@@ -37,18 +37,23 @@ type pollWindow struct {
 	within time.Duration
 }
 
-// until retries attempt until it returns nil or the window closes; the timeout
-// error wraps the last attempt's error so its class survives.
-func (p pollWindow) until(ctx context.Context, attempt func() error) error {
-	deadline, stop := context.WithTimeout(ctx, p.within)
+// until retries attempt until it returns nil or the window closes, which cuts
+// off an attempt still running. The timeout error wraps the last attempt that
+// finished, so its class survives.
+func (p pollWindow) until(ctx context.Context, attempt func(context.Context) error) error {
+	window, stop := context.WithTimeout(ctx, p.within)
 	defer stop()
+	var last error
 	for {
-		last := attempt()
-		if last == nil {
+		err := attempt(window)
+		if err == nil {
 			return nil
 		}
+		if last == nil || window.Err() == nil {
+			last = err
+		}
 		select {
-		case <-deadline.Done():
+		case <-window.Done():
 			if err := ctx.Err(); err != nil {
 				return err
 			}
@@ -80,7 +85,7 @@ type usageRead struct {
 func (u usageRead) await(ctx context.Context, sc *scenario.Context, p pollWindow, want decimal.Decimal) (decimal.Decimal, error) {
 	featureID := sc.World().Fixtures().FeatureID(u.meter)
 	var seen decimal.Decimal
-	err := p.until(ctx, func() error {
+	err := p.until(ctx, func(ctx context.Context) error {
 		resp, err := sc.Client().Events().GetUsageAnalytics(ctx, types.GetUsageAnalyticsRequest{
 			ExternalCustomerID: &u.externalID,
 			FeatureIds:         []string{featureID},

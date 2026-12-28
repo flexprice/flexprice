@@ -205,9 +205,9 @@ client). The one ClickHouse read is `/events/analytics`, served from
 
 Every run reports pass, fail or skip. A binding (scenario × persona) opens an
 incident when it has failed `after_failures` times in a row **and** for
-`after_duration`. A failing binding re-runs early until it has
-`after_failures`, spaced so that an hourly scenario meets both in 20 minutes
-rather than two hours. Bindings on the tick keep the tick.
+`after_duration`. A failing binding re-runs early until both are met, so an
+hourly scenario confirms a failure in 20 minutes rather than two hours.
+Bindings on the tick keep the tick.
 
 A run whose answers are right but slow fails too: one API call over `slow_call`
 (5s by default) is what a customer would have waited for. Slow calls count as

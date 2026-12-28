@@ -294,6 +294,7 @@ func TestTracker_InfraRollupSaysWhatEachBindingHit(t *testing.T) {
 	page := e2eprobe.Fail("ingest", sdkerrors.NewAPIError("down", 502, "bad gateway "+strings.Repeat("x", 5000), nil), nil)
 	slow := e2eprobe.Mismatch("slow_call", []string{"POST /v1/customers took 21.4s (limit 5s)"}, nil)
 	slow.Infra = true
+	tr.Observe(ctx, Key{Scenario: "pulse", Persona: "pulse"}, slow)
 	tr.Observe(ctx, Key{Scenario: "pulse", Persona: "pulse"}, down)
 	tr.Observe(ctx, Key{Scenario: "lifecycle", Persona: "baseline-a"}, slow)
 	tr.Observe(ctx, Key{Scenario: "low-balance-alert", Persona: "alert-canary"}, page)
@@ -332,7 +333,7 @@ func TestTracker_ConfirmIn(t *testing.T) {
 		{"first failure re-runs in half the 20m gate", []e2eprobe.Result{fail("assert")}, false, 10 * time.Minute},
 		{"an infrastructure failure is confirmed too", []e2eprobe.Result{infra}, false, 10 * time.Minute},
 		{"second failure needs one more", []e2eprobe.Result{fail("assert"), fail("assert")}, false, 10 * time.Minute},
-		{"enough failures too soon wait out the gate", []e2eprobe.Result{fail("assert"), fail("assert"), fail("assert")}, false, 20 * time.Minute},
+		{"enough failures too soon wait out the rest of the gate", []e2eprobe.Result{fail("assert"), fail("assert"), fail("assert")}, false, 6 * time.Minute},
 		{"a pass ends the confirmation", []e2eprobe.Result{fail("assert"), e2eprobe.Pass()}, false, 0},
 		{"an open incident needs no confirming", []e2eprobe.Result{setup}, false, 0},
 		{"the rollup already covers it", []e2eprobe.Result{infra}, true, 0},
@@ -340,9 +341,12 @@ func TestTracker_ConfirmIn(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			tr, _, _ := newTestTracker(t, FileStore(""))
+			tr, _, clock := newTestTracker(t, FileStore(""))
 			ctx := context.Background()
-			for _, r := range tc.runs {
+			for i, r := range tc.runs {
+				if i > 0 {
+					clock.Advance(7 * time.Minute)
+				}
 				tr.Observe(ctx, usageTaxed, r)
 			}
 			if tc.wider {

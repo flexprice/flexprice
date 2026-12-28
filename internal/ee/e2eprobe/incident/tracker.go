@@ -3,6 +3,7 @@ package incident
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -253,20 +254,20 @@ func meetsThresholds(st *BindingState, p Policy, now time.Time) bool {
 
 // ConfirmIn is how soon a failing binding should run again so that its
 // thresholds are met after after_duration rather than after its own, possibly
-// hourly, schedule. Zero leaves it to the schedule: nothing is failing, enough
-// failures are in already, or an open incident covers it.
+// hourly, schedule. Zero leaves it to the schedule: nothing is failing, the
+// thresholds are met, or an open incident covers it.
 func (t *Tracker) ConfirmIn(k Key) time.Duration {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	st := t.state.Bindings[k.String()]
-	if st == nil || st.Consecutive == 0 || st.Incident != nil || t.state.Infra != nil {
+	if st == nil || st.Consecutive == 0 || st.Incident != nil || (infraFailing(st) && t.state.Infra != nil) {
 		return 0
 	}
 	p := t.policy(k)
-	if st.Consecutive >= p.AfterFailures {
-		return 0
+	if st.Consecutive < p.AfterFailures {
+		return p.AfterDuration / time.Duration(p.AfterFailures-1)
 	}
-	return p.AfterDuration / time.Duration(p.AfterFailures-1)
+	return max(0, p.AfterDuration-t.now().Sub(st.FailingSince))
 }
 
 func infraFailing(st *BindingState) bool {
@@ -309,12 +310,20 @@ func (t *Tracker) evaluateInfra(now time.Time, out []delivery) []delivery {
 }
 
 // infraLines says what each affected binding last hit, so the page tells a slow
-// database from an API that is down.
+// database from an API that is down. It reads the history, which keeps the
+// error past a later skip and holds a clipped reason.
 func (t *Tracker) infraLines(affected []string) []string {
 	var lines []string
 	for _, key := range affected {
-		if st := t.state.Bindings[key]; st != nil && infraFailing(st) {
-			lines = append(lines, key+": "+st.Last.Summary())
+		st := t.state.Bindings[key]
+		if st == nil {
+			continue
+		}
+		for _, run := range slices.Backward(st.Recent) {
+			if run.Infra {
+				lines = append(lines, fmt.Sprintf("%s: %s: %s", key, run.Step, run.Reason))
+				break
+			}
 		}
 	}
 	return lines

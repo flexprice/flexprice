@@ -316,9 +316,10 @@ The runner owns one schedule per binding, never overlaps a binding with itself, 
 with a semaphore and records every result into the incident tracker and the status view. First runs
 land within the boot jitter; after that a binding with its own interval keeps a phase derived from
 its key, so the hourly ones cover the hour instead of one minute of it. A failing binding re-runs
-every `after_duration / (after_failures - 1)` until it has `after_failures` or passes, unless its own
-schedule is sooner; bindings on the tick are exempt because a tick's batch is sent once.
-Billing-matrix families keep their rotation inside one scenario per family.
+every `after_duration / (after_failures - 1)`, and once more when `after_duration` is up if a
+scheduled run brought the count in sooner, until it pages or passes; bindings on the tick are exempt
+because a tick's batch is sent once. Billing-matrix families keep their rotation inside one scenario
+per family.
 
 **Pulses** (`KindPulse`) skip the semaphore. An outage of one read path that ends within half an hour
 is invisible to scenarios that run every 10 minutes at best: too few see it to open the rollup, and

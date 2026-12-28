@@ -194,12 +194,12 @@ func (r *Runner) confirmIn(b suite.Binding) time.Duration {
 	return r.tracker.ConfirmIn(bindingKey(b))
 }
 
-// nextDue is the slot after due. Slots a long run overlapped are dropped but
-// for the latest, which runs at once, so a binding keeps its phase.
+// nextDue is the first slot after now. The run about to start stands for every
+// slot a long run overlapped, and the binding keeps its phase.
 func nextDue(due time.Time, every time.Duration, now time.Time) time.Time {
 	due = due.Add(every)
-	if late := now.Sub(due); late > every {
-		due = due.Add(late.Truncate(every))
+	if late := now.Sub(due); late >= 0 {
+		due = due.Add(late.Truncate(every) + every)
 	}
 	return due
 }

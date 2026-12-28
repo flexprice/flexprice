@@ -3,6 +3,7 @@ package e2eprobe
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"sync"
 	"time"
@@ -68,7 +69,27 @@ func (t *CallTimer) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	if s, ok := req.Context().Value(slowCallsKey{}).(*SlowCalls); ok {
-		s.note(req, t.now().Sub(start))
+		resp.Body = &timedBody{ReadCloser: resp.Body, done: sync.OnceFunc(func() { s.note(req, t.now().Sub(start)) })}
 	}
 	return resp, nil
+}
+
+// timedBody ends a call when its answer has been read: the transport returns
+// as soon as the headers are in.
+type timedBody struct {
+	io.ReadCloser
+	done func()
+}
+
+func (b *timedBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err != nil {
+		b.done()
+	}
+	return n, err
+}
+
+func (b *timedBody) Close() error {
+	b.done()
+	return b.ReadCloser.Close()
 }

@@ -53,7 +53,7 @@ func (s *pulseWrite) Run(ctx context.Context, sc *scenario.Context) e2eprobe.Res
 		return sc.Fail("customer_write", err)
 	}
 
-	err = s.visible.until(ctx, func() error {
+	err = s.visible.until(ctx, func(ctx context.Context) error {
 		got, err := s.metadata(ctx, sc)
 		if err != nil {
 			return err
