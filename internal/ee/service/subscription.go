@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/utils"
 
 	"github.com/flexprice/flexprice/internal/activity"
@@ -4717,7 +4718,7 @@ func (s *subscriptionService) PauseSubscription(
 			}
 		} else {
 			settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-			subscriptionConfig, err := GetSetting[types.SubscriptionConfig](settingsSvc, txCtx, types.SettingKeySubscriptionConfig)
+			subscriptionConfig, err := GetSetting[settings.SubscriptionConfig](settingsSvc, txCtx, types.SettingKeySubscriptionConfig)
 			if err != nil {
 				return err
 			}
@@ -6036,7 +6037,7 @@ func (s *subscriptionService) ProcessOverdueSubscriptionInvoices(ctx context.Con
 		tenantCtx := context.WithValue(ctx, types.CtxTenantID, env.TenantID)
 		tenantCtx = context.WithValue(tenantCtx, types.CtxEnvironmentID, env.EnvironmentID)
 
-		config, err := GetSetting[types.SubscriptionConfig](settingsSvc, tenantCtx, types.SettingKeySubscriptionConfig)
+		config, err := GetSetting[settings.SubscriptionConfig](settingsSvc, tenantCtx, types.SettingKeySubscriptionConfig)
 		if err != nil {
 			s.Logger.Error(ctx, "failed to get subscription config for overdue processing",
 				"error", err,
@@ -6269,7 +6270,7 @@ func (s *subscriptionService) ProcessAutoCancellationSubscriptions(ctx context.C
 		tenantCtx := context.WithValue(ctx, types.CtxTenantID, env.TenantID)
 		tenantCtx = context.WithValue(tenantCtx, types.CtxEnvironmentID, env.EnvironmentID)
 
-		envConfig, err := GetSetting[types.SubscriptionConfig](settingsSvc, tenantCtx, types.SettingKeySubscriptionConfig)
+		envConfig, err := GetSetting[settings.SubscriptionConfig](settingsSvc, tenantCtx, types.SettingKeySubscriptionConfig)
 		if err != nil {
 			s.Logger.Error(ctx, "failed to get subscription config for auto-cancellation",
 				"error", err,
@@ -6277,7 +6278,7 @@ func (s *subscriptionService) ProcessAutoCancellationSubscriptions(ctx context.C
 				"environment_id", env.EnvironmentID)
 			continue
 		}
-		tenantConfig := &types.TenantEnvSubscriptionConfig{TenantID: env.TenantID, EnvironmentID: env.EnvironmentID, SubscriptionConfig: &envConfig}
+		tenantConfig := &settings.TenantEnvSubscriptionConfig{TenantID: env.TenantID, EnvironmentID: env.EnvironmentID, SubscriptionConfig: &envConfig}
 
 		s.Logger.Debug(ctx, "processing tenant",
 			"tenant_id", tenantConfig.TenantID,
@@ -9195,18 +9196,18 @@ func (s *subscriptionService) StartMarketplaceFlushOnCancellation(ctx context.Co
 // ListEarlyCycleEnvironments lists the environments whose subscription_config sets a positive
 // renewal_invoice_lead_days. It reads across tenants for the early cycle invoice cron.
 func (s *subscriptionService) ListEarlyCycleEnvironments(ctx context.Context) ([]types.TenantEnvironment, error) {
-	settings, err := s.SettingsRepo.ListAllTenantEnvSettingsByKey(ctx, types.SettingKeySubscriptionConfig)
+	tenantEnvConfigs, err := s.SettingsRepo.ListAllTenantEnvSettingsByKey(ctx, types.SettingKeySubscriptionConfig)
 	if err != nil {
 		return nil, err
 	}
 
 	environments := make([]types.TenantEnvironment, 0)
-	for _, tenantEnvConfig := range settings {
+	for _, tenantEnvConfig := range tenantEnvConfigs {
 		if tenantEnvConfig.TenantID == "" || tenantEnvConfig.EnvironmentID == "" {
 			continue
 		}
 
-		config, err := utils.ToStruct[types.SubscriptionConfig](tenantEnvConfig.Config)
+		config, err := utils.ToStruct[settings.SubscriptionConfig](tenantEnvConfig.Config)
 		if err != nil {
 			s.Logger.Info(ctx, "skipping tenant with malformed subscription_config for early cycle invoices",
 				"tenant_id", tenantEnvConfig.TenantID,
@@ -9230,7 +9231,7 @@ func (s *subscriptionService) ListEarlyCycleEnvironments(ctx context.Context) ([
 // not raised yet.
 func (s *subscriptionService) ListEarlyCycleSubscriptions(ctx context.Context) ([]*subscription.Subscription, error) {
 	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-	config, err := GetSetting[types.SubscriptionConfig](settingsSvc, ctx, types.SettingKeySubscriptionConfig)
+	config, err := GetSetting[settings.SubscriptionConfig](settingsSvc, ctx, types.SettingKeySubscriptionConfig)
 	if err != nil {
 		return nil, err
 	}
@@ -9288,7 +9289,7 @@ func (s *subscriptionService) ListEarlyCycleSubscriptions(ctx context.Context) (
 // period end, under renewal_invoice_lead_days. The billing workflow checks it on fresh data before raising it.
 func (s *subscriptionService) IsEarlyCycleDue(ctx context.Context, subscriptionID string) (bool, error) {
 	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-	config, err := GetSetting[types.SubscriptionConfig](settingsSvc, ctx, types.SettingKeySubscriptionConfig)
+	config, err := GetSetting[settings.SubscriptionConfig](settingsSvc, ctx, types.SettingKeySubscriptionConfig)
 	if err != nil {
 		return false, err
 	}

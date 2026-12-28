@@ -12252,7 +12252,7 @@ func (s *SubscriptionServiceSuite) TestEarlyCycleInvoice() {
 			ctx := s.GetContext()
 			params := s.service.(*subscriptionService).ServiceParams
 			settingsSvc := NewSettingsService(params).(*settingsService)
-			s.Require().NoError(UpdateSetting(settingsSvc, ctx, types.SettingKeySubscriptionConfig, types.SubscriptionConfig{
+			s.Require().NoError(UpdateSetting(settingsSvc, ctx, types.SettingKeySubscriptionConfig, settings.SubscriptionConfig{
 				GracePeriodDays:        3,
 				RenewalInvoiceLeadDays: tt.leadDays,
 			}))
@@ -12264,7 +12264,7 @@ func (s *SubscriptionServiceSuite) TestEarlyCycleInvoice() {
 			if tt.otherEnv {
 				s.WithEnvironment("env_early_cycle_off")
 				ctx = s.GetContext()
-				s.Require().NoError(UpdateSetting(settingsSvc, ctx, types.SettingKeySubscriptionConfig, types.SubscriptionConfig{GracePeriodDays: 3}))
+				s.Require().NoError(UpdateSetting(settingsSvc, ctx, types.SettingKeySubscriptionConfig, settings.SubscriptionConfig{GracePeriodDays: 3}))
 			}
 
 			cadences := lo.Ternary(len(tt.cadences) > 0, tt.cadences, []types.InvoiceCadence{types.InvoiceCadenceAdvance})
@@ -12371,7 +12371,7 @@ func (s *SubscriptionServiceSuite) TestListEarlyCycleEnvironments() {
 	leadDaysByEnvironment := map[string]int{"env_early_cycle_on": 5, "env_early_cycle_off": 0}
 	for environmentID, leadDays := range leadDaysByEnvironment {
 		s.WithEnvironment(environmentID)
-		s.Require().NoError(UpdateSetting(settingsSvc, s.GetContext(), types.SettingKeySubscriptionConfig, types.SubscriptionConfig{
+		s.Require().NoError(UpdateSetting(settingsSvc, s.GetContext(), types.SettingKeySubscriptionConfig, settings.SubscriptionConfig{
 			GracePeriodDays:        3,
 			RenewalInvoiceLeadDays: leadDays,
 		}))

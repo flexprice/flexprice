@@ -26,13 +26,13 @@ type Repository interface {
 	ListByEnvironment(ctx context.Context) ([]*Setting, error)
 
 	// Config operations
-	ListAllTenantEnvSettingsByKey(ctx context.Context, key types.SettingKey) ([]*types.TenantEnvConfig, error)
+	ListAllTenantEnvSettingsByKey(ctx context.Context, key types.SettingKey) ([]*TenantEnvConfig, error)
 }
 
 // GetRevenueRecognitionConfig reads past the cache: a rebuild started by a settings change runs on another process,
 // whose cached copy can be two minutes old.
-func GetRevenueRecognitionConfig(ctx context.Context, repo Repository) (types.RevenueRecognitionConfig, error) {
-	var cfg types.RevenueRecognitionConfig
+func GetRevenueRecognitionConfig(ctx context.Context, repo Repository) (RevenueRecognitionConfig, error) {
+	var cfg RevenueRecognitionConfig
 	if repo == nil {
 		return cfg, nil
 	}
@@ -46,5 +46,5 @@ func GetRevenueRecognitionConfig(ctx context.Context, repo Repository) (types.Re
 	if setting == nil {
 		return cfg, nil
 	}
-	return utils.ToStruct[types.RevenueRecognitionConfig](setting.Value)
+	return utils.ToStruct[RevenueRecognitionConfig](setting.Value)
 }

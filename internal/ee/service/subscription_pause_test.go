@@ -589,7 +589,7 @@ func (s *SubscriptionPauseSuite) pauseGracePeriodSetting(days *int) {
 	if days == nil {
 		return
 	}
-	value, err := utils.ToMap(types.SubscriptionConfig{GracePeriodDays: 3, PauseGracePeriodDays: days})
+	value, err := utils.ToMap(settings.SubscriptionConfig{GracePeriodDays: 3, PauseGracePeriodDays: days})
 	s.Require().NoError(err)
 	s.Require().NoError(s.GetStores().SettingsRepo.Create(ctx, &settings.Setting{
 		ID:            types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SETTING),
