@@ -24,7 +24,7 @@ import (
 func oauthTestService() *emailSenderService {
 	cfg := &config.Configuration{}
 	cfg.Email.Nylas.ClientSecret = "client-secret"
-	cfg.Email.Nylas.ConsoleURL = "https://console.test"
+	cfg.Email.Nylas.RedirectURL = "https://console.test/integrations"
 	cfg.CustomerPortal.URL = "https://portal.test/customer-portal"
 	return &emailSenderService{ServiceParams: ServiceParams{Config: cfg}}
 }
@@ -38,18 +38,18 @@ func oauthState(t *testing.T, s *emailSenderService, userID string) string {
 	return token
 }
 
-// Nylas returns the browser to the console's Integrations page, which posts the code to complete the connection.
-func TestStartEmailSenderOAuth_ReturnsTheBrowserToTheConsole(t *testing.T) {
+// Nylas returns the browser to the configured redirect URL as given, since Nylas matches it exactly.
+func TestStartEmailSenderOAuth_ReturnsTheBrowserToTheConfiguredRedirectURL(t *testing.T) {
 	s := oauthTestService()
 	s.Config.Email.Nylas.ClientID, s.Config.Email.Nylas.WebhookSecret = "client-id", "webhook-secret"
-	s.Config.Email.Nylas.ConsoleURL = "https://console.test/"
+	s.Config.Email.Nylas.RedirectURL = "https://console.test/integrations?tab=email"
 	s.NylasClient = testNylasClient(t, "")
 
 	resp, err := s.StartEmailSenderOAuth(testutil.SetupContext(), &dto.StartEmailSenderOAuthRequest{Provider: "google"})
 	require.NoError(t, err)
 	u, err := url.Parse(resp.AuthorizationURL)
 	require.NoError(t, err)
-	require.Equal(t, "https://console.test/integrations", u.Query().Get("redirect_uri"))
+	require.Equal(t, "https://console.test/integrations?tab=email", u.Query().Get("redirect_uri"))
 }
 
 func TestCompleteEmailSenderOAuth_RefusesAnAuthorizationStartedByAnotherSession(t *testing.T) {
@@ -96,17 +96,17 @@ func TestStartEmailSenderOAuth_RefusesAnIncompleteNylasConfiguration(t *testing.
 	_, err := complete().StartEmailSenderOAuth(testutil.SetupContext(), req)
 	require.NoError(t, err)
 	local := complete()
-	local.Config.Email.Nylas.ConsoleURL = "http://localhost:3000"
+	local.Config.Email.Nylas.RedirectURL = "http://localhost:3000/integrations"
 	_, err = local.StartEmailSenderOAuth(testutil.SetupContext(), req)
-	require.NoError(t, err, "a loopback console URL stays allowed for development")
+	require.NoError(t, err, "a loopback redirect URL stays allowed for development")
 	noClient := complete()
 	noClient.NylasClient = nil
 	_, err = noClient.StartEmailSenderOAuth(testutil.SetupContext(), req)
 	require.True(t, ierr.IsInvalidOperation(err), "no Nylas API key, so no client")
 	for name, unset := range map[string]func(*config.NylasEmailConfig){
-		"no console URL": func(c *config.NylasEmailConfig) { c.ConsoleURL = "" },
+		"no redirect URL": func(c *config.NylasEmailConfig) { c.RedirectURL = "" },
 		// Nylas sends the code and state to the console, so that hop must not be readable in transit.
-		"plain HTTP console URL": func(c *config.NylasEmailConfig) { c.ConsoleURL = "http://console.test" },
+		"plain HTTP redirect URL": func(c *config.NylasEmailConfig) { c.RedirectURL = "http://console.test/integrations" },
 	} {
 		s := complete()
 		unset(&s.Config.Email.Nylas)
