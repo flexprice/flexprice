@@ -124,6 +124,9 @@ type FeatureResponse struct {
 	Meter *MeterResponse `json:"meter,omitempty"`
 	// Group is the full group object when the feature belongs to a group (populated in response)
 	Group *GroupResponse `json:"group,omitempty"`
+	// PriceCount is the number of current prices on the feature, overrides left out. Set only when the request expands
+	// price_count.
+	PriceCount *int `json:"price_count,omitempty"`
 }
 
 // ListFeaturesResponse represents a paginated list of features

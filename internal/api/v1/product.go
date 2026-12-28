@@ -157,7 +157,8 @@ func (h *ProductHandler) UpdateProduct(c *gin.Context) {
 		return
 	}
 
-	resp, err := h.service.UpdateProduct(c.Request.Context(), c.Param("id"), req)
+	req.ProductID = c.Param("id")
+	resp, err := h.service.UpdateProduct(c.Request.Context(), req)
 	if err != nil {
 		c.Error(err)
 		return
@@ -189,7 +190,7 @@ func (h *ProductHandler) DeleteProduct(c *gin.Context) {
 
 // @Summary Assign product
 // @ID assignProduct
-// @Description Use when features, prices or commitments have no product yet. Past invoices and revenue of the items move to the product in the background.
+// @Description Use when features, prices or commitments have no product yet. Past invoices and revenue of the items move to the product in the background. Set preview to see what would move without changing anything.
 // @Tags Products
 // @Accept json
 // @Produce json
@@ -211,7 +212,8 @@ func (h *ProductHandler) AssignProduct(c *gin.Context) {
 		return
 	}
 
-	resp, err := h.service.AssignProduct(c.Request.Context(), c.Param("id"), req)
+	req.ProductID = c.Param("id")
+	resp, err := h.service.AssignProduct(c.Request.Context(), req)
 	if err != nil {
 		c.Error(err)
 		return
@@ -222,7 +224,7 @@ func (h *ProductHandler) AssignProduct(c *gin.Context) {
 
 // @Summary Change product
 // @ID changeProduct
-// @Description Use when moving one feature, price or commitment from its current product to this one. Its past invoices and revenue move in the background. An item whose last change is still running is refused.
+// @Description Use when moving one feature, price or commitment from its current product to this one. Its past invoices and revenue move in the background. Set preview to see what would move without changing anything. An item whose last change is still running is refused.
 // @Tags Products
 // @Accept json
 // @Produce json
@@ -245,7 +247,8 @@ func (h *ProductHandler) ChangeProduct(c *gin.Context) {
 		return
 	}
 
-	resp, err := h.service.ChangeProduct(c.Request.Context(), c.Param("id"), req)
+	req.ProductID = c.Param("id")
+	resp, err := h.service.ChangeProduct(c.Request.Context(), req)
 	if err != nil {
 		c.Error(err)
 		return

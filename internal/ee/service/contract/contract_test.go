@@ -3,9 +3,12 @@ package contract
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
+	"github.com/flexprice/flexprice/ent"
+	"github.com/flexprice/flexprice/internal/activity"
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
@@ -74,6 +77,38 @@ type ContractServiceSuite struct {
 	ctx             context.Context
 	contractService ContractService
 	contractRepo    *testutil.InMemoryContractStore
+}
+
+// loggedContracts passes each contract write through the activity hook and keeps the logged actions.
+type loggedContracts struct {
+	contractRepo.Repository
+	actions []activity.Action
+}
+
+func (r *loggedContracts) Publish(b activity.Batch) {
+	for _, e := range b.Entries {
+		r.actions = append(r.actions, e.Action)
+	}
+}
+
+func (r *loggedContracts) log(ctx context.Context, c *domainContract.Contract, m ent.Mutation) error {
+	next := ent.MutateFunc(func(context.Context, ent.Mutation) (ent.Value, error) {
+		return &ent.Contract{ID: c.ID(), TenantID: types.GetTenantID(ctx), ContractStatus: string(c.ContractStatus())}, nil
+	})
+	_, err := activity.Hook(activity.Registrations(), r)(next).Mutate(ctx, m)
+	return err
+}
+
+func (r *loggedContracts) Create(ctx context.Context, c *domainContract.Contract) error {
+	return errors.Join(r.Repository.Create(ctx, c), r.log(ctx, c, ent.NewClient().Contract.Create().Mutation()))
+}
+
+func (r *loggedContracts) Update(ctx context.Context, c *domainContract.Contract) error {
+	return errors.Join(r.Repository.Update(ctx, c), r.log(ctx, c, ent.NewClient().Contract.UpdateOneID(c.ID()).Mutation()))
+}
+
+func (r *loggedContracts) UpdateReview(ctx context.Context, c *domainContract.Contract) error {
+	return errors.Join(r.Repository.UpdateReview(ctx, c), r.log(ctx, c, ent.NewClient().Contract.UpdateOneID(c.ID()).Mutation()))
 }
 
 func TestContractService(t *testing.T) {
@@ -172,6 +207,53 @@ func (s *ContractServiceSuite) TestSyncFollowsLifecycle() {
 	s.Require().NoError(err)
 	s.Equal(types.ContractStatusEnded, stored.ContractStatus())
 	s.Equal(1, s.countContracts())
+}
+
+func (s *ContractServiceSuite) TestLoggedActions() {
+	startedThenCancelled := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	termEnd := time.Date(2027, 1, 15, 0, 0, 0, 0, time.UTC)
+	type step = func(ContractService, *subscription.Subscription) error
+	sync := func(change func(*subscription.Subscription)) step {
+		return func(svc ContractService, sub *subscription.Subscription) error {
+			change(sub)
+			_, err := svc.SyncForSubscription(s.ctx, sub)
+			return err
+		}
+	}
+	activate := sync(func(sub *subscription.Subscription) { sub.SubscriptionStatus = types.SubscriptionStatusActive })
+	cancel := sync(func(sub *subscription.Subscription) { sub.SubscriptionStatus = types.SubscriptionStatusCancelled })
+	unchanged := sync(func(*subscription.Subscription) {})
+
+	tests := []struct {
+		name  string
+		steps []step
+		want  []activity.Action
+	}{
+		{name: "a sync that changes nothing logs nothing", steps: []step{unchanged}},
+		{name: "a new end date on a draft logs nothing", steps: []step{sync(func(sub *subscription.Subscription) { sub.EndDate = &termEnd })}},
+		{name: "activation is logged once", steps: []step{activate, unchanged}, want: []activity.Action{activity.ContractActivated}},
+		{name: "a new end date is an update", steps: []step{
+			activate, sync(func(sub *subscription.Subscription) { sub.EndDate = &termEnd }), unchanged,
+		}, want: []activity.Action{activity.ContractActivated, "contract.updated"}},
+		{name: "cancelling a started subscription ends it", steps: []step{
+			activate, sync(func(sub *subscription.Subscription) {
+				sub.SubscriptionStatus, sub.CancelledAt = types.SubscriptionStatusCancelled, &startedThenCancelled
+			}), unchanged,
+		}, want: []activity.Action{activity.ContractActivated, activity.ContractEnded}},
+		{name: "cancelling a draft cancels it", steps: []step{cancel, unchanged}, want: []activity.Action{activity.ContractCancelled}},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			sub := s.newSubscription(types.SubscriptionStatusDraft)
+			s.link(sub)
+			logged := &loggedContracts{Repository: s.contractRepo}
+			svc := NewContractService(logged)
+			for _, run := range tt.steps {
+				s.Require().NoError(run(svc, sub))
+			}
+			s.Equal(tt.want, logged.actions)
+		})
+	}
 }
 
 func (s *ContractServiceSuite) TestGetContractIncludesAssociations() {

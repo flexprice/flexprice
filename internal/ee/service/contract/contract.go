@@ -3,6 +3,7 @@ package contract
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"strings"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 
 	"github.com/samber/lo"
 
+	"github.com/flexprice/flexprice/internal/activity"
 	"github.com/flexprice/flexprice/internal/api/dto"
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
@@ -35,8 +37,14 @@ func NewContractService(contractRepo contractRepo.Repository) ContractService {
 	return &contractService{contractRepo: contractRepo}
 }
 
+var contractStatusActions = map[types.ContractStatus]activity.Action{
+	types.ContractStatusActive:    activity.ContractActivated,
+	types.ContractStatusEnded:     activity.ContractEnded,
+	types.ContractStatusCancelled: activity.ContractCancelled,
+}
+
 // SyncForSubscription derives the status of the subscription's contract; nil for a subscription with no contract.
-// It is idempotent.
+// It is idempotent, and writes only what changed, since it runs on every subscription and invoice event.
 func (s *contractService) SyncForSubscription(ctx context.Context, sub *subscription.Subscription) (*domainContract.Contract, error) {
 	existing, err := s.contractRepo.GetBySubscriptionID(ctx, sub.ID)
 	if ierr.IsNotFound(err) {
@@ -46,6 +54,12 @@ func (s *contractService) SyncForSubscription(ctx context.Context, sub *subscrip
 		return nil, err
 	}
 	next := deriveContractStatus(sub, existing, clock.Now())
+	if reflect.DeepEqual(next, existing) {
+		return existing, nil
+	}
+	if next.ContractStatus() != existing.ContractStatus() {
+		ctx = activity.WithAction(ctx, next.ID(), contractStatusActions[next.ContractStatus()])
+	}
 	if err := s.contractRepo.Update(ctx, next); err != nil {
 		return nil, err
 	}
@@ -89,12 +103,28 @@ func (s *contractService) GetContracts(ctx context.Context, filter *contractRepo
 		}
 	}
 
+	items := make([]*dto.ContractResponse, 0, len(contracts))
+	for _, c := range contracts {
+		resp := dto.NewContractResponse(c).WithoutExtraction()
+		resp.DocumentTitle = s.documentTitle(c)
+		items = append(items, resp)
+	}
+
+	if len(filter.ProductIDs) > 0 && len(items) > 0 {
+		values, err := s.contractRepo.ProductValuesByContract(ctx, lo.Map(items, func(item *dto.ContractResponse, _ int) string { return item.ID }))
+		if err != nil {
+			return nil, err
+		}
+		for _, item := range items {
+			// A draft has no value to share out until its amounts are read.
+			if item.ContractValue != nil {
+				item.ProductValues = values[item.ID]
+			}
+		}
+	}
+
 	return &dto.ListContractsResponse{
-		Items: lo.Map(contracts, func(c *domainContract.Contract, _ int) *dto.ContractResponse {
-			resp := dto.NewContractResponse(c).WithoutExtraction()
-			resp.DocumentTitle = s.documentTitle(c)
-			return resp
-		}),
+		Items:      items,
 		Pagination: types.NewPaginationResponse(count, filter.GetLimit(), filter.GetOffset()),
 	}, nil
 }

@@ -201,10 +201,10 @@ func (s *InMemoryJournalStore) Count(ctx context.Context, filter *journalRepo.Fi
 
 // sumKey is one SumLines group; zero values stand for the opening row or an ungrouped key.
 type sumKey struct {
-	periodStart                   time.Time
-	account                       types.LedgerAccountKey
-	eventType                     types.JournalEventType
-	customerID, contractID, pobID string
+	periodStart                              time.Time
+	account                                  types.LedgerAccountKey
+	eventType                                types.JournalEventType
+	customerID, contractID, pobID, productID string
 }
 
 func (s *InMemoryJournalStore) SumLines(ctx context.Context, f *journalRepo.SumFilter) ([]*journalRepo.LineSum, error) {
@@ -237,7 +237,7 @@ func (s *InMemoryJournalStore) SumLines(ctx context.Context, f *journalRepo.SumF
 			continue
 		}
 		for _, l := range e.Lines() {
-			if (len(f.Accounts) > 0 && !lo.Contains(f.Accounts, l.Account())) || !matches(f.POBIDs, l.POBID()) {
+			if (len(f.Accounts) > 0 && !lo.Contains(f.Accounts, l.Account())) || !matches(f.POBIDs, l.POBID()) || !matches(f.ProductIDs, l.ProductID()) {
 				continue
 			}
 			key := sumKey{
@@ -247,6 +247,7 @@ func (s *InMemoryJournalStore) SumLines(ctx context.Context, f *journalRepo.SumF
 				customerID:  grouped(types.RevenueReportGroupByCustomer, e.CustomerID()),
 				contractID:  grouped(types.RevenueReportGroupByContract, e.ContractID()),
 				pobID:       grouped(types.RevenueReportGroupByPOB, l.POBID()),
+				productID:   grouped(types.RevenueReportGroupByProduct, l.ProductID()),
 			}
 			nets[key] = nets[key].Add(l.Net())
 		}
@@ -260,6 +261,7 @@ func (s *InMemoryJournalStore) SumLines(ctx context.Context, f *journalRepo.SumF
 			CustomerID:  lo.EmptyableToPtr(k.customerID),
 			ContractID:  lo.EmptyableToPtr(k.contractID),
 			POBID:       lo.EmptyableToPtr(k.pobID),
+			ProductID:   lo.EmptyableToPtr(k.productID),
 			Net:         net,
 		}
 	}), nil

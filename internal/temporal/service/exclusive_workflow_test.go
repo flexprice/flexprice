@@ -39,7 +39,7 @@ func TestExecuteWorkflowExclusiveID(t *testing.T) {
 	}{
 		{"plan price sync", types.TemporalPriceSyncV2Workflow, "plan_1", "wf_price_sync_plan_plan_1", true},
 		{"addon price sync", types.TemporalAddonPriceSyncWorkflow, "addon_1", "wf_price_sync_addon_addon_1", true},
-		{"product change", types.TemporalProductMoveWorkflow, models.ProductMoveWorkflowInput{ProductID: "prod_1", FromProductID: "prod_0", PriceIDs: []string{"price_1"}}, "wf_product_move_price_1", true},
+		{"product change", types.TemporalProductMoveWorkflow, models.ProductMoveWorkflowInput{ProductID: "prod_1", FromProductID: "prod_0", ChangedItemID: "price_1", PriceIDs: []string{"price_1"}}, "wf_product_move_price_1", true},
 		{"billing entity enable", types.TemporalBillingEntityEnableWorkflow, models.BillingEntityEnableWorkflowInput{}, "wf_billing_entity_enable_tenant_1-env_1", true},
 		{
 			"subscription billing", types.TemporalProcessSubscriptionBillingWorkflow,

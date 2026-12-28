@@ -58,6 +58,7 @@ func TestContractProductFilter(t *testing.T) {
 		{"two_obligations", tenantID, envID, "published", p1},
 		{"ended", tenantID, envID, "published", p1},
 		{"second_product", tenantID, envID, "published", p2},
+		{"second_product", tenantID, envID, "published", ""},
 		{"archived_obligation", tenantID, envID, "archived", p1},
 		{"other_env", tenantID, otherEnv, "published", p1},
 		{"other_tenant", otherTenant, envID, "published", p1},
@@ -65,8 +66,8 @@ func TestContractProductFilter(t *testing.T) {
 		{"no_obligation", tenantID, otherEnv, "published", p1},
 	} {
 		exec(`INSERT INTO performance_obligations (id, tenant_id, environment_id, status, created_at, updated_at, contract_id,
-		        name, recognition_method, amortization_method, service_start, pob_status, product_id)
-		      VALUES ($1, $2, $3, $4, now(), now(), $5, 'obligation', 'ratable', 'daily', now(), 'active', $6)`,
+		        name, recognition_method, amortization_method, service_start, pob_status, product_id, allocated_amount)
+		      VALUES ($1, $2, $3, $4, now(), now(), $5, 'obligation', 'ratable', 'daily', now(), 'active', NULLIF($6, ''), 100)`,
 			id("pob")+string(rune('a'+i)), o.tenant, o.env, o.status, id(o.contract), o.product)
 	}
 
@@ -123,6 +124,16 @@ func TestContractProductFilter(t *testing.T) {
 			require.Equal(t, tc.byProduct, grouped)
 		})
 	}
+
+	values, err := repo.ProductValuesByContract(ctx, []string{
+		id("two_obligations"), id("second_product"), id("archived_obligation"), id("no_obligation"), id("other_env"), id("other_tenant"),
+	})
+	require.NoError(t, err)
+	require.Len(t, values, 2)
+	require.Len(t, values[id("two_obligations")], 1)
+	require.Len(t, values[id("second_product")], 1)
+	require.Equal(t, "200", values[id("two_obligations")][p1].String())
+	require.Equal(t, "100", values[id("second_product")][p2].String())
 
 	priceIDs, err := repo.ListPriceIDs(ctx)
 	require.NoError(t, err)

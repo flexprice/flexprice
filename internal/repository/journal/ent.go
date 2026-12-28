@@ -351,6 +351,9 @@ func (r *repository) SumLines(ctx context.Context, f *SumFilter) ([]*LineSum, er
 	if len(f.POBIDs) > 0 {
 		where = append(where, "l.pob_id = ANY("+arg(pq.Array(f.POBIDs))+")")
 	}
+	if len(f.ProductIDs) > 0 {
+		where = append(where, "l.product_id = ANY("+arg(pq.Array(f.ProductIDs))+")")
+	}
 	if len(f.SubscriptionIDs) > 0 {
 		var sources strings.Builder
 		subscriptionSources(ctx, "e.source_entity_id", f.SubscriptionIDs, func(s string) { sources.WriteString(s) }, func(v any) {
@@ -371,7 +374,7 @@ func (r *repository) SumLines(ctx context.Context, f *SumFilter) ([]*LineSum, er
 			CASE WHEN p.period_start < $5::date THEN NULL ELSE p.period_start END,
 			l.account,
 			CASE WHEN p.period_start < $5::date THEN NULL ELSE e.event_type END,
-			%s, %s, %s,
+			%s, %s, %s, %s,
 			SUM(CASE WHEN l.direction = $7 THEN l.amount ELSE -l.amount END)
 		FROM journal_lines l
 		JOIN journal_entries e
@@ -379,11 +382,12 @@ func (r *repository) SumLines(ctx context.Context, f *SumFilter) ([]*LineSum, er
 		JOIN accounting_periods p
 			ON p.id = e.accounting_period_id AND p.tenant_id = e.tenant_id AND p.environment_id = e.environment_id
 		WHERE %s
-		GROUP BY 1, 2, 3, 4, 5, 6
-		ORDER BY 1 NULLS FIRST, 2, 3, 4, 5, 6`,
+		GROUP BY 1, 2, 3, 4, 5, 6, 7
+		ORDER BY 1 NULLS FIRST, 2, 3, 4, 5, 6, 7`,
 		groupColumn(types.RevenueReportGroupByCustomer, "e.customer_id"),
 		groupColumn(types.RevenueReportGroupByContract, "e.contract_id"),
 		groupColumn(types.RevenueReportGroupByPOB, "l.pob_id"),
+		groupColumn(types.RevenueReportGroupByProduct, "NULLIF(l.product_id, '')"),
 		strings.Join(where, " AND "),
 	)
 
@@ -397,13 +401,13 @@ func (r *repository) SumLines(ctx context.Context, f *SumFilter) ([]*LineSum, er
 	var sums []*LineSum
 	for rows.Next() {
 		var (
-			periodStart                   sql.NullTime
-			account                       string
-			eventType                     sql.NullString
-			customerID, contractID, pobID sql.NullString
-			net                           decimal.Decimal
+			periodStart                              sql.NullTime
+			account                                  string
+			eventType                                sql.NullString
+			customerID, contractID, pobID, productID sql.NullString
+			net                                      decimal.Decimal
 		)
-		if err := rows.Scan(&periodStart, &account, &eventType, &customerID, &contractID, &pobID, &net); err != nil {
+		if err := rows.Scan(&periodStart, &account, &eventType, &customerID, &contractID, &pobID, &productID, &net); err != nil {
 			entRepo.SetSpanError(span, err)
 			return nil, ierr.WithError(err).WithHint("Failed to scan journal line sum").Mark(ierr.ErrDatabase)
 		}
@@ -414,6 +418,7 @@ func (r *repository) SumLines(ctx context.Context, f *SumFilter) ([]*LineSum, er
 			CustomerID:  lo.Ternary(customerID.Valid, &customerID.String, nil),
 			ContractID:  lo.Ternary(contractID.Valid, &contractID.String, nil),
 			POBID:       lo.Ternary(pobID.Valid, &pobID.String, nil),
+			ProductID:   lo.Ternary(productID.Valid, &productID.String, nil),
 			Net:         net,
 		})
 	}

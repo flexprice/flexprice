@@ -31,7 +31,7 @@ func renderReminder(tone types.ReminderTone, greeting, tenant string, inv remind
 		Greeting: singleLine(greeting),
 		Tenant:   singleLine(tenant),
 		Number:   singleLine(inv.number),
-		Amount:   reminderMoney(inv.remaining, inv.currency),
+		Amount:   types.FormatMoneyShort(inv.remaining, inv.currency),
 		Due:      inv.due.UTC().Format("Jan 2"),
 		Overdue:  overdueLabel(types.CalendarDaysBetween(inv.due, now)),
 	})
@@ -49,17 +49,6 @@ func singleLine(value string) string {
 	}, value)
 
 	return strings.Join(strings.Fields(cleaned), " ")
-}
-
-// reminderMoney is formatMoney without a zero fraction: $37,000 rather than $37,000.00.
-func reminderMoney(amount decimal.Decimal, currency string) string {
-	text := formatMoney(amount, currency)
-	if amount.Equal(amount.Truncate(0)) {
-		if i := strings.LastIndex(text, "."); i >= 0 {
-			text = text[:i]
-		}
-	}
-	return text
 }
 
 func overdueLabel(days int) string {

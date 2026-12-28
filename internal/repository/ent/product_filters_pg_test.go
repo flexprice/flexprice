@@ -321,7 +321,7 @@ func TestProductFilters(t *testing.T) {
 			id("line_other_env"), tenantID, otherEnv, id("plan_p1"))
 		lineRepo := NewInvoiceLineItemRepository(client, log)
 		planPrice := &types.InvoiceLineItemFilter{PriceIDs: ids("plan_p1")}
-		invoiceIDs, err := lineRepo.ListInvoicesOffProduct(ctx, planPrice, p2)
+		invoiceIDs, err := lineRepo.ListInvoicesNotOnProduct(ctx, planPrice, p2)
 		require.NoError(t, err)
 		require.Equal(t, ids("line"), invoiceIDs, "an invoice is listed once, in its own environment")
 

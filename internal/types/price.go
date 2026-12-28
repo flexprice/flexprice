@@ -559,6 +559,9 @@ type PriceFilter struct {
 	// ExcludeContractCharges leaves out prices of a subscription that belongs to a contract.
 	ExcludeContractCharges bool `json:"exclude_contract_charges,omitempty" form:"exclude_contract_charges"`
 
+	// ExcludeCostsheets leaves out what usage costs the tenant, which is never billed to a customer.
+	ExcludeCostsheets bool `json:"-" form:"-"`
+
 	StartDateLT *time.Time `json:"start_date_lt,omitempty" form:"start_date_lt"`
 
 	// UpdatedAfter matches prices edited since the given time. TimeRangeFilter

@@ -186,9 +186,10 @@ func (f *FeatureFilter) IsUnlimited() bool {
 
 // FeatureExpandConfig defines the allowed expand fields for features
 var FeatureExpandConfig = ExpandConfig{
-	AllowedFields: []ExpandableField{ExpandMeters},
+	AllowedFields: []ExpandableField{ExpandMeters, ExpandPriceCount},
 	NestedExpands: map[ExpandableField][]ExpandableField{
-		ExpandMeters: {},
+		ExpandMeters:     {},
+		ExpandPriceCount: {},
 	},
 }
 
