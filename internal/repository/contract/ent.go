@@ -382,7 +382,7 @@ func (r *repository) Update(ctx context.Context, c *domainContract.Contract) err
 		}
 
 		// Once a review is saved, the name is the reviewer's and only UpdateReview writes it.
-		err := r.client.Writer(ctx).Contract.Update().
+		_, err := r.client.Writer(ctx).Contract.Update().
 			Where(
 				entContract.ID(c.ID()),
 				entContract.TenantID(types.GetTenantID(ctx)),
@@ -390,7 +390,7 @@ func (r *repository) Update(ctx context.Context, c *domainContract.Contract) err
 				entContract.ReviewIsNil(),
 			).
 			SetName(c.Name()).
-			Exec(ctx)
+			SaveReturning(ctx)
 		if err != nil {
 			return ierr.WithError(err).
 				WithHint("Failed to update contract").

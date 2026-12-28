@@ -48366,6 +48366,7 @@
           "commitment",
           "billing_term",
           "billing_instalment",
+          "contract",
           "workflow_run"
         ],
         "x-enum-varnames": [
@@ -48390,6 +48391,7 @@
           "SystemEntityTypeCommitment",
           "SystemEntityTypeBillingTerm",
           "SystemEntityTypeBillingInstalment",
+          "SystemEntityTypeContract",
           "SystemEntityTypeWorkflowRun"
         ],
         "x-speakeasy-name-override": "SystemEntityType"

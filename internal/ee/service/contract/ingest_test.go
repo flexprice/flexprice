@@ -9,6 +9,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/domain/connection"
 
+	"github.com/flexprice/flexprice/internal/activity"
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
@@ -1005,6 +1006,29 @@ func TestContractPlanID_CreatesThePlanOnce(t *testing.T) {
 	require.Equal(t, first, second)
 	require.Len(t, f.plans.created, 1)
 	require.Equal(t, contractPlanLookupKey, f.plans.created[0].LookupKey)
+}
+
+func TestDraftingIsLoggedOnce(t *testing.T) {
+	ctx := testutil.SetupContext()
+	f := newIngestFixture()
+	logged := &loggedContracts{Repository: f.contracts}
+	f.svc.contracts = logged
+
+	id := extractedContract(t, ctx, f)
+	_, err := f.svc.SaveReviewStep(ctx, id, stepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_name": "Northwind MSA"}})
+	require.NoError(t, err)
+	require.Equal(t, []activity.Action{activity.ContractDrafted}, logged.actions)
+}
+
+func TestCompleteDraft_LogsOnlyTheActivation(t *testing.T) {
+	ctx := testutil.SetupContext()
+	f := newCompleteFixture(t, ctx, draftContract())
+	logged := &loggedContracts{Repository: f.svc.contracts}
+	f.svc.contracts = logged
+
+	_, err := f.svc.CompleteDraft(ctx, "contract_1", completeRequest(true))
+	require.NoError(t, err)
+	require.Equal(t, []activity.Action{activity.ContractActivated}, logged.actions)
 }
 
 func TestActivate(t *testing.T) {
