@@ -17,6 +17,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/creditgrant"
 	"github.com/flexprice/flexprice/internal/domain/entitlement"
 	"github.com/flexprice/flexprice/internal/domain/entitlementgrant"
+	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/plan"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
@@ -801,12 +802,18 @@ func (s *subscriptionService) computePlanChange(
 		return emptyProrationSummary(r.currentSub), nil
 	}
 
+	unpaidInvoiceIDs, err := pendingPlanChangeInvoiceIDs(ctx, s.ServiceParams, r.currentSub.ID)
+	if err != nil {
+		return nil, err
+	}
+
 	return NewLineItemProrationService(s.ServiceParams).Compute(ctx, LineItemProrationRequest{
-		Subscription:  r.currentSub,
-		Entries:       entries,
-		EffectiveDate: r.effectiveAt,
-		Behavior:      r.behavior,
-		Reason:        "plan change",
+		Subscription:     r.currentSub,
+		Entries:          entries,
+		EffectiveDate:    r.effectiveAt,
+		Behavior:         r.behavior,
+		Reason:           "plan change",
+		UnpaidInvoiceIDs: unpaidInvoiceIDs,
 	})
 }
 
@@ -1133,10 +1140,12 @@ func (s *subscriptionService) applyChangePlanCheckoutParams(ctx context.Context,
 			return err
 		}
 
-		paidLineItemIDs, err := s.paidPlanChangeLineItemIDs(txCtx, invoiceID)
+		invoiceLines, err := s.InvoiceLineItemRepo.ListByInvoiceID(txCtx, invoiceID)
 		if err != nil {
 			return err
 		}
+
+		paidLineItemIDs := paidPlanChangeLineItemIDs(invoiceLines)
 		applied, err := s.planChangeAlreadyApplied(txCtx, paidLineItemIDs)
 		if err != nil {
 			return err
@@ -1165,6 +1174,10 @@ func (s *subscriptionService) applyChangePlanCheckoutParams(ctx context.Context,
 			return err
 		}
 
+		if !creditedLineItemsStillRunning(invoiceLines, r.closingLineItems) {
+			return errPaidPlanChangeStale(params, "A charge credited in the quote ended while the checkout was open")
+		}
+
 		matched := 0
 		for _, entry := range r.openingLineItems {
 			if id, ok := paidLineItemIDs[entry.LineItem.PriceID]; ok {
@@ -1180,19 +1193,30 @@ func (s *subscriptionService) applyChangePlanCheckoutParams(ctx context.Context,
 	})
 }
 
-func (s *subscriptionService) paidPlanChangeLineItemIDs(ctx context.Context, invoiceID string) (map[string]string, error) {
-	lines, err := s.InvoiceLineItemRepo.ListByInvoiceID(ctx, invoiceID)
-	if err != nil {
-		return nil, err
+func creditedLineItemsStillRunning(invoiceLines []*invoice.InvoiceLineItem, closing []LineItemProrationEntry) bool {
+	now := clock.Now()
+	running := make(map[string]bool, len(closing))
+	for _, entry := range closing {
+		endDate := entry.LineItem.EndDate
+		running[entry.LineItem.ID] = endDate.IsZero() || endDate.After(now)
 	}
 
+	for _, line := range invoiceLines {
+		if line.Amount.IsNegative() && !running[lo.FromPtr(line.SubscriptionLineItemID)] {
+			return false
+		}
+	}
+	return true
+}
+
+func paidPlanChangeLineItemIDs(lines []*invoice.InvoiceLineItem) map[string]string {
 	lineItemIDs := make(map[string]string, len(lines))
 	for _, line := range lines {
 		if line.Amount.IsPositive() && line.SubscriptionLineItemID != nil {
 			lineItemIDs[lo.FromPtr(line.PriceID)] = *line.SubscriptionLineItemID
 		}
 	}
-	return lineItemIDs, nil
+	return lineItemIDs
 }
 
 func (s *subscriptionService) planChangeAlreadyApplied(ctx context.Context, paidLineItemIDs map[string]string) (bool, error) {
@@ -1456,13 +1480,18 @@ func (s *subscriptionService) resetQuote(
 
 	var credit *LineItemProrationSummary
 	if r.behavior == types.ProrationBehaviorCreateProrations {
-		var err error
+		unpaidInvoiceIDs, err := pendingPlanChangeInvoiceIDs(ctx, s.ServiceParams, r.currentSub.ID)
+		if err != nil {
+			return nil, err
+		}
+
 		credit, err = prorationSvc.Compute(ctx, LineItemProrationRequest{
-			Subscription:  r.currentSub,
-			Entries:       creditEntries,
-			EffectiveDate: r.effectiveAt,
-			Behavior:      types.ProrationBehaviorCreateProrations,
-			Reason:        "plan change with billing period reset",
+			Subscription:     r.currentSub,
+			Entries:          creditEntries,
+			EffectiveDate:    r.effectiveAt,
+			Behavior:         types.ProrationBehaviorCreateProrations,
+			Reason:           "plan change with billing period reset",
+			UnpaidInvoiceIDs: unpaidInvoiceIDs,
 		})
 		if err != nil {
 			return nil, err
