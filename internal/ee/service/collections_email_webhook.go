@@ -236,7 +236,7 @@ func (s *reminderService) recordAutoReplySuggestion(ctx context.Context, row *em
 		return nil
 	}
 	return s.SuggestionRepo.Create(ctx, &suggestion.StoredSuggestion{
-		ID:               types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUGGESTION),
+		ID:               types.GenerateUUIDWithPrefix(types.UUIDPrefixSuggestion),
 		EnvironmentID:    types.GetEnvironmentID(ctx),
 		EntityType:       types.SystemEntityTypeInvoice,
 		EntityID:         row.EntityID,

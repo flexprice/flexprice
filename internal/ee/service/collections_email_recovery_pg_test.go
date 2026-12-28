@@ -1199,7 +1199,8 @@ func TestFailedConsoleReplyThatCannotSettleIsLeftToTheSweep(t *testing.T) {
 }
 
 // Removing a mailbox revokes its grant, and connecting a mailbox stores its grant, under one lock per grant, so a
-// reconnect is either seen as a holder before the revoke or reads the grant at Nylas after it.
+// reconnect is either seen as a holder before the revoke or reads the grant at Nylas after it. A removal that cannot
+// take the lock keeps the mailbox, so it can be removed again.
 func TestGrantRevokeAndMailboxConnectTakeTheGrantLock(t *testing.T) {
 	f := newRecoveryFixture(t)
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
@@ -1217,8 +1218,15 @@ func TestGrantRevokeAndMailboxConnectTakeTheGrantLock(t *testing.T) {
 
 	_, err = f.svc.connectEmailSender(ctx, "code", emailOAuthState{Provider: "google"})
 	require.True(t, ierr.IsServiceUnavailable(err), "waits for the grant's lock: %v", err)
-	require.NoError(t, f.svc.DeleteEmailSender(ctx, f.connID), "the mailbox is removed")
-	require.Zero(t, f.revokes, "the revoke waits for the grant's lock")
+	err = f.svc.DeleteEmailSender(ctx, f.connID)
+	require.True(t, ierr.IsServiceUnavailable(err), "the removal waits for the grant's lock: %v", err)
+	require.Zero(t, f.revokes, "nothing is revoked while another holds the grant's lock")
+	_, err = f.svc.ConnectionRepo.Get(ctx, f.connID)
+	require.NoError(t, err, "the mailbox is kept to remove again")
+
+	require.NoError(t, holder.Rollback())
+	require.NoError(t, f.svc.DeleteEmailSender(ctx, f.connID), "the mailbox is removed once the lock is free")
+	require.Equal(t, 1, f.revokes)
 }
 
 // A mailbox removed or reconnected while its thread is read keeps the email marked: intake skipped what was read

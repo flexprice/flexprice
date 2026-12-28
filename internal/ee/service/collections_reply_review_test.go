@@ -27,7 +27,7 @@ func (f *reminderFixture) reading(ctx context.Context, t *testing.T, invoiceID s
 		payload.Extracted.Tranches = []types.PromiseTranche{}
 	}
 	x := &suggestion.StoredSuggestion{
-		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUGGESTION), EntityType: types.SystemEntityTypeInvoice, EntityID: invoiceID,
+		ID: types.GenerateUUIDWithPrefix(types.UUIDPrefixSuggestion), EntityType: types.SystemEntityTypeInvoice, EntityID: invoiceID,
 		SourceEmailLogID: &msgID, SuggestionType: types.SuggestionTypeReplyTriage, Source: types.SuggestionSourceAI, Confidence: 90,
 		Payload: payload, ReviewStatus: types.SuggestionStatusPending, BaseModel: types.GetDefaultBaseModel(ctx),
 	}

@@ -166,12 +166,12 @@ const (
 
 	// UUID_PREFIX_EMAIL_LOG prefixes customer email log ids, also used as the provider idempotency key.
 	UUID_PREFIX_EMAIL_LOG = "email"
-	// UUID_PREFIX_EMAIL_THREAD prefixes dunning email thread ids.
-	UUID_PREFIX_EMAIL_THREAD = "ethr"
-	// UUID_PREFIX_SUGGESTION prefixes stored suggestions, such as a reply triage.
-	UUID_PREFIX_SUGGESTION = "sugg"
-	// UUID_PREFIX_PROMISE prefixes a customer's promise to pay an invoice.
-	UUID_PREFIX_PROMISE = "prom"
+	// UUIDPrefixEmailThread prefixes dunning email thread ids.
+	UUIDPrefixEmailThread = "ethr"
+	// UUIDPrefixSuggestion prefixes stored suggestions, such as a reply triage.
+	UUIDPrefixSuggestion = "sugg"
+	// UUIDPrefixPromise prefixes a customer's promise to pay an invoice.
+	UUIDPrefixPromise = "prom"
 
 	// Temporal workflow prefixes
 	UUID_PREFIX_WORKFLOW = "wf"

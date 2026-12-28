@@ -131,7 +131,7 @@ func TestThreadRecordedDuringASettlementWaitsForIt(t *testing.T) {
 				return err
 			}
 			_, err := recordInvoiceThread(txCtx, p, &emailthread.EmailThread{
-				ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_THREAD), EntityType: types.SystemEntityTypeInvoice,
+				ID: types.GenerateUUIDWithPrefix(types.UUIDPrefixEmailThread), EntityType: types.SystemEntityTypeInvoice,
 				EntityID: invoiceID, ConnectionID: &connID, Provider: types.EmailProviderNylas, ProviderThreadID: "pthread-" + invoiceID,
 			})
 			return err

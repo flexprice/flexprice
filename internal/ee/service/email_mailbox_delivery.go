@@ -209,7 +209,7 @@ func (s *emailNotificationService) openMailboxThread(ctx context.Context, e *ema
 		return "", err
 	}
 	return recordInvoiceThread(ctx, s.ServiceParams, &emailthread.EmailThread{
-		ID:               types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_THREAD),
+		ID:               types.GenerateUUIDWithPrefix(types.UUIDPrefixEmailThread),
 		EntityType:       types.SystemEntityTypeInvoice,
 		EntityID:         e.EntityID,
 		ConnectionID:     lo.ToPtr(send.conn.ID),

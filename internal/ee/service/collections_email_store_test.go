@@ -107,7 +107,7 @@ func TestRecordInvoiceThread_ReusesTheProviderThread(t *testing.T) {
 
 			record := func() string {
 				id, err := recordInvoiceThread(ctx, p, &emailthread.EmailThread{
-					ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_THREAD), EntityType: types.SystemEntityTypeInvoice,
+					ID: types.GenerateUUIDWithPrefix(types.UUIDPrefixEmailThread), EntityType: types.SystemEntityTypeInvoice,
 					EntityID: "inv_1", ConnectionID: lo.ToPtr("conn_1"), Provider: types.EmailProviderNylas, ProviderThreadID: "pthread-1",
 				})
 				require.NoError(t, err)

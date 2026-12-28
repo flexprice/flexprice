@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/lib/pq"
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
 
 	domainConnection "github.com/flexprice/flexprice/internal/domain/connection"
@@ -64,7 +65,8 @@ func TestConnectionListByGrantHash(t *testing.T) {
 	require.Zero(t, n, "without the flag only the tenant in ctx is read")
 	holders, err := repo.List(f.ctx, &types.ConnectionFilter{GrantHash: hash, AcrossTenants: true})
 	require.NoError(t, err)
-	require.ElementsMatch(t, []string{mine.ID, theirs.ID}, []string{holders[0].ID, holders[1].ID})
+	require.ElementsMatch(t, []string{mine.ID, theirs.ID}, lo.Map(holders, func(c *domainConnection.Connection, _ int) string { return c.ID }),
+		"routing a Nylas notification lists the grant's holders in every tenant")
 
 	require.NoError(t, repo.Delete(f.other, theirs))
 	n, err = repo.Count(f.ctx, elsewhere)

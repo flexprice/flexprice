@@ -65,7 +65,7 @@ func (f *reminderFixture) emails(t *testing.T, ctx context.Context, invoiceID st
 // customerReplied records a customer reply to the invoice, received at, that its thread still awaits an answer to.
 func (f *reminderFixture) customerReplied(ctx context.Context, t *testing.T, invoiceID string, at time.Time) {
 	t.Helper()
-	threadID := types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_THREAD)
+	threadID := types.GenerateUUIDWithPrefix(types.UUIDPrefixEmailThread)
 	require.NoError(t, f.threads.Create(ctx, &emailthread.EmailThread{
 		ID: threadID, EntityType: types.SystemEntityTypeInvoice, EntityID: invoiceID, Provider: types.EmailProviderNylas,
 		ProviderThreadID: "pthread-" + threadID, AwaitingReply: true, LastExchangeAt: &at, BaseModel: types.GetDefaultBaseModel(ctx),

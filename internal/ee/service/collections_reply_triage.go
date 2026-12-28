@@ -157,7 +157,7 @@ func (s *replyTriageService) record(ctx context.Context, msg *emaillog.EmailLog,
 		}
 		evidence := r.Evidence
 		if err := s.SuggestionRepo.Create(txCtx, &suggestion.StoredSuggestion{
-			ID:               types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUGGESTION),
+			ID:               types.GenerateUUIDWithPrefix(types.UUIDPrefixSuggestion),
 			EnvironmentID:    types.GetEnvironmentID(txCtx),
 			EntityType:       types.SystemEntityTypeInvoice,
 			EntityID:         msg.EntityID,

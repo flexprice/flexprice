@@ -126,7 +126,7 @@ func newPromises(ctx context.Context, inv *invoice.Invoice, sug *suggestion.Stor
 	x := sug.EffectivePayload().Extracted
 	base := func() *promise.Promise {
 		return &promise.Promise{
-			ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PROMISE), EnvironmentID: types.GetEnvironmentID(ctx),
+			ID: types.GenerateUUIDWithPrefix(types.UUIDPrefixPromise), EnvironmentID: types.GetEnvironmentID(ctx),
 			InvoiceID: inv.ID, CustomerID: inv.CustomerID, SourceEmailLogID: sug.SourceEmailLogID, TrancheIndex: 1,
 			Currency: inv.Currency, GraceDays: graceDays, State: types.PromiseStateNeedsDate, BaseModel: types.GetDefaultBaseModel(ctx),
 		}
@@ -254,7 +254,7 @@ func (s *reminderService) redate(ctx context.Context, inv *invoice.Invoice, p *p
 		return nil, err
 	}
 	moved := *p
-	moved.ID, moved.State, moved.ResolvedAt, moved.ResolvedReason = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PROMISE), types.PromiseStateNeedsDate, nil, nil
+	moved.ID, moved.State, moved.ResolvedAt, moved.ResolvedReason = types.GenerateUUIDWithPrefix(types.UUIDPrefixPromise), types.PromiseStateNeedsDate, nil, nil
 	moved.BaseModel = types.GetDefaultBaseModel(ctx)
 	next := dated(&moved, day, loc)
 	return next, s.PromiseRepo.Create(ctx, next)
