@@ -23,7 +23,6 @@ type ReminderService interface {
 	Get(ctx context.Context, invoiceID string) (*dto.InvoiceReminderResponse, error)
 	ListThreads(ctx context.Context, invoiceID string) (*dto.EmailThreadsResponse, error)
 	ReplyToThread(ctx context.Context, invoiceID, threadID, idempotencyKey string, req *dto.SendEmailThreadReplyRequest) (*dto.EmailMessageResponse, error)
-	EmailSenderService
 	HandleNylasWebhook(ctx context.Context, body []byte, header http.Header) error
 	UpdateReminder(ctx context.Context, invoiceID string, req *dto.UpdateReminderRequest) (*dto.InvoiceReminderResponse, error)
 	BulkUpdateReminders(ctx context.Context, req *dto.BulkUpdateRemindersRequest) (*dto.BulkUpdateRemindersResponse, error)
@@ -36,6 +35,12 @@ type reminderService struct {
 }
 
 func NewReminderService(params ServiceParams) ReminderService {
+	return &reminderService{ServiceParams: params}
+}
+
+// NewEmailSenderService serves the mailboxes reminders send from; reminderService implements it, as sending and
+// connecting share the grant locks and mailbox state in dunning_email_senders.go.
+func NewEmailSenderService(params ServiceParams) EmailSenderService {
 	return &reminderService{ServiceParams: params}
 }
 
