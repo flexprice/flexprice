@@ -47,7 +47,6 @@ type Handlers struct {
 	Activity                 *v1.ActivityHandler
 	Collections              *v1.CollectionsHandler
 	Reminders                *v1.ReminderHandler
-	EmailSenders             *v1.EmailSenderHandler
 	Entitlement              *v1.EntitlementHandler
 	CreditGrant              *v1.CreditGrantHandler
 	Payment                  *v1.PaymentHandler
@@ -849,10 +848,10 @@ func NewRouter(
 			integrations.GET("/mappings", read(types.EntityIntegration, types.ActionRead), handlers.Integration.GetMappings)
 			integrations.GET("/config", read(types.EntityIntegration, types.ActionRead), handlers.Integration.GetConfig)
 			// Mailboxes connect through their provider's sign-in, so they have their own routes; changes stay super_admin only.
-			integrations.GET("/email-senders", read(types.EntityIntegration, types.ActionRead), handlers.EmailSenders.ListEmailSenders)
-			integrations.POST("/email-senders/oauth/start", write(types.EntityIntegration, types.ActionWrite, superAdminOnly), handlers.EmailSenders.StartEmailSenderOAuth)
-			integrations.POST("/email-senders/oauth/complete", write(types.EntityIntegration, types.ActionWrite, superAdminOnly), handlers.EmailSenders.CompleteEmailSenderOAuth)
-			integrations.DELETE("/email-senders/:id", write(types.EntityIntegration, types.ActionWrite, superAdminOnly), handlers.EmailSenders.DeleteEmailSender)
+			integrations.GET("/email-senders", read(types.EntityIntegration, types.ActionRead), handlers.Connection.ListEmailSenders)
+			integrations.POST("/email-senders/oauth/start", write(types.EntityIntegration, types.ActionWrite, superAdminOnly), handlers.Connection.StartEmailSenderOAuth)
+			integrations.POST("/email-senders/oauth/complete", write(types.EntityIntegration, types.ActionWrite, superAdminOnly), handlers.Connection.CompleteEmailSenderOAuth)
+			integrations.DELETE("/email-senders/:id", write(types.EntityIntegration, types.ActionWrite, superAdminOnly), handlers.Connection.DeleteEmailSender)
 			// paddleGroup := integrations.Group("/paddle")
 			// {
 			// 	paddleGroup.POST("/invoices/:invoice_id/sync", handlers.Paddle.SyncInvoice)
@@ -1041,7 +1040,7 @@ func NewRouter(
 		middleware.WebhookBodyLimitMiddleware(middleware.MaxWebhookBodyBytes),
 		middleware.WebhookActorMiddleware,
 		handlers.Webhook.HandleEmailWebhook)
-	v1Public.GET("/integrations/email-senders/oauth/callback", handlers.EmailSenders.EmailSenderOAuthCallback)
+	v1Public.GET("/integrations/email-senders/oauth/callback", handlers.Connection.EmailSenderOAuthCallback)
 
 	// Settings routes.
 	//
