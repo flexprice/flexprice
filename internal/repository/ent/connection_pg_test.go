@@ -49,7 +49,12 @@ func TestConnectionListByGrantHash(t *testing.T) {
 	mine := createMailbox(f.ctx, t, repo, "ar-"+f.run+"@flex.test", hash)
 	createMailbox(f.ctx, t, repo, "ar2-"+f.run+"@flex.test", "hash-unrelated-"+f.run)
 
-	elsewhere := &types.ConnectionFilter{ProviderType: types.SecretProviderNylas, GrantHash: hash, ExcludeConnectionIDs: []string{mine.ID}, AcrossTenants: true}
+	elsewhere := &types.ConnectionFilter{ProviderType: types.SecretProviderNylas, GrantHash: hash, AcrossTenants: true,
+		Filters: []*types.FilterCondition{{
+			Field: lo.ToPtr("id"), Operator: lo.ToPtr(types.NOT_IN), DataType: lo.ToPtr(types.DataTypeArray),
+			Value: &types.Value{Array: []string{mine.ID}},
+		}},
+	}
 	n, err := repo.Count(f.ctx, elsewhere)
 	require.NoError(t, err)
 	require.Zero(t, n, "the connection itself is not another holder")
@@ -74,7 +79,7 @@ func TestConnectionListByGrantHash(t *testing.T) {
 	require.Zero(t, n, "an archived connection no longer holds it")
 }
 
-// The locking reads return the row, archived or not, only in its own tenant and environment.
+// The locking read returns the row, archived or not, only in its own tenant and environment.
 func TestConnectionLockingReads(t *testing.T) {
 	f, repo := connectionFixture(t)
 	mailbox := createMailbox(f.ctx, t, repo, "ar-"+f.run+"@flex.test", "hash-"+f.run)
@@ -82,16 +87,15 @@ func TestConnectionLockingReads(t *testing.T) {
 		locked, err := repo.GetForUpdate(txCtx, mailbox.ID)
 		require.NoError(t, err)
 		require.Equal(t, "hash-"+f.run, locked.Metadata["grant_hash"])
-		_, err = repo.GetForShare(txCtx, mailbox.ID)
-		return err
+		return nil
 	}))
-	_, err := repo.GetForShare(f.otherEnv, mailbox.ID)
+	_, err := repo.GetForUpdate(f.otherEnv, mailbox.ID)
 	require.True(t, ierr.IsNotFound(err), "another environment does not see the mailbox")
 	_, err = repo.GetForUpdate(f.other, mailbox.ID)
 	require.True(t, ierr.IsNotFound(err), "another tenant does not see the mailbox")
 
 	require.NoError(t, repo.Delete(f.ctx, mailbox))
-	archived, err := repo.GetForShare(f.ctx, mailbox.ID)
+	archived, err := repo.GetForUpdate(f.ctx, mailbox.ID)
 	require.NoError(t, err)
 	require.Equal(t, types.StatusArchived, archived.Status)
 }

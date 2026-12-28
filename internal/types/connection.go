@@ -843,8 +843,6 @@ type ConnectionFilter struct {
 
 	// The fields below are set by services only; requests never bind them.
 
-	// ExcludeConnectionIDs leaves these connections out.
-	ExcludeConnectionIDs []string `json:"-" form:"-"`
 	// GrantHash keeps connections whose metadata holds this grant hash.
 	GrantHash string `json:"-" form:"-"`
 	// AcrossTenants drops the tenant and environment scope from Count only; List ignores it. It is the cross-tenant

@@ -2868,6 +2868,23 @@ definitions:
     - term_end
     - term_start
     type: object
+  CompleteEmailSenderOAuthRequest:
+    properties:
+      code:
+        maxLength: 2048
+        type: string
+      state:
+        maxLength: 4096
+        type: string
+    required:
+    - code
+    - state
+    type: object
+  CompleteEmailSenderOAuthResponse:
+    properties:
+      result:
+        type: string
+    type: object
   ComputeInvoiceResponse:
     properties:
       invoice:
@@ -5933,10 +5950,24 @@ definitions:
     type: object
   EmailLogResponse:
     properties:
+      answered_email_log_id:
+        description: AnsweredEmailLogID is the thread message a console reply answers.
+        type: string
+      attachments:
+        items:
+          type: string
+        type: array
+      body_text:
+        description: BodyText is what the sender wrote, without the quoted history.
+        type: string
       cc_addresses:
         items:
           type: string
         type: array
+      connection_id:
+        description: ConnectionID is the connected mailbox that sent or received the
+          email.
+        type: string
       created_at:
         type: string
       created_by:
@@ -5947,6 +5978,10 @@ definitions:
         type: string
       delivery_status:
         $ref: '#/definitions/types.EmailDeliveryStatus'
+      direction:
+        $ref: '#/definitions/types.EmailDirection'
+      email_thread_id:
+        type: string
       entity_id:
         type: string
       entity_type:
@@ -5955,12 +5990,25 @@ definitions:
         type: string
       from_address:
         type: string
+      from_name:
+        type: string
       id:
         type: string
       idempotency_key:
         type: string
       metadata:
         $ref: '#/definitions/types.Metadata'
+      next_attempt_at:
+        description: NextAttemptAt is when a queued email waiting out a provider rate
+          limit may be tried again.
+        type: string
+      pending_provider_thread_cursor:
+        type: string
+      pending_provider_thread_id:
+        description: |-
+          PendingProviderThreadID is the provider thread of a sent email whose thread is not yet fully recorded, and
+          PendingProviderThreadCursor the page of it to read next.
+        type: string
       provider:
         $ref: '#/definitions/types.EmailProvider'
       provider_message_id:
@@ -5988,6 +6036,19 @@ definitions:
       updated_at:
         type: string
       updated_by:
+        type: string
+    type: object
+  EmailSender:
+    properties:
+      display_name:
+        type: string
+      email_address:
+        type: string
+      id:
+        type: string
+      provider:
+        type: string
+      status:
         type: string
     type: object
   EntitlementResponse:
@@ -8120,6 +8181,13 @@ definitions:
       pagination:
         $ref: '#/definitions/types.PaginationResponse'
     type: object
+  ListEmailSendersResponse:
+    properties:
+      senders:
+        items:
+          $ref: '#/definitions/EmailSender'
+        type: array
+    type: object
   ListEntityIntegrationMappingsResponse:
     properties:
       items:
@@ -10232,6 +10300,21 @@ definitions:
       usage:
         description: usage is the total usage amount from this source (optional, for
           additional context)
+        type: string
+    type: object
+  StartEmailSenderOAuthRequest:
+    properties:
+      provider:
+        enum:
+        - google
+        - microsoft
+        type: string
+    required:
+    - provider
+    type: object
+  StartEmailSenderOAuthResponse:
+    properties:
+      authorization_url:
         type: string
     type: object
   StatementImportProgressResponse:
@@ -15643,6 +15726,7 @@ definitions:
     - failed
     - suppressed
     - skipped
+    - received
     type: string
     x-enum-varnames:
     - EmailDeliveryStatusQueued
@@ -15654,6 +15738,7 @@ definitions:
     - EmailDeliveryStatusFailed
     - EmailDeliveryStatusSuppressed
     - EmailDeliveryStatusSkipped
+    - EmailDeliveryStatusReceived
   types.EmailLogFilter:
     properties:
       customer_ids:
@@ -15664,6 +15749,11 @@ definitions:
         items:
           $ref: '#/definitions/types.EmailDeliveryStatus'
         type: array
+      direction:
+        allOf:
+        - $ref: '#/definitions/types.EmailDirection'
+        description: Direction selects emails sent to customers (outbound, the default)
+          or received from them (inbound).
       end_time:
         type: string
       entity_ids:
@@ -15701,26 +15791,38 @@ definitions:
     enum:
     - resend
     - local
+    - nylas
     type: string
     x-enum-varnames:
     - EmailProviderResend
     - EmailProviderLocal
+    - EmailProviderNylas
   types.EmailTemplateKey:
     enum:
     - invoice_finalized
     - invoice_payment_reminder
+    - dunning_reply
+    - customer_reply
+    - mailbox_message
     type: string
     x-enum-varnames:
     - EmailTemplateInvoiceFinalized
     - EmailTemplateInvoicePaymentReminder
+    - EmailTemplateDunningReply
+    - EmailTemplateCustomerReply
+    - EmailTemplateMailboxMessage
   types.EmailTrigger:
     enum:
     - auto
     - manual
+    - inbound
+    - external
     type: string
     x-enum-varnames:
     - EmailTriggerAuto
     - EmailTriggerManual
+    - EmailTriggerInbound
+    - EmailTriggerExternal
   types.EntitlementAggregationMode:
     enum:
     - additive
@@ -17624,6 +17726,7 @@ definitions:
     - paddle
     - whop
     - tabs
+    - nylas
     - aws_marketplace
     - gcp_marketplace
     - azure_marketplace
@@ -17649,6 +17752,7 @@ definitions:
     - SecretProviderPaddle
     - SecretProviderWhop
     - SecretProviderTabs
+    - SecretProviderNylas
     - SecretProviderAWSMarketplace
     - SecretProviderGCPMarketplace
     - SecretProviderAzureMarketplace
@@ -20149,6 +20253,14 @@ definitions:
     - CustomerDeletionStateCompleted
     - CustomerDeletionStateFailed
     - CustomerDeletionStateCancelled
+  types.EmailDirection:
+    enum:
+    - outbound
+    - inbound
+    type: string
+    x-enum-varnames:
+    - EmailDirectionOutbound
+    - EmailDirectionInbound
   types.EmailType:
     enum:
     - invoice
@@ -27904,6 +28016,143 @@ paths:
       summary: Get integration configurations
       tags:
       - Integrations
+  /integrations/email-senders:
+    get:
+      operationId: listEmailSenders
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ListEmailSendersResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List connected email senders
+      tags:
+      - Integrations
+      x-scope: read
+  /integrations/email-senders/{id}:
+    delete:
+      operationId: deleteEmailSender
+      parameters:
+      - description: Connection ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "404":
+          description: Sender not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Disconnect an email sender
+      tags:
+      - Integrations
+      x-scope: write
+  /integrations/email-senders/oauth/callback:
+    get:
+      operationId: emailSenderOAuthCallback
+      parameters:
+      - description: Nylas authorization code
+        in: query
+        name: code
+        type: string
+      - description: Signed connection state
+        in: query
+        name: state
+        required: true
+        type: string
+      - description: Provider error when authorization was declined
+        in: query
+        name: error
+        type: string
+      produces:
+      - text/plain
+      responses:
+        "302":
+          description: Redirects to the console Integrations page
+          schema:
+            type: string
+      summary: Return from Nylas mailbox authorization
+      tags:
+      - Integrations
+  /integrations/email-senders/oauth/complete:
+    post:
+      consumes:
+      - application/json
+      operationId: completeEmailSenderOAuth
+      parameters:
+      - description: Code and state returned by Nylas
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/CompleteEmailSenderOAuthRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/CompleteEmailSenderOAuthResponse'
+        "400":
+          description: Invalid or expired authorization
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Authorization started by another session
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Complete a Nylas mailbox connection
+      tags:
+      - Integrations
+      x-scope: write
+  /integrations/email-senders/oauth/start:
+    post:
+      consumes:
+      - application/json
+      operationId: startEmailSenderOAuth
+      parameters:
+      - description: Mailbox provider
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/StartEmailSenderOAuthRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/StartEmailSenderOAuthResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Start a Nylas mailbox connection
+      tags:
+      - Integrations
+      x-scope: write
   /integrations/link:
     delete:
       consumes:

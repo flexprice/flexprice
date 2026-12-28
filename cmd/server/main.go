@@ -563,6 +563,7 @@ func provideHandlers(
 		Activity:                 v1.NewActivityHandler(activityService, logger),
 		Collections:              v1.NewCollectionsHandler(collectionsService, logger),
 		Reminders:                v1.NewReminderHandler(reminderService, logger),
+		EmailSenders:             v1.NewEmailSenderHandler(reminderService, logger),
 		Entitlement:              v1.NewEntitlementHandler(entitlementService, logger),
 		Payment:                  v1.NewPaymentHandler(paymentService, paymentProcessorService, logger),
 		BankTransaction:          v1.NewBankTransactionHandler(bankTransactionService),

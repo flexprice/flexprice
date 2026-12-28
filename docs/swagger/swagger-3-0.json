@@ -10880,6 +10880,251 @@
         ]
       }
     },
+    "/integrations/email-senders": {
+      "get": {
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "List connected email senders",
+        "operationId": "listEmailSenders",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListEmailSendersResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "read"
+      }
+    },
+    "/integrations/email-senders/oauth/callback": {
+      "get": {
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "Return from Nylas mailbox authorization",
+        "operationId": "emailSenderOAuthCallback",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "description": "Nylas authorization code",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "description": "Signed connection state",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "description": "Provider error when authorization was declined",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Redirects to the console Integrations page",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/integrations/email-senders/oauth/complete": {
+      "post": {
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "Complete a Nylas mailbox connection",
+        "operationId": "completeEmailSenderOAuth",
+        "requestBody": {
+          "description": "Code and state returned by Nylas",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteEmailSenderOAuthRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompleteEmailSenderOAuthResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or expired authorization",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authorization started by another session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "write",
+        "x-codegen-request-body-name": "request"
+      }
+    },
+    "/integrations/email-senders/oauth/start": {
+      "post": {
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "Start a Nylas mailbox connection",
+        "operationId": "startEmailSenderOAuth",
+        "requestBody": {
+          "description": "Mailbox provider",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartEmailSenderOAuthRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartEmailSenderOAuthResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "write",
+        "x-codegen-request-body-name": "request"
+      }
+    },
+    "/integrations/email-senders/{id}": {
+      "delete": {
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "Disconnect an email sender",
+        "operationId": "deleteEmailSender",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Connection ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content",
+            "content": {}
+          },
+          "404": {
+            "description": "Sender not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "write"
+      }
+    },
     "/integrations/link": {
       "post": {
         "tags": [
@@ -28680,6 +28925,31 @@
           }
         }
       },
+      "CompleteEmailSenderOAuthRequest": {
+        "required": [
+          "code",
+          "state"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "state": {
+            "maxLength": 4096,
+            "type": "string"
+          }
+        }
+      },
+      "CompleteEmailSenderOAuthResponse": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        }
+      },
       "ComputeInvoiceResponse": {
         "type": "object",
         "properties": {
@@ -32544,11 +32814,29 @@
       "EmailLogResponse": {
         "type": "object",
         "properties": {
+          "answered_email_log_id": {
+            "type": "string",
+            "description": "AnsweredEmailLogID is the thread message a console reply answers."
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "body_text": {
+            "type": "string",
+            "description": "BodyText is what the sender wrote, without the quoted history."
+          },
           "cc_addresses": {
             "type": "array",
             "items": {
               "type": "string"
             }
+          },
+          "connection_id": {
+            "type": "string",
+            "description": "ConnectionID is the connected mailbox that sent or received the email."
           },
           "created_at": {
             "type": "string",
@@ -32567,6 +32855,12 @@
           "delivery_status": {
             "$ref": "#/components/schemas/types.EmailDeliveryStatus"
           },
+          "direction": {
+            "$ref": "#/components/schemas/types.EmailDirection"
+          },
+          "email_thread_id": {
+            "type": "string"
+          },
           "entity_id": {
             "type": "string"
           },
@@ -32579,6 +32873,9 @@
           "from_address": {
             "type": "string"
           },
+          "from_name": {
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
@@ -32587,6 +32884,18 @@
           },
           "metadata": {
             "$ref": "#/components/schemas/types.Metadata"
+          },
+          "next_attempt_at": {
+            "type": "string",
+            "description": "NextAttemptAt is when a queued email waiting out a provider rate limit may be tried again.",
+            "format": "date-time"
+          },
+          "pending_provider_thread_cursor": {
+            "type": "string"
+          },
+          "pending_provider_thread_id": {
+            "type": "string",
+            "description": "PendingProviderThreadID is the provider thread of a sent email whose thread is not yet fully recorded, and\nPendingProviderThreadCursor the page of it to read next."
           },
           "provider": {
             "$ref": "#/components/schemas/types.EmailProvider"
@@ -32630,6 +32939,26 @@
             "format": "date-time"
           },
           "updated_by": {
+            "type": "string"
+          }
+        }
+      },
+      "EmailSender": {
+        "type": "object",
+        "properties": {
+          "display_name": {
+            "type": "string"
+          },
+          "email_address": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "status": {
             "type": "string"
           }
         }
@@ -35485,6 +35814,17 @@
           },
           "pagination": {
             "$ref": "#/components/schemas/types.PaginationResponse"
+          }
+        }
+      },
+      "ListEmailSendersResponse": {
+        "type": "object",
+        "properties": {
+          "senders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EmailSender"
+            }
           }
         }
       },
@@ -38353,6 +38693,29 @@
           "usage": {
             "type": "string",
             "description": "usage is the total usage amount from this source (optional, for additional context)"
+          }
+        }
+      },
+      "StartEmailSenderOAuthRequest": {
+        "required": [
+          "provider"
+        ],
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "google",
+              "microsoft"
+            ]
+          }
+        }
+      },
+      "StartEmailSenderOAuthResponse": {
+        "type": "object",
+        "properties": {
+          "authorization_url": {
+            "type": "string"
           }
         }
       },
@@ -45613,7 +45976,8 @@
           "complained",
           "failed",
           "suppressed",
-          "skipped"
+          "skipped",
+          "received"
         ],
         "x-enum-varnames": [
           "EmailDeliveryStatusQueued",
@@ -45624,7 +45988,8 @@
           "EmailDeliveryStatusComplained",
           "EmailDeliveryStatusFailed",
           "EmailDeliveryStatusSuppressed",
-          "EmailDeliveryStatusSkipped"
+          "EmailDeliveryStatusSkipped",
+          "EmailDeliveryStatusReceived"
         ],
         "x-speakeasy-name-override": "EmailDeliveryStatus"
       },
@@ -45642,6 +46007,9 @@
             "items": {
               "$ref": "#/components/schemas/types.EmailDeliveryStatus"
             }
+          },
+          "direction": {
+            "$ref": "#/components/schemas/types.EmailDirection"
           },
           "end_time": {
             "type": "string",
@@ -45698,11 +46066,13 @@
         "type": "string",
         "enum": [
           "resend",
-          "local"
+          "local",
+          "nylas"
         ],
         "x-enum-varnames": [
           "EmailProviderResend",
-          "EmailProviderLocal"
+          "EmailProviderLocal",
+          "EmailProviderNylas"
         ],
         "x-speakeasy-name-override": "EmailProvider"
       },
@@ -45710,11 +46080,17 @@
         "type": "string",
         "enum": [
           "invoice_finalized",
-          "invoice_payment_reminder"
+          "invoice_payment_reminder",
+          "dunning_reply",
+          "customer_reply",
+          "mailbox_message"
         ],
         "x-enum-varnames": [
           "EmailTemplateInvoiceFinalized",
-          "EmailTemplateInvoicePaymentReminder"
+          "EmailTemplateInvoicePaymentReminder",
+          "EmailTemplateDunningReply",
+          "EmailTemplateCustomerReply",
+          "EmailTemplateMailboxMessage"
         ],
         "x-speakeasy-name-override": "EmailTemplateKey"
       },
@@ -45722,11 +46098,15 @@
         "type": "string",
         "enum": [
           "auto",
-          "manual"
+          "manual",
+          "inbound",
+          "external"
         ],
         "x-enum-varnames": [
           "EmailTriggerAuto",
-          "EmailTriggerManual"
+          "EmailTriggerManual",
+          "EmailTriggerInbound",
+          "EmailTriggerExternal"
         ],
         "x-speakeasy-name-override": "EmailTrigger"
       },
@@ -48297,6 +48677,7 @@
           "paddle",
           "whop",
           "tabs",
+          "nylas",
           "aws_marketplace",
           "gcp_marketplace",
           "azure_marketplace"
@@ -48322,6 +48703,7 @@
           "SecretProviderPaddle",
           "SecretProviderWhop",
           "SecretProviderTabs",
+          "SecretProviderNylas",
           "SecretProviderAWSMarketplace",
           "SecretProviderGCPMarketplace",
           "SecretProviderAzureMarketplace"
@@ -51661,6 +52043,18 @@
           "CustomerDeletionStateCancelled"
         ],
         "x-speakeasy-name-override": "CustomerDeletionState"
+      },
+      "types.EmailDirection": {
+        "type": "string",
+        "enum": [
+          "outbound",
+          "inbound"
+        ],
+        "x-enum-varnames": [
+          "EmailDirectionOutbound",
+          "EmailDirectionInbound"
+        ],
+        "x-speakeasy-name-override": "EmailDirection"
       },
       "types.EmailType": {
         "type": "string",

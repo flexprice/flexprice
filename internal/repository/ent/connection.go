@@ -791,10 +791,6 @@ func (o ConnectionQueryOptions) applyEntityQueryOptions(_ context.Context, f *ty
 		query = query.Where(connection.BillingEntityID(f.BillingEntityID))
 	}
 
-	if len(f.ExcludeConnectionIDs) > 0 {
-		query = query.Where(connection.IDNotIn(f.ExcludeConnectionIDs...))
-	}
-
 	if f.GrantHash != "" {
 		query = query.Where(predicate.Connection(func(s *sql.Selector) {
 			s.Where(sqljson.ValueEQ(connection.FieldMetadata, f.GrantHash, sqljson.Path("grant_hash")))
@@ -879,21 +875,12 @@ func (r *connectionRepository) deleteAllPublishedCache(ctx context.Context) {
 // GetForUpdate reads a connection of the tenant and environment in ctx, archived or not, past the cache, and locks
 // its row until the surrounding transaction ends.
 func (r *connectionRepository) GetForUpdate(ctx context.Context, id string) (*domainConnection.Connection, error) {
-	return r.getLocked(ctx, id, "FOR UPDATE")
-}
-
-// GetForShare is GetForUpdate with a share lock: readers do not wait for each other, while an update waits for them.
-func (r *connectionRepository) GetForShare(ctx context.Context, id string) (*domainConnection.Connection, error) {
-	return r.getLocked(ctx, id, "FOR SHARE")
-}
-
-func (r *connectionRepository) getLocked(ctx context.Context, id, lock string) (*domainConnection.Connection, error) {
-	span, ctx := startRepositorySpanWithContext(ctx, "connection", "get_locked", map[string]interface{}{"connection_id": id, "lock": lock})
+	span, ctx := startRepositorySpanWithContext(ctx, "connection", "get_for_update", map[string]interface{}{"connection_id": id})
 	defer FinishSpan(span)
 
 	client := r.client.Writer(ctx)
 	// Raw only for the row lock: ent here is generated without the sql/lock feature.
-	rows, err := client.QueryContext(ctx, `SELECT id FROM connections WHERE id = $1 AND tenant_id = $2 AND environment_id = $3 `+lock,
+	rows, err := client.QueryContext(ctx, `SELECT id FROM connections WHERE id = $1 AND tenant_id = $2 AND environment_id = $3 FOR UPDATE`,
 		id, types.GetTenantID(ctx), types.GetEnvironmentID(ctx))
 	if err != nil {
 		SetSpanError(span, err)

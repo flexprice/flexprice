@@ -156,7 +156,7 @@ func connectionFilterFn(ctx context.Context, c *connection.Connection, filter in
 		return false
 	}
 
-	if lo.Contains(f.ExcludeConnectionIDs, c.ID) {
+	if !connectionMatchesConditions(c, f.Filters) {
 		return false
 	}
 	if hash, _ := c.Metadata["grant_hash"].(string); f.GrantHash != "" && hash != f.GrantHash {
@@ -298,7 +298,22 @@ func (s *InMemoryConnectionStore) GetForUpdate(ctx context.Context, id string) (
 	return copyConnection(item), nil
 }
 
-// GetForShare is GetForUpdate; the store takes no row locks.
-func (s *InMemoryConnectionStore) GetForShare(ctx context.Context, id string) (*connection.Connection, error) {
-	return s.GetForUpdate(ctx, id)
+// connectionMatchesConditions applies the id conditions services use: in and not_in.
+func connectionMatchesConditions(c *connection.Connection, conditions []*types.FilterCondition) bool {
+	for _, cond := range conditions {
+		if cond == nil || lo.FromPtr(cond.Field) != "id" || cond.Value == nil {
+			continue
+		}
+		switch lo.FromPtr(cond.Operator) {
+		case types.IN:
+			if !lo.Contains(cond.Value.Array, c.ID) {
+				return false
+			}
+		case types.NOT_IN:
+			if lo.Contains(cond.Value.Array, c.ID) {
+				return false
+			}
+		}
+	}
+	return true
 }
