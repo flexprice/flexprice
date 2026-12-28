@@ -28494,6 +28494,10 @@
               "$ref": "#/components/schemas/CreateProductRequest"
             }
           },
+          "skip_invoicing": {
+            "type": "boolean",
+            "description": "SkipInvoicing creates a subscription that raises no automatic invoices, for contracts invoiced outside Flexprice.\nIt cannot be changed later."
+          },
           "term_end": {
             "type": "string",
             "format": "date-time"
@@ -48213,6 +48217,10 @@
           "grace_period_days": {
             "minimum": 0,
             "type": "integer"
+          },
+          "skip_invoicing": {
+            "type": "boolean",
+            "description": "SkipInvoicing stops every automatic invoice and proration credit of a subscription invoiced outside Flexprice.\nIt is set only when the subscription is created."
           }
         },
         "x-speakeasy-name-override": "SubscriptionConfigOverride"

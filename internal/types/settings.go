@@ -132,6 +132,9 @@ type SettingsOverride struct {
 type SubscriptionConfigOverride struct {
 	GracePeriodDays         *int  `json:"grace_period_days,omitempty" validate:"omitempty,min=0"`
 	AutoCancellationEnabled *bool `json:"auto_cancellation_enabled,omitempty"`
+	// SkipInvoicing stops every automatic invoice and proration credit of a subscription invoiced outside Flexprice.
+	// It is set only when the subscription is created.
+	SkipInvoicing *bool `json:"skip_invoicing,omitempty"`
 }
 
 // Validate implements SettingConfig interface

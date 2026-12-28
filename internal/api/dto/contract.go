@@ -109,6 +109,9 @@ type CompleteDraftRequest struct {
 	PaymentTermsType *types.PaymentTermsType `json:"payment_terms_type,omitempty"`
 	// PaymentTermsDays is the days after the issue date an invoice falls due; only with DAYS.
 	PaymentTermsDays *int `json:"payment_terms_days,omitempty" minimum:"1" maximum:"365"`
+	// SkipInvoicing creates a subscription that raises no automatic invoices, for contracts invoiced outside Flexprice.
+	// It cannot be changed later.
+	SkipInvoicing bool `json:"skip_invoicing,omitempty"`
 	// PlanID defaults to a shared plan with no prices.
 	PlanID   string                 `json:"plan_id,omitempty"`
 	Products []CreateProductRequest `json:"products,omitempty" validate:"omitempty,dive"`

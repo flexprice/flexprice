@@ -218,6 +218,9 @@ func (r *CreateCustomerRequest) Validate() error {
 	if err := rejectBillingEntityOnlySettings(r.Settings); err != nil {
 		return err
 	}
+	if err := rejectSkipInvoicing(r.Settings); err != nil {
+		return err
+	}
 
 	// Validate timezone is a valid IANA timezone name
 	if r.Timezone != "" && r.Timezone != types.DefaultTimezone {
@@ -276,6 +279,15 @@ func NormalizeBillingCurrency(code *string) *string {
 	return &trimmed
 }
 
+func rejectSkipInvoicing(s *types.SettingsOverride) error {
+	if s == nil || s.SubscriptionConfig == nil || s.SubscriptionConfig.SkipInvoicing == nil {
+		return nil
+	}
+	return ierr.NewError("skip_invoicing can only be set on a subscription").
+		WithHint("Set skip_invoicing when creating the subscription, not on the customer").
+		Mark(ierr.ErrValidation)
+}
+
 // rejectBillingEntityOnlySettings refuses overrides that only a billing entity may hold.
 func rejectBillingEntityOnlySettings(s *types.SettingsOverride) error {
 	if s == nil || s.BrandingConfig == nil {
@@ -297,8 +309,14 @@ func NormalizeSettingsOverride(s *types.SettingsOverride) *types.SettingsOverrid
 func MergeSettingsOverride(existing, update *types.SettingsOverride) *types.SettingsOverride {
 	update = NormalizeSettingsOverride(update)
 	existing = NormalizeSettingsOverride(existing)
-	if update == nil || existing == nil {
+	if existing == nil {
 		return update
+	}
+	if update == nil {
+		// Clearing the overrides keeps skip_invoicing, which is fixed when the subscription is created.
+		return NormalizeSettingsOverride(&types.SettingsOverride{
+			SubscriptionConfig: &types.SubscriptionConfigOverride{SkipInvoicing: existing.SubscriptionConfig.SkipInvoicing},
+		})
 	}
 	merged := *existing.SubscriptionConfig
 	if update.SubscriptionConfig.GracePeriodDays != nil {
@@ -347,6 +365,9 @@ func (r *UpdateCustomerRequest) Validate() error {
 		return err
 	}
 	if err := rejectBillingEntityOnlySettings(r.Settings); err != nil {
+		return err
+	}
+	if err := rejectSkipInvoicing(r.Settings); err != nil {
 		return err
 	}
 

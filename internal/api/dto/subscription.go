@@ -785,6 +785,7 @@ type UpdateSubscriptionRequest struct {
 	ProrationBehavior *types.ProrationBehavior `json:"proration_behavior,omitempty"`
 
 	// Settings merges into the subscription's setting overrides when provided; send {} to inherit.
+	// skip_invoicing is fixed at creation and stays.
 	Settings *types.SettingsOverride `json:"settings,omitempty"`
 
 	// PaymentTermsType sets when invoices fall due. Omit to leave unchanged; send "" to use the tenant's.
@@ -1063,6 +1064,12 @@ func (r *CreateSubscriptionRequest) validateCheckoutCompatibility() error {
 
 	if r.Checkout == nil {
 		return nil
+	}
+
+	if r.Settings != nil && r.Settings.SubscriptionConfig != nil && lo.FromPtr(r.Settings.SubscriptionConfig.SkipInvoicing) {
+		return ierr.NewError("skip_invoicing is not supported with checkout").
+			WithHint("Checkout collects an invoice, and this subscription raises none. Remove checkout or skip_invoicing").
+			Mark(ierr.ErrValidation)
 	}
 
 	// A grouped_invoicing child is built by createGroupedInvoicingChildren, which

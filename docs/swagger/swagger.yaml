@@ -2853,6 +2853,11 @@ definitions:
         items:
           $ref: '#/definitions/CreateProductRequest'
         type: array
+      skip_invoicing:
+        description: |-
+          SkipInvoicing creates a subscription that raises no automatic invoices, for contracts invoiced outside Flexprice.
+          It cannot be changed later.
+        type: boolean
       term_end:
         type: string
       term_start:
@@ -12794,8 +12799,9 @@ definitions:
       settings:
         allOf:
         - $ref: '#/definitions/types.SettingsOverride'
-        description: Settings merges into the subscription's setting overrides when
-          provided; send {} to inherit.
+        description: |-
+          Settings merges into the subscription's setting overrides when provided; send {} to inherit.
+          skip_invoicing is fixed at creation and stays.
       status:
         $ref: '#/definitions/types.SubscriptionStatus'
     type: object
@@ -17692,6 +17698,11 @@ definitions:
       grace_period_days:
         minimum: 0
         type: integer
+      skip_invoicing:
+        description: |-
+          SkipInvoicing stops every automatic invoice and proration credit of a subscription invoiced outside Flexprice.
+          It is set only when the subscription is created.
+        type: boolean
     type: object
   types.SubscriptionFilter:
     properties:

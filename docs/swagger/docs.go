@@ -26206,6 +26206,10 @@ const docTemplate = `{
                         "$ref": "#/definitions/CreateProductRequest"
                     }
                 },
+                "skip_invoicing": {
+                    "description": "SkipInvoicing creates a subscription that raises no automatic invoices, for contracts invoiced outside Flexprice.\nIt cannot be changed later.",
+                    "type": "boolean"
+                },
                 "term_end": {
                     "type": "string"
                 },
@@ -39910,7 +39914,7 @@ const docTemplate = `{
                     ]
                 },
                 "settings": {
-                    "description": "Settings merges into the subscription's setting overrides when provided; send {} to inherit.",
+                    "description": "Settings merges into the subscription's setting overrides when provided; send {} to inherit.\nskip_invoicing is fixed at creation and stays.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/types.SettingsOverride"
@@ -46586,6 +46590,10 @@ const docTemplate = `{
                 "grace_period_days": {
                     "type": "integer",
                     "minimum": 0
+                },
+                "skip_invoicing": {
+                    "description": "SkipInvoicing stops every automatic invoice and proration credit of a subscription invoiced outside Flexprice.\nIt is set only when the subscription is created.",
+                    "type": "boolean"
                 }
             }
         },
