@@ -1158,6 +1158,9 @@ func (s *subscriptionService) applyChangePlanCheckoutParams(ctx context.Context,
 		}
 
 		r, err := s.resolvePlanChange(txCtx, sub, req, params.EffectiveAt)
+		if ierr.IsValidation(err) && sub.SubscriptionStatus != types.SubscriptionStatusPaused {
+			return errPaidPlanChangeStale(params, "The subscription can no longer change to this plan")
+		}
 		if err != nil {
 			return err
 		}
