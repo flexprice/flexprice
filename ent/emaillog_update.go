@@ -10,6 +10,7 @@ import (
 
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
+	"entgo.io/ent/dialect/sql/sqljson"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/emaillog"
 	"github.com/flexprice/flexprice/ent/predicate"
@@ -192,6 +193,64 @@ func (_u *EmailLogUpdate) SetNillableEmailThreadID(v *string) *EmailLogUpdate {
 // ClearEmailThreadID clears the value of the "email_thread_id" field.
 func (_u *EmailLogUpdate) ClearEmailThreadID() *EmailLogUpdate {
 	_u.mutation.ClearEmailThreadID()
+	return _u
+}
+
+// SetFromName sets the "from_name" field.
+func (_u *EmailLogUpdate) SetFromName(v string) *EmailLogUpdate {
+	_u.mutation.SetFromName(v)
+	return _u
+}
+
+// SetNillableFromName sets the "from_name" field if the given value is not nil.
+func (_u *EmailLogUpdate) SetNillableFromName(v *string) *EmailLogUpdate {
+	if v != nil {
+		_u.SetFromName(*v)
+	}
+	return _u
+}
+
+// ClearFromName clears the value of the "from_name" field.
+func (_u *EmailLogUpdate) ClearFromName() *EmailLogUpdate {
+	_u.mutation.ClearFromName()
+	return _u
+}
+
+// SetBodyText sets the "body_text" field.
+func (_u *EmailLogUpdate) SetBodyText(v string) *EmailLogUpdate {
+	_u.mutation.SetBodyText(v)
+	return _u
+}
+
+// SetNillableBodyText sets the "body_text" field if the given value is not nil.
+func (_u *EmailLogUpdate) SetNillableBodyText(v *string) *EmailLogUpdate {
+	if v != nil {
+		_u.SetBodyText(*v)
+	}
+	return _u
+}
+
+// ClearBodyText clears the value of the "body_text" field.
+func (_u *EmailLogUpdate) ClearBodyText() *EmailLogUpdate {
+	_u.mutation.ClearBodyText()
+	return _u
+}
+
+// SetAttachments sets the "attachments" field.
+func (_u *EmailLogUpdate) SetAttachments(v []string) *EmailLogUpdate {
+	_u.mutation.SetAttachments(v)
+	return _u
+}
+
+// AppendAttachments appends value to the "attachments" field.
+func (_u *EmailLogUpdate) AppendAttachments(v []string) *EmailLogUpdate {
+	_u.mutation.AppendAttachments(v)
+	return _u
+}
+
+// ClearAttachments clears the value of the "attachments" field.
+func (_u *EmailLogUpdate) ClearAttachments() *EmailLogUpdate {
+	_u.mutation.ClearAttachments()
 	return _u
 }
 
@@ -384,11 +443,25 @@ func (_u *EmailLogUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if _u.mutation.ConnectionIDCleared() {
 		_spec.ClearField(emaillog.FieldConnectionID, field.TypeString)
 	}
+	if value, ok := _u.mutation.FromName(); ok {
+		_spec.SetField(emaillog.FieldFromName, field.TypeString, value)
+	}
 	if _u.mutation.FromNameCleared() {
 		_spec.ClearField(emaillog.FieldFromName, field.TypeString)
 	}
+	if value, ok := _u.mutation.BodyText(); ok {
+		_spec.SetField(emaillog.FieldBodyText, field.TypeString, value)
+	}
 	if _u.mutation.BodyTextCleared() {
 		_spec.ClearField(emaillog.FieldBodyText, field.TypeString)
+	}
+	if value, ok := _u.mutation.Attachments(); ok {
+		_spec.SetField(emaillog.FieldAttachments, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedAttachments(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, emaillog.FieldAttachments, value)
+		})
 	}
 	if _u.mutation.AttachmentsCleared() {
 		_spec.ClearField(emaillog.FieldAttachments, field.TypeJSON)
@@ -597,6 +670,64 @@ func (_u *EmailLogUpdateOne) SetNillableEmailThreadID(v *string) *EmailLogUpdate
 // ClearEmailThreadID clears the value of the "email_thread_id" field.
 func (_u *EmailLogUpdateOne) ClearEmailThreadID() *EmailLogUpdateOne {
 	_u.mutation.ClearEmailThreadID()
+	return _u
+}
+
+// SetFromName sets the "from_name" field.
+func (_u *EmailLogUpdateOne) SetFromName(v string) *EmailLogUpdateOne {
+	_u.mutation.SetFromName(v)
+	return _u
+}
+
+// SetNillableFromName sets the "from_name" field if the given value is not nil.
+func (_u *EmailLogUpdateOne) SetNillableFromName(v *string) *EmailLogUpdateOne {
+	if v != nil {
+		_u.SetFromName(*v)
+	}
+	return _u
+}
+
+// ClearFromName clears the value of the "from_name" field.
+func (_u *EmailLogUpdateOne) ClearFromName() *EmailLogUpdateOne {
+	_u.mutation.ClearFromName()
+	return _u
+}
+
+// SetBodyText sets the "body_text" field.
+func (_u *EmailLogUpdateOne) SetBodyText(v string) *EmailLogUpdateOne {
+	_u.mutation.SetBodyText(v)
+	return _u
+}
+
+// SetNillableBodyText sets the "body_text" field if the given value is not nil.
+func (_u *EmailLogUpdateOne) SetNillableBodyText(v *string) *EmailLogUpdateOne {
+	if v != nil {
+		_u.SetBodyText(*v)
+	}
+	return _u
+}
+
+// ClearBodyText clears the value of the "body_text" field.
+func (_u *EmailLogUpdateOne) ClearBodyText() *EmailLogUpdateOne {
+	_u.mutation.ClearBodyText()
+	return _u
+}
+
+// SetAttachments sets the "attachments" field.
+func (_u *EmailLogUpdateOne) SetAttachments(v []string) *EmailLogUpdateOne {
+	_u.mutation.SetAttachments(v)
+	return _u
+}
+
+// AppendAttachments appends value to the "attachments" field.
+func (_u *EmailLogUpdateOne) AppendAttachments(v []string) *EmailLogUpdateOne {
+	_u.mutation.AppendAttachments(v)
+	return _u
+}
+
+// ClearAttachments clears the value of the "attachments" field.
+func (_u *EmailLogUpdateOne) ClearAttachments() *EmailLogUpdateOne {
+	_u.mutation.ClearAttachments()
 	return _u
 }
 
@@ -819,11 +950,25 @@ func (_u *EmailLogUpdateOne) sqlSave(ctx context.Context) (_node *EmailLog, err 
 	if _u.mutation.ConnectionIDCleared() {
 		_spec.ClearField(emaillog.FieldConnectionID, field.TypeString)
 	}
+	if value, ok := _u.mutation.FromName(); ok {
+		_spec.SetField(emaillog.FieldFromName, field.TypeString, value)
+	}
 	if _u.mutation.FromNameCleared() {
 		_spec.ClearField(emaillog.FieldFromName, field.TypeString)
 	}
+	if value, ok := _u.mutation.BodyText(); ok {
+		_spec.SetField(emaillog.FieldBodyText, field.TypeString, value)
+	}
 	if _u.mutation.BodyTextCleared() {
 		_spec.ClearField(emaillog.FieldBodyText, field.TypeString)
+	}
+	if value, ok := _u.mutation.Attachments(); ok {
+		_spec.SetField(emaillog.FieldAttachments, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedAttachments(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, emaillog.FieldAttachments, value)
+		})
 	}
 	if _u.mutation.AttachmentsCleared() {
 		_spec.ClearField(emaillog.FieldAttachments, field.TypeJSON)
