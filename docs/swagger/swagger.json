@@ -21360,47 +21360,6 @@
                 }
             }
         },
-        "/webhooks/nylas/oauth/callback": {
-            "get": {
-                "produces": [
-                    "text/plain"
-                ],
-                "tags": [
-                    "Connections"
-                ],
-                "summary": "Return from Nylas mailbox authorization",
-                "operationId": "emailSenderOAuthCallback",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Nylas authorization code",
-                        "name": "code",
-                        "in": "query"
-                    },
-                    {
-                        "type": "string",
-                        "description": "Signed connection state",
-                        "name": "state",
-                        "in": "query",
-                        "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "Provider error when authorization was declined",
-                        "name": "error",
-                        "in": "query"
-                    }
-                ],
-                "responses": {
-                    "302": {
-                        "description": "Redirects to the console Integrations page",
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                }
-            }
-        },
         "/workflows/actions": {
             "get": {
                 "security": [

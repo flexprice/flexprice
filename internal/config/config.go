@@ -1485,10 +1485,9 @@ type NylasEmailConfig struct {
 	APIKey        string `mapstructure:"api_key" validate:"omitempty"`
 	ClientID      string `mapstructure:"client_id" validate:"omitempty"`
 	ClientSecret  string `mapstructure:"client_secret" validate:"omitempty"`
-	CallbackURL   string `mapstructure:"callback_url" validate:"omitempty,url"`
 	WebhookSecret string `mapstructure:"webhook_secret" validate:"omitempty"`
 	BaseURL       string `mapstructure:"base_url" validate:"omitempty,url"`
-	// ConsoleURL is the merchant console root the OAuth callback returns the browser to.
+	// ConsoleURL is the merchant console root; Nylas returns the browser to its /integrations page after sign-in.
 	ConsoleURL string `mapstructure:"console_url" validate:"omitempty,url"`
 }
 

@@ -15670,9 +15670,9 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
+    - 604800000000000
     - 7200000000000
     - 3600000000000
-    - 604800000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -15680,9 +15680,9 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
+    - CollectionsPaidWindow
     - ExportWorkflowTimeout
     - EntitlementGrantMinDuration
-    - CollectionsPaidWindow
   types.DurationUnit:
     enum:
     - second
@@ -36450,33 +36450,6 @@ paths:
       summary: workflow_run.failed
       tags:
       - Workflow Runs
-  /webhooks/nylas/oauth/callback:
-    get:
-      operationId: emailSenderOAuthCallback
-      parameters:
-      - description: Nylas authorization code
-        in: query
-        name: code
-        type: string
-      - description: Signed connection state
-        in: query
-        name: state
-        required: true
-        type: string
-      - description: Provider error when authorization was declined
-        in: query
-        name: error
-        type: string
-      produces:
-      - text/plain
-      responses:
-        "302":
-          description: Redirects to the console Integrations page
-          schema:
-            type: string
-      summary: Return from Nylas mailbox authorization
-      tags:
-      - Connections
   /workflows/actions:
     get:
       description: 'Use when building the workflow editor palette: the actions a workflow

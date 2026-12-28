@@ -37,25 +37,17 @@ func oauthState(t *testing.T, s *reminderService, userID string) string {
 	return token
 }
 
-func TestEmailSenderOAuthCallback_HandsTheCodeToTheConsoleWithoutConnecting(t *testing.T) {
+// Nylas returns the browser to the console's Integrations page, which posts the code to complete the connection.
+func TestStartEmailSenderOAuth_ReturnsTheBrowserToTheConsole(t *testing.T) {
 	s := oauthTestService()
-	state := oauthState(t, s, "user_a")
+	s.Config.Email.Nylas.APIKey, s.Config.Email.Nylas.ClientID, s.Config.Email.Nylas.WebhookSecret = "api-key", "client-id", "webhook-secret"
+	s.Config.Email.Nylas.ConsoleURL = "https://console.test/"
 
-	got, err := s.EmailSenderOAuthCallback("code-1", state, "")
+	resp, err := s.StartEmailSenderOAuth(testutil.SetupContext(), &dto.StartEmailSenderOAuthRequest{Provider: "google"})
 	require.NoError(t, err)
-	u, err := url.Parse(got)
+	u, err := url.Parse(resp.AuthorizationURL)
 	require.NoError(t, err)
-	require.Equal(t, "console.test", u.Host)
-	require.Equal(t, "/integrations", u.Path, "mailboxes are managed on the Integrations page")
-	require.Equal(t, "code-1", u.Query().Get("email_oauth_code"))
-	require.Equal(t, state, u.Query().Get("email_oauth_state"))
-
-	declined, err := s.EmailSenderOAuthCallback("", state, "access_denied")
-	require.NoError(t, err)
-	require.Contains(t, declined, "email_connection=failed")
-
-	_, err = s.EmailSenderOAuthCallback("code-1", state+"x", "")
-	require.True(t, ierr.IsValidation(err), "a tampered state is refused")
+	require.Equal(t, "https://console.test/integrations", u.Query().Get("redirect_uri"))
 }
 
 func TestCompleteEmailSenderOAuth_RefusesAnAuthorizationStartedByAnotherSession(t *testing.T) {
@@ -75,7 +67,7 @@ func TestCompleteEmailSenderOAuth_RefusesAnAuthorizationStartedByAnotherSession(
 	}
 }
 
-func TestEmailSenderOAuthCallback_RefusesStatesWhenNoSecretIsConfigured(t *testing.T) {
+func TestCompleteEmailSenderOAuth_RefusesStatesWhenNoSecretIsConfigured(t *testing.T) {
 	s := oauthTestService()
 	s.Config.Email.Nylas.ClientSecret = ""
 	forged, err := signEmailOAuthState(emailOAuthState{
@@ -84,7 +76,8 @@ func TestEmailSenderOAuthCallback_RefusesStatesWhenNoSecretIsConfigured(t *testi
 	}, "")
 	require.NoError(t, err)
 
-	_, err = s.EmailSenderOAuthCallback("code-1", forged, "")
+	ctx := types.SetUserID(types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_a"), "env_a"), "user_a")
+	_, err = s.CompleteEmailSenderOAuth(ctx, &dto.CompleteEmailSenderOAuthRequest{Code: "code-1", State: forged})
 	require.True(t, ierr.IsValidation(err), "a state signed with the empty key is refused")
 }
 
@@ -93,7 +86,6 @@ func TestStartEmailSenderOAuth_RefusesAnIncompleteNylasConfiguration(t *testing.
 		s := oauthTestService()
 		s.Config.Email.Nylas.APIKey = "api-key"
 		s.Config.Email.Nylas.ClientID = "client-id"
-		s.Config.Email.Nylas.CallbackURL = "https://api.test/callback"
 		s.Config.Email.Nylas.WebhookSecret = "webhook-secret"
 		return s
 	}
@@ -108,9 +100,8 @@ func TestStartEmailSenderOAuth_RefusesAnIncompleteNylasConfiguration(t *testing.
 	for name, unset := range map[string]func(*config.NylasEmailConfig){
 		"no API key":     func(c *config.NylasEmailConfig) { c.APIKey = "" },
 		"no console URL": func(c *config.NylasEmailConfig) { c.ConsoleURL = "" },
-		// The callback forwards the code and state to the console, so that hop must not be readable in transit.
-		"plain HTTP console URL":  func(c *config.NylasEmailConfig) { c.ConsoleURL = "http://console.test" },
-		"plain HTTP callback URL": func(c *config.NylasEmailConfig) { c.CallbackURL = "http://api.test/callback" },
+		// Nylas sends the code and state to the console, so that hop must not be readable in transit.
+		"plain HTTP console URL": func(c *config.NylasEmailConfig) { c.ConsoleURL = "http://console.test" },
 	} {
 		s := complete()
 		unset(&s.Config.Email.Nylas)
