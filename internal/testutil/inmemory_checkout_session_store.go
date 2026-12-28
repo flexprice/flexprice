@@ -118,23 +118,6 @@ func (s *InMemoryCheckoutSessionStore) GetSessionByPaymentID(ctx context.Context
 	return sessions[0], nil
 }
 
-func (s *InMemoryCheckoutSessionStore) UpdateConfiguration(ctx context.Context, session *domainCheckout.CheckoutSession) error {
-	s.claimMu.Lock()
-	defer s.claimMu.Unlock()
-
-	current, err := s.Get(ctx, session.ID)
-	if err != nil {
-		return err
-	}
-	if current.CheckoutStatus.IsTerminal() {
-		return ierr.NewError("checkout session not found").
-			WithHintf("checkout session %s not found, archived or already terminal", session.ID).
-			Mark(ierr.ErrNotFound)
-	}
-	current.Configuration = session.Configuration
-	return s.InMemoryStore.Update(ctx, session.ID, cloneCheckoutSession(current))
-}
-
 func (s *InMemoryCheckoutSessionStore) Update(ctx context.Context, session *domainCheckout.CheckoutSession) error {
 	s.claimMu.Lock()
 	defer s.claimMu.Unlock()

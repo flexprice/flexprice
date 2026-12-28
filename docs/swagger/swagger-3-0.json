@@ -50748,12 +50748,7 @@
             "type": "object",
             "additionalProperties": {
               "$ref": "#/components/schemas/types.EntityChangeBehaviour"
-            },
-            "description": "AddonOverrides carries per-association behaviours keyed by addon_associations.id,\nrestored into the replayed change so a dropped addon stays dropped."
-          },
-          "applied_at": {
-            "type": "string",
-            "format": "date-time"
+            }
           },
           "effective_at": {
             "type": "string",
@@ -50770,9 +50765,6 @@
           },
           "proration_behavior": {
             "$ref": "#/components/schemas/types.ProrationBehavior"
-          },
-          "quoted_charge": {
-            "type": "string"
           },
           "source": {
             "$ref": "#/components/schemas/types.Source"

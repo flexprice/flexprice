@@ -50,21 +50,6 @@ func pendingCheckoutSessions(ctx context.Context, sp ServiceParams, subscription
 	})
 }
 
-func pendingPlanChangeInvoiceIDs(ctx context.Context, sp ServiceParams, subscriptionID string) ([]string, error) {
-	sessions, err := pendingCheckoutSessions(ctx, sp, subscriptionID)
-	if err != nil {
-		return nil, err
-	}
-
-	invoiceIDs := make([]string, 0, len(sessions))
-	for _, session := range sessions {
-		if session.Action == types.CheckoutActionChangePlan && session.CheckoutInvoiceID != nil {
-			invoiceIDs = append(invoiceIDs, *session.CheckoutInvoiceID)
-		}
-	}
-	return invoiceIDs, nil
-}
-
 // ensureNoPendingCheckoutSession rejects a second payment-gated change while one is still open.
 func ensureNoPendingCheckoutSession(ctx context.Context, sp ServiceParams, subscriptionID string) error {
 	existing, err := pendingCheckoutSessions(ctx, sp, subscriptionID)
@@ -471,23 +456,6 @@ func (s *checkoutSessionService) terminateCheckoutSession(ctx context.Context, s
 	}
 
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		if params := session.Configuration.ToCheckoutConfiguration().ChangePlanParams; session.Action == types.CheckoutActionChangePlan && params != nil {
-			if _, err := s.SubRepo.GetForUpdate(txCtx, params.SubscriptionID); err != nil {
-				return err
-			}
-			current, err := s.CheckoutSessionRepo.Get(txCtx, session.ID)
-			if err != nil {
-				return err
-			}
-			if applied := current.Configuration.ToCheckoutConfiguration().ChangePlanParams; applied != nil && applied.AppliedAt != nil {
-				return ierr.NewError("an applied plan-change checkout must finish settlement").
-					WithHint("Retry payment completion instead of cancelling or expiring this checkout").
-					Mark(ierr.ErrInvalidOperation)
-			}
-			if current.CheckoutStatus.IsTerminal() {
-				return ierr.NewError("checkout session already in terminal state").Mark(ierr.ErrAlreadyExists)
-			}
-		}
 		if err := s.cleanupCheckoutResources(txCtx, session, reason); err != nil {
 			return err
 		}
@@ -716,9 +684,7 @@ func (s *checkoutSessionService) CompleteCheckoutSession(ctx context.Context, se
 	}
 
 	// Past expiry the session is expired, never completed; a payment it took is a late capture.
-	planChange := session.Configuration.ToCheckoutConfiguration().ChangePlanParams
-	appliedPlanChange := session.Action == types.CheckoutActionChangePlan && planChange != nil && planChange.AppliedAt != nil
-	if !session.CheckoutStatus.IsTerminal() && !appliedPlanChange && !session.ExpiresAt.IsZero() && clock.Now().After(session.ExpiresAt) {
+	if !session.CheckoutStatus.IsTerminal() && !session.ExpiresAt.IsZero() && clock.Now().After(session.ExpiresAt) {
 		if err := s.cleanupCheckoutSession(ctx, session, nil, false); err != nil {
 			return err
 		}
@@ -959,19 +925,6 @@ func (s *checkoutSessionService) StartPayFirstCheckoutSession(
 	ctx context.Context,
 	req *dto.PayFirstCheckoutRequest,
 ) (*dto.CheckoutSessionResponse, error) {
-	session, err := s.createPayFirstCheckoutSession(ctx, req)
-	if err != nil {
-		return nil, err
-	}
-	return s.fulfillPayFirstCheckoutSession(ctx, session, req.DraftInvoice)
-}
-
-// createPayFirstCheckoutSession persists the session row. Callers that hold a subscription
-// lock pass that ctx so the pending-session guard and this insert commit together.
-func (s *checkoutSessionService) createPayFirstCheckoutSession(
-	ctx context.Context,
-	req *dto.PayFirstCheckoutRequest,
-) (*domainCheckout.CheckoutSession, error) {
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
@@ -1016,14 +969,6 @@ func (s *checkoutSessionService) createPayFirstCheckoutSession(
 		return nil, err
 	}
 
-	return session, nil
-}
-
-func (s *checkoutSessionService) fulfillPayFirstCheckoutSession(
-	ctx context.Context,
-	session *domainCheckout.CheckoutSession,
-	draftInvoice *invoice.Invoice,
-) (*dto.CheckoutSessionResponse, error) {
 	terminate := func(ctx context.Context, err error) error {
 		if _, cleanupErr := s.terminateCheckoutSession(ctx, session, err, false); cleanupErr != nil {
 			s.Logger.Error(ctx, "checkout cleanup failed after pay-first fulfillment error",
@@ -1034,11 +979,11 @@ func (s *checkoutSessionService) fulfillPayFirstCheckoutSession(
 		}
 		return err
 	}
-	ctx, err := s.scopeCheckout(ctx, session.CustomerID, session.PaymentProvider)
+	ctx, err := s.scopeCheckout(ctx, req.CustomerID, session.PaymentProvider)
 	if err != nil {
 		return nil, terminate(ctx, err)
 	}
-	if err := s.fulfillCheckoutSession(ctx, session, draftInvoice); err != nil {
+	if err := s.fulfillCheckoutSession(ctx, session, req.DraftInvoice); err != nil {
 		return nil, terminate(ctx, err)
 	}
 

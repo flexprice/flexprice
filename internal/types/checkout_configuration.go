@@ -567,25 +567,18 @@ func (c *CheckoutPaymentProviderConfig) Validate() error {
 }
 
 type ChangePlanParams struct {
-	SubscriptionID    string                `json:"subscription_id" validate:"required"`
-	FromPlanID        string                `json:"from_plan_id" validate:"required"`
-	TargetPlanID      string                `json:"target_plan_id" validate:"required"`
-	ProrationBehavior ProrationBehavior     `json:"proration_behavior" validate:"required"`
-	AddonBehaviour    EntityChangeBehaviour `json:"addon_behaviour" validate:"required"`
-	// AddonOverrides carries per-association behaviours keyed by addon_associations.id,
-	// restored into the replayed change so a dropped addon stays dropped.
-	AddonOverrides     map[string]EntityChangeBehaviour `json:"addon_overrides,omitempty"`
-	OnPendingSchedule  OnPendingSchedulePolicy          `json:"on_pending_schedule" validate:"required"`
-	EffectiveAt        time.Time                        `json:"effective_at" validate:"required"`
-	QuotedCharge       decimal.Decimal                  `json:"quoted_charge" swaggertype:"string"`
-	AppliedAt          *time.Time                       `json:"applied_at,omitempty"`
-	OpeningLineItemIDs map[string]string                `json:"opening_line_item_ids,omitempty" swaggerignore:"true"`
-	Events             []*WebhookEvent                  `json:"events,omitempty" swaggerignore:"true"`
-	EventsPublishedAt  *time.Time                       `json:"events_published_at,omitempty" swaggerignore:"true"`
-	IdempotencyKey     *string                          `json:"idempotency_key,omitempty"`
-	ActorType          ActorType                        `json:"actor_type,omitempty"`
-	ActorID            string                           `json:"actor_id,omitempty"`
-	Source             Source                           `json:"source,omitempty"`
+	SubscriptionID    string                           `json:"subscription_id" validate:"required"`
+	FromPlanID        string                           `json:"from_plan_id" validate:"required"`
+	TargetPlanID      string                           `json:"target_plan_id" validate:"required"`
+	ProrationBehavior ProrationBehavior                `json:"proration_behavior" validate:"required"`
+	AddonBehaviour    EntityChangeBehaviour            `json:"addon_behaviour" validate:"required"`
+	AddonOverrides    map[string]EntityChangeBehaviour `json:"addon_overrides,omitempty"`
+	OnPendingSchedule OnPendingSchedulePolicy          `json:"on_pending_schedule" validate:"required"`
+	EffectiveAt       time.Time                        `json:"effective_at" validate:"required"`
+	IdempotencyKey    *string                          `json:"idempotency_key,omitempty"`
+	ActorType         ActorType                        `json:"actor_type,omitempty"`
+	ActorID           string                           `json:"actor_id,omitempty"`
+	Source            Source                           `json:"source,omitempty"`
 }
 
 func (p *ChangePlanParams) WithActorFromContext(ctx context.Context) *ChangePlanParams {

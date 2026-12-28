@@ -49078,14 +49078,10 @@ const docTemplate = `{
                     "$ref": "#/definitions/types.EntityChangeBehaviour"
                 },
                 "addon_overrides": {
-                    "description": "AddonOverrides carries per-association behaviours keyed by addon_associations.id,\nrestored into the replayed change so a dropped addon stays dropped.",
                     "type": "object",
                     "additionalProperties": {
                         "$ref": "#/definitions/types.EntityChangeBehaviour"
                     }
-                },
-                "applied_at": {
-                    "type": "string"
                 },
                 "effective_at": {
                     "type": "string"
@@ -49101,9 +49097,6 @@ const docTemplate = `{
                 },
                 "proration_behavior": {
                     "$ref": "#/definitions/types.ProrationBehavior"
-                },
-                "quoted_charge": {
-                    "type": "string"
                 },
                 "source": {
                     "$ref": "#/definitions/types.Source"

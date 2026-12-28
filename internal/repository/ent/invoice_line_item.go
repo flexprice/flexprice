@@ -9,7 +9,6 @@ import (
 
 	"strings"
 
-	"github.com/lib/pq"
 	"github.com/shopspring/decimal"
 
 	"github.com/flexprice/flexprice/ent"
@@ -572,7 +571,6 @@ func (r *invoiceLineItemRepository) GetBilledAmountsBySubscriptionLineItem(
 	ctx context.Context,
 	subscriptionLineItemIDs []string,
 	asOf time.Time,
-	excludeInvoiceIDs []string,
 ) (map[string]*domaininvoice.BilledAmounts, error) {
 	tenantID := types.GetTenantID(ctx)
 	envID := types.GetEnvironmentID(ctx)
@@ -589,10 +587,10 @@ func (r *invoiceLineItemRepository) GetBilledAmountsBySubscriptionLineItem(
 		SetSpanSuccess(span)
 		return map[string]*domaininvoice.BilledAmounts{}, nil
 	}
-	args := []interface{}{tenantID, envID, asOf, pq.Array(excludeInvoiceIDs)}
+	args := []interface{}{tenantID, envID, asOf}
 	placeholders := make([]string, len(subscriptionLineItemIDs))
 	for i, id := range subscriptionLineItemIDs {
-		placeholders[i] = fmt.Sprintf("$%d", i+5)
+		placeholders[i] = fmt.Sprintf("$%d", i+4)
 		args = append(args, id)
 	}
 
@@ -613,7 +611,6 @@ func (r *invoiceLineItemRepository) GetBilledAmountsBySubscriptionLineItem(
 			AND ili.status = 'published'
 			AND ili.period_start <= $3
 			AND ili.period_end > $3
-			AND ili.invoice_id <> ALL(COALESCE($4::text[], '{}'))
 			AND ili.subscription_line_item_id IN (%s)
 		GROUP BY ili.subscription_line_item_id
 	`, strings.Join(placeholders, ", "))

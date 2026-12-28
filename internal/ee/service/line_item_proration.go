@@ -43,8 +43,6 @@ type LineItemProrationRequest struct {
 	Reason         string // shown in wallet credit description
 	IdempotencyKey string
 
-	UnpaidInvoiceIDs []string
-
 	// Coupons discount the matching charge lines before credits are netted.
 	Coupons []dto.InvoiceLineItemCoupon
 }
@@ -586,7 +584,7 @@ func (s *lineItemProrationService) creditBasisForWindow(
 	}
 
 	billed, err := s.params.InvoiceLineItemRepo.GetBilledAmountsBySubscriptionLineItem(
-		ctx, []string{entry.LineItem.ID}, asOf, req.UnpaidInvoiceIDs,
+		ctx, []string{entry.LineItem.ID}, asOf,
 	)
 	if err != nil {
 		if req.Subscription.PricingMode == types.SubscriptionPricingLatest {
