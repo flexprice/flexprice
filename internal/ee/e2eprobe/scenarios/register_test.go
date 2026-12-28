@@ -9,7 +9,7 @@ import (
 func TestRegister_DeclaresIngestPerRun(t *testing.T) {
 	cat := scenario.NewCatalog()
 	Register(cat)
-	want := map[string]int{"lifecycle": 3, "tax-preview": 100, "commitment-preview": 100, "entitlement-enforcement": 150, "grant-inheritance": 200, "wallet-debit": 500, "low-balance-alert": 1, "usage": 0, "coupon-preview": 0}
+	want := map[string]int{"lifecycle": 3, "tax-preview": 100, "commitment-preview": 100, "entitlement-enforcement": 150, "grant-inheritance": 200, "wallet-debit": 500, "low-balance-alert": 1, "event-freshness": 1, "usage": 0, "pulse": 0, "coupon-preview": 0}
 	for name, n := range want {
 		info, ok := cat.Scenario(name)
 		if !ok || info.EventsPerRun != n {

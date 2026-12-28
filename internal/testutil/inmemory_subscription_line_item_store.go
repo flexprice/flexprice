@@ -20,6 +20,12 @@ type InMemorySubscriptionLineItemStore struct {
 	*InMemoryStore[*subscription.SubscriptionLineItem]
 }
 
+// SetPlanPricing lets searches include the charges of subscriptions that follow their plan's prices.
+func (s *InMemorySubscriptionLineItemStore) SetPlanPricing(prices *InMemoryPriceStore, subscriptions *InMemorySubscriptionStore) {
+	s.prices = prices
+	s.subscriptions = subscriptions
+}
+
 // NewInMemorySubscriptionLineItemStore creates a new in-memory subscription line item store
 func NewInMemorySubscriptionLineItemStore() *InMemorySubscriptionLineItemStore {
 	return &InMemorySubscriptionLineItemStore{

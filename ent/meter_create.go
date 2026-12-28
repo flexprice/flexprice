@@ -146,6 +146,20 @@ func (_c *MeterCreate) SetFilters(v []schema.MeterFilter) *MeterCreate {
 	return _c
 }
 
+// SetFilterExpression sets the "filter_expression" field.
+func (_c *MeterCreate) SetFilterExpression(v string) *MeterCreate {
+	_c.mutation.SetFilterExpression(v)
+	return _c
+}
+
+// SetNillableFilterExpression sets the "filter_expression" field if the given value is not nil.
+func (_c *MeterCreate) SetNillableFilterExpression(v *string) *MeterCreate {
+	if v != nil {
+		_c.SetFilterExpression(*v)
+	}
+	return _c
+}
+
 // SetResetUsage sets the "reset_usage" field.
 func (_c *MeterCreate) SetResetUsage(v string) *MeterCreate {
 	_c.mutation.SetResetUsage(v)
@@ -355,6 +369,10 @@ func (_c *MeterCreate) createSpec() (*Meter, *sqlgraph.CreateSpec) {
 		_spec.SetField(meter.FieldFilters, field.TypeJSON, value)
 		_node.Filters = value
 	}
+	if value, ok := _c.mutation.FilterExpression(); ok {
+		_spec.SetField(meter.FieldFilterExpression, field.TypeString, value)
+		_node.FilterExpression = value
+	}
 	if value, ok := _c.mutation.ResetUsage(); ok {
 		_spec.SetField(meter.FieldResetUsage, field.TypeString, value)
 		_node.ResetUsage = value
@@ -498,6 +516,24 @@ func (u *MeterUpsert) SetFilters(v []schema.MeterFilter) *MeterUpsert {
 // UpdateFilters sets the "filters" field to the value that was provided on create.
 func (u *MeterUpsert) UpdateFilters() *MeterUpsert {
 	u.SetExcluded(meter.FieldFilters)
+	return u
+}
+
+// SetFilterExpression sets the "filter_expression" field.
+func (u *MeterUpsert) SetFilterExpression(v string) *MeterUpsert {
+	u.Set(meter.FieldFilterExpression, v)
+	return u
+}
+
+// UpdateFilterExpression sets the "filter_expression" field to the value that was provided on create.
+func (u *MeterUpsert) UpdateFilterExpression() *MeterUpsert {
+	u.SetExcluded(meter.FieldFilterExpression)
+	return u
+}
+
+// ClearFilterExpression clears the value of the "filter_expression" field.
+func (u *MeterUpsert) ClearFilterExpression() *MeterUpsert {
+	u.SetNull(meter.FieldFilterExpression)
 	return u
 }
 
@@ -675,6 +711,27 @@ func (u *MeterUpsertOne) SetFilters(v []schema.MeterFilter) *MeterUpsertOne {
 func (u *MeterUpsertOne) UpdateFilters() *MeterUpsertOne {
 	return u.Update(func(s *MeterUpsert) {
 		s.UpdateFilters()
+	})
+}
+
+// SetFilterExpression sets the "filter_expression" field.
+func (u *MeterUpsertOne) SetFilterExpression(v string) *MeterUpsertOne {
+	return u.Update(func(s *MeterUpsert) {
+		s.SetFilterExpression(v)
+	})
+}
+
+// UpdateFilterExpression sets the "filter_expression" field to the value that was provided on create.
+func (u *MeterUpsertOne) UpdateFilterExpression() *MeterUpsertOne {
+	return u.Update(func(s *MeterUpsert) {
+		s.UpdateFilterExpression()
+	})
+}
+
+// ClearFilterExpression clears the value of the "filter_expression" field.
+func (u *MeterUpsertOne) ClearFilterExpression() *MeterUpsertOne {
+	return u.Update(func(s *MeterUpsert) {
+		s.ClearFilterExpression()
 	})
 }
 
@@ -1021,6 +1078,27 @@ func (u *MeterUpsertBulk) SetFilters(v []schema.MeterFilter) *MeterUpsertBulk {
 func (u *MeterUpsertBulk) UpdateFilters() *MeterUpsertBulk {
 	return u.Update(func(s *MeterUpsert) {
 		s.UpdateFilters()
+	})
+}
+
+// SetFilterExpression sets the "filter_expression" field.
+func (u *MeterUpsertBulk) SetFilterExpression(v string) *MeterUpsertBulk {
+	return u.Update(func(s *MeterUpsert) {
+		s.SetFilterExpression(v)
+	})
+}
+
+// UpdateFilterExpression sets the "filter_expression" field to the value that was provided on create.
+func (u *MeterUpsertBulk) UpdateFilterExpression() *MeterUpsertBulk {
+	return u.Update(func(s *MeterUpsert) {
+		s.UpdateFilterExpression()
+	})
+}
+
+// ClearFilterExpression clears the value of the "filter_expression" field.
+func (u *MeterUpsertBulk) ClearFilterExpression() *MeterUpsertBulk {
+	return u.Update(func(s *MeterUpsert) {
+		s.ClearFilterExpression()
 	})
 }
 

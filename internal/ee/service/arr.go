@@ -12,6 +12,8 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/coupon_association"
 	"github.com/flexprice/flexprice/internal/domain/meter"
 	"github.com/flexprice/flexprice/internal/domain/price"
+	"github.com/flexprice/flexprice/internal/domain/settings"
+
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/postgres"
@@ -31,6 +33,8 @@ type ARRService interface {
 	CalcVersion(ctx context.Context) (int, error)
 	StartBackfill(ctx context.Context, force bool) (workflowID string, started bool, err error)
 	StartReplay(ctx context.Context, windowEnd time.Time) (workflowID string, started bool, err error)
+	// StartProductCompute recomputes every subscription on the product, once per runID; it does nothing when ARR is off.
+	StartProductCompute(ctx context.Context, productID, runID string) error
 	ListEnabledEnvironments(ctx context.Context) ([]types.TenantEnvironment, error)
 	ResolveEventTarget(ctx context.Context, eventName types.WebhookEventName, payload json.RawMessage) (subscriptionID string, bulkScope types.ARRComputeScope, bulkScopeID string, err error)
 	RegisterHandler(router *pubsubRouter.Router, cfg *config.Configuration)
@@ -84,7 +88,7 @@ func (s *arrService) arrConfigCalcVersion(ctx context.Context) (int, error) {
 	if setting == nil {
 		return 0, nil
 	}
-	cfg, err := utils.ToStruct[types.ARRConfig](setting.Value)
+	cfg, err := utils.ToStruct[settings.ARRConfig](setting.Value)
 	if err != nil {
 		return 0, err
 	}

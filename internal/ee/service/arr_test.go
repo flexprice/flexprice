@@ -708,8 +708,8 @@ func (s *ARRServiceSuite) TestComputeSubscription_TenantIsolationAndCalcVersion(
 	s.Equal(7, mustCalcVersion(ctxA))
 	s.Equal(3, mustCalcVersion(ctxB))
 
-	s.Error(types.ValidateSettingValue(types.SettingKeyARRConfig, map[string]interface{}{"enabled": true, "calc_version": 0}))
-	s.NoError(types.ValidateSettingValue(types.SettingKeyARRConfig, map[string]interface{}{"enabled": true, "calc_version": 2}))
+	s.Error(settings.ValidateValue(types.SettingKeyARRConfig, map[string]interface{}{"enabled": true, "calc_version": 0}))
+	s.NoError(settings.ValidateValue(types.SettingKeyARRConfig, map[string]interface{}{"enabled": true, "calc_version": 2}))
 
 	p := s.mustCreateFixedPrice("price_iso", "prod_iso", 100)
 	start := arrDate(2026, 1, 1)

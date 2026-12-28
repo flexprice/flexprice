@@ -3,11 +3,12 @@ package v1
 import (
 	"net/http"
 
+	"github.com/gin-gonic/gin"
+
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	pobRepo "github.com/flexprice/flexprice/internal/repository/pob"
-	"github.com/gin-gonic/gin"
 )
 
 type PerformanceObligationHandler struct {
@@ -33,13 +34,23 @@ func NewPerformanceObligationHandler(service pobsvc.PerformanceObligationService
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /performance_obligations/{id} [get]
 func (h *PerformanceObligationHandler) GetPerformanceObligation(c *gin.Context) {
-	resp, err := h.service.GetPerformanceObligation(c.Request.Context(), c.Param("id"))
+	id := c.Param("id")
+	filter := pobRepo.NewFilter()
+	filter.PerformanceObligationIDs = []string{id}
+	resp, err := h.service.GetPerformanceObligations(c.Request.Context(), filter)
 	if err != nil {
 		c.Error(err)
 		return
 	}
+	if len(resp.Items) == 0 {
+		c.Error(ierr.NewError("performance obligation not found").
+			WithHint("No performance obligation has this ID").
+			WithReportableDetails(map[string]any{"id": id}).
+			Mark(ierr.ErrNotFound))
+		return
+	}
 
-	c.JSON(http.StatusOK, resp)
+	c.JSON(http.StatusOK, resp.Items[0])
 }
 
 // @Summary Query performance obligations

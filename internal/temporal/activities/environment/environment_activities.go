@@ -199,6 +199,16 @@ func (a *EnvironmentActivities) cloneFeat(
 			}
 		}
 
+		if srcFeat.ProductID != "" {
+			productID, err := a.resolveOrCreateProduct(sourceCtx, txCtx, srcFeat.ProductID)
+			if err != nil && !ierr.IsNotFound(err) {
+				return err
+			}
+
+			// Empty when the source product no longer exists: clear rather than point at another environment.
+			newFeature.ProductID = productID
+		}
+
 		// Clone meter for metered features
 		if srcFeat.Type == types.FeatureTypeMetered && srcFeat.MeterID != "" {
 			sourceMeter, err := a.params.MeterRepo.GetMeter(sourceCtx, srcFeat.MeterID)
@@ -211,14 +221,15 @@ func (a *EnvironmentActivities) cloneFeat(
 			copy(filtersCopy, sourceMeter.Filters)
 
 			newMeter := &meter.Meter{
-				ID:            types.GenerateUUIDWithPrefix(types.UUID_PREFIX_METER),
-				Name:          sourceMeter.Name,
-				EventName:     sourceMeter.EventName,
-				Aggregation:   sourceMeter.Aggregation,
-				Filters:       filtersCopy,
-				ResetUsage:    sourceMeter.ResetUsage,
-				EnvironmentID: targetEnvID,
-				BaseModel:     types.GetDefaultBaseModel(txCtx),
+				ID:               types.GenerateUUIDWithPrefix(types.UUID_PREFIX_METER),
+				Name:             sourceMeter.Name,
+				EventName:        sourceMeter.EventName,
+				Aggregation:      sourceMeter.Aggregation,
+				Filters:          filtersCopy,
+				FilterExpression: sourceMeter.FilterExpression,
+				ResetUsage:       sourceMeter.ResetUsage,
+				EnvironmentID:    targetEnvID,
+				BaseModel:        types.GetDefaultBaseModel(txCtx),
 			}
 			newMeter.Status = types.StatusPublished
 			if err := a.params.MeterRepo.CreateMeter(txCtx, newMeter); err != nil {

@@ -906,6 +906,9 @@ type CreateInvoiceLineItemRequest struct {
 	// RoundingDifference is a fixed subscription charge's exact amount minus Amount; server-set only.
 	RoundingDifference *decimal.Decimal `json:"-"`
 
+	// ProductID is the product of the line's price or commitment; server-set only.
+	ProductID *string `json:"-"`
+
 	// subscription_id overrides the invoice's subscription_id for this specific line item.
 	// Used for grouped invoicing where child line items belong to child subscriptions.
 	SubscriptionID *string `json:"subscription_id,omitempty"`
@@ -1023,6 +1026,7 @@ func (r *CreateInvoiceLineItemRequest) ToInvoiceLineItem(ctx context.Context, in
 		CommitmentID:                r.CommitmentID,
 		BillingInstalmentID:         r.BillingInstalmentID,
 		RoundingDifference:          r.RoundingDifference,
+		ProductID:                   r.ProductID,
 		AdjustedEntitlementQuantity: r.AdjustedEntitlementQuantity,
 	}
 

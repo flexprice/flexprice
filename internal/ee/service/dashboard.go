@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/domain/settings"
 
 	"github.com/shopspring/decimal"
 
@@ -431,7 +432,7 @@ func (s *dashboardService) resolveVoiceMeterID(ctx context.Context) (string, boo
 		return "", false
 	}
 
-	config, err := utils.ToStruct[types.CustomAnalyticsConfig](setting.Value)
+	config, err := utils.ToStruct[settings.CustomAnalyticsConfig](setting.Value)
 	if err != nil {
 		s.Logger.Info(ctx, "failed to parse custom analytics config", "error", err)
 		return "", false

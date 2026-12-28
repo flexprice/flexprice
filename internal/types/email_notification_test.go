@@ -25,6 +25,8 @@ func TestEmailDeliveryStatus_CanMoveTo(t *testing.T) {
 		{EmailDeliveryStatusSkipped, EmailDeliveryStatusSent, false},
 		{EmailDeliveryStatusQueued, EmailDeliveryStatusSkipped, true},
 		{EmailDeliveryStatusSent, EmailDeliveryStatusSkipped, false},
+		{EmailDeliveryStatusReceived, EmailDeliveryStatusDelivered, false},
+		{EmailDeliveryStatusReceived, EmailDeliveryStatusFailed, false},
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.from)+"->"+string(tt.to), func(t *testing.T) {

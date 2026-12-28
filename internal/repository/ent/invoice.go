@@ -290,6 +290,7 @@ func (r *invoiceRepository) CreateWithLineItems(ctx context.Context, inv *domain
 					SetNillableSubscriptionLineItemID(item.SubscriptionLineItemID).
 					SetNillableCommitmentID(item.CommitmentID).
 					SetNillableBillingInstalmentID(item.BillingInstalmentID).
+					SetNillableProductID(item.ProductID).
 					SetNillableParentLineItemID(item.ParentLineItemID).
 					SetCurrency(item.Currency).
 					SetNillablePeriodStart(item.PeriodStart).
@@ -389,6 +390,7 @@ func (r *invoiceRepository) AddLineItems(ctx context.Context, invoiceID string, 
 				SetNillableSubscriptionLineItemID(item.SubscriptionLineItemID).
 				SetNillableCommitmentID(item.CommitmentID).
 				SetNillableBillingInstalmentID(item.BillingInstalmentID).
+				SetNillableProductID(item.ProductID).
 				SetNillableParentLineItemID(item.ParentLineItemID).
 				SetNillablePeriodStart(item.PeriodStart).
 				SetNillablePeriodEnd(item.PeriodEnd).
@@ -585,6 +587,24 @@ func (r *invoiceRepository) GetForUpdate(ctx context.Context, id string) (*domai
 	result.LineItems = items
 
 	return result, nil
+}
+
+func (r *invoiceRepository) LockForUpdate(ctx context.Context, ids []string) error {
+	span := StartRepositorySpan(ctx, "invoice", "lock_for_update", map[string]interface{}{
+		"count": len(ids),
+	})
+	defer FinishSpan(span)
+
+	_, err := r.client.Writer(ctx).ExecContext(ctx,
+		`SELECT id FROM invoices WHERE id = ANY($1) AND tenant_id = $2 AND environment_id = $3 ORDER BY id FOR UPDATE`,
+		pq.Array(ids), types.GetTenantID(ctx), types.GetEnvironmentID(ctx))
+	if err != nil {
+		SetSpanError(span, err)
+		return ierr.WithError(err).WithHint("invoice lock failed").Mark(ierr.ErrDatabase)
+	}
+
+	SetSpanSuccess(span)
+	return nil
 }
 
 func (r *invoiceRepository) Update(ctx context.Context, inv *domainInvoice.Invoice) error {

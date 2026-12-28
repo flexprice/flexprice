@@ -9,6 +9,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/domain/connection"
 
+	"github.com/flexprice/flexprice/internal/activity"
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
@@ -334,8 +335,7 @@ func TestProcess_StoresExtraction(t *testing.T) {
 	require.Equal(t, "test/model", got.Model)
 	require.Equal(t, 4, got.Usage.Pages)
 	require.Equal(t, "Northwind Health, Inc.", got.Result.Customer.LegalName.Value)
-	require.Equal(t, &extraction.ToCheck{Total: 9, Customer: 0, Charges: 9}, got.Result.ToCheck)
-	require.Equal(t, &extraction.CustomerMatch{Status: CustomerMatchPending}, got.Result.CustomerMatch)
+	require.Equal(t, &extraction.CustomerMatch{Status: types.ContractCustomerMatchPending}, got.Result.CustomerMatch)
 	require.Equal(t, "2027-10-31", got.Result.Derived.EndDate.Value)
 
 	require.NoError(t, f.svc.Process(ctx, c.ID()))
@@ -441,6 +441,7 @@ type fakeCatalogServices struct {
 	interfaces.CustomerService
 	interfaces.ProductService
 	customers []dto.CreateCustomerRequest
+	timezone  string
 }
 
 // fakePlans keeps the plans it creates, so a lookup finds them.
@@ -469,15 +470,15 @@ func (f *fakeCatalogServices) CreateCustomer(_ context.Context, req dto.CreateCu
 	return &dto.CustomerResponse{Customer: &customer.Customer{ID: "cust_" + req.ExternalID, Timezone: req.Timezone}}, nil
 }
 
-func (*fakeCatalogServices) GetCustomer(_ context.Context, id string) (*dto.CustomerResponse, error) {
-	return &dto.CustomerResponse{Customer: &customer.Customer{ID: id, Timezone: "Asia/Kolkata"}}, nil
+func (f *fakeCatalogServices) GetCustomer(_ context.Context, id string) (*dto.CustomerResponse, error) {
+	return &dto.CustomerResponse{Customer: &customer.Customer{ID: id, Timezone: lo.CoalesceOrEmpty(f.timezone, "Asia/Kolkata")}}, nil
 }
 
 func (*fakeCatalogServices) CreateProduct(_ context.Context, req dto.CreateProductRequest) (*dto.ProductResponse, error) {
 	return &dto.ProductResponse{ID: "prod_" + req.LookupKey, LookupKey: req.LookupKey}, nil
 }
 
-func (*fakeCatalogServices) GetProduct(_ context.Context, id string) (*dto.ProductResponse, error) {
+func (*fakeCatalogServices) GetProduct(_ context.Context, id string, _ types.Expand) (*dto.ProductResponse, error) {
 	if id != "prod_platform" {
 		return nil, ierr.NewError("product not found").Mark(ierr.ErrNotFound)
 	}
@@ -508,7 +509,7 @@ func newCompleteFixture(t *testing.T, ctx context.Context, contract *domainContr
 	require.NoError(t, contracts.Create(ctx, contract.WithID("contract_1").WithStatus(types.StatusPublished).Build()))
 
 	aliases := testutil.NewInMemoryAliasStore()
-	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, nil, nil, nil, nil, nil, nil)
+	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, nil, nil, nil, nil, nil, nil, nil)
 	svc := NewContractIngestService(contracts, testutil.NewMockPostgresClient(nil), subs, NewContractService(contracts), pobService,
 		nil, nil, nil, aliases, catalog, catalog, plans, &config.Configuration{}, logger.NewNoopLogger()).(*contractIngestService)
 	return &completeFixture{svc: svc, aliases: aliases, pobs: pobs, subs: subs, plans: plans, catalog: catalog}
@@ -1005,6 +1006,29 @@ func TestContractPlanID_CreatesThePlanOnce(t *testing.T) {
 	require.Equal(t, first, second)
 	require.Len(t, f.plans.created, 1)
 	require.Equal(t, contractPlanLookupKey, f.plans.created[0].LookupKey)
+}
+
+func TestDraftingIsLoggedOnce(t *testing.T) {
+	ctx := testutil.SetupContext()
+	f := newIngestFixture()
+	logged := &loggedContracts{Repository: f.contracts}
+	f.svc.contracts = logged
+
+	id := extractedContract(t, ctx, f)
+	_, err := f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_name": "Northwind MSA"}})
+	require.NoError(t, err)
+	require.Equal(t, []activity.Action{activity.ContractDrafted}, logged.actions)
+}
+
+func TestCompleteDraft_LogsOnlyTheActivation(t *testing.T) {
+	ctx := testutil.SetupContext()
+	f := newCompleteFixture(t, ctx, draftContract())
+	logged := &loggedContracts{Repository: f.svc.contracts}
+	f.svc.contracts = logged
+
+	_, err := f.svc.CompleteDraft(ctx, "contract_1", completeRequest(true))
+	require.NoError(t, err)
+	require.Equal(t, []activity.Action{activity.ContractActivated}, logged.actions)
 }
 
 func TestActivate(t *testing.T) {

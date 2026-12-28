@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flexprice/flexprice/ent/journalentry"
 	"github.com/flexprice/flexprice/ent/journalline"
 	"github.com/flexprice/flexprice/internal/config"
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
@@ -73,30 +74,22 @@ func TestCreateWithLines(t *testing.T) {
 	first := entry(key, balanced()...)
 
 	tests := []struct {
-		name    string
-		entry   *domainJournal.Entry
-		wantID  string
-		wantErr bool
+		name   string
+		entry  *domainJournal.Entry
+		wantID string
 	}{
 		{name: "first post", entry: first, wantID: first.ID()},
 		{name: "same key returns the posted entry", entry: entry(key, balanced()...), wantID: first.ID()},
 		{name: "no key never conflicts", entry: entry("", balanced()...)},
 		{name: "no key never conflicts again", entry: entry("", balanced()...)},
-		{name: "unbalanced", entry: entry("other:"+runID,
-			line(types.LedgerAccountReceivable, types.JournalDirectionDebit, 10),
-			line(types.LedgerAccountRevenue, types.JournalDirectionCredit, 9)), wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			err := repo.CreateWithLines(ctx, tt.entry)
-			if tt.wantErr {
-				require.True(t, ierr.IsValidation(err), err)
-				return
-			}
 			id := tt.entry.ID()
 			if tt.wantID != "" && tt.wantID != id {
 				require.True(t, ierr.IsAlreadyExists(err), err)
-				id, err = repo.GetIDByIdempotencyKey(ctx, key)
+				id, err = client.Reader(ctx).JournalEntry.Query().Where(journalentry.IdempotencyKey(key)).OnlyID(ctx)
 			}
 			require.NoError(t, err)
 			require.Equal(t, lo.Ternary(tt.wantID == "", tt.entry.ID(), tt.wantID), id)
@@ -197,6 +190,7 @@ func TestSumLines(t *testing.T) {
 			WithDirection(direction).
 			WithAmount(decimal.NewFromInt(amount)).
 			WithPOBID(pobID).
+			WithProductID(strings.Replace(pobID, "pob_", "prod_", 1)).
 			Build()
 	}
 	debit := func(account types.LedgerAccountKey, amount int64, pobID string) *domainJournal.Line {
@@ -240,25 +234,17 @@ func TestSumLines(t *testing.T) {
 	// Dated in January but posted to February, as when January is closed.
 	post(types.JournalEventCreditNoteFinalized, feb, month(time.January, 20), "cust_acme", "contract_1", "usd", now,
 		debit(types.LedgerAccountContraRevenue, 10, ""), credit(ar, 10, ""))
-	// Excluded unless the case says otherwise: after the range, another currency, created after as_of.
+	// Excluded: after the range, another currency.
 	post(types.JournalEventInvoiceFinalized, mar, month(time.March, 1), "cust_acme", "contract_1", "usd", now,
 		debit(ar, 999, ""), credit(deferred, 999, "pob_annual"))
 	post(types.JournalEventInvoiceFinalized, jan, month(time.January, 1), "cust_acme", "contract_1", "eur", now,
 		debit(ar, 500, ""), credit(deferred, 500, "pob_annual"))
-	post(types.JournalEventRevenueOffset, feb, month(time.February, 28), "cust_acme", "contract_1", "usd", now.Add(time.Hour),
-		debit(deferred, 50, "pob_annual"), credit(unbilled, 50, "pob_annual"))
-	// Posted before as_of and replaced after it, as a recalculation does.
-	replaced := post(types.JournalEventRevenueEarned, feb, month(time.February, 28), "cust_acme", "contract_1", "usd", now.Add(-time.Hour),
-		debit(unbilled, 30, "pob_annual"), credit(types.LedgerAccountRevenue, 30, "pob_annual"))
-	require.NoError(t, repo.SoftDeleteNonFinalized(ctx, []string{replaced}))
-
 	febDeferred := func(edit func(f *SumFilter)) *SumFilter {
 		f := &SumFilter{
-			Currency:     "usd",
-			PeriodStart:  month(time.February, 1),
-			PeriodEnd:    month(time.February, 1),
-			Accounts:     []types.LedgerAccountKey{deferred},
-			CreatedAtLTE: &now,
+			Currency:    "usd",
+			PeriodStart: month(time.February, 1),
+			PeriodEnd:   month(time.February, 1),
+			Accounts:    []types.LedgerAccountKey{deferred},
 		}
 		edit(f)
 		return f
@@ -301,6 +287,17 @@ func TestSumLines(t *testing.T) {
 			},
 		},
 		{
+			name: "grouped by product, filtered to one",
+			filter: febDeferred(func(f *SumFilter) {
+				f.GroupBy = []types.RevenueReportGroupBy{types.RevenueReportGroupByProduct}
+				f.ProductIDs = []string{"prod_annual"}
+			}),
+			want: []string{
+				"opening|deferred_revenue||||prod_annual|1100",
+				"2026-02|deferred_revenue|revenue_offset|||prod_annual|-100",
+			},
+		},
+		{
 			name:   "filtered by customer",
 			filter: febDeferred(func(f *SumFilter) { f.CustomerIDs = []string{"cust_beta"} }),
 			want: []string{
@@ -331,28 +328,6 @@ func TestSumLines(t *testing.T) {
 			},
 		},
 		{
-			name:   "without as_of, later entries count",
-			filter: febDeferred(func(f *SumFilter) { f.CreatedAtLTE = nil }),
-			want: []string{
-				"opening|deferred_revenue|||||1100",
-				"2026-02|deferred_revenue|invoice_finalized||||100",
-				"2026-02|deferred_revenue|revenue_offset||||-250",
-			},
-		},
-		{
-			name:   "as of a cutoff, an entry replaced after it still counts",
-			filter: febDeferred(func(f *SumFilter) { f.Accounts = []types.LedgerAccountKey{types.LedgerAccountRevenue} }),
-			want:   []string{"2026-02|revenue|revenue_earned||||30"},
-		},
-		{
-			name: "without as_of, a replaced entry does not count",
-			filter: febDeferred(func(f *SumFilter) {
-				f.Accounts = []types.LedgerAccountKey{types.LedgerAccountRevenue}
-				f.CreatedAtLTE = nil
-			}),
-			want: []string{},
-		},
-		{
 			name: "a line counts in its entry's period, not its business date",
 			filter: febDeferred(func(f *SumFilter) {
 				f.PeriodStart = month(time.January, 1)
@@ -370,12 +345,12 @@ func TestSumLines(t *testing.T) {
 	}
 }
 
-// sumRow renders a LineSum as period|account|event|customer|contract|pob|net.
+// sumRow renders a LineSum as period|account|event|customer|contract|pob or product|net.
 func sumRow(s *LineSum) string {
 	period := lo.TernaryF(s.PeriodStart == nil, func() string { return "opening" }, func() string { return s.PeriodStart.Format("2006-01") })
 	return strings.Join([]string{
 		period, string(s.Account), string(s.EventType),
-		lo.FromPtr(s.CustomerID), lo.FromPtr(s.ContractID), lo.FromPtr(s.POBID), s.Net.String(),
+		lo.FromPtr(s.CustomerID), lo.FromPtr(s.ContractID), lo.FromPtr(lo.CoalesceOrEmpty(s.POBID, s.ProductID)), s.Net.String(),
 	}, "|")
 }
 
@@ -419,7 +394,7 @@ func TestSumEntryLines(t *testing.T) {
 		line(deferred, debit, 100, pobA), line(revenue, credit, 100, pobA))
 	deleted := post(types.JournalEventRevenueEarned, types.JournalEntryStatusDraft, 15,
 		line(deferred, debit, 50, pobA), line(revenue, credit, 50, pobA))
-	require.NoError(t, repo.SoftDeleteNonFinalized(ctx, []string{deleted.ID()}))
+	require.NoError(t, repo.Delete(ctx, []string{deleted.ID()}))
 
 	row := func(s *EntryLineSum) string {
 		return strings.Join([]string{s.EntryID, string(s.EntryStatus), s.BusinessDate.Format("01-02"), string(s.Account), s.POBID, s.Net.String(), s.Debit.String()}, "|")
@@ -469,20 +444,82 @@ func TestSumEntryLines(t *testing.T) {
 		})
 	}
 
-	t.Run("a preview's amounts change in place", func(t *testing.T) {
-		lines := lo.Map(preview.Lines(), func(l *domainJournal.Line, _ int) *domainJournal.Line {
-			return domainJournal.NewLineBuilder(l).WithAmount(decimal.NewFromInt(120)).Build()
-		})
-		require.NoError(t, repo.UpdatePreviewLines(ctx, preview.ID(), lines))
-		got, err := repo.Get(ctx, preview.ID())
-		require.NoError(t, err)
-		for _, l := range got.Lines() {
-			require.Equal(t, "120", l.Amount().String())
+	t.Run("an entry's lines change in place", func(t *testing.T) {
+		for _, entry := range []*domainJournal.Entry{preview, invoice} {
+			lines := lo.Map(entry.Lines(), func(l *domainJournal.Line, _ int) *domainJournal.Line {
+				return domainJournal.NewLineBuilder(l).WithAmount(decimal.NewFromInt(120)).Build()
+			})
+			require.NoError(t, repo.ReplaceLines(ctx, domainJournal.NewBuilder(entry).WithLines(lines[:2]).Build()))
+			got, err := repo.Get(ctx, entry.ID())
+			require.NoError(t, err)
+			require.Len(t, got.Lines(), 2)
+			for _, l := range got.Lines() {
+				require.Equal(t, "120", l.Amount().String())
+			}
 		}
 	})
 
-	t.Run("a draft's lines cannot change", func(t *testing.T) {
-		err := repo.UpdatePreviewLines(ctx, invoice.ID(), invoice.Lines())
-		require.True(t, ierr.IsValidation(err), err)
+	t.Run("a deleted entry is gone with its lines, and its lines cannot be replaced", func(t *testing.T) {
+		_, err := repo.Get(ctx, deleted.ID())
+		require.True(t, ierr.IsNotFound(err), err)
+		lines, err := client.Reader(ctx).JournalLine.Query().Where(journalline.JournalEntryID(deleted.ID())).Count(ctx)
+		require.NoError(t, err)
+		require.Zero(t, lines)
+		require.True(t, ierr.IsNotFound(repo.ReplaceLines(ctx, deleted)))
 	})
+}
+
+func TestSetLineProduct(t *testing.T) {
+	ctx, client, log, runID := newPGClient(t)
+	repo := NewRepository(client, log)
+
+	post := func(sourceID, pobID, invoiceLineItemID string) string {
+		var lines []*domainJournal.Line
+		for _, direction := range []types.JournalDirection{types.JournalDirectionDebit, types.JournalDirectionCredit} {
+			lines = append(lines, domainJournal.NewLineBuilder(nil).
+				WithID(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_JOURNAL_LINE)).
+				WithAccount(types.LedgerAccountDeferredRevenue).
+				WithDirection(direction).
+				WithAmount(decimal.NewFromInt(100)).
+				WithProductID("prod_old").
+				WithPOBID(pobID).
+				WithInvoiceLineItemID(invoiceLineItemID).
+				Build())
+		}
+		id := types.GenerateUUIDWithPrefix(types.UUID_PREFIX_JOURNAL_ENTRY)
+		require.NoError(t, repo.CreateWithLines(ctx, domainJournal.NewBuilder(nil).
+			WithID(id).
+			WithEventType(types.JournalEventInvoiceFinalized).
+			WithSource(types.RevRecEntityTypeInvoice, sourceID).
+			WithAccountingPeriodID("acct_period_"+runID).
+			WithBusinessDate(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)).
+			WithCustomerID("cust_"+runID).
+			WithCurrency("usd").
+			WithEntryStatus(types.JournalEntryStatusDraft).
+			WithLines(lines).
+			WithCreatedAt(time.Now().UTC()).
+			Build()))
+		return id
+	}
+
+	want := map[string]string{
+		post("inv_1", "", "line_1"):      "prod_new",
+		post("inv_1", "", "line_2"):      "prod_old",
+		post("inv_1", "pob_1", "line_1"): "prod_old",
+		post("inv_2", "", "line_1"):      "prod_old",
+	}
+
+	otherEnv := types.SetEnvironmentID(ctx, "env_other_"+runID)
+	require.NoError(t, repo.SetLineProduct(otherEnv, []string{"inv_1"}, []string{"line_1"}, "prod_leak"))
+	require.NoError(t, repo.SetLineProduct(ctx, []string{"inv_1"}, []string{"line_1"}, "prod_new"))
+
+	for id, product := range want {
+		entry, err := repo.Get(ctx, id)
+		require.NoError(t, err)
+		require.Len(t, entry.Lines(), 2)
+		for _, line := range entry.Lines() {
+			require.Equal(t, product, line.ProductID())
+			require.True(t, line.Amount().Equal(decimal.NewFromInt(100)))
+		}
+	}
 }
