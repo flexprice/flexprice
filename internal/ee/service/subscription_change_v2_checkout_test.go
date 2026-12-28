@@ -13,6 +13,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	domainCheckout "github.com/flexprice/flexprice/internal/domain/checkout"
 	"github.com/flexprice/flexprice/internal/domain/customer"
+	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	webhookDto "github.com/flexprice/flexprice/internal/webhook/dto"
@@ -122,6 +123,53 @@ func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_ChargedUpgradeWaitsFo
 		s.payFirstCheckout(), s.td.starter.ID,
 	)
 	s.True(ierr.IsAlreadyExists(err), "a second payment-gated change waits for the open checkout: %v", err)
+}
+
+func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_OpenCheckoutDoesNotReduceMerchantDowngradeCredit() {
+	ctx := s.GetContext()
+	s.recordBilled(s.td.baseLine.ID, s.td.starterBase.Amount)
+	basic := s.createPlan("Basic", "basic")
+	s.createFixedPrice(basic.ID, "base_fee", 5)
+	req := s.changeRequest(basic.ID, types.ProrationBehaviorCreateProrations)
+	walletCredit := func(resp *dto.SubscriptionChangeV2Response) decimal.Decimal {
+		s.Require().Len(resp.ChangedResources.Invoices, 1)
+		changed := resp.ChangedResources.Invoices[0]
+		s.Require().Equal(dto.ChangedInvoiceActionWalletCredit, changed.Action)
+		s.Require().NotNil(changed.WalletTransaction)
+		return changed.WalletTransaction.Amount
+	}
+
+	before, err := s.payFirstService().PreviewPlanChange(ctx, s.td.sub.ID, req)
+	s.Require().NoError(err)
+	expected := walletCredit(before)
+
+	s.startUpgradeCheckout()
+
+	during, err := s.payFirstService().PreviewPlanChange(ctx, s.td.sub.ID, req)
+	s.Require().NoError(err)
+	s.True(expected.Sub(walletCredit(during)).Abs().LessThanOrEqual(decimal.NewFromFloat(0.01)),
+		"preview credit moved from %s to %s", expected, walletCredit(during))
+
+	applied, err := s.payFirstService().ExecutePlanChange(ctx, s.td.sub.ID, req, time.Now().UTC())
+	s.Require().NoError(err)
+	s.True(expected.Sub(walletCredit(applied)).Abs().LessThanOrEqual(decimal.NewFromFloat(0.01)),
+		"applied credit moved from %s to %s", expected, walletCredit(applied))
+}
+
+func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_OpenCheckoutDoesNotReducePrepaidCancellationCredit() {
+	ctx := s.GetContext()
+	s.recordBilled(s.td.baseLine.ID, s.td.starterBase.Amount)
+	s.startUpgradeCheckout()
+
+	line := *s.td.baseLine
+	line.Price = s.td.starterBase
+	entries, err := (&prorationService{serviceParams: s.payFirstParams()}).prepaidPlanEntries(
+		ctx, s.td.sub, []*subscription.SubscriptionLineItem{&line}, time.Now().UTC())
+
+	s.Require().NoError(err)
+	s.Require().Len(entries, 1)
+	s.True(entries[0].prepaid.Charged().Equal(s.td.starterBase.Amount))
+	s.True(entries[0].prepaid.Credited().IsZero(), "unpaid checkout counted as credit: %s", entries[0].prepaid.Credited())
 }
 
 func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_RechecksPendingCheckoutAtExecution() {
