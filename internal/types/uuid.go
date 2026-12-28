@@ -166,8 +166,8 @@ const (
 
 	// UUID_PREFIX_EMAIL_LOG prefixes customer email log ids, also used as the provider idempotency key.
 	UUID_PREFIX_EMAIL_LOG = "email"
-	// UUID_PREFIX_EMAIL_THREAD prefixes dunning email thread ids.
-	UUID_PREFIX_EMAIL_THREAD = "ethr"
+	// UUIDPrefixEmailThread prefixes dunning email thread ids.
+	UUIDPrefixEmailThread = "ethr"
 
 	// Temporal workflow prefixes
 	UUID_PREFIX_WORKFLOW = "wf"
