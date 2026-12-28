@@ -66,7 +66,8 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/wallet"
 	"github.com/flexprice/flexprice/internal/domain/workflow"
 	"github.com/flexprice/flexprice/internal/domain/workflowexecution"
-	"github.com/flexprice/flexprice/internal/ee/service/billingjournal"
+	accountingsvc "github.com/flexprice/flexprice/internal/ee/service/accounting"
+	billingsvc "github.com/flexprice/flexprice/internal/ee/service/billing"
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
 	journalsvc "github.com/flexprice/flexprice/internal/ee/service/journal"
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
@@ -83,7 +84,6 @@ import (
 	"github.com/flexprice/flexprice/internal/rbac"
 	arrfactRepo "github.com/flexprice/flexprice/internal/repository/arrfact"
 	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
-	journalRepo "github.com/flexprice/flexprice/internal/repository/journal"
 	productRepo "github.com/flexprice/flexprice/internal/repository/product"
 	"github.com/flexprice/flexprice/internal/security"
 	"github.com/flexprice/flexprice/internal/storage"
@@ -181,9 +181,9 @@ type ServiceParams struct {
 	ContractRepo                 contractRepo.Repository
 	ContractService              contractsvc.ContractService
 	POBService                   pobsvc.PerformanceObligationService
-	JournalRepo                  journalRepo.Repository
 	JournalService               journalsvc.JournalService
-	BillingJournalService        billingjournal.BillingJournalService
+	AccountingService            accountingsvc.AccountingService
+	BillingAccountingService     billingsvc.BillingAccountingService
 	RevenueRecognitionService    revrecsvc.RevenueRecognitionService
 	BillingEntityRepo            billingentity.Repository
 	InvoiceReminderRepo          collections.InvoiceReminderRepository
@@ -332,9 +332,9 @@ func NewServiceParams(
 	contractRepo contractRepo.Repository,
 	contractService contractsvc.ContractService,
 	pobService pobsvc.PerformanceObligationService,
-	journalRepo journalRepo.Repository,
 	journalService journalsvc.JournalService,
-	billingJournalService billingjournal.BillingJournalService,
+	accountingService accountingsvc.AccountingService,
+	billingAccountingService billingsvc.BillingAccountingService,
 	revenueRecognitionService revrecsvc.RevenueRecognitionService,
 	billingEntityRepo billingentity.Repository,
 	invoiceReminderRepo collections.InvoiceReminderRepository,
@@ -443,9 +443,9 @@ func NewServiceParams(
 		ContractRepo:                 contractRepo,
 		ContractService:              contractService,
 		POBService:                   pobService,
-		JournalRepo:                  journalRepo,
 		JournalService:               journalService,
-		BillingJournalService:        billingJournalService,
+		AccountingService:            accountingService,
+		BillingAccountingService:     billingAccountingService,
 		RevenueRecognitionService:    revenueRecognitionService,
 		BillingEntityRepo:            billingEntityRepo,
 		InvoiceReminderRepo:          invoiceReminderRepo,

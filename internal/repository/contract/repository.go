@@ -4,6 +4,7 @@ import (
 	"context"
 
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
+	"github.com/shopspring/decimal"
 )
 
 // Repository persists contracts and their associations.
@@ -26,4 +27,7 @@ type Repository interface {
 	// CountByProduct returns, per product id in filter.ProductIDs, the contracts of the filter with a
 	// performance obligation on that product. A contract counts once per product.
 	CountByProduct(ctx context.Context, filter *Filter) (map[string]int, error)
+	// ProductValuesByContract returns, per contract id, how much of the contract's value is allocated to each of its
+	// products, by product id.
+	ProductValuesByContract(ctx context.Context, contractIDs []string) (map[string]map[string]decimal.Decimal, error)
 }

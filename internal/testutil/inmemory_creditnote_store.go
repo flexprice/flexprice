@@ -385,6 +385,10 @@ func creditNoteFilterFn(ctx context.Context, cn *creditnote.CreditNote, filter i
 		return true // No filter applied
 	}
 
+	if f.UpdatedAtGTE != nil && cn.UpdatedAt.Before(*f.UpdatedAtGTE) {
+		return false
+	}
+
 	// Check tenant ID
 	if tenantID := types.GetTenantID(ctx); tenantID != "" {
 		if cn.TenantID != tenantID {
@@ -397,8 +401,11 @@ func creditNoteFilterFn(ctx context.Context, cn *creditnote.CreditNote, filter i
 		return false
 	}
 
-	// Check if deleted
-	if cn.Status == types.StatusDeleted {
+	// Mirror CreditNoteQueryOptions.ApplyStatusFilter: an unset status leaves out archived and deleted credit notes.
+	if f.GetStatus() == "" && (cn.Status == types.StatusArchived || cn.Status == types.StatusDeleted) {
+		return false
+	}
+	if f.GetStatus() != "" && string(cn.Status) != f.GetStatus() {
 		return false
 	}
 

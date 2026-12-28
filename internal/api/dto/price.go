@@ -146,7 +146,8 @@ type PriceResponse struct {
 	Feature     *PriceFeatureResponse `json:"feature,omitempty"`
 	// Warnings lists defaults applied on create that the caller may want to set explicitly.
 	Warnings []string `json:"warnings,omitempty"`
-	// OverrideCount is the number of subscription overrides of a plan or add-on price. Set only in a product's references.
+	// OverrideCount is the number of subscription overrides of a plan or add-on price. Set only when the request expands
+	// override_count.
 	OverrideCount *int `json:"override_count,omitempty"`
 }
 
