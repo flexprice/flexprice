@@ -14,7 +14,7 @@ import (
 
 func newTestThread(ctx context.Context, providerThreadID string) *emailthread.EmailThread {
 	return &emailthread.EmailThread{
-		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_THREAD), EntityType: types.SystemEntityTypeInvoice,
+		ID: types.GenerateUUIDWithPrefix(types.UUIDPrefixEmailThread), EntityType: types.SystemEntityTypeInvoice,
 		EntityID: "inv_thread", ConnectionID: lo.ToPtr("conn_thread"), Provider: types.EmailProviderNylas,
 		ProviderThreadID: providerThreadID, ThreadStatus: types.EmailThreadStatusOpen, BaseModel: types.GetDefaultBaseModel(ctx),
 	}

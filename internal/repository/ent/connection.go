@@ -88,10 +88,10 @@ func (r *connectionRepository) Create(ctx context.Context, c *domainConnection.C
 			hint := "Failed to create connection"
 			var pqErr *pq.Error
 			if errors.As(err, &pqErr) {
-				switch {
-				case pqErr.Constraint == connectionPrimaryKey:
+				switch pqErr.Constraint {
+				case connectionPrimaryKey:
 					hint = "A connection with this id already exists"
-				case pqErr.Constraint == schema.ConnectionOwnerProviderUnique:
+				case schema.ConnectionOwnerProviderUnique:
 					hint = fmt.Sprintf("A published connection for provider '%s' already exists for this billing entity", c.ProviderType)
 				}
 			}

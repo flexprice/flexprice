@@ -73,7 +73,7 @@ func (f *emailThreadFixture) thread(ctx context.Context, t *testing.T, invoiceID
 	t.Helper()
 	at := time.Now().UTC().Truncate(time.Microsecond)
 	thr := &emailthread.EmailThread{
-		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_THREAD), EntityType: types.SystemEntityTypeInvoice, EntityID: invoiceID,
+		ID: types.GenerateUUIDWithPrefix(types.UUIDPrefixEmailThread), EntityType: types.SystemEntityTypeInvoice, EntityID: invoiceID,
 		ConnectionID: lo.ToPtr(f.connID), Provider: types.EmailProviderNylas, ProviderThreadID: providerThreadID,
 		Subject: lo.ToPtr("Invoice INV-1"), ThreadStatus: types.EmailThreadStatusOpen, LastMessageAt: &at,
 		BaseModel: types.GetDefaultBaseModel(ctx),
@@ -111,7 +111,7 @@ func TestEmailThreadCreateGetUpdate(t *testing.T) {
 	f := newEmailThreadFixture(t)
 	thr := f.thread(f.ctx, t, "inv_thread", "pthread-crud")
 	dup := *thr
-	dup.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_THREAD)
+	dup.ID = types.GenerateUUIDWithPrefix(types.UUIDPrefixEmailThread)
 	require.True(t, ierr.IsAlreadyExists(f.repo.Create(f.ctx, &dup)), "one live thread per provider thread")
 
 	_, err := f.repo.Get(f.other, thr.ID)
