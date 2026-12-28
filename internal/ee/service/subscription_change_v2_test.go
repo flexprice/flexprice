@@ -1600,6 +1600,22 @@ func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_RefusesPaymentThatNoL
 			},
 		},
 		{
+			name: "subscription cancelled",
+			meantime: func(ctx context.Context) {
+				sub := s.currentSub()
+				sub.SubscriptionStatus = types.SubscriptionStatusCancelled
+				s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+			},
+		},
+		{
+			name: "cancellation scheduled",
+			meantime: func(ctx context.Context) {
+				sub := s.currentSub()
+				sub.CancelAtPeriodEnd = true
+				s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+			},
+		},
+		{
 			name: "paid charge left the target plan",
 			meantime: func(ctx context.Context) {
 				s.createFixedPrice(s.td.pro.ID, "new_base_fee", 150)
