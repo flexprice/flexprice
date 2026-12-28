@@ -116,6 +116,9 @@ type SubscriptionConfig struct {
 	AutoCancellationEnabled bool `json:"auto_cancellation_enabled"`
 	// PauseGracePeriodDays cancels a paused subscription not resumed within these days, capped at the period end. Unset cancels at the period end.
 	PauseGracePeriodDays *int `json:"pause_grace_period_days,omitempty" validate:"omitempty,min=1"`
+	// RenewalInvoiceLeadDays bills the cycle invoice this many days before the period ends, for standalone and parent
+	// subscriptions with no usage charges, including grouped children's. Zero bills at period end.
+	RenewalInvoiceLeadDays int `json:"renewal_invoice_lead_days" validate:"min=0"`
 }
 
 // SettingsOverride holds the environment settings a customer, subscription or billing entity overrides; unset fields inherit.
@@ -613,6 +616,7 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 	defaultSubscriptionConfig := SubscriptionConfig{
 		GracePeriodDays:         3,
 		AutoCancellationEnabled: false,
+		RenewalInvoiceLeadDays:  0,
 	}
 
 	defaultInvoicePDFConfig := InvoicePDFConfig{
@@ -896,7 +900,7 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 		},
 		SettingKeyRevenueRecognitionConfig: {
 			Key:          SettingKeyRevenueRecognitionConfig,
-			DefaultValue: map[string]interface{}{"enabled": false},
+			DefaultValue: map[string]interface{}{},
 			Description:  "Enable revenue recognition",
 		},
 		SettingKeyBillingEntityConfig: {
@@ -1305,8 +1309,9 @@ func validateSAMLConfig(value map[string]interface{}) error {
 func (c SAMLConfig) Validate() error { return nil }
 
 // RevenueRecognitionConfig gates every revenue recognition write per environment.
+// Enabled is a pointer so a setting that holds only the method still follows feature_configs.revrec.enabled.
 type RevenueRecognitionConfig struct {
-	Enabled            bool               `json:"enabled"`
+	Enabled            *bool              `json:"enabled,omitempty"`
 	AmortizationMethod AmortizationMethod `json:"amortization_method,omitempty"`
 }
 

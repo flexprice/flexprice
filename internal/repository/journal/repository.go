@@ -17,31 +17,31 @@ type LineSum struct {
 	CustomerID  *string                // set only when grouped by it
 	ContractID  *string
 	POBID       *string
+	ProductID   *string
 	Net         decimal.Decimal // credit − debit
 }
 
-// EntryLineSum is the net of one entry's lines on one account and POB.
+// EntryLineSum is the net of one entry's lines on one account, POB, product and invoice line.
 type EntryLineSum struct {
-	EntryID          string
-	EventType        types.JournalEventType
-	EntryStatus      types.JournalEntryStatus
-	SourceEntityType types.RevRecEntityType
-	SourceEntityID   string
-	BusinessDate     time.Time
-	Account          types.LedgerAccountKey
-	POBID            string
-	Net              decimal.Decimal // credit − debit
+	EntryID           string
+	EventType         types.JournalEventType
+	EntryStatus       types.JournalEntryStatus
+	SourceEntityType  types.RevRecEntityType
+	SourceEntityID    string
+	BusinessDate      time.Time
+	Account           types.LedgerAccountKey
+	POBID             string
+	ProductID         string
+	InvoiceLineItemID string
+	Net               decimal.Decimal // credit − debit
+	Debit             decimal.Decimal // the debit lines alone
 }
 
-// Repository persists immutable journal entries and their lines.
+// Repository persists journal entries and their lines. It saves what it is given; the journal service validates.
 type Repository interface {
-	// CreateWithLines saves the entry and lines; a posted idempotency key returns ErrAlreadyExists.
-	CreateWithLines(ctx context.Context, e *domainJournal.Entry) error
-	// GetIDByIdempotencyKey returns the ID of the entry posted under the key.
-	GetIDByIdempotencyKey(ctx context.Context, key string) (string, error)
-	// Get returns the entry with its lines.
+	// CreateWithLines saves the entries and their lines together; a posted idempotency key returns ErrAlreadyExists.
+	CreateWithLines(ctx context.Context, entries ...*domainJournal.Entry) error
 	Get(ctx context.Context, id string) (*domainJournal.Entry, error)
-	// List returns the matching entries with their lines.
 	List(ctx context.Context, filter *Filter) ([]*domainJournal.Entry, error)
 	Count(ctx context.Context, filter *Filter) (int, error)
 	// Currencies lists the currencies of published entries, most entries first.
@@ -52,10 +52,10 @@ type Repository interface {
 	SumLines(ctx context.Context, f *SumFilter) ([]*LineSum, error)
 	// SumEntryLines nets matching lines per entry, account and POB, oldest business date first, without loading entries.
 	SumEntryLines(ctx context.Context, f *EntrySumFilter) ([]*EntryLineSum, error)
-	// UpdatePreviewLines sets the direction and amount of a preview entry's lines, matched by ID; any other entry fails.
-	UpdatePreviewLines(ctx context.Context, entryID string, lines []*domainJournal.Line) error
-	// SoftDeleteNonFinalized soft-deletes the given entries and their lines; fails if any entry is finalized.
-	SoftDeleteNonFinalized(ctx context.Context, ids []string) error
-	// MarkFinalized transitions all published draft entries in periodID to finalized.
-	MarkFinalized(ctx context.Context, periodID string) error
+	// ReplaceLines gives each existing entry the lines it carries here; the entry rows keep their IDs.
+	ReplaceLines(ctx context.Context, entries ...*domainJournal.Entry) error
+	// SetLineProduct sets only the product on lines that name one of the invoice lines, in any entry of the invoices
+	// and credit notes in sourceIDs. Contract lines (with a POB) are left alone.
+	SetLineProduct(ctx context.Context, sourceIDs, invoiceLineItemIDs []string, productID string) error
+	Delete(ctx context.Context, ids []string) error
 }

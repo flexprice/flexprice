@@ -31,26 +31,16 @@ type EntityChange struct {
 const (
 	OperationCreate = "Create"
 	OperationUpdate = "Update"
-	OperationDelete = "Delete"
-	OperationMerge  = "Merge"
-	OperationVoid   = "Void"
 )
 
 // EntityName constants
 const (
-	EntityNamePayment  = "Payment"
-	EntityNameInvoice  = "Invoice"
-	EntityNameCustomer = "Customer"
+	EntityNamePayment = "Payment"
 )
 
 // IsPaymentEvent checks if the entity change is for a Payment
 func (e *EntityChange) IsPaymentEvent() bool {
 	return e.Name == EntityNamePayment
-}
-
-// IsInvoiceEvent checks if the entity change is for an Invoice
-func (e *EntityChange) IsInvoiceEvent() bool {
-	return e.Name == EntityNameInvoice
 }
 
 // IsCreateOperation checks if the operation is Create

@@ -3,6 +3,7 @@ package types
 import (
 	"testing"
 
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/shopspring/decimal"
 )
 
@@ -263,6 +264,29 @@ func TestAnnualize(t *testing.T) {
 			want := decimal.RequireFromString(tc.want)
 			if !got.Equal(want) {
 				t.Errorf("Annualize(%s, %q, %d) = %s, want %s", tc.amount, tc.period, tc.count, got, want)
+			}
+		})
+	}
+}
+
+func TestProductFiltersRejectNoProductWithProductIDs(t *testing.T) {
+	products := []string{"prod_1"}
+	tests := []struct {
+		name    string
+		err     error
+		wantErr bool
+	}{
+		{"price: no_product alone", PriceFilter{NoProduct: true}.Validate(), false},
+		{"price: product_ids alone", PriceFilter{ProductIDs: products}.Validate(), false},
+		{"price: both", PriceFilter{NoProduct: true, ProductIDs: products}.Validate(), true},
+		{"feature: no_product alone", (&FeatureFilter{NoProduct: true}).Validate(), false},
+		{"feature: product_ids alone", (&FeatureFilter{ProductIDs: products}).Validate(), false},
+		{"feature: both", (&FeatureFilter{NoProduct: true, ProductIDs: products}).Validate(), true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := ierr.IsValidation(tt.err); got != tt.wantErr {
+				t.Errorf("validation error = %v (%v), want %v", got, tt.err, tt.wantErr)
 			}
 		})
 	}

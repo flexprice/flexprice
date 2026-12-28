@@ -39,7 +39,7 @@ Internal domain milestones enqueue messages onto **system-events Kafka topics** 
 ### Execution path
 
 1. **WebhookService.RegisterHandler** hooks into **`pubsub.Router`** when processing mode allows (`includeProcessingHandlers` true in deployment modes exercising consumers).
-2. **Payload factories** hydrate JSON from many read-services (see [`internal/webhook/module.go`](../../internal/webhook/module.go) injecting invoice/plan/feature/subscription/etc. services). Paid plan changes instead persist subscription snapshots and stable event IDs atomically with application. Checkout retries reuse those events and record publication acknowledgement, so replay cannot assign a later subscription state to the earlier transition. Actor/source attribution remains internal and is not added to the public subscription webhook contract.
+2. **Payload factories** hydrate JSON from many read-services (see [`internal/webhook/module.go`](../../internal/webhook/module.go) injecting invoice/plan/feature/subscription/etc. services).
 3. **WebhookPublisher** (backed by shared Kafka producer) emits final envelope (potential persistence of `systemevent` aggregates — follow `publisher` package interplay with `repository/ent/SystemEvent`).
 4. **Svix integration** optionally delivers routed events (see Svix handlers in webhook API endpoints for dashboard onboarding). The dashboard endpoint (`GET /v1/webhooks/dashboard`) requires webhook write permission.
 
@@ -60,6 +60,8 @@ Misconfigured consumer groups causing duplicate webhook fan-out.
 ## Retry behavior references
 
 Outbound side inherits global Watermill Retry + DLQ semantics documented in [`retry-handling.md`](retry-handling.md).
+
+The consumer looks up the system event before sending and skips the send when `published_at` is already set, for example after the stale-webhook retry job or on a replayed message. Event cascading still runs. If the lookup fails, the webhook is sent, so a subscriber can still occasionally receive a duplicate. The manual retrigger (`POST /v1/webhooks/retry`) does not make this check.
 
 Inbound side primarily relies on PSP resend semantics.
 

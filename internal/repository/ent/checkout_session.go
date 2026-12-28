@@ -123,35 +123,6 @@ func (r *checkoutSessionRepository) Get(ctx context.Context, id string) (*domain
 	return domainCheckout.FromEnt(e), nil
 }
 
-func (r *checkoutSessionRepository) UpdateConfiguration(ctx context.Context, s *domainCheckout.CheckoutSession) error {
-	span := StartRepositorySpan(ctx, "checkout_session", "update_configuration", map[string]interface{}{"id": s.ID})
-	defer FinishSpan(span)
-
-	rows, err := r.client.Writer(ctx).CheckoutSession.Update().
-		Where(
-			entCheckout.ID(s.ID),
-			entCheckout.TenantID(types.GetTenantID(ctx)),
-			entCheckout.EnvironmentID(types.GetEnvironmentID(ctx)),
-			entCheckout.CheckoutStatusIn(types.ActiveCheckoutStatuses()...),
-		).
-		SetConfiguration(types.CheckoutConfiguration(s.Configuration)).
-		SetUpdatedAt(clock.Now()).
-		SetUpdatedBy(types.GetUserID(ctx)).
-		SaveReturning(ctx)
-	if err != nil {
-		SetSpanError(span, err)
-		return ierr.WithError(err).WithHint("checkout session update failed").Mark(ierr.ErrDatabase)
-	}
-	if len(rows) == 0 {
-		return ierr.NewError("checkout session not found").
-			WithHintf("checkout session %s not found, archived or already terminal", s.ID).
-			Mark(ierr.ErrNotFound)
-	}
-
-	SetSpanSuccess(span)
-	return nil
-}
-
 func (r *checkoutSessionRepository) Update(ctx context.Context, s *domainCheckout.CheckoutSession) error {
 	r.log.Debug(ctx, "updating checkout session", "id", s.ID)
 

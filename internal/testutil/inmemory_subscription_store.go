@@ -5,6 +5,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -172,6 +173,10 @@ func (s *InMemorySubscriptionStore) Create(ctx context.Context, sub *subscriptio
 	// Set environment ID from context if not already set
 	if sub.EnvironmentID == "" {
 		sub.EnvironmentID = types.GetEnvironmentID(ctx)
+	}
+
+	if sub.SubscriptionStatus == types.SubscriptionStatusActive && sub.ActivatedAt == nil {
+		sub.ActivatedAt = lo.ToPtr(clock.Now())
 	}
 
 	err := s.InMemoryStore.Create(ctx, sub.ID, sub)
@@ -397,6 +402,12 @@ func (s *InMemorySubscriptionStore) Count(ctx context.Context, filter *types.Sub
 	return count, nil
 }
 
+func (s *InMemorySubscriptionStore) Activate(ctx context.Context, sub *subscription.Subscription) error {
+	sub.SubscriptionStatus = types.SubscriptionStatusActive
+	sub.ActivatedAt = lo.CoalesceOrEmpty(sub.ActivatedAt, lo.ToPtr(clock.Now()))
+	return s.Update(ctx, sub)
+}
+
 func (s *InMemorySubscriptionStore) Update(ctx context.Context, sub *subscription.Subscription) error {
 	if sub == nil {
 		return ierr.NewError("subscription cannot be nil").
@@ -406,8 +417,12 @@ func (s *InMemorySubscriptionStore) Update(ctx context.Context, sub *subscriptio
 
 	// The ent repository does not write plan_id here (see UpdatePlan); a double
 	// that did would hide a caller writing a stale plan back.
+	existing, getErr := s.InMemoryStore.Get(ctx, sub.ID)
+	if getErr == nil && existing != nil && sub.ActivatedAt == nil {
+		sub.ActivatedAt = existing.ActivatedAt
+	}
 	stored := *sub
-	if existing, getErr := s.InMemoryStore.Get(ctx, sub.ID); getErr == nil && existing != nil {
+	if getErr == nil && existing != nil {
 		stored.PlanID = existing.PlanID
 	}
 

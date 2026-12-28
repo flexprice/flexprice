@@ -1,9 +1,5 @@
 package models
 
-import (
-	ierr "github.com/flexprice/flexprice/internal/errors"
-)
-
 // MoyasarInvoiceSyncWorkflowInput contains the input for the Moyasar invoice sync workflow
 type MoyasarInvoiceSyncWorkflowInput struct {
 	InvoiceID     string `json:"invoice_id"`
@@ -14,20 +10,5 @@ type MoyasarInvoiceSyncWorkflowInput struct {
 
 // Validate validates the workflow input
 func (input *MoyasarInvoiceSyncWorkflowInput) Validate() error {
-	if input.InvoiceID == "" {
-		return ierr.NewError("invoice_id is required").
-			WithHint("InvoiceID must not be empty").
-			Mark(ierr.ErrValidation)
-	}
-	if input.TenantID == "" {
-		return ierr.NewError("tenant_id is required").
-			WithHint("TenantID must not be empty").
-			Mark(ierr.ErrValidation)
-	}
-	if input.EnvironmentID == "" {
-		return ierr.NewError("environment_id is required").
-			WithHint("EnvironmentID must not be empty").
-			Mark(ierr.ErrValidation)
-	}
-	return nil
+	return validateSyncWorkflowInput("invoice_id", "InvoiceID", input.InvoiceID, input.TenantID, input.EnvironmentID)
 }

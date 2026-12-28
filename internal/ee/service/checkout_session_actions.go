@@ -412,12 +412,10 @@ func (s *checkoutSessionService) completeChangePlanCheckout(
 	ctx = params.ActorContext(ctx)
 
 	subSvc := &subscriptionService{ServiceParams: s.ServiceParams}
-	if err := subSvc.applyPaidPlanChange(ctx, session); err != nil {
-		// A stale quote cannot be fulfilled. Fail the session so a late capture refunds
-		// instead of retrying forever while the session stays pending.
+	if err := subSvc.applyChangePlanCheckoutParams(ctx, params, *session.CheckoutInvoiceID); err != nil {
 		if ierr.IsInvalidOperation(err) {
 			if _, cleanupErr := s.terminateCheckoutSession(ctx, session, err, false); cleanupErr != nil {
-				s.Logger.Error(ctx, "failed to terminate stale plan-change checkout",
+				s.Logger.Error(ctx, "failed to fail plan change checkout that no longer applies",
 					"error", cleanupErr,
 					"session_id", session.ID,
 					"subscription_id", params.SubscriptionID)
@@ -430,41 +428,10 @@ func (s *checkoutSessionService) completeChangePlanCheckout(
 		return err
 	}
 
-	if err := s.publishPaidPlanChangeEvents(ctx, session.ID); err != nil {
-		return err
-	}
 	NotifySubscriptionChanged(ctx, s.ServiceParams, params.SubscriptionID)
-	NewUsageRollupService(s.ServiceParams).ClearEligibility(ctx, UsageRollupSubscription, params.SubscriptionID)
+	subSvc.publishSystemEvent(ctx, types.WebhookEventSubscriptionPlanChanged, params.SubscriptionID)
+	subSvc.publishSystemEvent(ctx, types.WebhookEventSubscriptionUpdated, params.SubscriptionID)
 	return nil
-}
-
-func (s *checkoutSessionService) publishPaidPlanChangeEvents(ctx context.Context, sessionID string) error {
-	current, err := s.CheckoutSessionRepo.Get(ctx, sessionID)
-	if err != nil {
-		return err
-	}
-	params := current.Configuration.ToCheckoutConfiguration().ChangePlanParams
-	if params.EventsPublishedAt != nil {
-		return nil
-	}
-	for _, event := range params.Events {
-		if err := s.WebhookPublisher.PublishWebhook(ctx, event); err != nil {
-			return err
-		}
-	}
-	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		if _, err := s.SubRepo.GetForUpdate(txCtx, params.SubscriptionID); err != nil {
-			return err
-		}
-		stored, err := s.CheckoutSessionRepo.Get(txCtx, sessionID)
-		if err != nil {
-			return err
-		}
-		cfg := stored.Configuration.ToCheckoutConfiguration()
-		cfg.ChangePlanParams.EventsPublishedAt = lo.ToPtr(clock.Now())
-		stored.Configuration = domainCheckout.ToJSONBCheckoutConfiguration(cfg)
-		return s.CheckoutSessionRepo.UpdateConfiguration(txCtx, stored)
-	})
 }
 
 // completeAddAddonCheckout activates the pending addon associations the session gated, then

@@ -31,12 +31,9 @@ func (b SubscriptionPayloadBuilder) BuildPayload(ctx context.Context, eventType 
 	}
 
 	// Create payload
-	subscriptionData := parsedPayload.Subscription
-	if subscriptionData == nil {
-		subscriptionData, err = b.services.SubscriptionService.GetSubscription(ctx, parsedPayload.SubscriptionID)
-		if err != nil {
-			return nil, err
-		}
+	subscriptionData, err := b.services.SubscriptionService.GetSubscription(ctx, parsedPayload.SubscriptionID)
+	if err != nil {
+		return nil, err
 	}
 
 	payload := webhookDto.NewSubscriptionWebhookPayload(subscriptionData, eventType)

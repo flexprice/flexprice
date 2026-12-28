@@ -322,14 +322,14 @@ func (s *runService) GetRun(ctx context.Context, id string, expand types.Expand)
 		return nil, err
 	}
 
-	def, err := engine.ParseDefinition(version.Definition)
+	object, err := decodeObject(version.Definition)
 	if err != nil {
 		return nil, err
 	}
 
 	resp.WorkflowDefinition = &dto.WorkflowRunDefinitionResponse{
 		WorkflowDefinition: f,
-		Version:            &dto.WorkflowDefinitionVersionResponse{WorkflowDefinitionVersion: version, Definition: def},
+		Version:            &dto.WorkflowDefinitionVersionResponse{WorkflowDefinitionVersion: version, Definition: object},
 	}
 	return resp, nil
 }

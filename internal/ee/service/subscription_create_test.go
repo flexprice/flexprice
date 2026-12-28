@@ -119,7 +119,11 @@ func (s *SubscriptionServiceSuite) invoicesForSubscription(subscriptionID string
 	}
 	invoices, err := s.GetStores().InvoiceRepo.List(s.GetContext(), filter)
 	s.NoError(err)
-	return invoices
+	// The repository lists published rows unless asked; a rolled-back draft is deleted.
+	filter.Status = lo.ToPtr(types.StatusDeleted)
+	deleted, err := s.GetStores().InvoiceRepo.List(s.GetContext(), filter)
+	s.NoError(err)
+	return append(invoices, deleted...)
 }
 
 // ─────────────────────────────────────────────
@@ -1268,6 +1272,7 @@ func (s *SubscriptionServiceSuite) TestActivateDraftSubscription_CascadesToDraft
 		s.Require().NoError(err)
 		s.Equal(types.SubscriptionStatusActive, activated.SubscriptionStatus,
 			"payment activates the whole group, not just the parent (%s)", id)
+		s.NotNil(activated.ActivatedAt, id)
 	}
 }
 
@@ -1775,6 +1780,64 @@ func (s *SubscriptionServiceSuite) TestCreateSubscription_LineItemGroupingEndToE
 				s.True(unitPrice.Equal(decimal.NewFromInt(100)),
 					"amount/quantity = %s, want the 100 monthly unit price", unitPrice)
 			}
+		})
+	}
+}
+
+// A plan with 1, 2 and 3-year prices stores all three as ANNUAL, so only the count tells them apart.
+func (s *SubscriptionServiceSuite) TestCreateSubscription_MultiYearPlanBillsOnlyTheMatchingPrice() {
+	ctx := s.GetContext()
+	planID := "plan_multi_year"
+	s.Require().NoError(s.GetStores().PlanRepo.Create(ctx, &plan.Plan{ID: planID, Name: "Multi-year", BaseModel: types.GetDefaultBaseModel(ctx)}))
+	amountByYears := map[int]int64{1: 200, 2: 380, 3: 540}
+	for years, amount := range amountByYears {
+		s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, &price.Price{
+			ID:                 fmt.Sprintf("price_%d_year", years),
+			Amount:             decimal.NewFromInt(amount),
+			Currency:           "usd",
+			EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
+			EntityID:           planID,
+			Type:               types.PRICE_TYPE_FIXED,
+			BillingCadence:     types.BILLING_CADENCE_RECURRING,
+			BillingPeriod:      types.BILLING_PERIOD_ANNUAL,
+			BillingPeriodCount: years,
+			BillingModel:       types.BILLING_MODEL_FLAT_FEE,
+			InvoiceCadence:     types.InvoiceCadenceAdvance,
+			BaseModel:          types.GetDefaultBaseModel(ctx),
+		}))
+	}
+
+	tests := []struct {
+		name        string
+		periodCount int
+		wantPriceID string
+		wantDue     string
+	}{
+		{"omitted count bills the 1-year price", 0, "price_1_year", "200"},
+		{"2-year subscription bills the 2-year price", 2, "price_2_year", "380"},
+		{"3-year subscription bills the 3-year price", 3, "price_3_year", "540"},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			resp, err := s.service.CreateSubscription(ctx, dto.CreateSubscriptionRequest{
+				CustomerID:         s.testData.customer.ID,
+				PlanID:             planID,
+				Currency:           "usd",
+				BillingPeriod:      types.BILLING_PERIOD_ANNUAL,
+				BillingPeriodCount: tt.periodCount,
+				BillingCycle:       types.BillingCycleAnniversary,
+			})
+			s.Require().NoError(err)
+
+			items, err := s.GetStores().SubscriptionLineItemRepo.ListBySubscription(ctx, resp.Subscription)
+			s.Require().NoError(err)
+			s.Require().Len(items, 1)
+			s.Equal(tt.wantPriceID, items[0].PriceID)
+
+			invoices := s.invoicesForSubscription(resp.Subscription.ID)
+			s.Require().Len(invoices, 1)
+			s.Equal(tt.wantDue, invoices[0].AmountDue.String())
 		})
 	}
 }
