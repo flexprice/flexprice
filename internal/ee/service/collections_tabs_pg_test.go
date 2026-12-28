@@ -59,6 +59,7 @@ func TestRepliedInvoiceLeavesItsStatusTab(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 2, summary.Statuses[types.ReminderStatusApproved], "the status tab counts what it lists")
 	require.Equal(t, 1, summary.Replies)
+	require.Equal(t, 1, summary.RepliesAnswered, "the answered reply counts; the quiet invoice had none")
 	require.Equal(t, 3, summary.InvoiceCount, "the overall count still covers every overdue invoice")
 }
 
@@ -98,5 +99,6 @@ func TestTiedThreadsKeepTheirOrderWhenOneIsTouched(t *testing.T) {
 	summary, err := entrepo.NewCollectionsRepository(db, log).SummarizeReminders(ctx, collections.Query{AsOf: now})
 	require.NoError(t, err)
 	require.Equal(t, 0, summary.Replies, "still answered")
+	require.Equal(t, 1, summary.RepliesAnswered, "one invoice, counted once")
 	require.Equal(t, 1, summary.Statuses[types.ReminderStatusApproved])
 }

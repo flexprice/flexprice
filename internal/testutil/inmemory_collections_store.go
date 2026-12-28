@@ -324,7 +324,8 @@ func (s *InMemoryCollectionsStore) SummarizeReminders(ctx context.Context, q col
 		WithTotals(s.totals(rows, false)).
 		WithCounts(len(rows), len(customers)).
 		WithStatuses(statuses).
-		WithReplies(replies).
+		// Answered conversations are not modelled here: the Postgres tests count them.
+		WithReplies(replies, 0).
 		Build(), nil
 }
 

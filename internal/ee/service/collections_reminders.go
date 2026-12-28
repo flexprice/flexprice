@@ -122,14 +122,15 @@ func (s *reminderService) List(ctx context.Context, req *dto.ListRemindersReques
 		return nil, err
 	}
 	summaryReminder := dto.ReminderSummary{
-		OverdueTotals: dtoTotals(summary.Totals),
-		InvoiceCount:  summary.InvoiceCount,
-		CustomerCount: summary.CustomerCount,
-		ToReview:      summary.Statuses[types.ReminderStatusPending],
-		Approved:      summary.Statuses[types.ReminderStatusApproved],
-		Held:          summary.Statuses[types.ReminderStatusHeld],
-		Skipped:       summary.Statuses[types.ReminderStatusSkipped],
-		Replies:       summary.Replies,
+		OverdueTotals:   dtoTotals(summary.Totals),
+		InvoiceCount:    summary.InvoiceCount,
+		CustomerCount:   summary.CustomerCount,
+		ToReview:        summary.Statuses[types.ReminderStatusPending],
+		Approved:        summary.Statuses[types.ReminderStatusApproved],
+		Held:            summary.Statuses[types.ReminderStatusHeld],
+		Skipped:         summary.Statuses[types.ReminderStatusSkipped],
+		Replies:         summary.Replies,
+		RepliesAnswered: summary.RepliesAnswered,
 	}
 	resp := &dto.ListRemindersResponse{
 		AsOf:                asOf,

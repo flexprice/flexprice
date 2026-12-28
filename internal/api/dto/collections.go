@@ -323,6 +323,8 @@ type ReminderSummary struct {
 	Held          int                        `json:"held"`
 	Skipped       int                        `json:"skipped"`
 	Replies       int                        `json:"replies"`
+	// RepliesAnswered counts the invoices whose customer replied and was answered since: Replies' progress.
+	RepliesAnswered int `json:"replies_answered"`
 }
 
 type EmailThreadsResponse struct {
