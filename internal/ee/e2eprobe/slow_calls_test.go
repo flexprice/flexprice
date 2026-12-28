@@ -61,6 +61,47 @@ func TestSlowCalls_JudgesOnlyARunThatPassed(t *testing.T) {
 	}
 }
 
+// slowBody answers its headers at once and its content after the wait.
+type slowBody struct {
+	io.Reader
+	wait func()
+}
+
+func (b *slowBody) Read(p []byte) (int, error) {
+	n, err := b.Reader.Read(p)
+	if err == io.EOF {
+		b.wait()
+	}
+	return n, err
+}
+func (*slowBody) Close() error { return nil }
+
+func TestCallTimer_CountsTheTimeTheAnswerTakesToArrive(t *testing.T) {
+	ft := &fakeTime{now: time.Date(2026, 1, 2, 8, 0, 0, 0, time.UTC)}
+	timer := NewCallTimer(roundTripFunc(func(*http.Request) (*http.Response, error) {
+		body := &slowBody{Reader: strings.NewReader("{}"), wait: func() { ft.Sleep(6 * time.Second) }}
+		return &http.Response{StatusCode: http.StatusOK, Body: body}, nil
+	}))
+	timer.now = ft.Now
+	ctx, slow := WithSlowCalls(context.Background(), 5*time.Second)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.test/v1/wallets/wal_1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := timer.RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadAll(resp.Body); err != nil {
+		t.Fatal(err)
+	}
+	ft.Sleep(time.Minute) // what the caller does with the answer is not the API's time
+	_ = resp.Body.Close()
+	if got := slow.Judge(Pass()); got.Reason != "GET /v1/wallets/wal_1 took 6s (limit 5s)" || len(got.Mismatches) != 1 {
+		t.Fatalf("result = %+v", got)
+	}
+}
+
 func TestCallTimer_LeavesOutTheWaitForATrailingReplica(t *testing.T) {
 	srv := httptest.NewServer(&lagging{stale: 2})
 	defer srv.Close()

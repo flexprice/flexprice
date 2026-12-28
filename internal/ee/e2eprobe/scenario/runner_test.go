@@ -431,7 +431,7 @@ func TestSecondRunIn_SpreadsHourlyBindingsOverTheHour(t *testing.T) {
 	}
 }
 
-func TestNextDue_KeepsThePhaseAndDropsOverlappedSlots(t *testing.T) {
+func TestNextDue_IsTheNextSlotOnThePhaseHoweverLate(t *testing.T) {
 	at := func(minute int) time.Time { return testNow.Add(time.Duration(minute) * time.Minute) }
 	cases := []struct {
 		name string
@@ -440,8 +440,9 @@ func TestNextDue_KeepsThePhaseAndDropsOverlappedSlots(t *testing.T) {
 	}{
 		{"on time", 0, 10},
 		{"a run that ended inside the interval", 9, 10},
-		{"one slot missed runs at once", 14, 10},
-		{"of several missed slots only the latest runs", 37, 30},
+		{"one slot missed", 14, 20},
+		{"several slots missed", 37, 40},
+		{"exactly on a later slot, which this run takes", 20, 30},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

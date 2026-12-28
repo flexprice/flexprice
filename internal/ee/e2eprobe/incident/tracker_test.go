@@ -291,11 +291,13 @@ func TestTracker_InfraRollupSaysWhatEachBindingHit(t *testing.T) {
 	tr, rec, _ := newTestTracker(t, FileStore(""))
 	ctx := context.Background()
 	down := e2eprobe.Fail("wallet_balance", sdkerrors.NewAPIError("down", 503, "balance served from cache", nil), nil)
+	page := e2eprobe.Fail("ingest", sdkerrors.NewAPIError("down", 502, "bad gateway "+strings.Repeat("x", 5000), nil), nil)
 	slow := e2eprobe.Mismatch("slow_call", []string{"POST /v1/customers took 21.4s (limit 5s)"}, nil)
 	slow.Infra = true
 	tr.Observe(ctx, Key{Scenario: "pulse", Persona: "pulse"}, down)
 	tr.Observe(ctx, Key{Scenario: "lifecycle", Persona: "baseline-a"}, slow)
-	tr.Observe(ctx, Key{Scenario: "low-balance-alert", Persona: "alert-canary"}, down)
+	tr.Observe(ctx, Key{Scenario: "low-balance-alert", Persona: "alert-canary"}, page)
+	tr.Observe(ctx, Key{Scenario: "low-balance-alert", Persona: "alert-canary"}, e2eprobe.Skip("ledger", "partial window"))
 	tr.Tick(ctx)
 	if len(rec.opened) != 1 || rec.opened[0].Kind != KindInfra {
 		t.Fatalf("opened = %+v", rec.opened)
@@ -305,10 +307,14 @@ func TestTracker_InfraRollupSaysWhatEachBindingHit(t *testing.T) {
 		"• 3 bindings hit API errors, timeouts or slow calls in the last 15m: ",
 		"\n• lifecycle · baseline-a: slow_call: POST /v1/customers took 21.4s (limit 5s)",
 		"\n• pulse · pulse: wallet_balance: 503 balance served from cache",
+		"\n• low-balance-alert · alert-canary: ingest: 502 bad gateway",
 	} {
 		if !strings.Contains(message, want) {
 			t.Errorf("the page lacks %q:\n%s", want, message)
 		}
+	}
+	if len(message) > 1500 {
+		t.Errorf("an API's error page must not bury the rest of the message: %d bytes", len(message))
 	}
 }
 
@@ -318,7 +324,7 @@ func TestTracker_ConfirmIn(t *testing.T) {
 	cases := []struct {
 		name  string
 		runs  []e2eprobe.Result
-		wider bool // two more bindings fail on infrastructure, so the rollup opens
+		wider bool // three other bindings fail on infrastructure, so the rollup opens
 		want  time.Duration
 	}{
 		{"nothing observed", nil, false, 0},
@@ -326,10 +332,11 @@ func TestTracker_ConfirmIn(t *testing.T) {
 		{"first failure re-runs in half the 20m gate", []e2eprobe.Result{fail("assert")}, false, 10 * time.Minute},
 		{"an infrastructure failure is confirmed too", []e2eprobe.Result{infra}, false, 10 * time.Minute},
 		{"second failure needs one more", []e2eprobe.Result{fail("assert"), fail("assert")}, false, 10 * time.Minute},
-		{"enough failures wait for the schedule", []e2eprobe.Result{fail("assert"), fail("assert"), fail("assert")}, false, 0},
+		{"enough failures too soon wait out the gate", []e2eprobe.Result{fail("assert"), fail("assert"), fail("assert")}, false, 20 * time.Minute},
 		{"a pass ends the confirmation", []e2eprobe.Result{fail("assert"), e2eprobe.Pass()}, false, 0},
 		{"an open incident needs no confirming", []e2eprobe.Result{setup}, false, 0},
 		{"the rollup already covers it", []e2eprobe.Result{infra}, true, 0},
+		{"the rollup does not cover a wrong answer", []e2eprobe.Result{fail("assert")}, true, 10 * time.Minute},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -339,8 +346,9 @@ func TestTracker_ConfirmIn(t *testing.T) {
 				tr.Observe(ctx, usageTaxed, r)
 			}
 			if tc.wider {
-				tr.Observe(ctx, Key{Scenario: "lifecycle"}, infra)
-				tr.Observe(ctx, Key{Scenario: "cancel"}, infra)
+				for _, scenario := range []string{"lifecycle", "cancel", "tax-preview"} {
+					tr.Observe(ctx, Key{Scenario: scenario}, infra)
+				}
 				tr.Tick(ctx)
 			}
 			if got := tr.ConfirmIn(usageTaxed); got != tc.want {
