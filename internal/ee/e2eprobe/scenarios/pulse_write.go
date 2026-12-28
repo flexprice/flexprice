@@ -33,20 +33,19 @@ func (*pulseWrite) Requires() []e2eprobe.Trait {
 }
 
 func (s *pulseWrite) Run(ctx context.Context, sc *scenario.Context) e2eprobe.Result {
-	customerID := sc.Persona().CustomerID()
-	sc.Attr("customer_id", customerID)
-	current, err := s.metadata(ctx, sc)
+	current, err := s.customer(ctx, sc)
 	if err != nil {
 		return sc.Fail("customer_read", err)
 	}
+	sc.Attr("customer_id", *current.ID)
 
 	// The API replaces the whole map, so the tags that mark the persona go back with the stamp.
 	stamp := sc.Now().UTC().Format(time.RFC3339Nano)
 	metadata := map[string]string{}
-	maps.Copy(metadata, current)
+	maps.Copy(metadata, current.Metadata)
 	metadata[pulseStampKey] = stamp
 	err = callWithin(ctx, s.callTimeout, func(ctx context.Context) error {
-		_, err := sc.Client().Customers().Update(ctx, types.UpdateCustomerRequest{Metadata: metadata}, &customerID, nil)
+		_, err := sc.Client().Customers().Update(ctx, types.UpdateCustomerRequest{Metadata: metadata}, current.ID, nil)
 		return err
 	})
 	if err != nil {
@@ -54,12 +53,12 @@ func (s *pulseWrite) Run(ctx context.Context, sc *scenario.Context) e2eprobe.Res
 	}
 
 	err = s.visible.until(ctx, func(ctx context.Context) error {
-		got, err := s.metadata(ctx, sc)
+		read, err := s.customer(ctx, sc)
 		if err != nil {
 			return err
 		}
-		if got[pulseStampKey] != stamp {
-			return fmt.Errorf("a committed customer update is not readable: want %s %s, got %q", pulseStampKey, stamp, got[pulseStampKey])
+		if got := read.Metadata[pulseStampKey]; got != stamp {
+			return fmt.Errorf("a committed customer update is not readable: want %s %s, got %q", pulseStampKey, stamp, got)
 		}
 		return nil
 	})
@@ -69,18 +68,18 @@ func (s *pulseWrite) Run(ctx context.Context, sc *scenario.Context) e2eprobe.Res
 	return sc.Result("pulse_write")
 }
 
-func (s *pulseWrite) metadata(ctx context.Context, sc *scenario.Context) (map[string]string, error) {
-	var metadata map[string]string
+func (s *pulseWrite) customer(ctx context.Context, sc *scenario.Context) (*types.CustomerResponse, error) {
+	var customer *types.CustomerResponse
 	err := callWithin(ctx, s.callTimeout, func(ctx context.Context) error {
 		resp, err := sc.Client().Customers().GetByExternalID(ctx, sc.Persona().ExternalID())
 		if err != nil {
 			return err
 		}
-		if resp == nil || resp.CustomerResponse == nil {
+		if resp == nil || resp.CustomerResponse == nil || resp.CustomerResponse.ID == nil {
 			return errors.New("empty customer response")
 		}
-		metadata = resp.CustomerResponse.Metadata
+		customer = resp.CustomerResponse
 		return nil
 	})
-	return metadata, err
+	return customer, err
 }
