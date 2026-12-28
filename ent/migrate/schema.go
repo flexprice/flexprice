@@ -3966,7 +3966,7 @@ var (
 		{Name: "currency", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(10)"}},
 		{Name: "period_start", Type: field.TypeTime},
 		{Name: "period_end", Type: field.TypeTime},
-		{Name: "reporting_timestamp", Type: field.TypeTime},
+		{Name: "reporting_timestamp", Type: field.TypeTime, Nullable: true},
 		{Name: "synced", Type: field.TypeBool, Default: false},
 		{Name: "syncs", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 	}
@@ -3980,6 +3980,14 @@ var (
 				Name:    "usagerecord_tenant_id_environment_id_synced",
 				Unique:  false,
 				Columns: []*schema.Column{UsageRecordsColumns[1], UsageRecordsColumns[7], UsageRecordsColumns[18]},
+			},
+			{
+				Name:    "usage_records_published_standard_window",
+				Unique:  true,
+				Columns: []*schema.Column{UsageRecordsColumns[1], UsageRecordsColumns[7], UsageRecordsColumns[10], UsageRecordsColumns[15], UsageRecordsColumns[16]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "(((status)::text = 'published'::text) AND ((reporting_timestamp IS NULL) OR (reporting_timestamp = period_end)))",
+				},
 			},
 			{
 				Name:    "usage_records_published_window_timestamp",

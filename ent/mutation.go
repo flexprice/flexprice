@@ -117200,9 +117200,22 @@ func (m *UsageRecordMutation) OldReportingTimestamp(ctx context.Context) (v time
 	return oldValue.ReportingTimestamp, nil
 }
 
+// ClearReportingTimestamp clears the value of the "reporting_timestamp" field.
+func (m *UsageRecordMutation) ClearReportingTimestamp() {
+	m.reporting_timestamp = nil
+	m.clearedFields[usagerecord.FieldReportingTimestamp] = struct{}{}
+}
+
+// ReportingTimestampCleared returns if the "reporting_timestamp" field was cleared in this mutation.
+func (m *UsageRecordMutation) ReportingTimestampCleared() bool {
+	_, ok := m.clearedFields[usagerecord.FieldReportingTimestamp]
+	return ok
+}
+
 // ResetReportingTimestamp resets all changes to the "reporting_timestamp" field.
 func (m *UsageRecordMutation) ResetReportingTimestamp() {
 	m.reporting_timestamp = nil
+	delete(m.clearedFields, usagerecord.FieldReportingTimestamp)
 }
 
 // SetSynced sets the "synced" field.
@@ -117659,6 +117672,9 @@ func (m *UsageRecordMutation) ClearedFields() []string {
 	if m.FieldCleared(usagerecord.FieldCustomerExternalID) {
 		fields = append(fields, usagerecord.FieldCustomerExternalID)
 	}
+	if m.FieldCleared(usagerecord.FieldReportingTimestamp) {
+		fields = append(fields, usagerecord.FieldReportingTimestamp)
+	}
 	if m.FieldCleared(usagerecord.FieldSyncs) {
 		fields = append(fields, usagerecord.FieldSyncs)
 	}
@@ -117687,6 +117703,9 @@ func (m *UsageRecordMutation) ClearField(name string) error {
 		return nil
 	case usagerecord.FieldCustomerExternalID:
 		m.ClearCustomerExternalID()
+		return nil
+	case usagerecord.FieldReportingTimestamp:
+		m.ClearReportingTimestamp()
 		return nil
 	case usagerecord.FieldSyncs:
 		m.ClearSyncs()
