@@ -5941,10 +5941,24 @@ definitions:
     type: object
   EmailLogResponse:
     properties:
+      answered_email_log_id:
+        description: AnsweredEmailLogID is the thread message a console reply answers.
+        type: string
+      attachments:
+        items:
+          type: string
+        type: array
+      body_text:
+        description: BodyText is what the sender wrote, without the quoted history.
+        type: string
       cc_addresses:
         items:
           type: string
         type: array
+      connection_id:
+        description: ConnectionID is the connected mailbox that sent or received the
+          email.
+        type: string
       created_at:
         type: string
       created_by:
@@ -5955,6 +5969,10 @@ definitions:
         type: string
       delivery_status:
         $ref: '#/definitions/types.EmailDeliveryStatus'
+      direction:
+        $ref: '#/definitions/types.EmailDirection'
+      email_thread_id:
+        type: string
       entity_id:
         type: string
       entity_type:
@@ -5963,12 +5981,25 @@ definitions:
         type: string
       from_address:
         type: string
+      from_name:
+        type: string
       id:
         type: string
       idempotency_key:
         type: string
       metadata:
         $ref: '#/definitions/types.Metadata'
+      next_attempt_at:
+        description: NextAttemptAt is when a queued email waiting out a provider rate
+          limit may be tried again.
+        type: string
+      pending_provider_thread_cursor:
+        type: string
+      pending_provider_thread_id:
+        description: |-
+          PendingProviderThreadID is the provider thread of a sent email whose thread is not yet fully recorded, and
+          PendingProviderThreadCursor the page of it to read next.
+        type: string
       provider:
         $ref: '#/definitions/types.EmailProvider'
       provider_message_id:
@@ -15627,9 +15658,9 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 604800000000000
-    - 7200000000000
     - 3600000000000
+    - 7200000000000
+    - 604800000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -15637,9 +15668,9 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - CollectionsPaidWindow
-    - ExportWorkflowTimeout
     - EntitlementGrantMinDuration
+    - ExportWorkflowTimeout
+    - CollectionsPaidWindow
   types.DurationUnit:
     enum:
     - second
@@ -15663,6 +15694,7 @@ definitions:
     - failed
     - suppressed
     - skipped
+    - received
     type: string
     x-enum-varnames:
     - EmailDeliveryStatusQueued
@@ -15674,6 +15706,7 @@ definitions:
     - EmailDeliveryStatusFailed
     - EmailDeliveryStatusSuppressed
     - EmailDeliveryStatusSkipped
+    - EmailDeliveryStatusReceived
   types.EmailLogFilter:
     properties:
       customer_ids:
@@ -15684,6 +15717,11 @@ definitions:
         items:
           $ref: '#/definitions/types.EmailDeliveryStatus'
         type: array
+      direction:
+        allOf:
+        - $ref: '#/definitions/types.EmailDirection'
+        description: Direction selects emails sent to customers (outbound, the default)
+          or received from them (inbound).
       end_time:
         type: string
       entity_ids:
@@ -15721,26 +15759,38 @@ definitions:
     enum:
     - resend
     - local
+    - nylas
     type: string
     x-enum-varnames:
     - EmailProviderResend
     - EmailProviderLocal
+    - EmailProviderNylas
   types.EmailTemplateKey:
     enum:
     - invoice_finalized
     - invoice_payment_reminder
+    - dunning_reply
+    - customer_reply
+    - mailbox_message
     type: string
     x-enum-varnames:
     - EmailTemplateInvoiceFinalized
     - EmailTemplateInvoicePaymentReminder
+    - EmailTemplateDunningReply
+    - EmailTemplateCustomerReply
+    - EmailTemplateMailboxMessage
   types.EmailTrigger:
     enum:
     - auto
     - manual
+    - inbound
+    - external
     type: string
     x-enum-varnames:
     - EmailTriggerAuto
     - EmailTriggerManual
+    - EmailTriggerInbound
+    - EmailTriggerExternal
   types.EntitlementAggregationMode:
     enum:
     - additive
@@ -18374,9 +18424,7 @@ definitions:
       period_end:
         type: string
       period_start:
-        description: |-
-          Exact-match on the window boundaries. Together with SubscriptionID these identify a single row:
-          they are the columns the table's unique index is built on.
+        description: A daily window may contain multiple incremental records.
         type: string
       plan_id:
         type: string
@@ -20169,6 +20217,14 @@ definitions:
     - CustomerDeletionStateCompleted
     - CustomerDeletionStateFailed
     - CustomerDeletionStateCancelled
+  types.EmailDirection:
+    enum:
+    - outbound
+    - inbound
+    type: string
+    x-enum-varnames:
+    - EmailDirectionOutbound
+    - EmailDirectionInbound
   types.EmailType:
     enum:
     - invoice
@@ -21281,19 +21337,6 @@ definitions:
       usage_record:
         $ref: '#/definitions/webhookDto.MarketplaceUsageRecord'
     type: object
-  webhookDto.Meter:
-    properties:
-      aggregation:
-        $ref: '#/definitions/meter.Aggregation'
-      event_name:
-        type: string
-      id:
-        type: string
-      name:
-        type: string
-      reset_usage:
-        $ref: '#/definitions/types.ResetUsage'
-    type: object
   webhookDto.Payment:
     properties:
       amount:
@@ -21378,59 +21421,6 @@ definitions:
         $ref: '#/definitions/types.Metadata'
       name:
         type: string
-      prices:
-        items:
-          $ref: '#/definitions/webhookDto.Price'
-        type: array
-    type: object
-  webhookDto.Price:
-    properties:
-      amount:
-        type: string
-      billing_cadence:
-        $ref: '#/definitions/types.BillingCadence'
-      billing_model:
-        $ref: '#/definitions/types.BillingModel'
-      billing_period:
-        $ref: '#/definitions/types.BillingPeriod'
-      billing_period_count:
-        type: integer
-      currency:
-        type: string
-      description:
-        type: string
-      display_amount:
-        type: string
-      display_name:
-        type: string
-      display_price_unit_amount:
-        type: string
-      id:
-        type: string
-      invoice_cadence:
-        $ref: '#/definitions/types.InvoiceCadence'
-      lookup_key:
-        type: string
-      metadata:
-        $ref: '#/definitions/price.JSONBMetadata'
-      meter:
-        $ref: '#/definitions/webhookDto.Meter'
-      meter_id:
-        type: string
-      price_unit:
-        type: string
-      price_unit_amount:
-        type: string
-      tier_mode:
-        $ref: '#/definitions/types.BillingTier'
-      tiers:
-        items:
-          $ref: '#/definitions/price.PriceTier'
-        type: array
-      transform_quantity:
-        $ref: '#/definitions/price.JSONBTransformQuantity'
-      type:
-        $ref: '#/definitions/types.PriceType'
     type: object
   webhookDto.ProviderDetails:
     properties:
@@ -21567,10 +21557,6 @@ definitions:
         type: string
       invoicing_customer_id:
         type: string
-      line_items:
-        items:
-          $ref: '#/definitions/webhookDto.SubscriptionLineItem'
-        type: array
       lookup_key:
         type: string
       metadata:
@@ -21582,9 +21568,8 @@ definitions:
       plan:
         allOf:
         - $ref: '#/definitions/webhookDto.Plan'
-        description: |-
-          Plan, LineItems and CouponAssociations are populated only on the invoice
-          webhook (newInvoiceSubscription), where a consumer needs to price a line.
+        description: Plan and CouponAssociations are populated only on the invoice
+          webhook (newInvoiceSubscription).
       plan_id:
         type: string
       start_date:
@@ -21596,51 +21581,6 @@ definitions:
       trial_end:
         type: string
       trial_start:
-        type: string
-    type: object
-  webhookDto.SubscriptionLineItem:
-    properties:
-      billing_period:
-        $ref: '#/definitions/types.BillingPeriod'
-      billing_period_count:
-        type: integer
-      currency:
-        type: string
-      display_name:
-        type: string
-      end_date:
-        type: string
-      entity_id:
-        type: string
-      entity_type:
-        $ref: '#/definitions/types.SubscriptionLineItemEntityType'
-      id:
-        type: string
-      invoice_cadence:
-        $ref: '#/definitions/types.InvoiceCadence'
-      metadata:
-        additionalProperties:
-          type: string
-        type: object
-      meter_display_name:
-        type: string
-      meter_id:
-        type: string
-      plan_display_name:
-        type: string
-      price:
-        $ref: '#/definitions/webhookDto.Price'
-      price_id:
-        type: string
-      price_type:
-        $ref: '#/definitions/types.PriceType'
-      price_unit:
-        type: string
-      quantity:
-        type: string
-      start_date:
-        type: string
-      subscription_id:
         type: string
     type: object
   webhookDto.SubscriptionPhase:
@@ -35329,8 +35269,9 @@ paths:
       description: Fired when an invoice communication (e.g. email notification) is
         triggered. `invoice.line_items` omits line items with neither an amount nor
         a quantity (period fan-out emits one per window whether or not usage landed
-        in it), and `invoice.subscription.plan.prices` carries only the prices this
-        invoice references, not the plan's full catalogue. Doc-only for parsing.
+        in it). `invoice.subscription` leaves out its line items and its plan's prices;
+        fetch them with GET /subscriptions/{id} and GET /prices/{id}. Doc-only for
+        parsing.
       produces:
       - application/json
       responses:
@@ -35347,9 +35288,9 @@ paths:
       - application/json
       description: Fired when a new invoice is created in draft state. `invoice.line_items`
         omits line items with neither an amount nor a quantity (period fan-out emits
-        one per window whether or not usage landed in it), and `invoice.subscription.plan.prices`
-        carries only the prices this invoice references, not the plan's full catalogue.
-        Doc-only for parsing.
+        one per window whether or not usage landed in it). `invoice.subscription`
+        leaves out its line items and its plan's prices; fetch them with GET /subscriptions/{id}
+        and GET /prices/{id}. Doc-only for parsing.
       produces:
       - application/json
       responses:
@@ -35383,9 +35324,9 @@ paths:
       - application/json
       description: Fired when an invoice payment is overdue past the due date. `invoice.line_items`
         omits line items with neither an amount nor a quantity (period fan-out emits
-        one per window whether or not usage landed in it), and `invoice.subscription.plan.prices`
-        carries only the prices this invoice references, not the plan's full catalogue.
-        Doc-only for parsing.
+        one per window whether or not usage landed in it). `invoice.subscription`
+        leaves out its line items and its plan's prices; fetch them with GET /subscriptions/{id}
+        and GET /prices/{id}. Doc-only for parsing.
       produces:
       - application/json
       responses:
@@ -35433,9 +35374,9 @@ paths:
       - application/json
       description: Fired when an invoice is updated. `invoice.line_items` omits line
         items with neither an amount nor a quantity (period fan-out emits one per
-        window whether or not usage landed in it), and `invoice.subscription.plan.prices`
-        carries only the prices this invoice references, not the plan's full catalogue.
-        Doc-only for parsing.
+        window whether or not usage landed in it). `invoice.subscription` leaves out
+        its line items and its plan's prices; fetch them with GET /subscriptions/{id}
+        and GET /prices/{id}. Doc-only for parsing.
       produces:
       - application/json
       responses:
@@ -35452,9 +35393,9 @@ paths:
       - application/json
       description: Fired when an invoice is finalized and locked for payment. `invoice.line_items`
         omits line items with neither an amount nor a quantity (period fan-out emits
-        one per window whether or not usage landed in it), and `invoice.subscription.plan.prices`
-        carries only the prices this invoice references, not the plan's full catalogue.
-        Doc-only for parsing.
+        one per window whether or not usage landed in it). `invoice.subscription`
+        leaves out its line items and its plan's prices; fetch them with GET /subscriptions/{id}
+        and GET /prices/{id}. Doc-only for parsing.
       produces:
       - application/json
       responses:
@@ -35471,9 +35412,9 @@ paths:
       - application/json
       description: Fired when an invoice payment status changes. `invoice.line_items`
         omits line items with neither an amount nor a quantity (period fan-out emits
-        one per window whether or not usage landed in it), and `invoice.subscription.plan.prices`
-        carries only the prices this invoice references, not the plan's full catalogue.
-        Doc-only for parsing.
+        one per window whether or not usage landed in it). `invoice.subscription`
+        leaves out its line items and its plan's prices; fetch them with GET /subscriptions/{id}
+        and GET /prices/{id}. Doc-only for parsing.
       produces:
       - application/json
       responses:
@@ -35490,9 +35431,9 @@ paths:
       - application/json
       description: Fired when an invoice is voided (e.g. order cancelled or duplicate).
         `invoice.line_items` omits line items with neither an amount nor a quantity
-        (period fan-out emits one per window whether or not usage landed in it), and
-        `invoice.subscription.plan.prices` carries only the prices this invoice references,
-        not the plan's full catalogue. Doc-only for parsing.
+        (period fan-out emits one per window whether or not usage landed in it). `invoice.subscription`
+        leaves out its line items and its plan's prices; fetch them with GET /subscriptions/{id}
+        and GET /prices/{id}. Doc-only for parsing.
       produces:
       - application/json
       responses:
