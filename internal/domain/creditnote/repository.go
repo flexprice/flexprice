@@ -34,7 +34,5 @@ type CreditNoteLineItemRepository interface {
 	Delete(ctx context.Context, id string) error
 	List(ctx context.Context, filter *types.CreditNoteLineItemFilter) ([]*CreditNoteLineItem, error)
 	Count(ctx context.Context, filter *types.CreditNoteLineItemFilter) (int, error)
-	ListByCreditNote(ctx context.Context, creditNoteID string) ([]*CreditNoteLineItem, error)
-	ListByInvoiceLineItem(ctx context.Context, invoiceLineItemID string) ([]*CreditNoteLineItem, error)
 	CreateBulk(ctx context.Context, lineItems []*CreditNoteLineItem) error
 }

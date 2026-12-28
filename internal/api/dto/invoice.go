@@ -902,6 +902,9 @@ type CreateInvoiceLineItemRequest struct {
 	// BillingInstalmentID links this line item to the instalment it bills; server-set only.
 	BillingInstalmentID *string `json:"-"`
 
+	// ProductID is the product of the line's price or commitment; server-set only.
+	ProductID *string `json:"-"`
+
 	// subscription_id overrides the invoice's subscription_id for this specific line item.
 	// Used for grouped invoicing where child line items belong to child subscriptions.
 	SubscriptionID *string `json:"subscription_id,omitempty"`
@@ -1018,6 +1021,7 @@ func (r *CreateInvoiceLineItemRequest) ToInvoiceLineItem(ctx context.Context, in
 		SubscriptionLineItemID:      r.SubscriptionLineItemID,
 		CommitmentID:                r.CommitmentID,
 		BillingInstalmentID:         r.BillingInstalmentID,
+		ProductID:                   r.ProductID,
 		AdjustedEntitlementQuantity: r.AdjustedEntitlementQuantity,
 	}
 

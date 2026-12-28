@@ -65,12 +65,10 @@ type QuickBooksClient interface {
 
 	// Item API wrappers
 	CreateItem(ctx context.Context, req *ItemCreateRequest) (*ItemResponse, error)
-	GetItem(ctx context.Context, itemID string) (*ItemResponse, error)
 	QueryItemByName(ctx context.Context, name string) (*ItemResponse, error)
 
 	// Invoice API wrappers
 	CreateInvoice(ctx context.Context, req *InvoiceCreateRequest) (*InvoiceResponse, error)
-	GetInvoice(ctx context.Context, invoiceID string) (*InvoiceResponse, error)
 
 	// Payment API wrappers (inbound only)
 	GetPayment(ctx context.Context, paymentID string) (*PaymentResponse, error)
@@ -667,40 +665,6 @@ func (c *Client) CreateItem(ctx context.Context, req *ItemCreateRequest) (*ItemR
 	return &result.Item, nil
 }
 
-// GetItem retrieves an item by ID from QuickBooks
-func (c *Client) GetItem(ctx context.Context, itemID string) (*ItemResponse, error) {
-	// Ensure valid access token before making API call
-	if err := c.EnsureValidAccessToken(ctx); err != nil {
-		return nil, err
-	}
-
-	endpoint := fmt.Sprintf("item/%s", itemID)
-	resp, err := c.makeRequestWithRetry(ctx, "GET", endpoint, nil, 0)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, c.parseErrorResponse(resp)
-	}
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, ierr.NewError("failed to read response").Mark(ierr.ErrSystem)
-	}
-
-	var result struct {
-		Item ItemResponse `json:"Item"`
-	}
-	if err := json.Unmarshal(body, &result); err != nil {
-		return nil, ierr.NewError("failed to parse QuickBooks item response").
-			Mark(ierr.ErrSystem)
-	}
-
-	return &result.Item, nil
-}
-
 // QueryItemByName queries an item by name
 func (c *Client) QueryItemByName(ctx context.Context, name string) (*ItemResponse, error) {
 	// Ensure valid access token before making API call
@@ -791,43 +755,6 @@ func (c *Client) CreateInvoice(ctx context.Context, req *InvoiceCreateRequest) (
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
-		return nil, c.parseErrorResponse(resp)
-	}
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, ierr.NewError("failed to read response").Mark(ierr.ErrSystem)
-	}
-
-	var result struct {
-		Invoice InvoiceResponse `json:"Invoice"`
-	}
-	if err := json.Unmarshal(body, &result); err != nil {
-		return nil, ierr.NewError("failed to parse QuickBooks response").
-			Mark(ierr.ErrSystem)
-	}
-
-	return &result.Invoice, nil
-}
-
-// GetInvoice retrieves an invoice by ID from QuickBooks
-func (c *Client) GetInvoice(ctx context.Context, invoiceID string) (*InvoiceResponse, error) {
-	// Ensure valid access token before making API call
-	if err := c.EnsureValidAccessToken(ctx); err != nil {
-		return nil, err
-	}
-
-	c.logger.Debug(ctx, "fetching QuickBooks invoice",
-		"invoice_id", invoiceID)
-
-	endpoint := fmt.Sprintf("invoice/%s", invoiceID)
-	resp, err := c.makeRequestWithRetry(ctx, "GET", endpoint, nil, 0)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
 		return nil, c.parseErrorResponse(resp)
 	}
 

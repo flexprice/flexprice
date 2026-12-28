@@ -119,7 +119,11 @@ func (s *SubscriptionServiceSuite) invoicesForSubscription(subscriptionID string
 	}
 	invoices, err := s.GetStores().InvoiceRepo.List(s.GetContext(), filter)
 	s.NoError(err)
-	return invoices
+	// The repository lists published rows unless asked; a rolled-back draft is deleted.
+	filter.Status = lo.ToPtr(types.StatusDeleted)
+	deleted, err := s.GetStores().InvoiceRepo.List(s.GetContext(), filter)
+	s.NoError(err)
+	return append(invoices, deleted...)
 }
 
 // ─────────────────────────────────────────────
@@ -1268,6 +1272,7 @@ func (s *SubscriptionServiceSuite) TestActivateDraftSubscription_CascadesToDraft
 		s.Require().NoError(err)
 		s.Equal(types.SubscriptionStatusActive, activated.SubscriptionStatus,
 			"payment activates the whole group, not just the parent (%s)", id)
+		s.NotNil(activated.ActivatedAt, id)
 	}
 }
 

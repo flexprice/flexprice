@@ -276,6 +276,26 @@ func (_u *FeatureUpdate) ClearGroupID() *FeatureUpdate {
 	return _u
 }
 
+// SetProductID sets the "product_id" field.
+func (_u *FeatureUpdate) SetProductID(v string) *FeatureUpdate {
+	_u.mutation.SetProductID(v)
+	return _u
+}
+
+// SetNillableProductID sets the "product_id" field if the given value is not nil.
+func (_u *FeatureUpdate) SetNillableProductID(v *string) *FeatureUpdate {
+	if v != nil {
+		_u.SetProductID(*v)
+	}
+	return _u
+}
+
+// ClearProductID clears the value of the "product_id" field.
+func (_u *FeatureUpdate) ClearProductID() *FeatureUpdate {
+	_u.mutation.ClearProductID()
+	return _u
+}
+
 // Mutation returns the FeatureMutation object of the builder.
 func (_u *FeatureUpdate) Mutation() *FeatureMutation {
 	return _u.mutation
@@ -424,6 +444,12 @@ func (_u *FeatureUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.GroupIDCleared() {
 		_spec.ClearField(feature.FieldGroupID, field.TypeString)
+	}
+	if value, ok := _u.mutation.ProductID(); ok {
+		_spec.SetField(feature.FieldProductID, field.TypeString, value)
+	}
+	if _u.mutation.ProductIDCleared() {
+		_spec.ClearField(feature.FieldProductID, field.TypeString)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -691,6 +717,26 @@ func (_u *FeatureUpdateOne) ClearGroupID() *FeatureUpdateOne {
 	return _u
 }
 
+// SetProductID sets the "product_id" field.
+func (_u *FeatureUpdateOne) SetProductID(v string) *FeatureUpdateOne {
+	_u.mutation.SetProductID(v)
+	return _u
+}
+
+// SetNillableProductID sets the "product_id" field if the given value is not nil.
+func (_u *FeatureUpdateOne) SetNillableProductID(v *string) *FeatureUpdateOne {
+	if v != nil {
+		_u.SetProductID(*v)
+	}
+	return _u
+}
+
+// ClearProductID clears the value of the "product_id" field.
+func (_u *FeatureUpdateOne) ClearProductID() *FeatureUpdateOne {
+	_u.mutation.ClearProductID()
+	return _u
+}
+
 // Mutation returns the FeatureMutation object of the builder.
 func (_u *FeatureUpdateOne) Mutation() *FeatureMutation {
 	return _u.mutation
@@ -869,6 +915,12 @@ func (_u *FeatureUpdateOne) sqlSave(ctx context.Context) (_node *Feature, err er
 	}
 	if _u.mutation.GroupIDCleared() {
 		_spec.ClearField(feature.FieldGroupID, field.TypeString)
+	}
+	if value, ok := _u.mutation.ProductID(); ok {
+		_spec.SetField(feature.FieldProductID, field.TypeString, value)
+	}
+	if _u.mutation.ProductIDCleared() {
+		_spec.ClearField(feature.FieldProductID, field.TypeString)
 	}
 	_node = &Feature{config: _u.config}
 	_spec.Assign = _node.assignValues

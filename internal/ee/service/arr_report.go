@@ -247,7 +247,7 @@ func (s *arrService) hydrateARRWaterfallNames(ctx context.Context, items []analy
 	if err != nil {
 		return nil, nil, err
 	}
-	productNames, err := s.loadARRProductNames(ctx, productIDs)
+	productNames, err := ProductNames(ctx, s.ProductRepo, productIDs)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -289,9 +289,10 @@ func (s *arrService) loadARRCustomerNames(ctx context.Context, ids []string) (ma
 	return names, nil
 }
 
-func (s *arrService) loadARRProductNames(ctx context.Context, ids []string) (map[string]string, error) {
+// ProductNames returns the names of the products by ID, archived ones included.
+func ProductNames(ctx context.Context, repo productRepo.Repository, ids []string) (map[string]string, error) {
 	names := make(map[string]string, len(ids))
-	if len(ids) == 0 || s.ProductRepo == nil {
+	if len(ids) == 0 || repo == nil {
 		return names, nil
 	}
 	for _, status := range []*types.Status{lo.ToPtr(types.StatusPublished), lo.ToPtr(types.StatusArchived)} {
@@ -306,7 +307,7 @@ func (s *arrService) loadARRProductNames(ctx context.Context, ids []string) (map
 		}
 		qf := types.NewNoLimitQueryFilter()
 		qf.Status = status
-		products, err := s.ProductRepo.List(ctx, &productRepo.Filter{
+		products, err := repo.List(ctx, &productRepo.Filter{
 			QueryFilter: qf,
 			ProductIDs:  missing,
 		})

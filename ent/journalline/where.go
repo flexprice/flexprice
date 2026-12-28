@@ -125,6 +125,16 @@ func PobID(v string) predicate.JournalLine {
 	return predicate.JournalLine(sql.FieldEQ(FieldPobID, v))
 }
 
+// ProductID applies equality check predicate on the "product_id" field. It's identical to ProductIDEQ.
+func ProductID(v string) predicate.JournalLine {
+	return predicate.JournalLine(sql.FieldEQ(FieldProductID, v))
+}
+
+// InvoiceLineItemID applies equality check predicate on the "invoice_line_item_id" field. It's identical to InvoiceLineItemIDEQ.
+func InvoiceLineItemID(v string) predicate.JournalLine {
+	return predicate.JournalLine(sql.FieldEQ(FieldInvoiceLineItemID, v))
+}
+
 // TenantIDEQ applies the EQ predicate on the "tenant_id" field.
 func TenantIDEQ(v string) predicate.JournalLine {
 	return predicate.JournalLine(sql.FieldEQ(FieldTenantID, v))
@@ -868,6 +878,156 @@ func PobIDEqualFold(v string) predicate.JournalLine {
 // PobIDContainsFold applies the ContainsFold predicate on the "pob_id" field.
 func PobIDContainsFold(v string) predicate.JournalLine {
 	return predicate.JournalLine(sql.FieldContainsFold(FieldPobID, v))
+}
+
+// ProductIDEQ applies the EQ predicate on the "product_id" field.
+func ProductIDEQ(v string) predicate.JournalLine {
+	return predicate.JournalLine(sql.FieldEQ(FieldProductID, v))
+}
+
+// ProductIDNEQ applies the NEQ predicate on the "product_id" field.
+func ProductIDNEQ(v string) predicate.JournalLine {
+	return predicate.JournalLine(sql.FieldNEQ(FieldProductID, v))
+}
+
+// ProductIDIn applies the In predicate on the "product_id" field.
+func ProductIDIn(vs ...string) predicate.JournalLine {
+	return predicate.JournalLine(sql.FieldIn(FieldProductID, vs...))
+}
+
+// ProductIDNotIn applies the NotIn predicate on the "product_id" field.
+func ProductIDNotIn(vs ...string) predicate.JournalLine {
+	return predicate.JournalLine(sql.FieldNotIn(FieldProductID, vs...))
+}
+
+// ProductIDGT applies the GT predicate on the "product_id" field.
+func ProductIDGT(v string) predicate.JournalLine {
+	return predicate.JournalLine(sql.FieldGT(FieldProductID, v))
+}
+
+// ProductIDGTE applies the GTE predicate on the "product_id" field.
+func ProductIDGTE(v string) predicate.JournalLine {
+	return predicate.JournalLine(sql.FieldGTE(FieldProductID, v))
+}
+
+// ProductIDLT applies the LT predicate on the "product_id" field.
+func ProductIDLT(v string) predicate.JournalLine {
+	return predicate.JournalLine(sql.FieldLT(FieldProductID, v))
+}
+
+// ProductIDLTE applies the LTE predicate on the "product_id" field.
+func ProductIDLTE(v string) predicate.JournalLine {
+	return predicate.JournalLine(sql.FieldLTE(FieldProductID, v))
+}
+
+// ProductIDContains applies the Contains predicate on the "product_id" field.
+func ProductIDContains(v string) predicate.JournalLine {
+	return predicate.JournalLine(sql.FieldContains(FieldProductID, v))
+}
+
+// ProductIDHasPrefix applies the HasPrefix predicate on the "product_id" field.
+func ProductIDHasPrefix(v string) predicate.JournalLine {
+	return predicate.JournalLine(sql.FieldHasPrefix(FieldProductID, v))
+}
+
+// ProductIDHasSuffix applies the HasSuffix predicate on the "product_id" field.
+func ProductIDHasSuffix(v string) predicate.JournalLine {
+	return predicate.JournalLine(sql.FieldHasSuffix(FieldProductID, v))
+}
+
+// ProductIDIsNil applies the IsNil predicate on the "product_id" field.
+func ProductIDIsNil() predicate.JournalLine {
+	return predicate.JournalLine(sql.FieldIsNull(FieldProductID))
+}
+
+// ProductIDNotNil applies the NotNil predicate on the "product_id" field.
+func ProductIDNotNil() predicate.JournalLine {
+	return predicate.JournalLine(sql.FieldNotNull(FieldProductID))
+}
+
+// ProductIDEqualFold applies the EqualFold predicate on the "product_id" field.
+func ProductIDEqualFold(v string) predicate.JournalLine {
+	return predicate.JournalLine(sql.FieldEqualFold(FieldProductID, v))
+}
+
+// ProductIDContainsFold applies the ContainsFold predicate on the "product_id" field.
+func ProductIDContainsFold(v string) predicate.JournalLine {
+	return predicate.JournalLine(sql.FieldContainsFold(FieldProductID, v))
+}
+
+// InvoiceLineItemIDEQ applies the EQ predicate on the "invoice_line_item_id" field.
+func InvoiceLineItemIDEQ(v string) predicate.JournalLine {
+	return predicate.JournalLine(sql.FieldEQ(FieldInvoiceLineItemID, v))
+}
+
+// InvoiceLineItemIDNEQ applies the NEQ predicate on the "invoice_line_item_id" field.
+func InvoiceLineItemIDNEQ(v string) predicate.JournalLine {
+	return predicate.JournalLine(sql.FieldNEQ(FieldInvoiceLineItemID, v))
+}
+
+// InvoiceLineItemIDIn applies the In predicate on the "invoice_line_item_id" field.
+func InvoiceLineItemIDIn(vs ...string) predicate.JournalLine {
+	return predicate.JournalLine(sql.FieldIn(FieldInvoiceLineItemID, vs...))
+}
+
+// InvoiceLineItemIDNotIn applies the NotIn predicate on the "invoice_line_item_id" field.
+func InvoiceLineItemIDNotIn(vs ...string) predicate.JournalLine {
+	return predicate.JournalLine(sql.FieldNotIn(FieldInvoiceLineItemID, vs...))
+}
+
+// InvoiceLineItemIDGT applies the GT predicate on the "invoice_line_item_id" field.
+func InvoiceLineItemIDGT(v string) predicate.JournalLine {
+	return predicate.JournalLine(sql.FieldGT(FieldInvoiceLineItemID, v))
+}
+
+// InvoiceLineItemIDGTE applies the GTE predicate on the "invoice_line_item_id" field.
+func InvoiceLineItemIDGTE(v string) predicate.JournalLine {
+	return predicate.JournalLine(sql.FieldGTE(FieldInvoiceLineItemID, v))
+}
+
+// InvoiceLineItemIDLT applies the LT predicate on the "invoice_line_item_id" field.
+func InvoiceLineItemIDLT(v string) predicate.JournalLine {
+	return predicate.JournalLine(sql.FieldLT(FieldInvoiceLineItemID, v))
+}
+
+// InvoiceLineItemIDLTE applies the LTE predicate on the "invoice_line_item_id" field.
+func InvoiceLineItemIDLTE(v string) predicate.JournalLine {
+	return predicate.JournalLine(sql.FieldLTE(FieldInvoiceLineItemID, v))
+}
+
+// InvoiceLineItemIDContains applies the Contains predicate on the "invoice_line_item_id" field.
+func InvoiceLineItemIDContains(v string) predicate.JournalLine {
+	return predicate.JournalLine(sql.FieldContains(FieldInvoiceLineItemID, v))
+}
+
+// InvoiceLineItemIDHasPrefix applies the HasPrefix predicate on the "invoice_line_item_id" field.
+func InvoiceLineItemIDHasPrefix(v string) predicate.JournalLine {
+	return predicate.JournalLine(sql.FieldHasPrefix(FieldInvoiceLineItemID, v))
+}
+
+// InvoiceLineItemIDHasSuffix applies the HasSuffix predicate on the "invoice_line_item_id" field.
+func InvoiceLineItemIDHasSuffix(v string) predicate.JournalLine {
+	return predicate.JournalLine(sql.FieldHasSuffix(FieldInvoiceLineItemID, v))
+}
+
+// InvoiceLineItemIDIsNil applies the IsNil predicate on the "invoice_line_item_id" field.
+func InvoiceLineItemIDIsNil() predicate.JournalLine {
+	return predicate.JournalLine(sql.FieldIsNull(FieldInvoiceLineItemID))
+}
+
+// InvoiceLineItemIDNotNil applies the NotNil predicate on the "invoice_line_item_id" field.
+func InvoiceLineItemIDNotNil() predicate.JournalLine {
+	return predicate.JournalLine(sql.FieldNotNull(FieldInvoiceLineItemID))
+}
+
+// InvoiceLineItemIDEqualFold applies the EqualFold predicate on the "invoice_line_item_id" field.
+func InvoiceLineItemIDEqualFold(v string) predicate.JournalLine {
+	return predicate.JournalLine(sql.FieldEqualFold(FieldInvoiceLineItemID, v))
+}
+
+// InvoiceLineItemIDContainsFold applies the ContainsFold predicate on the "invoice_line_item_id" field.
+func InvoiceLineItemIDContainsFold(v string) predicate.JournalLine {
+	return predicate.JournalLine(sql.FieldContainsFold(FieldInvoiceLineItemID, v))
 }
 
 // And groups predicates with the AND operator between them.
