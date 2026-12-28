@@ -43,6 +43,8 @@ func (s *stubARRService) StartBackfill(_ context.Context, _ bool) (string, bool,
 func (s *stubARRService) StartReplay(_ context.Context, _ time.Time) (string, bool, error) {
 	return "", false, nil
 }
+func (s *stubARRService) StartProductCompute(context.Context, string, string) error { return nil }
+
 func (s *stubARRService) ListEnabledEnvironments(_ context.Context) ([]types.TenantEnvironment, error) {
 	return nil, nil
 }

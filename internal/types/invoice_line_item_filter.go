@@ -31,6 +31,8 @@ type InvoiceLineItemFilter struct {
 	// Uses the (tenant_id, environment_id, price_id, status) index.
 	PriceIDs []string `json:"price_ids,omitempty"`
 
+	CommitmentIDs []string `json:"-"`
+
 	// MeterIDs filters by meter.
 	// Uses the (tenant_id, environment_id, meter_id, status) index.
 	MeterIDs []string `json:"meter_ids,omitempty"`

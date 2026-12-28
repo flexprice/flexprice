@@ -119,7 +119,11 @@ func (s *SubscriptionServiceSuite) invoicesForSubscription(subscriptionID string
 	}
 	invoices, err := s.GetStores().InvoiceRepo.List(s.GetContext(), filter)
 	s.NoError(err)
-	return invoices
+	// The repository lists published rows unless asked; a rolled-back draft is deleted.
+	filter.Status = lo.ToPtr(types.StatusDeleted)
+	deleted, err := s.GetStores().InvoiceRepo.List(s.GetContext(), filter)
+	s.NoError(err)
+	return append(invoices, deleted...)
 }
 
 // ─────────────────────────────────────────────
