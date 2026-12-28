@@ -50,7 +50,7 @@ func newConversationFixture(t *testing.T) *conversationFixture {
 func (f *conversationFixture) upsert(ctx context.Context, t *testing.T, invoiceID, providerThreadID string, at time.Time) string {
 	t.Helper()
 	id, err := upsertProviderThread(ctx, f.p, &emailthread.EmailThread{
-		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_THREAD), EntityType: types.SystemEntityTypeInvoice, EntityID: invoiceID,
+		ID: types.GenerateUUIDWithPrefix(types.UUIDPrefixEmailThread), EntityType: types.SystemEntityTypeInvoice, EntityID: invoiceID,
 		ConnectionID: lo.ToPtr(f.connID), Provider: types.EmailProviderNylas, ProviderThreadID: providerThreadID,
 		Subject: lo.ToPtr("Invoice INV-1"), ThreadStatus: types.EmailThreadStatusOpen, LastMessageAt: &at,
 	})

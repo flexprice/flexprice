@@ -1561,7 +1561,7 @@ func (s *InvoiceServiceSuite) owedInvoiceWithThread(ctx context.Context) string 
 	}
 	s.Require().NoError(s.invoiceRepo.Create(ctx, inv))
 	_, err := upsertProviderThread(ctx, ServiceParams{EmailThreadRepo: s.GetStores().EmailThreadRepo}, &emailthread.EmailThread{
-		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_THREAD), EntityType: types.SystemEntityTypeInvoice, EntityID: inv.ID,
+		ID: types.GenerateUUIDWithPrefix(types.UUIDPrefixEmailThread), EntityType: types.SystemEntityTypeInvoice, EntityID: inv.ID,
 		ConnectionID: lo.ToPtr("conn_1"), Provider: types.EmailProviderNylas, ProviderThreadID: "pthread-" + inv.ID,
 		ThreadStatus: types.EmailThreadStatusOpen, LastMessageAt: lo.ToPtr(time.Now().UTC()),
 	})

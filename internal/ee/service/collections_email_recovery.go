@@ -165,7 +165,7 @@ func (s *reminderService) recordSentThread(ctx context.Context, logID, grantID s
 			return err
 		}
 		threadID, err := recordInvoiceThread(txCtx, s.ServiceParams, &emailthread.EmailThread{
-			ID:               types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_THREAD),
+			ID:               types.GenerateUUIDWithPrefix(types.UUIDPrefixEmailThread),
 			EntityType:       types.SystemEntityTypeInvoice,
 			EntityID:         cur.EntityID,
 			ConnectionID:     cur.ConnectionID,
