@@ -653,7 +653,10 @@ func invoiceFilterFn(ctx context.Context, inv *invoice.Invoice, filter interface
 		return false
 	}
 
-	// Filter by status
+	// Mirror InvoiceQueryOptions.ApplyStatusFilter: an unset status leaves out archived and deleted invoices.
+	if f.Status == nil && (inv.Status == types.StatusArchived || inv.Status == types.StatusDeleted) {
+		return false
+	}
 	if f.Status != nil && inv.Status != *f.Status {
 		return false
 	}

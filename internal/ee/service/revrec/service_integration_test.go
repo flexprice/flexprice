@@ -1,4 +1,4 @@
-package revrec
+package revrec_test
 
 import (
 	"context"
@@ -9,7 +9,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
+	"github.com/stretchr/testify/require"
+
+	domainAccounting "github.com/flexprice/flexprice/internal/domain/accounting"
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
+	"github.com/flexprice/flexprice/internal/domain/creditnote"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
@@ -18,17 +24,17 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/domain/taxapplied"
+	accountingsvc "github.com/flexprice/flexprice/internal/ee/service/accounting"
 	accountingperiodsvc "github.com/flexprice/flexprice/internal/ee/service/accountingperiod"
-	"github.com/flexprice/flexprice/internal/ee/service/billingjournal"
+	billingsvc "github.com/flexprice/flexprice/internal/ee/service/billing"
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
 	journalsvc "github.com/flexprice/flexprice/internal/ee/service/journal"
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
+	"github.com/flexprice/flexprice/internal/ee/service/revrec"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	journalRepo "github.com/flexprice/flexprice/internal/repository/journal"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/samber/lo"
-	"github.com/shopspring/decimal"
-	"github.com/stretchr/testify/require"
 )
 
 const testSubscriptionID = "subs_1"
@@ -39,21 +45,70 @@ type testSources struct {
 	pob1     *domainPOB.PerformanceObligation
 	pobs     []*domainPOB.PerformanceObligation
 	prices   []*price.Price
+	// wrapSubs changes the subscription repository the revenue service reads.
+	wrapSubs func(subscription.Repository) subscription.Repository
+}
+
+// asOfRevenue recalculates as of the time a test sets; the accounting service itself always uses now.
+type asOfRevenue struct {
+	revrec.RevenueRecognitionService
+	asOf time.Time
+}
+
+func (r *asOfRevenue) RunRecognition(ctx context.Context, req revrec.RecognitionRunRequest) error {
+	req.AsOf = r.asOf
+	return r.RevenueRecognitionService.RunRecognition(ctx, req)
+}
+
+type testAccounting struct {
+	accountingsvc.AccountingService
+	billing billingsvc.BillingAccountingService
+}
+
+func (a testAccounting) Handle(ctx context.Context, events []domainAccounting.Event) error {
+	return a.HandleEvents(ctx, accountingsvc.HandleEventsRequest{Events: events})
+}
+
+// Reconcile is a recognition run for the scope, or for the environment when the scope is empty.
+func (a testAccounting) Reconcile(ctx context.Context, since time.Time, scope domainJournal.Scope) error {
+	if scope.IsEmpty() {
+		scope.EnvironmentID = types.GetEnvironmentID(ctx)
+	}
+	events, err := a.billing.EventsSince(ctx, since, scope)
+	if err != nil {
+		return err
+	}
+	return a.HandleEvents(ctx, accountingsvc.HandleEventsRequest{Events: events, Scope: scope, Since: since})
 }
 
 type testStack struct {
-	svc           *revenueRecognitionService
+	svc           revrec.RevenueRecognitionService
+	revenue       *asOfRevenue
 	journal       journalsvc.JournalService
-	billing       billingjournal.BillingJournalService
+	accounting    testAccounting
 	periods       accountingperiodsvc.AccountingPeriodService
 	store         *testutil.InMemoryJournalStore
 	contracts     *testutil.InMemoryContractStore
 	pobs          *testutil.InMemoryPOBStore
 	invoices      *testutil.InMemoryInvoiceStore
+	creditNotes   *testutil.InMemoryCreditNoteStore
+	payments      *testutil.InMemoryPaymentStore
+	refunds       *testutil.InMemoryRefundStore
 	subs          *testutil.InMemorySubscriptionStore
 	customers     *testutil.InMemoryCustomerStore
 	settingsStore *testutil.InMemorySettingsStore
-	contractRec   Recognizer
+	pobService    pobsvc.PerformanceObligationService
+	contractRec   revrec.Recognizer
+	invoiceRec    revrec.Recognizer
+}
+
+func (st *testStack) handleCreditNote(ctx context.Context, cn *creditnote.CreditNote) error {
+	if _, err := st.creditNotes.Get(ctx, cn.ID); err != nil {
+		if err := st.creditNotes.CreateWithLineItems(ctx, cn); err != nil {
+			return err
+		}
+	}
+	return st.accounting.Handle(ctx, billingsvc.CreditNoteEvents(cn))
 }
 
 func newTestStack(t *testing.T, ctx context.Context, src testSources) *testStack {
@@ -98,26 +153,40 @@ func newTestStack(t *testing.T, ctx context.Context, src testSources) *testStack
 
 	creditNotes := testutil.NewInMemoryCreditNoteStore()
 	settingsStore := testutil.NewInMemorySettingsStore()
-	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, subs, invoices, taxes, prices, settingsStore, store)
 	journal := journalsvc.NewJournalService(store, periods)
-	billing := billingjournal.NewBillingJournalService(testutil.NewMockPostgresClient(nil), journal, store, pobService, contracts, subs, customers, invoices,
-		creditNotes, testutil.NewInMemoryPaymentStore(), testutil.NewInMemoryRefundStore(), taxes)
-	svc := NewRevenueRecognitionService(testutil.NewMockPostgresClient(nil), journal, contractsvc.NewContractService(contracts), pobService, periods,
-		store, contracts, pobs, invoices, creditNotes, taxes, subs, customers, settingsStore, nil).(*revenueRecognitionService)
+	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, subs, invoices, creditNotes, taxes, prices, settingsStore, journal)
+	payments := testutil.NewInMemoryPaymentStore()
+	refunds := testutil.NewInMemoryRefundStore()
+	billing := billingsvc.NewBillingAccountingService(invoices, creditNotes, payments, refunds, taxes, subs, customers, contracts, pobService)
+	subRepo := subscription.Repository(subs)
+	if src.wrapSubs != nil {
+		subRepo = src.wrapSubs(subs)
+	}
+	svc := revrec.NewRevenueRecognitionService(testutil.NewMockPostgresClient(nil), journal, contractsvc.NewContractService(contracts), pobService, periods,
+		contracts, invoices, creditNotes, taxes, subRepo, customers, settingsStore, nil, nil)
+	revenue := &asOfRevenue{RevenueRecognitionService: svc}
+	accounting := testAccounting{billing: billing,
+		AccountingService: accountingsvc.NewAccountingService(testutil.NewMockPostgresClient(nil), journal, billing, revenue)}
 
 	return &testStack{
 		svc:           svc,
+		revenue:       revenue,
+		payments:      payments,
+		refunds:       refunds,
 		journal:       journal,
-		billing:       billing,
+		accounting:    accounting,
 		periods:       periods,
 		store:         store,
 		contracts:     contracts,
 		pobs:          pobs,
 		invoices:      invoices,
+		creditNotes:   creditNotes,
 		subs:          subs,
 		customers:     customers,
 		settingsStore: settingsStore,
-		contractRec:   svc.recognizers[0],
+		pobService:    pobService,
+		contractRec:   revrec.NewContractRecognizer(contracts, pobService, periods, journal, subs, customers),
+		invoiceRec:    revrec.NewInvoiceRecognizer(invoices, creditNotes, taxes, contracts, journal, periods, subs, customers),
 	}
 }
 
@@ -178,10 +247,10 @@ func TestRecognizeExample1(t *testing.T) {
 	ctx := testutil.SetupContext()
 	annual := subscriptionInvoice(ctx, "inv_annual", types.InvoiceTypeSubscription, 1200, inIST(time.January, 1), inIST(time.January, 1), inIST(time.January, 1).AddDate(1, 0, 0))
 	st := newTestStack(t, ctx, testSources{invoices: []*invoice.Invoice{annual}})
-	require.NoError(t, st.billing.PostInvoice(ctx, annual))
+	require.NoError(t, st.accounting.Handle(ctx, billingsvc.InvoiceEvents(annual)))
 
 	recognize := func(m time.Month, day int) []*domainJournal.Entry {
-		_, err := st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", inIST(m, day).Add(2*time.Hour), "")
+		err := st.svc.RunRecognition(ctx, revrec.RecognitionRunRequest{AsOf: inIST(m, day).Add(2 * time.Hour), Scope: domainJournal.Scope{ContractID: "contract_1"}})
 		require.NoError(t, err)
 		saved, err := st.store.List(ctx, &journalRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter(),
 			EventTypes: []types.JournalEventType{types.JournalEventRevenueEarned, types.JournalEventRevenueOffset}})
@@ -225,7 +294,7 @@ func TestRecognizeExample1(t *testing.T) {
 	t.Run("a backdated billing cut lowers what is billed, not what is earned", func(t *testing.T) {
 		cut := subscriptionInvoice(ctx, "inv_cut", types.InvoiceTypeOneOff, -10, inIST(time.March, 1), inIST(time.January, 1), inIST(time.February, 1))
 		require.NoError(t, st.invoices.CreateWithLineItems(ctx, cut))
-		require.NoError(t, st.billing.PostInvoice(ctx, cut))
+		require.NoError(t, st.accounting.Handle(ctx, billingsvc.InvoiceEvents(cut)))
 
 		mar2 := recognize(time.March, 2)
 		drafts := lo.Filter(mar2, func(e *domainJournal.Entry, _ int) bool { return e.EntryStatus() == types.JournalEntryStatusDraft })
@@ -264,15 +333,16 @@ func TestRecognizeDryRun(t *testing.T) {
 			ctx := testutil.SetupContext()
 			annual := subscriptionInvoice(ctx, "inv_annual", types.InvoiceTypeSubscription, 1200, inIST(time.January, 1), inIST(time.January, 1), inIST(time.January, 1).AddDate(1, 0, 0))
 			st := newTestStack(t, ctx, testSources{invoices: []*invoice.Invoice{annual}})
-			require.NoError(t, st.billing.PostInvoice(ctx, annual))
+			st.revenue.asOf = inIST(time.January, 1)
+			require.NoError(t, st.accounting.Handle(ctx, billingsvc.InvoiceEvents(annual)))
 			if tt.recognized != nil {
-				_, err := st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", tt.recognized.Add(2*time.Hour), "")
+				err := st.svc.RunRecognition(ctx, revrec.RecognitionRunRequest{AsOf: tt.recognized.Add(2 * time.Hour), Scope: domainJournal.Scope{ContractID: "contract_1"}})
 				require.NoError(t, err)
 			}
 			before, err := st.store.Count(ctx, journalRepo.NewFilter())
 			require.NoError(t, err)
 
-			preview, err := st.contractRec.Recognize(ctx, "contract_1", tt.previewAt.Add(2*time.Hour), RecognizeOptions{OpenMonth: true, ExcludeStatuses: []types.JournalEntryStatus{types.JournalEntryStatusPreview}})
+			preview, err := st.contractRec.Recognize(ctx, "contract_1", tt.previewAt.Add(2*time.Hour), revrec.RecognizeOptions{ExcludeStatuses: []types.JournalEntryStatus{types.JournalEntryStatusPreview}})
 			require.NoError(t, err)
 
 			require.ElementsMatch(t, tt.want, lo.Map(preview, func(e *domainJournal.Entry, _ int) string {
@@ -294,19 +364,19 @@ func TestRecognizeExample2(t *testing.T) {
 			st := newTestStack(t, ctx, testSources{invoices: []*invoice.Invoice{january, february}, pob1: testPOB1(decimal.NewFromInt(550), inIST(time.March, 1))})
 
 			postInvoices := func() {
-				require.NoError(t, st.billing.PostInvoice(ctx, january))
-				require.NoError(t, st.billing.PostInvoice(ctx, february))
+				require.NoError(t, st.accounting.Handle(ctx, billingsvc.InvoiceEvents(january)))
+				require.NoError(t, st.accounting.Handle(ctx, billingsvc.InvoiceEvents(february)))
 			}
 			if invoicesFirst {
 				postInvoices()
 			}
-			_, err := st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", inIST(time.February, 1).Add(2*time.Hour), "")
+			err := st.svc.RunRecognition(ctx, revrec.RecognitionRunRequest{AsOf: inIST(time.February, 1).Add(2 * time.Hour), Scope: domainJournal.Scope{ContractID: "contract_1"}})
 			require.NoError(t, err)
-			_, err = st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", inIST(time.March, 1).Add(2*time.Hour), "")
+			err = st.svc.RunRecognition(ctx, revrec.RecognitionRunRequest{AsOf: inIST(time.March, 1).Add(2 * time.Hour), Scope: domainJournal.Scope{ContractID: "contract_1"}})
 			require.NoError(t, err)
 			if !invoicesFirst {
 				postInvoices()
-				_, err := st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", inIST(time.March, 2).Add(2*time.Hour), "")
+				err := st.svc.RunRecognition(ctx, revrec.RecognitionRunRequest{AsOf: inIST(time.March, 2).Add(2 * time.Hour), Scope: domainJournal.Scope{ContractID: "contract_1"}})
 				require.NoError(t, err)
 			}
 
@@ -345,65 +415,78 @@ func TestRunRecognition(t *testing.T) {
 		return lo.Map(saved, func(e *domainJournal.Entry, _ int) string { return e.BusinessDate().Format(time.DateOnly) })
 	}
 	feb1, mar1 := inIST(time.February, 1).Add(2*time.Hour), inIST(time.March, 1).Add(2*time.Hour)
+	environment := domainJournal.Scope{EnvironmentID: types.GetEnvironmentID(ctx)}
 
-	t.Run("recognizes due units; progress per unit", func(t *testing.T) {
+	t.Run("recognizes due units", func(t *testing.T) {
 		st := newRun(t, true)
-		var cursors []RecognitionCursor
-		require.NoError(t, st.svc.RunRecognition(ctx, RecognitionRunRequest{AsOf: feb1, OnProgress: func(c RecognitionCursor) { cursors = append(cursors, c) }}))
-
+		require.NoError(t, st.svc.RunRecognition(ctx, revrec.RecognitionRunRequest{AsOf: feb1, Scope: environment}))
 		require.Equal(t, []string{"2026-01-31"}, recognized(t, st.store))
-		env := types.GetEnvironmentID(ctx)
-		require.Equal(t, []RecognitionCursor{{EnvironmentID: env, Kind: RecognizerKindContract, UnitID: "contract_1"}}, cursors)
 	})
 
-	t.Run("a resumed run skips contracts up to the cursor", func(t *testing.T) {
+	t.Run("a run with no scope is refused", func(t *testing.T) {
 		st := newRun(t, true)
-		resume := &RecognitionCursor{EnvironmentID: types.GetEnvironmentID(ctx), Kind: RecognizerKindContract, UnitID: "contract_1"}
-		require.NoError(t, st.svc.RunRecognition(ctx, RecognitionRunRequest{AsOf: mar1, Resume: resume, OnProgress: func(RecognitionCursor) { t.Fatal("no contract left") }}))
+		require.True(t, ierr.IsValidation(st.svc.RunRecognition(ctx, revrec.RecognitionRunRequest{AsOf: feb1})))
 		require.Empty(t, recognized(t, st.store))
 	})
 
-	t.Run("a cursor of an environment no longer enabled restarts from the top", func(t *testing.T) {
-		st := newRun(t, true)
-		resume := &RecognitionCursor{EnvironmentID: "env_gone", Kind: RecognizerKindContract, UnitID: "contract_9"}
-		require.NoError(t, st.svc.RunRecognition(ctx, RecognitionRunRequest{AsOf: feb1, Resume: resume}))
-		require.Equal(t, []string{"2026-01-31"}, recognized(t, st.store))
-	})
-
-	t.Run("a scoped run covers only its tenant and environment", func(t *testing.T) {
-		st := newRun(t, true)
-		require.NoError(t, st.svc.RunRecognition(ctx, RecognitionRunRequest{AsOf: feb1, EnvironmentID: "env_other", OnProgress: func(RecognitionCursor) { t.Fatal("other environment") }}))
-		require.NoError(t, st.svc.RunRecognition(ctx, RecognitionRunRequest{AsOf: feb1, TenantID: "tenant_other", OnProgress: func(RecognitionCursor) { t.Fatal("other tenant") }}))
-		require.Empty(t, recognized(t, st.store))
-
-		require.NoError(t, st.svc.RunRecognition(ctx, RecognitionRunRequest{AsOf: feb1, TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx)}))
-		require.Equal(t, []string{"2026-01-31"}, recognized(t, st.store))
-	})
-
-	t.Run("a contract whose subscription is archived is skipped", func(t *testing.T) {
+	t.Run("a contract whose subscription is archived has no revenue", func(t *testing.T) {
 		st := newRun(t, true)
 		require.NoError(t, st.subs.InMemoryStore.Delete(ctx, testSubscriptionID), "the repository does not find an archived subscription")
-		require.NoError(t, st.svc.RunRecognition(ctx, RecognitionRunRequest{AsOf: feb1}))
+		require.NoError(t, st.svc.RunRecognition(ctx, revrec.RecognitionRunRequest{AsOf: feb1, Scope: environment}))
 		require.Empty(t, recognized(t, st.store))
 	})
 
-	t.Run("a skipped contract keeps the entries it has", func(t *testing.T) {
+	t.Run("a contract whose subscription is archived loses the entries it has", func(t *testing.T) {
 		st := newRun(t, true)
-		require.NoError(t, st.svc.RunRecognition(ctx, RecognitionRunRequest{AsOf: feb1}))
+		require.NoError(t, st.svc.RunRecognition(ctx, revrec.RecognitionRunRequest{AsOf: feb1, Scope: environment}))
 		before := recognized(t, st.store)
 		require.NotEmpty(t, before)
 
 		require.NoError(t, st.subs.InMemoryStore.Delete(ctx, testSubscriptionID))
-		require.NoError(t, st.svc.RunRecognition(ctx, RecognitionRunRequest{AsOf: mar1}))
-		require.NoError(t, st.svc.Recalculate(ctx, RecalculateRequest{AsOf: mar1}))
-		require.Equal(t, before, recognized(t, st.store))
-	})
-
-	t.Run("a disabled environment is skipped", func(t *testing.T) {
-		st := newRun(t, false)
-		require.NoError(t, st.svc.RunRecognition(ctx, RecognitionRunRequest{AsOf: feb1, OnProgress: func(RecognitionCursor) { t.Fatal("disabled") }}))
+		require.NoError(t, st.svc.RunRecognition(ctx, revrec.RecognitionRunRequest{AsOf: mar1, Scope: environment}))
+		require.Empty(t, recognized(t, st.store))
+		require.NoError(t, st.svc.RunRecognition(ctx, revrec.RecognitionRunRequest{AsOf: mar1, Scope: domainJournal.Scope{ContractID: "contract_1"}}))
 		require.Empty(t, recognized(t, st.store))
 	})
+}
+
+// e.g. the annual invoice is deleted: the daily run removes its entries and recalculates the contract without it.
+func TestDeletedInvoiceLeavesTheBooks(t *testing.T) {
+	ctx := testutil.SetupContext()
+	annual := subscriptionInvoice(ctx, "inv_annual", types.InvoiceTypeSubscription, 1200, inIST(time.January, 1), inIST(time.January, 1), inIST(time.January, 1).AddDate(1, 0, 0))
+	st := newTestStack(t, ctx, testSources{invoices: []*invoice.Invoice{annual}})
+	require.NoError(t, st.settingsStore.Create(ctx, &settings.Setting{ID: "setting_revrec", Key: types.SettingKeyRevenueRecognitionConfig,
+		Value: map[string]interface{}{"enabled": true}, EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx)}))
+	st.revenue.asOf = inIST(time.March, 1).Add(2 * time.Hour)
+
+	// billed is the invoice's own entries; deferred is whether any entry still holds revenue billed ahead.
+	books := func() (billed int, deferred bool) {
+		saved, err := st.store.List(ctx, &journalRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter()})
+		require.NoError(t, err)
+		for _, e := range saved {
+			if e.SourceEntityID() == annual.ID {
+				billed++
+			}
+			for _, l := range e.Lines() {
+				deferred = deferred || l.Account() == types.LedgerAccountDeferredRevenue
+			}
+		}
+		return billed, deferred
+	}
+	require.NoError(t, st.accounting.Reconcile(ctx, time.Time{}, domainJournal.Scope{}))
+	billed, deferred := books()
+	require.Equal(t, 1, billed)
+	require.True(t, deferred)
+
+	deleted, err := st.invoices.Get(ctx, annual.ID)
+	require.NoError(t, err)
+	deleted.Status = types.StatusDeleted
+	require.NoError(t, st.invoices.Update(ctx, deleted))
+
+	require.NoError(t, st.accounting.Reconcile(ctx, time.Now().AddDate(0, 0, -7), domainJournal.Scope{}))
+	billed, deferred = books()
+	require.Zero(t, billed)
+	require.False(t, deferred, "nothing is billed, so the contract's revenue no longer comes out of deferred revenue")
 }
 
 func TestRecognitionContracts(t *testing.T) {
@@ -422,14 +505,14 @@ func TestRecognitionContracts(t *testing.T) {
 	add("contract_draft", types.ContractStatusDraft, nil)
 
 	since := asOf.AddDate(0, 0, -1)
-	_, err := st.journal.Post(ctx, domainJournal.NewBuilder(nil).WithEventType(types.JournalEventInvoiceVoided).
+	err := st.journal.Post(ctx, testutil.NoJournalEntries, []*domainJournal.Entry{domainJournal.NewBuilder(nil).WithEventType(types.JournalEventInvoiceVoided).
 		WithSource(types.RevRecEntityTypeInvoice, "inv_late_void").WithBusinessDate(since).WithCustomerID("cust_1").WithContractID("contract_invoiced").
 		WithCurrency("usd").WithEntryStatus(types.JournalEntryStatusDraft).WithLines(domainJournal.LinesFrom([]domainJournal.Posting{
 		{Account: types.LedgerAccountReceivable, Amount: decimal.NewFromInt(-50)}, {Account: types.LedgerAccountDeferredRevenue, Amount: decimal.NewFromInt(50)},
-	})).Build())
+	})).Build()})
 	require.NoError(t, err)
 
-	ids, err := st.contractRec.Units(ctx, UnitFilter{Since: since, AsOf: asOf})
+	ids, err := st.contractRec.Units(ctx, revrec.UnitFilter{Since: since, AsOf: asOf})
 	require.NoError(t, err)
 	require.Equal(t, []string{"contract_1", "contract_ended_march", "contract_invoiced"}, ids)
 }
@@ -461,23 +544,25 @@ func TestBackfill(t *testing.T) {
 		require.NoError(t, err)
 		return entries
 	}
+	require.NoError(t, st.settingsStore.Create(ctx, &settings.Setting{ID: "setting_revrec", Key: types.SettingKeyRevenueRecognitionConfig,
+		Value: map[string]interface{}{"enabled": true}, EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx)}))
 	backfill := func() {
 		require.NoError(t, st.svc.Backfill(ctx))
-		require.NoError(t, st.billing.Reconcile(ctx, time.Time{}, domainJournal.Scope{}))
-		require.NoError(t, st.svc.recognizeEnvironment(ctx, RecognitionRunRequest{AsOf: inIST(time.March, 1).Add(2 * time.Hour)}, nil, &progress{}))
+		st.revenue.asOf = inIST(time.March, 1).Add(2 * time.Hour)
+		require.NoError(t, st.accounting.Reconcile(ctx, time.Time{}, domainJournal.Scope{}))
 	}
 
 	backfill()
 	c, err := st.contracts.GetBySubscriptionID(ctx, "subs_2")
 	require.NoError(t, err)
-	p, err := st.svc.pobService.POBIDForInvoiceLine(ctx, c.ID(), annual.LineItems[0])
+	pobIDs, err := st.pobService.POBIDsForInvoiceLines(ctx, c.ID(), annual.LineItems[:1])
 	require.NoError(t, err)
 
 	balances := map[types.LedgerAccountKey]decimal.Decimal{}
 	for _, e := range saved() {
 		require.True(t, e.ContractID() == c.ID() || e.ContractID() == "contract_1")
 		for _, l := range e.Lines() {
-			if l.POBID() == p && !e.BusinessDate().After(time.Date(2026, 2, 28, 0, 0, 0, 0, time.UTC)) {
+			if l.POBID() == pobIDs[annual.LineItems[0].ID] && !e.BusinessDate().After(time.Date(2026, 2, 28, 0, 0, 0, 0, time.UTC)) {
 				balances[l.Account()] = balances[l.Account()].Add(l.Account().NormalBalance(l.Net()))
 			}
 		}
@@ -508,18 +593,16 @@ func (failingSync) GetWithLineItems(context.Context, string) (*subscription.Subs
 
 func TestBackfillSyncFailure(t *testing.T) {
 	ctx := testutil.SetupContext()
-	st := newTestStack(t, ctx, testSources{})
+	st := newTestStack(t, ctx, testSources{wrapSubs: func(subs subscription.Repository) subscription.Repository { return failingSync{subs} }})
 	require.NoError(t, st.subs.Create(ctx, &subscription.Subscription{ID: "subs_unsynced", CustomerID: "cust_1", Currency: "usd",
 		SubscriptionStatus: types.SubscriptionStatusActive, StartDate: inIST(time.January, 1), BaseModel: types.GetDefaultBaseModel(ctx)}))
-	st.svc.subRepo = failingSync{st.svc.subRepo}
 
 	require.ErrorContains(t, st.svc.Backfill(ctx), "sync failed")
 }
 
 func TestBackfillCoversEverySubscriptionStatus(t *testing.T) {
 	ctx := testutil.SetupContext()
-	st := newTestStack(t, ctx, testSources{})
-	st.svc.subRepo = activeByDefault{st.svc.subRepo}
+	st := newTestStack(t, ctx, testSources{wrapSubs: func(subs subscription.Repository) subscription.Repository { return activeByDefault{subs} }})
 
 	tests := []struct {
 		status      types.SubscriptionStatus
@@ -622,8 +705,8 @@ func TestRecognizeStandaloneInvoices(t *testing.T) {
 			}
 
 			run := func() []*domainJournal.Entry {
-				require.NoError(t, st.billing.Reconcile(ctx, time.Time{}, domainJournal.Scope{}))
-				require.NoError(t, st.svc.recognizeEnvironment(ctx, RecognitionRunRequest{AsOf: asOf}, nil, &progress{}))
+				st.revenue.asOf = asOf
+				require.NoError(t, st.accounting.Reconcile(ctx, time.Time{}, domainJournal.Scope{}))
 				entries, err := st.store.List(ctx, &journalRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter(),
 					SourceEntityType: types.RevRecEntityTypeInvoice, SourceEntityIDs: []string{inv.ID}})
 				require.NoError(t, err)
@@ -658,7 +741,9 @@ func TestRecognizeStandaloneInvoices(t *testing.T) {
 				require.Equal(t, decimal.NewFromInt(inv.Total.IntPart()).Sub(recognized).String(), deferred.String(), "deferred is what is left to earn")
 			}
 
-			require.Len(t, run(), len(entries), "a rerun posts nothing")
+			// A void worked out before January's revenue was booked is worked out once more, against what January earned.
+			settled := run()
+			require.Len(t, run(), len(settled), "a rerun posts nothing")
 		})
 	}
 }
@@ -681,8 +766,8 @@ func TestRecognizeAllocationNotBilling(t *testing.T) {
 			WithPOBStatus(types.PerformanceObligationStatusActive).WithStatus(types.StatusPublished).Build()},
 		prices: []*price.Price{{ID: "price_sli_b", ProductID: "prod_b", Type: types.PRICE_TYPE_FIXED, BillingPeriod: types.BILLING_PERIOD_QUARTER, BaseModel: types.GetDefaultBaseModel(ctx)}},
 	})
-	require.NoError(t, st.billing.PostInvoice(ctx, q1))
-	_, err := st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", inIST(time.May, 1).Add(2*time.Hour), "")
+	require.NoError(t, st.accounting.Handle(ctx, billingsvc.InvoiceEvents(q1)))
+	err := st.svc.RunRecognition(ctx, revrec.RecognitionRunRequest{AsOf: inIST(time.May, 1).Add(2 * time.Hour), Scope: domainJournal.Scope{ContractID: "contract_1"}})
 	require.NoError(t, err)
 
 	balances := func(pobID string) map[types.LedgerAccountKey]string {
@@ -734,8 +819,8 @@ func TestRecognizeScoped(t *testing.T) {
 			require.NoError(t, st.subs.Create(ctx, &subscription.Subscription{SubscriptionStatus: types.SubscriptionStatusActive, ID: "subs_standalone", Timezone: "Asia/Kolkata", BaseModel: types.GetDefaultBaseModel(ctx)}))
 			require.NoError(t, st.customers.Create(ctx, &customer.Customer{ID: "cust_2", Timezone: "Asia/Kolkata", BaseModel: types.GetDefaultBaseModel(ctx)}))
 
-			billingErr := st.billing.Reconcile(ctx, time.Time{}, tt.scope)
-			err := errors.Join(billingErr, st.svc.recognizeEnvironment(ctx, RecognitionRunRequest{AsOf: asOf, Scope: tt.scope}, nil, &progress{}))
+			st.revenue.asOf = asOf
+			err := st.accounting.Reconcile(ctx, time.Time{}, tt.scope)
 			require.NoError(t, err, "inv_broken's subscription is archived, so it is skipped, not failed")
 
 			earned, err := st.store.List(ctx, &journalRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter(), EventTypes: []types.JournalEventType{types.JournalEventRevenueEarned}})
@@ -755,7 +840,7 @@ func TestPreviewLifecycle(t *testing.T) {
 	ctx := testutil.SetupContext()
 	annual := subscriptionInvoice(ctx, "inv_annual", types.InvoiceTypeSubscription, 1200, inIST(time.January, 1), inIST(time.January, 1), inIST(time.January, 1).AddDate(1, 0, 0))
 	st := newTestStack(t, ctx, testSources{invoices: []*invoice.Invoice{annual}})
-	require.NoError(t, st.billing.PostInvoice(ctx, annual))
+	require.NoError(t, st.accounting.Handle(ctx, billingsvc.InvoiceEvents(annual)))
 
 	listRec := func() []*domainJournal.Entry {
 		entries, err := st.store.List(ctx, &journalRepo.Filter{
@@ -767,7 +852,7 @@ func TestPreviewLifecycle(t *testing.T) {
 	}
 
 	// Jan 15: writes open-month preview entry.
-	_, err := st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", inIST(time.January, 15).Add(2*time.Hour), "")
+	err := st.svc.RunRecognition(ctx, revrec.RecognitionRunRequest{AsOf: inIST(time.January, 15).Add(2 * time.Hour), Scope: domainJournal.Scope{ContractID: "contract_1"}})
 	require.NoError(t, err)
 	entries := listRec()
 	require.Len(t, entries, 1)
@@ -775,7 +860,7 @@ func TestPreviewLifecycle(t *testing.T) {
 	jan15ID := entries[0].ID()
 
 	// Jan 20: replaces Jan 15 preview entry with updated amount.
-	_, err = st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", inIST(time.January, 20).Add(2*time.Hour), "")
+	err = st.svc.RunRecognition(ctx, revrec.RecognitionRunRequest{AsOf: inIST(time.January, 20).Add(2 * time.Hour), Scope: domainJournal.Scope{ContractID: "contract_1"}})
 	require.NoError(t, err)
 	entries = listRec()
 	require.Len(t, entries, 1)
@@ -784,14 +869,14 @@ func TestPreviewLifecycle(t *testing.T) {
 	jan20ID := entries[0].ID()
 
 	// Jan 20 rerun: unchanged preview entry keeps its ID.
-	_, err = st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", inIST(time.January, 20).Add(2*time.Hour), "")
+	err = st.svc.RunRecognition(ctx, revrec.RecognitionRunRequest{AsOf: inIST(time.January, 20).Add(2 * time.Hour), Scope: domainJournal.Scope{ContractID: "contract_1"}})
 	require.NoError(t, err)
 	entries = listRec()
 	require.Len(t, entries, 1)
 	require.Equal(t, jan20ID, entries[0].ID())
 
 	// Feb 1: Jan ends; preview is deleted and replaced by Jan draft (100).
-	_, err = st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", inIST(time.February, 1).Add(2*time.Hour), "")
+	err = st.svc.RunRecognition(ctx, revrec.RecognitionRunRequest{AsOf: inIST(time.February, 1).Add(2 * time.Hour), Scope: domainJournal.Scope{ContractID: "contract_1"}})
 	require.NoError(t, err)
 	entries = listRec()
 	require.Len(t, entries, 1)
@@ -801,7 +886,7 @@ func TestPreviewLifecycle(t *testing.T) {
 	janDraftID := entries[0].ID()
 
 	// Feb 15: Jan draft is untouched; Feb preview is written.
-	_, err = st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", inIST(time.February, 15).Add(2*time.Hour), "")
+	err = st.svc.RunRecognition(ctx, revrec.RecognitionRunRequest{AsOf: inIST(time.February, 15).Add(2 * time.Hour), Scope: domainJournal.Scope{ContractID: "contract_1"}})
 	require.NoError(t, err)
 	entries = listRec()
 	require.Len(t, entries, 2)
@@ -813,21 +898,18 @@ func TestPreviewLifecycle(t *testing.T) {
 }
 
 func TestRecalculate(t *testing.T) {
-	t.Run("contract preserves finalized period, recalculates months ended by a past cutoff and keeps later entries", func(t *testing.T) {
+	t.Run("a contract run recalculates every month in place", func(t *testing.T) {
 		ctx := testutil.SetupContext()
 		annual := subscriptionInvoice(ctx, "inv_annual", types.InvoiceTypeSubscription, 1200, inIST(time.January, 1), inIST(time.January, 1), inIST(time.January, 1).AddDate(1, 0, 0))
 		st := newTestStack(t, ctx, testSources{invoices: []*invoice.Invoice{annual}})
-		require.NoError(t, st.billing.PostInvoice(ctx, annual))
+		require.NoError(t, st.accounting.Handle(ctx, billingsvc.InvoiceEvents(annual)))
 
-		// Recognize Jan (draft), finalize Jan, then recognize Feb (draft) and Mar 15 (preview).
-		_, err := st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", inIST(time.February, 1).Add(2*time.Hour), "")
+		// Recognize Jan (draft), then Feb (draft) and Mar 15 (preview).
+		err := st.svc.RunRecognition(ctx, revrec.RecognitionRunRequest{AsOf: inIST(time.February, 1).Add(2 * time.Hour), Scope: domainJournal.Scope{ContractID: "contract_1"}})
 		require.NoError(t, err)
-		janPeriod, err := st.periods.PeriodFor(ctx, time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC))
-		require.NoError(t, err)
-		require.NoError(t, st.journal.MarkFinalized(ctx, janPeriod.ID()))
 
 		mar15 := inIST(time.March, 15).Add(2 * time.Hour)
-		_, err = st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", mar15, "")
+		err = st.svc.RunRecognition(ctx, revrec.RecognitionRunRequest{AsOf: mar15, Scope: domainJournal.Scope{ContractID: "contract_1"}})
 		require.NoError(t, err)
 
 		beforeRecalc, err := st.store.List(ctx, &journalRepo.Filter{
@@ -837,20 +919,12 @@ func TestRecalculate(t *testing.T) {
 		})
 		require.NoError(t, err)
 		require.Len(t, beforeRecalc, 3)
-		finalizedBefore := lo.Filter(beforeRecalc, func(e *domainJournal.Entry, _ int) bool { return e.EntryStatus() == types.JournalEntryStatusFinalized })
-		require.Len(t, finalizedBefore, 1)
-		finalizedID := finalizedBefore[0].ID()
-		marPreview, ok := lo.Find(beforeRecalc, func(e *domainJournal.Entry) bool { return e.EntryStatus() == types.JournalEntryStatusPreview })
-		require.True(t, ok)
 
 		// Update POB allocation from 1200 to 600 (50/month) and recalculate.
 		updatedPOB := testPOB1(decimal.NewFromInt(600), inIST(time.January, 1).AddDate(1, 0, 0))
 		require.NoError(t, st.pobs.Update(ctx, updatedPOB))
 
-		require.NoError(t, st.svc.Recalculate(ctx, RecalculateRequest{
-			Scope: domainJournal.Scope{ContractID: "contract_1"},
-			AsOf:  mar15,
-		}))
+		require.NoError(t, st.svc.RunRecognition(ctx, revrec.RecognitionRunRequest{Scope: domainJournal.Scope{ContractID: "contract_1"}, AsOf: mar15}))
 
 		afterRecalc, err := st.store.List(ctx, &journalRepo.Filter{
 			QueryFilter: types.NewNoLimitQueryFilter(),
@@ -859,18 +933,9 @@ func TestRecalculate(t *testing.T) {
 		})
 		require.NoError(t, err)
 
-		finalizedAfter := lo.Filter(afterRecalc, func(e *domainJournal.Entry, _ int) bool { return e.EntryStatus() == types.JournalEntryStatusFinalized })
-		require.Len(t, finalizedAfter, 1)
-		require.Equal(t, finalizedID, finalizedAfter[0].ID(), "finalized entry is untouched")
-
-		// Mar 15 is in an ended month, so only Jan and Feb are recalculated, as drafts, and March's preview stays:
-		// Jan finalized 100 − 50 + Feb 50 + Mar preview (14/31)*100 = 145.16.
-		draftsAfter := lo.Filter(afterRecalc, func(e *domainJournal.Entry, _ int) bool { return e.EntryStatus() == types.JournalEntryStatusDraft })
-		require.NotEmpty(t, draftsAfter)
-		for _, e := range draftsAfter {
-			require.True(t, e.BusinessDate().Before(time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)))
-		}
-		require.True(t, lo.ContainsBy(afterRecalc, func(e *domainJournal.Entry) bool { return e.ID() == marPreview.ID() }), "March preview kept")
+		// Every month is recalculated at 50 and keeps its entry: Jan 50 + Feb 50 + Mar preview (14/31)*50 = 122.58.
+		require.ElementsMatch(t, lo.Map(beforeRecalc, func(e *domainJournal.Entry, _ int) string { return e.ID() }),
+			lo.Map(afterRecalc, func(e *domainJournal.Entry, _ int) string { return e.ID() }))
 		totalRev := decimal.Zero
 		for _, e := range afterRecalc {
 			for _, l := range e.Lines() {
@@ -879,14 +944,10 @@ func TestRecalculate(t *testing.T) {
 				}
 			}
 		}
-		require.Equal(t, "145.16", totalRev.String())
+		require.Equal(t, "122.58", totalRev.String())
 
-		// Idempotent second recalculate preserves all entry IDs.
 		idsBefore := lo.Map(afterRecalc, func(e *domainJournal.Entry, _ int) string { return e.ID() })
-		require.NoError(t, st.svc.Recalculate(ctx, RecalculateRequest{
-			Scope: domainJournal.Scope{ContractID: "contract_1"},
-			AsOf:  mar15,
-		}))
+		require.NoError(t, st.svc.RunRecognition(ctx, revrec.RecognitionRunRequest{Scope: domainJournal.Scope{ContractID: "contract_1"}, AsOf: mar15}))
 		afterSecond, err := st.store.List(ctx, &journalRepo.Filter{
 			QueryFilter: types.NewNoLimitQueryFilter(),
 			ContractIDs: []string{"contract_1"},
@@ -896,7 +957,7 @@ func TestRecalculate(t *testing.T) {
 		require.ElementsMatch(t, idsBefore, lo.Map(afterSecond, func(e *domainJournal.Entry, _ int) string { return e.ID() }))
 	})
 
-	t.Run("standalone invoice void after finalized Jan reverses in Feb draft and keeps Mar preview past the cutoff", func(t *testing.T) {
+	t.Run("a standalone invoice's void takes its revenue back", func(t *testing.T) {
 		ctx := testutil.SetupContext()
 		inv := subscriptionInvoice(ctx, "inv_standalone", types.InvoiceTypeSubscription, 1200, inIST(time.January, 1), inIST(time.January, 1), inIST(time.January, 1).AddDate(1, 0, 0))
 		inv.CustomerID, inv.SubscriptionID = "cust_standalone", lo.ToPtr("subs_standalone")
@@ -904,26 +965,19 @@ func TestRecalculate(t *testing.T) {
 		require.NoError(t, st.subs.Create(ctx, &subscription.Subscription{SubscriptionStatus: types.SubscriptionStatusActive, ID: "subs_standalone", Timezone: "Asia/Kolkata", BaseModel: types.GetDefaultBaseModel(ctx)}))
 		require.NoError(t, st.customers.Create(ctx, &customer.Customer{ID: "cust_standalone", Timezone: "Asia/Kolkata", BaseModel: types.GetDefaultBaseModel(ctx)}))
 
-		// Recognize Jan (draft), finalize Jan, then recognize Mar 15 (Feb draft + Mar preview).
-		require.NoError(t, st.billing.PostInvoice(ctx, inv))
-		require.NoError(t, st.svc.recognizeEnvironment(ctx, RecognitionRunRequest{AsOf: inIST(time.February, 1).Add(2 * time.Hour), Scope: domainJournal.Scope{CustomerID: "cust_standalone"}}, nil, &progress{}))
-		janPeriod, err := st.periods.PeriodFor(ctx, time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC))
-		require.NoError(t, err)
-		require.NoError(t, st.journal.MarkFinalized(ctx, janPeriod.ID()))
-
+		// Recognize Jan (draft), then Mar 15 (Feb draft + Mar preview).
+		require.NoError(t, st.accounting.Handle(ctx, billingsvc.InvoiceEvents(inv)))
+		require.NoError(t, st.svc.RunRecognition(ctx, revrec.RecognitionRunRequest{AsOf: inIST(time.February, 1).Add(2 * time.Hour), Scope: domainJournal.Scope{CustomerID: "cust_standalone"}}))
 		mar15 := inIST(time.March, 15).Add(2 * time.Hour)
-		require.NoError(t, st.svc.recognizeEnvironment(ctx, RecognitionRunRequest{AsOf: mar15, Scope: domainJournal.Scope{CustomerID: "cust_standalone"}}, nil, &progress{}))
+		require.NoError(t, st.svc.RunRecognition(ctx, revrec.RecognitionRunRequest{AsOf: mar15, Scope: domainJournal.Scope{CustomerID: "cust_standalone"}}))
 
 		// Void the invoice on Feb 10 and recalculate.
 		inv.InvoiceStatus = types.InvoiceStatusVoided
 		inv.VoidedAt = lo.ToPtr(inIST(time.February, 10))
 		require.NoError(t, st.invoices.Update(ctx, inv))
 
-		require.NoError(t, st.billing.PostInvoice(ctx, inv))
-		require.NoError(t, st.svc.Recalculate(ctx, RecalculateRequest{
-			Scope: domainJournal.Scope{CustomerID: "cust_standalone"},
-			AsOf:  mar15,
-		}))
+		require.NoError(t, st.accounting.Handle(ctx, billingsvc.InvoiceEvents(inv)))
+		require.NoError(t, st.svc.RunRecognition(ctx, revrec.RecognitionRunRequest{Scope: domainJournal.Scope{CustomerID: "cust_standalone"}, AsOf: mar15}))
 
 		earned, err := st.store.List(ctx, &journalRepo.Filter{
 			QueryFilter:      types.NewNoLimitQueryFilter(),
@@ -932,21 +986,17 @@ func TestRecalculate(t *testing.T) {
 			EventTypes:       []types.JournalEventType{types.JournalEventRevenueEarned},
 		})
 		require.NoError(t, err)
-		require.Len(t, earned, 3, "Jan finalized (+100) + Feb draft (-100); March is after the cutoff's ended months, so its preview stays")
-
-		byStatus := lo.GroupBy(earned, func(e *domainJournal.Entry) types.JournalEntryStatus { return e.EntryStatus() })
-		require.Len(t, byStatus[types.JournalEntryStatusFinalized], 1)
-		require.Len(t, byStatus[types.JournalEntryStatusDraft], 1)
-		require.Len(t, byStatus[types.JournalEntryStatusPreview], 1)
-
-		netRev := decimal.Zero
-		for _, e := range append(byStatus[types.JournalEntryStatusFinalized], byStatus[types.JournalEntryStatusDraft]...) {
-			for _, l := range e.Lines() {
-				if l.Account() == types.LedgerAccountRevenue {
-					netRev = netRev.Add(l.Net())
-				}
-			}
+		require.Len(t, earned, 2, "January earns 100 and February takes it back; March has nothing left to preview")
+		for _, e := range earned {
+			require.Equal(t, types.JournalEntryStatusDraft, e.EntryStatus())
 		}
-		require.True(t, netRev.IsZero(), "net revenue zeroes out after void, got %s", netRev)
+
+		voids, err := st.store.List(ctx, &journalRepo.Filter{
+			QueryFilter: types.NewNoLimitQueryFilter(),
+			EventTypes:  []types.JournalEventType{types.JournalEventInvoiceVoided},
+		})
+		require.NoError(t, err)
+		require.Len(t, voids, 1)
+		require.ElementsMatch(t, []string{"credit accounts_receivable 1200", "debit deferred_revenue 1200"}, lineSummary(voids[0]))
 	})
 }
