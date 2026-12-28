@@ -265,21 +265,23 @@ func (s *subscriptionService) cascadeTrialEndToInherited(ctx context.Context, pa
 
 // cascadeTrialActivationToInherited propagates active status to all inherited subscriptions
 // once the parent's trial-end invoice is paid (or was zero-amount). Mirrors cascadeResumeToInherited.
-func (s *subscriptionService) cascadeTrialActivationToInherited(ctx context.Context, parentSub *subscription.Subscription) error {
+func (s *subscriptionService) cascadeTrialActivationToInherited(ctx context.Context, parentSub *subscription.Subscription) ([]string, error) {
 	if parentSub.SubscriptionType != types.SubscriptionTypeParent {
-		return nil
+		return nil, nil
 	}
 	children, err := s.getInheritedSubscriptions(ctx, parentSub.ID)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	activatedIDs := make([]string, 0, len(children))
 	for _, child := range children {
 		child.SubscriptionStatus = types.SubscriptionStatusActive
 		if err := s.SubRepo.Update(ctx, child); err != nil {
-			return err
+			return nil, err
 		}
+		activatedIDs = append(activatedIDs, child.ID)
 	}
-	return nil
+	return activatedIDs, nil
 }
 
 // trialConversionPeriod returns the billing anchor and first paid period end for a trial that ends at start.

@@ -44,6 +44,7 @@ const (
 	ExpandInstalments               ExpandableField = "instalments"
 	ExpandPayment                   ExpandableField = "payment"
 	ExpandSummary                   ExpandableField = "summary"
+	ExpandWorkflowDefinition        ExpandableField = "workflow_definition"
 )
 
 // ExpandConfig defines which fields can be expanded and their nested expansions
@@ -220,6 +221,14 @@ var (
 		NestedExpands: map[ExpandableField][]ExpandableField{
 			ExpandPrices:                {ExpandMeters, ExpandPriceUnit, ExpandPlan, ExpandAddons, ExpandGroups},
 			ExpandSubscriptionLineItems: {ExpandPrices},
+		},
+	}
+
+	// WorkflowRunExpandConfig defines what can be expanded on a workflow run
+	WorkflowRunExpandConfig = ExpandConfig{
+		AllowedFields: []ExpandableField{ExpandWorkflowDefinition},
+		NestedExpands: map[ExpandableField][]ExpandableField{
+			ExpandWorkflowDefinition: {},
 		},
 	}
 )

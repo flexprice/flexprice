@@ -21,6 +21,9 @@ type ListStaleUndeliveredWebhooksParams struct {
 type Repository interface {
 	GetByID(ctx context.Context, tenantID, environmentID, id string) (*flexent.SystemEvent, error)
 	ListStaleUndeliveredWebhooks(ctx context.Context, params ListStaleUndeliveredWebhooksParams) ([]*flexent.SystemEvent, error)
+	// ListByWindow returns system events for the ctx tenant and environment with created_at in [from, to)
+	// and event_name in eventNames, keyset-paginated by id > afterID ordered by id ascending.
+	ListByWindow(ctx context.Context, from, to time.Time, eventNames []types.WebhookEventName, afterID string, limit int) ([]*flexent.SystemEvent, error)
 	OnConsumed(ctx context.Context, event *types.WebhookEvent) error
 	OnDelivered(ctx context.Context, eventID string, webhookMessageID *string) error
 	OnFailed(ctx context.Context, eventID, reason string) error

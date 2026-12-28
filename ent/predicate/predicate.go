@@ -257,3 +257,6 @@ type WorkflowDefinitionVersion func(*sql.Selector)
 
 // WorkflowExecution is the predicate function for workflowexecution builders.
 type WorkflowExecution func(*sql.Selector)
+
+// WorkflowRun is the predicate function for workflowrun builders.
+type WorkflowRun func(*sql.Selector)

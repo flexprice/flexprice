@@ -974,6 +974,9 @@ func (s *subscriptionService) loadSubscriptionForChange(
 	if err != nil {
 		return nil, err
 	}
+	if err := sub.PricingMode.RequireManual(types.ManualLineChanges); err != nil {
+		return nil, err
+	}
 
 	lineItems, err := s.SubscriptionLineItemRepo.ListBySubscription(ctx, sub)
 	if err != nil {

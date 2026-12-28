@@ -151,6 +151,31 @@ func (s *SubscriptionGroupedInvoicingTestSuite) makeChildSub(customerID string, 
 // addToGroupedInvoicing
 // -----------------------------------------------------------------------
 
+func (s *SubscriptionGroupedInvoicingTestSuite) TestAddToGroupedInvoicing_RejectsLatestMember() {
+	for _, tc := range []struct {
+		name          string
+		parent, child types.SubscriptionPricingMode
+	}{
+		{"latest child", types.SubscriptionPricingManual, types.SubscriptionPricingLatest},
+		{"latest parent", types.SubscriptionPricingLatest, types.SubscriptionPricingManual},
+	} {
+		s.Run(tc.name, func() {
+			ctx := s.GetContext()
+			cust := s.createTestCustomer()
+			parent := s.makeParentSub(cust.ID, baseAnchor, baseAnchor)
+			parent.PricingMode = tc.parent
+			child := s.makeChildSub(cust.ID, baseAnchor, baseAnchor, func(sub *subscription.Subscription) {
+				sub.PricingMode = tc.child
+			})
+			err := s.subscriptionService.addToGroupedInvoicing(ctx, parent, child.ID)
+			s.True(ierr.IsValidation(err), "expected incompatible pricing to prevent grouping, got %v", err)
+			stored, err := s.GetStores().SubscriptionRepo.Get(ctx, child.ID)
+			s.Require().NoError(err)
+			s.Nil(stored.ParentSubscriptionID)
+		})
+	}
+}
+
 func (s *SubscriptionGroupedInvoicingTestSuite) TestAddToGroupedInvoicing_Success() {
 	ctx := s.GetContext()
 	cust := s.createTestCustomer()

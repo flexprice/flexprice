@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"context"
+	"sort"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/customer"
@@ -15,6 +16,9 @@ import (
 // InMemorySubscriptionStore implements subscription.Repository
 type InMemorySubscriptionStore struct {
 	*InMemoryStore[*subscription.Subscription]
+	entitlements      *InMemoryEntitlementStore
+	addonAssociations *InMemoryAddonAssociationStore
+
 	lineItems     map[string][]*subscription.SubscriptionLineItem // map[subscriptionID][]lineItems (initial batch from CreateWithLineItems)
 	lineItemStore *InMemorySubscriptionLineItemStore              // optional: when set, GetWithLineItems merges in line items created via SubscriptionLineItemRepo.Create
 	invoiceStore  *InMemoryInvoiceStore                           // optional: when set, MarkOverdueGatedSubscriptionsIncomplete checks invoices
@@ -26,6 +30,9 @@ type InMemorySubscriptionStore struct {
 
 func NewInMemorySubscriptionStore() *InMemorySubscriptionStore {
 	return &InMemorySubscriptionStore{
+		entitlements:      NewInMemoryEntitlementStore(),
+		addonAssociations: NewInMemoryAddonAssociationStore(),
+
 		InMemoryStore: NewInMemoryStore[*subscription.Subscription](),
 		lineItems:     make(map[string][]*subscription.SubscriptionLineItem),
 		pauses:        make(map[string][]*subscription.SubscriptionPause),
@@ -34,30 +41,28 @@ func NewInMemorySubscriptionStore() *InMemorySubscriptionStore {
 }
 
 // subscriptionFilterFn implements filtering logic for subscriptions
-func subscriptionFilterFn(ctx context.Context, sub *subscription.Subscription, filter interface{}) bool {
+func subscriptionFilterFn(_ context.Context, sub *subscription.Subscription, filter interface{}) bool {
 	if sub == nil {
 		return false
 	}
 
 	f, ok := filter.(*types.SubscriptionFilter)
-	if !ok {
-		return true // No filter applied
-	}
-
-	// Check tenant ID
-	if tenantID, ok := ctx.Value(types.CtxTenantID).(string); ok {
-		if sub.TenantID != tenantID {
-			return false
-		}
-	}
-
-	// Apply environment filter
-	if !CheckEnvironmentFilter(ctx, sub.EnvironmentID) {
-		return false
+	if !ok || f == nil {
+		return true
 	}
 
 	// Filter by customer ID
 	if f.CustomerID != "" && sub.CustomerID != f.CustomerID {
+		return false
+	}
+
+	if f.PriceCurrency != "" && !types.IsMatchingCurrency(f.PriceCurrency, sub.Currency) {
+		return false
+	}
+	if f.PricePeriodCount > 0 && f.PricePeriodCount != max(sub.BillingPeriodCount, 1) {
+		return false
+	}
+	if f.PricingMode != "" && sub.PricingMode.Default() != f.PricingMode {
 		return false
 	}
 
@@ -95,7 +100,10 @@ func subscriptionFilterFn(ctx context.Context, sub *subscription.Subscription, f
 		return false
 	}
 
-	// Filter by billing cadence
+	return matchesSubscriptionSchedule(sub, f)
+}
+
+func matchesSubscriptionSchedule(sub *subscription.Subscription, f *types.SubscriptionFilter) bool {
 	if len(f.BillingCadence) > 0 && !lo.Contains(f.BillingCadence, sub.BillingCadence) {
 		return false
 	}
@@ -244,12 +252,65 @@ func (s *InMemorySubscriptionStore) GetForUpdate(ctx context.Context, id string)
 	return s.Get(ctx, id)
 }
 
+func (s *InMemorySubscriptionStore) subscriptionFilter(ctx context.Context, f *types.SubscriptionFilter) (FilterFunc[*subscription.Subscription], error) {
+	var granted, attached map[string]bool
+	if f != nil && f.HasSubscriptionGrant {
+		filter := types.NewNoLimitEntitlementFilter().WithEntityType(types.ENTITLEMENT_ENTITY_TYPE_SUBSCRIPTION)
+		filter.GrantScopes = []types.EntitlementGrantScopeEntityType{types.EntitlementGrantScopeSubscription}
+		configs, err := s.entitlements.List(ctx, filter)
+		if err != nil {
+			return nil, err
+		}
+
+		granted = make(map[string]bool, len(configs))
+		for _, config := range configs {
+			if config.Status == types.StatusPublished {
+				granted[config.EntityID] = true
+			}
+		}
+	}
+
+	if f != nil && f.AddonID != "" {
+		filter := types.NewNoLimitAddonAssociationFilter()
+		filter.AddonIDs = []string{f.AddonID}
+		filter.EntityType = lo.ToPtr(types.AddonAssociationEntityTypeSubscription)
+		associations, err := s.addonAssociations.List(ctx, filter)
+		if err != nil {
+			return nil, err
+		}
+
+		attached = make(map[string]bool, len(associations))
+		for _, association := range associations {
+			if association.Status == types.StatusPublished {
+				attached[association.EntityID] = true
+			}
+		}
+	}
+
+	return func(ctx context.Context, sub *subscription.Subscription, filter interface{}) bool {
+		if sub == nil || sub.TenantID != types.GetTenantID(ctx) || sub.EnvironmentID != types.GetEnvironmentID(ctx) {
+			return false
+		}
+		if (granted != nil || attached != nil) && sub.Status != types.StatusPublished {
+			return false
+		}
+
+		return (granted == nil || granted[sub.ID]) && (attached == nil || attached[sub.ID]) &&
+			subscriptionFilterFn(ctx, sub, filter)
+	}, nil
+}
+
 func (s *InMemorySubscriptionStore) List(ctx context.Context, filter *types.SubscriptionFilter) ([]*subscription.Subscription, error) {
 	sortFn := subscriptionSortFn
 	if filter != nil && filter.QueryFilter != nil && filter.GetSort() == "id" {
 		sortFn = func(i, j *subscription.Subscription) bool { return i.ID < j.ID }
 	}
-	subs, err := s.InMemoryStore.List(ctx, filter, subscriptionFilterFn, sortFn)
+	matches, err := s.subscriptionFilter(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+
+	subs, err := s.InMemoryStore.List(ctx, filter, matches, sortFn)
 	if err != nil {
 		return nil, ierr.WithError(err).
 			WithHint("Failed to list subscriptions").
@@ -322,7 +383,12 @@ func (s *InMemorySubscriptionStore) ListByIDs(ctx context.Context, ids []string)
 	}), nil
 }
 func (s *InMemorySubscriptionStore) Count(ctx context.Context, filter *types.SubscriptionFilter) (int, error) {
-	count, err := s.InMemoryStore.Count(ctx, filter, subscriptionFilterFn)
+	matches, err := s.subscriptionFilter(ctx, filter)
+	if err != nil {
+		return 0, err
+	}
+
+	count, err := s.InMemoryStore.Count(ctx, filter, matches)
 	if err != nil {
 		return 0, ierr.WithError(err).
 			WithHint("Failed to count subscriptions").
@@ -422,11 +488,29 @@ func (s *InMemorySubscriptionStore) ListAll(ctx context.Context, filter *types.S
 
 // GetSubscriptionsForBillingPeriodUpdate returns subscriptions across all tenants for billing-period jobs.
 func (s *InMemorySubscriptionStore) GetSubscriptionsForBillingPeriodUpdate(ctx context.Context, filter *types.SubscriptionFilter) ([]*subscription.Subscription, error) {
-	return s.ListAll(ctx, filter)
+	return s.listForMaintenance(ctx, filter)
+}
+
+func (s *InMemorySubscriptionStore) listForMaintenance(ctx context.Context, filter *types.SubscriptionFilter) ([]*subscription.Subscription, error) {
+	if filter == nil {
+		filter = types.NewNoLimitSubscriptionFilter()
+	}
+
+	subs, err := s.InMemoryStore.List(ctx, filter, subscriptionFilterFn, subscriptionSortFn)
+	if err != nil {
+		return nil, err
+	}
+	for i, sub := range subs {
+		subs[i] = copySubscription(sub)
+	}
+	return subs, nil
 }
 
 // CreateWithLineItems creates a subscription with its line items
 func (s *InMemorySubscriptionStore) CreateWithLineItems(ctx context.Context, sub *subscription.Subscription, items []*subscription.SubscriptionLineItem) error {
+	if sub.PricingMode == types.SubscriptionPricingLatest && len(items) > 0 {
+		return sub.PricingMode.RequireManual(types.ManualLineChanges)
+	}
 	if err := s.Create(ctx, sub); err != nil {
 		return err
 	}
@@ -586,7 +670,7 @@ func (s *InMemorySubscriptionStore) ListSubscriptionsDueForRenewal(ctx context.C
 		},
 	}
 
-	allSubs, err := s.ListAll(ctx, filter)
+	allSubs, err := s.listForMaintenance(ctx, filter)
 	if err != nil {
 		return nil, err
 	}
@@ -645,7 +729,7 @@ func (s *InMemorySubscriptionStore) GetRecentSubscriptionsByPlan(ctx context.Con
 // GetSubscriptionsWithAutoInvoiceThreshold returns active subscriptions where
 // auto_invoice_threshold is set on the subscription (see subscription.Repository).
 func (s *InMemorySubscriptionStore) GetSubscriptionsWithAutoInvoiceThreshold(ctx context.Context, limit, offset int) ([]*subscription.Subscription, error) {
-	all, err := s.ListAll(ctx, &types.SubscriptionFilter{
+	all, err := s.listForMaintenance(ctx, &types.SubscriptionFilter{
 		QueryFilter: types.NewNoLimitQueryFilter(),
 		SubscriptionStatus: []types.SubscriptionStatus{
 			types.SubscriptionStatusActive,
@@ -789,6 +873,112 @@ func (s *InMemorySubscriptionStore) MarkOverdueGatedSubscriptionsIncomplete(ctx 
 		ids = append(ids, sub.ID)
 	}
 	return ids, nil
+}
+
+func (s *InMemorySubscriptionStore) ListIDsForARRScope(ctx context.Context, scope types.ARRComputeScope, scopeID, cursor string, limit int) ([]string, error) {
+	tenantID := types.GetTenantID(ctx)
+	envID := types.GetEnvironmentID(ctx)
+
+	all, err := s.InMemoryStore.List(ctx, nil, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	var ids []string
+	for _, sub := range all {
+		if sub == nil || sub.TenantID != tenantID || sub.EnvironmentID != envID {
+			continue
+		}
+		if sub.Status != types.StatusPublished {
+			continue
+		}
+		if cursor != "" && sub.ID <= cursor {
+			continue
+		}
+		if !s.matchesARRScope(ctx, sub, scope, scopeID) {
+			continue
+		}
+		ids = append(ids, sub.ID)
+	}
+
+	switch scope {
+	case types.ARRComputeScopeCustomer, types.ARRComputeScopePlan, types.ARRComputeScopeAddon, types.ARRComputeScopePrice, types.ARRComputeScopeEnvironment:
+	default:
+		return nil, ierr.NewErrorf("unsupported ARR compute scope: %s", scope).
+			WithHint("Scope must be customer, plan, addon, price, or environment").
+			Mark(ierr.ErrValidation)
+	}
+
+	sort.Strings(ids)
+	if limit > 0 && len(ids) > limit {
+		ids = ids[:limit]
+	}
+	return ids, nil
+}
+
+func (s *InMemorySubscriptionStore) matchesARRScope(ctx context.Context, sub *subscription.Subscription, scope types.ARRComputeScope, scopeID string) bool {
+	switch scope {
+	case types.ARRComputeScopeCustomer:
+		return sub.CustomerID == scopeID && sub.SubscriptionStatus != types.SubscriptionStatusDraft
+	case types.ARRComputeScopePlan:
+		return sub.PlanID == scopeID &&
+			sub.SubscriptionStatus != types.SubscriptionStatusDraft &&
+			sub.SubscriptionStatus != types.SubscriptionStatusCancelled
+	case types.ARRComputeScopeAddon:
+		if sub.SubscriptionStatus == types.SubscriptionStatusDraft || sub.SubscriptionStatus == types.SubscriptionStatusCancelled {
+			return false
+		}
+		return s.hasAddonLineItem(ctx, sub.ID, scopeID)
+	case types.ARRComputeScopePrice:
+		if sub.SubscriptionStatus == types.SubscriptionStatusDraft {
+			return false
+		}
+		return s.hasPriceLineItem(ctx, sub.ID, scopeID)
+	case types.ARRComputeScopeEnvironment:
+		return sub.SubscriptionStatus != types.SubscriptionStatusDraft
+	default:
+		return false
+	}
+}
+
+func (s *InMemorySubscriptionStore) hasAddonLineItem(ctx context.Context, subID, addonID string) bool {
+	items := s.lineItems[subID]
+	if s.lineItemStore != nil {
+		filter := types.NewNoLimitSubscriptionLineItemFilter()
+		filter.SubscriptionIDs = []string{subID}
+		if loaded, err := s.lineItemStore.List(ctx, filter); err == nil {
+			items = loaded
+		}
+	}
+	for _, li := range items {
+		if li == nil || li.Status != types.StatusPublished {
+			continue
+		}
+		if li.EntityType == types.SubscriptionLineItemEntityTypeAddon && li.EntityID == addonID {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *InMemorySubscriptionStore) hasPriceLineItem(ctx context.Context, subID, priceID string) bool {
+	items := s.lineItems[subID]
+	if s.lineItemStore != nil {
+		filter := types.NewNoLimitSubscriptionLineItemFilter()
+		filter.SubscriptionIDs = []string{subID}
+		if loaded, err := s.lineItemStore.List(ctx, filter); err == nil {
+			items = loaded
+		}
+	}
+	for _, li := range items {
+		if li == nil || li.Status != types.StatusPublished {
+			continue
+		}
+		if li.PriceID == priceID {
+			return true
+		}
+	}
+	return false
 }
 
 // graceDays mirrors the ent query's COALESCE: subscription override, then customer override, then the environment value.

@@ -53,7 +53,7 @@ func (stubClient) StartWorkflow(_ context.Context, options models.StartWorkflowO
 }
 
 func useStartErr(t *testing.T, err error) {
-	temporalService.InitializeGlobalTemporalService(stubClient{}, nil, logger.NewNoopLogger(), nil, &config.TemporalConfig{})
+	temporalService.InitializeGlobalTemporalService(stubClient{}, nil, logger.NewNoopLogger(), nil, &config.TemporalConfig{}, config.WorkflowsConfig{})
 	startErr = err
 	startedWorkflowArgs = nil
 	t.Cleanup(func() {

@@ -5,6 +5,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/ee/service"
+	"github.com/flexprice/flexprice/internal/ee/service/workflows"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	kafkaProducerPkg "github.com/flexprice/flexprice/internal/kafka"
 	"github.com/flexprice/flexprice/internal/logger"
@@ -46,6 +47,7 @@ func provideEventCascader(
 		webhookPublisher,
 		cascaderules.NewEntitlementCascadeRule(entitlementService, logger),
 		cascaderules.NewCommitmentCascadeRule(logger),
+		cascaderules.NewSubscriptionPauseCascadeRule(logger),
 	)
 }
 
@@ -69,6 +71,7 @@ func providePayloadBuilderFactory(
 	entitlementGrantService service.EntitlementGrantService,
 	entityIntegrationMappingService service.EntityIntegrationMappingService,
 	commitmentService service.CommitmentService,
+	workflowRunService workflows.RunService,
 ) payload.PayloadBuilderFactory {
 	services := payload.NewServices(
 		invoiceService,
@@ -89,6 +92,7 @@ func providePayloadBuilderFactory(
 		entitlementGrantService,
 		entityIntegrationMappingService,
 		commitmentService,
+		workflowRunService,
 	)
 	return payload.NewPayloadBuilderFactory(services)
 }

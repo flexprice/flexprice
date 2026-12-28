@@ -3,6 +3,7 @@ package types
 import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
 )
 
 // WindowSize defines the time window for aggregating usage data.
@@ -120,4 +121,29 @@ func (w WindowSize) Max(other WindowSize) WindowSize {
 		return w
 	}
 	return other
+}
+
+// WindowsPerYear returns the number of active windows in a year for this bucket size.
+// e.g. HOUR with 8h/day active → 2920; DAY → 365; WEEK → 52; MONTH → 12.
+func (w WindowSize) WindowsPerYear(active ActiveWindows) decimal.Decimal {
+	switch w {
+	case WindowSizeDay:
+		return decimal.NewFromInt(daysPerYear)
+	case WindowSizeWeek:
+		return decimal.NewFromInt(weeksPerYear)
+	case WindowSizeMonth:
+		return decimal.NewFromInt(monthsPerYear)
+	case WindowSizeMinute, WindowSize15Min, WindowSize30Min,
+		WindowSizeHour, WindowSize3Hour, WindowSize6Hour, WindowSize12Hour:
+		bucketMinutes := w.ToMinutes()
+		activeMinutes := active.CoveredMinutes()
+		if activeMinutes == 0 {
+			return decimal.Zero
+		}
+		return decimal.NewFromInt(int64(activeMinutes)).
+			Mul(decimal.NewFromInt(daysPerYear)).
+			Div(decimal.NewFromInt(int64(bucketMinutes)))
+	default:
+		return decimal.Zero
+	}
 }

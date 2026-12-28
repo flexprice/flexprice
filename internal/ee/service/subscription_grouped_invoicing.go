@@ -17,6 +17,13 @@ func (s *subscriptionService) validateAddToGroupedInvoicing(
 	parentSub *subscription.Subscription,
 	child *subscription.Subscription,
 ) error {
+	if err := parentSub.PricingMode.RequireManual(types.ManualHierarchy); err != nil {
+		return err
+	}
+	if err := child.PricingMode.RequireManual(types.ManualHierarchy); err != nil {
+		return err
+	}
+
 	// 1. child must be standalone
 	if child.SubscriptionType != types.SubscriptionTypeStandalone {
 		return ierr.NewError("child subscription must be standalone").

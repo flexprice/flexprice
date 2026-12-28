@@ -202,3 +202,25 @@ func (ws ActiveWindows) Contains(t time.Time) bool {
 
 	return false
 }
+
+// CoveredMinutes returns the total active minutes per day across all windows (1440 when empty).
+// e.g. 09:00–17:00 → 480; 22:00–06:00 → 480; empty → 1440.
+func (ws ActiveWindows) CoveredMinutes() int {
+	if len(ws) == 0 {
+		return minutesPerDay
+	}
+
+	total := 0
+	for _, w := range ws {
+		if w.Validate() != nil {
+			continue
+		}
+
+		start, end := w.span()
+		total += end - start
+	}
+	if total > minutesPerDay {
+		return minutesPerDay
+	}
+	return total
+}

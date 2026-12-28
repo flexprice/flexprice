@@ -10,6 +10,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/cache"
+	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/addon"
 	"github.com/flexprice/flexprice/internal/domain/addonassociation"
@@ -119,7 +120,9 @@ func (s *UsageRollupSuite) seed(change func(sub *subscription.Subscription, m *m
 	s.Require().NoError(st.MeterRepo.CreateMeter(ctx, m))
 	s.Require().NoError(st.PriceRepo.Create(ctx, p))
 	s.Require().NoError(st.SubscriptionRepo.Create(ctx, sub))
-	s.Require().NoError(st.SubscriptionLineItemRepo.Create(ctx, li))
+	if sub.PricingMode != types.SubscriptionPricingLatest {
+		s.Require().NoError(st.SubscriptionLineItemRepo.Create(ctx, li))
+	}
 	return sub
 }
 
@@ -582,7 +585,17 @@ func (s *UsageRollupSuite) clearEligibility(entity UsageRollupEntity, entityID s
 }
 
 func (s *UsageRollupSuite) eligible(sub *subscription.Subscription) bool {
-	return s.svc.IsUsageRollupEligible(s.GetContext(), sub, types.UsageSourceWallet)
+	ctx := s.GetContext()
+	usage := &SubscriptionMeterUsage{Subscription: sub}
+	if sub.PricingMode == types.SubscriptionPricingLatest {
+		lines, err := s.svc.loadUsageLineItems(ctx, sub)
+		s.Require().NoError(err)
+		s.Require().NotEmpty(lines.lineItems)
+		usage.Subscription = subscription.NewSubscriptionBuilder(sub).WithLineItems(lines.lineItems).Build()
+		usage.PriceMap, usage.MeterMap = lines.prices, lines.meters
+	}
+
+	return s.svc.IsUsageRollupEligible(ctx, usage, types.UsageSourceWallet)
 }
 
 // periodQuantitiesWithCheckpointAt seeds a checkpoint total of 10 up to aggregatedUntil, 3 in ClickHouse and 5 in
@@ -767,7 +780,7 @@ func (s *UsageRollupSuite) TestIsUsageRollupEligible() {
 	s.clearEligibility(UsageRollupSubscription, sub.ID)
 
 	s.True(s.eligible(sub))
-	s.False(s.svc.IsUsageRollupEligible(ctx, sub, types.UsageSourceInvoiceCreation), "only wallet reads")
+	s.False(s.svc.IsUsageRollupEligible(ctx, &SubscriptionMeterUsage{Subscription: sub}, types.UsageSourceInvoiceCreation), "only wallet reads")
 
 	s.makeMeterUnsupported()
 	s.clearEligibility(UsageRollupPlan, "plan_rt")
@@ -794,7 +807,7 @@ func (s *UsageRollupSuite) TestCalculateMeterUsageChargesOnTheUsageRollupPath() 
 	s.clearEligibility(UsageRollupSubscription, sub.ID)
 	p, err := s.GetStores().PriceRepo.Get(ctx, "price_rt")
 	s.Require().NoError(err)
-	usage := &dto.GetUsageBySubscriptionResponse{Charges: []*dto.SubscriptionUsageByMetersResponse{{
+	usage := &dto.GetUsageBySubscriptionResponse{FromUsageRollup: true, Charges: []*dto.SubscriptionUsageByMetersResponse{{
 		Price: p, SubscriptionLineItemID: "subli_rt", Quantity: 5,
 	}}}
 	billing := NewBillingService(s.svc.ServiceParams)
@@ -808,6 +821,11 @@ func (s *UsageRollupSuite) TestCalculateMeterUsageChargesOnTheUsageRollupPath() 
 	_, total, err = billing.CalculateMeterUsageCharges(ctx, sub, usage, s.periodStart, s.periodEnd, types.UsageSourceInvoiceCreation, nil)
 	s.Require().NoError(err)
 	s.True(total.IsZero(), "invoice pricing takes the full path")
+
+	usage.FromUsageRollup = false
+	_, total, err = billing.CalculateMeterUsageCharges(ctx, sub, usage, s.periodStart, s.periodEnd, types.UsageSourceWallet, nil)
+	s.Require().NoError(err)
+	s.True(total.IsZero(), "a wallet read that fell back to full usage keeps the full pricing path")
 }
 
 // Daily rows inside a line item count whole. A day the period start or a mid-day price change cuts is read from
@@ -934,7 +952,7 @@ func TestPlanUsageReads(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			clickhouse, hours := planUsageReads(tt.from, tt.end, cutoff, tt.ongoing)
+			clickhouse, hours := planUsageReads(tt.from, tt.end, cutoff, tt.ongoing, nil)
 			require.Equal(t, tt.wantClickhouse, clickhouse)
 			require.Equal(t, tt.wantHours, hours)
 		})
@@ -1135,5 +1153,179 @@ func (s *UsageRollupSuite) TestWalletReadPublishesBenchmarkSample() {
 		msg.Ack()
 	case <-time.After(5 * time.Second):
 		s.Fail("no benchmark sample published")
+	}
+}
+
+func (s *UsageRollupSuite) TestLatestMixedCustomerChecksCurrentMeters() {
+	s.WithEnvironment("env_latest")
+	ctx := s.GetContext()
+	manual := s.seed(func(_ *subscription.Subscription, _ *meter.Meter, p *price.Price, li *subscription.SubscriptionLineItem) {
+		p.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE)
+		p.InvoiceCadence = types.InvoiceCadenceArrear
+		li.PriceID = p.ID
+	})
+	latest := *manual
+	latest.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION)
+	latest.PricingMode = types.SubscriptionPricingLatest
+	latest.BillingAnchor = latest.StartDate
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Create(ctx, &latest))
+
+	s.True(s.eligible(manual))
+	s.True(s.eligible(&latest))
+
+	grant, err := s.svc.EntitlementRepo.Create(ctx, &entitlement.Entitlement{
+		ID: "ent_latest", EntityType: types.ENTITLEMENT_ENTITY_TYPE_SUBSCRIPTION, EntityID: latest.ID,
+		GrantScope: types.EntitlementGrantScopeSubscription, IsEnabled: true,
+		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+	})
+	s.Require().NoError(err)
+	s.True(s.eligible(&latest), "the direct repository write has not invalidated the warm flag yet")
+
+	(&entitlementService{ServiceParams: s.svc.ServiceParams}).markEntitlementSourceChanged(ctx, grant.ID)
+	s.False(s.eligible(manual), "a Latest grant requires full billing for the customer")
+	s.False(s.eligible(&latest))
+
+	s.Require().NoError(s.svc.EntitlementRepo.Delete(ctx, grant.ID))
+	s.clearEligibility(UsageRollupSubscription, latest.ID)
+	s.True(s.eligible(&latest))
+	s.True(s.eligible(manual))
+
+	s.makeMeterUnsupported()
+	s.False(s.eligible(&latest), "a cached decision for the customer cannot authorize a changed Latest meter")
+
+	other := latest
+	other.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION)
+	other.CustomerID = "cus_latest_only"
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Create(ctx, &other))
+	ids, _, err := s.svc.eligibilityCustomers(ctx, UsageRollupPlan, manual.PlanID, "")
+	s.Require().NoError(err)
+	s.Equal([]string{manual.CustomerID}, ids)
+}
+
+func (s *UsageRollupSuite) TestLatestCustomerCachesEligibilityUntilPlanEntitlementChanges() {
+	s.WithEnvironment("env_latest_plan")
+	ctx := s.GetContext()
+	sub := s.seed(func(sub *subscription.Subscription, _ *meter.Meter, p *price.Price, _ *subscription.SubscriptionLineItem) {
+		sub.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION)
+		sub.PricingMode = types.SubscriptionPricingLatest
+		sub.BillingAnchor = sub.StartDate
+		p.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE)
+		p.InvoiceCadence = types.InvoiceCadenceArrear
+	})
+
+	s.Require().True(s.eligible(sub))
+	s.clearEligibility(UsageRollupPlan, sub.PlanID)
+	saved, err := s.svc.CustomerRepo.GetUsageRollupEligible(ctx, sub.CustomerID)
+	s.Require().NoError(err)
+	s.Equal(lo.ToPtr(true), saved, "plan price edits leave a Latest-only customer's flag intact")
+
+	s.Require().NoError(s.svc.FeatureRepo.Create(ctx, &feature.Feature{
+		ID: "feat_unpriced", Type: types.FeatureTypeMetered, MeterID: "mtr_unpriced",
+		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+	ent, err := s.svc.EntitlementRepo.Create(ctx, &entitlement.Entitlement{
+		ID: "ent_plan", EntityType: types.ENTITLEMENT_ENTITY_TYPE_PLAN, EntityID: sub.PlanID,
+		FeatureID: "feat_unpriced", FeatureType: types.FeatureTypeMetered, IsEnabled: true,
+		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+	})
+	s.Require().NoError(err)
+
+	(&entitlementService{ServiceParams: s.svc.ServiceParams}).markEntitlementSourceChanged(ctx, ent.ID)
+	saved, err = s.svc.CustomerRepo.GetUsageRollupEligible(ctx, sub.CustomerID)
+	s.Require().NoError(err)
+	s.Nil(saved)
+	s.False(s.eligible(sub), "a future price can charge the allowance's meter without clearing eligibility")
+}
+
+func (s *UsageRollupSuite) TestLatestWalletRollupSplitsPriceChangeInsideHour() {
+	// Two units at $2 precede the change. Three units follow it, then one more reaches Redis.
+	for _, tc := range []struct {
+		name          string
+		model         types.BillingModel
+		tier          types.BillingTier
+		balance       string
+		withExtraUnit string
+	}{
+		{"flat at $3", types.BILLING_MODEL_FLAT_FEE, "", "987", "984"},
+		{"packages of three for $3", types.BILLING_MODEL_PACKAGE, "", "993", "990"},
+		{"first two at $3 then $1", types.BILLING_MODEL_TIERED, types.BILLING_TIER_SLAB, "989", "988"},
+		{"all at $1 above two", types.BILLING_MODEL_TIERED, types.BILLING_TIER_VOLUME, "993", "992"},
+	} {
+		s.Run(tc.name, func() {
+			s.SetupTest()
+			s.WithEnvironment("env_latest")
+			ctx := s.GetContext()
+			s.svc.Config.UsageRollup.LateWindow = 4 * time.Hour
+			hour := clock.Now().UTC().Truncate(time.Hour).Add(-2 * time.Hour)
+			edge := hour.Add(30 * time.Minute)
+			var next *price.Price
+			sub := s.seed(func(sub *subscription.Subscription, _ *meter.Meter, p *price.Price, _ *subscription.SubscriptionLineItem) {
+				sub.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION)
+				sub.PricingMode = types.SubscriptionPricingLatest
+				sub.BillingAnchor = sub.StartDate
+				p.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE)
+				p.InvoiceCadence = types.InvoiceCadenceArrear
+				p.EndDate = &edge
+
+				next = p.CopyWith(ctx, nil)
+				next.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE)
+				next.ParentPriceID = p.ID
+				next.StartDate, next.EndDate = &edge, nil
+				next.BillingModel = tc.model
+				next.Amount = decimal.NewFromInt(3)
+				switch tc.model {
+				case types.BILLING_MODEL_PACKAGE:
+					next.TransformQuantity = price.JSONBTransformQuantity{DivideBy: 3, Round: "up"}
+				case types.BILLING_MODEL_TIERED:
+					next.TierMode = tc.tier
+					next.Tiers = []price.PriceTier{
+						{UpTo: lo.ToPtr(uint64(2)), UnitAmount: decimal.NewFromInt(3)},
+						{UnitAmount: decimal.NewFromInt(1)},
+					}
+				}
+			})
+
+			s.Require().NoError(s.svc.PriceRepo.Create(ctx, next))
+			w := s.prepaidWallet("wallet_latest", sub.CustomerID)
+			usage := func(id string, at time.Time, qty int64) *events.MeterUsage {
+				return &events.MeterUsage{Event: events.Event{ID: id, TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx),
+					ExternalCustomerID: "ext_rt", Timestamp: at}, MeterID: "mtr_rt", QtyTotal: decimal.NewFromInt(qty)}
+			}
+			s.Require().NoError(s.svc.MeterUsageRepo.BulkInsertMeterUsage(ctx, []*events.MeterUsage{
+				usage("evt_before", edge.Add(-time.Second), 2),
+				usage("evt_at", edge, 3),
+			}))
+			hourly := s.svc.HourlyUsageRepo.(*fakeHourlyUsageRepository).hourly
+			hourly[hour] = []usagerollup.HourlyUsage{{MeterID: "mtr_rt", Aggregation: types.AggregationSum, Quantity: decimal.NewFromInt(5)}}
+
+			wallets := NewWalletService(s.svc.ServiceParams)
+			full, err := wallets.GetWalletBalanceV2(withUsageRollupPath(ctx, false), w.ID)
+			s.Require().NoError(err)
+			s.Require().Equal(tc.balance, lo.FromPtr(full.RealTimeBalance).String())
+
+			fast, err := wallets.GetWalletBalanceV2(ctx, w.ID)
+			s.Require().NoError(err)
+			s.Equal(tc.balance, lo.FromPtr(fast.RealTimeBalance).String(), "the split hour counts exactly once")
+
+			hourly[hour.Add(time.Hour)] = []usagerollup.HourlyUsage{{MeterID: "mtr_rt", Aggregation: types.AggregationSum, Quantity: decimal.NewFromInt(1)}}
+			fast, err = wallets.GetWalletBalanceV2(ctx, w.ID)
+			s.Require().NoError(err)
+			s.False(fast.IsCachedFallback)
+			s.Equal(tc.withExtraUnit, lo.FromPtr(fast.RealTimeBalance).String(), "the next whole hour uses Redis at the new rate")
+
+			invoice, err := NewMeterUsageService(s.svc.ServiceParams).GetSubscriptionMeterUsageWithSub(ctx, sub, &GetSubscriptionMeterUsageRequest{
+				SubscriptionID: sub.ID, StartTime: sub.CurrentPeriodStart, EndTime: sub.CurrentPeriodEnd, Source: types.UsageSourceInvoiceCreation,
+			})
+			s.Require().NoError(err)
+			s.False(invoice.fromRollup)
+			s.Require().Len(invoice.LineItemUsages, 2)
+			for _, charge := range invoice.LineItemUsages {
+				if charge.Price.ID == next.ID {
+					s.Equal("3", charge.Usage.String(), "an invoice excludes the Redis-only unit")
+				} else {
+					s.Equal("2", charge.Usage.String())
+				}
+			}
+		})
 	}
 }

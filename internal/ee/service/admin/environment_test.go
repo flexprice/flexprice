@@ -360,10 +360,12 @@ func TestCreateEnvironmentSyncsTenantStatus(t *testing.T) {
 
 		stub := &stubSelfBillingService{}
 		params := service.ServiceParams{
+			Config:          &config.Configuration{},
 			Logger:          log,
 			DB:              testutil.NewMockPostgresClient(log),
 			TenantRepo:      tenants,
 			EnvironmentRepo: environments,
+			SettingsRepo:    testutil.NewInMemorySettingsStore(),
 		}
 		svc := NewEnvironmentService(params, stub)
 

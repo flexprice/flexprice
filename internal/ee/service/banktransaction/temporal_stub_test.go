@@ -36,5 +36,5 @@ func (stubTemporalClient) StartWorkflow(context.Context, models.StartWorkflowOpt
 
 // The package's tests start classification against the stub, so a start succeeds unless a test sets startErr.
 func init() {
-	temporalservice.InitializeGlobalTemporalService(stubTemporalClient{}, nil, logger.NewNoopLogger(), nil, &config.TemporalConfig{})
+	temporalservice.InitializeGlobalTemporalService(stubTemporalClient{}, nil, logger.NewNoopLogger(), nil, &config.TemporalConfig{}, config.WorkflowsConfig{})
 }

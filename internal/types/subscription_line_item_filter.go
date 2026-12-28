@@ -1,6 +1,11 @@
 package types
 
-import "time"
+import (
+	"slices"
+	"time"
+
+	ierr "github.com/flexprice/flexprice/internal/errors"
+)
 
 // SubscriptionLineItemFilter defines filters for querying subscription line items
 type SubscriptionLineItemFilter struct {
@@ -23,6 +28,10 @@ type SubscriptionLineItemFilter struct {
 	AddonAssociationIDs     []string                        `json:"addon_association_ids,omitempty" form:"addon_association_ids"`
 	ActiveFilter            bool                            `json:"active_filter,omitempty" form:"active_filter" default:"true"`
 	CurrentPeriodStart      *time.Time                      `json:"current_period_start,omitempty" form:"current_period_start"`
+	PriceTypes              []PriceType                     `json:"-" form:"-"`
+
+	// IncludeCommitted ORs lines carrying a commitment or no price type into PriceTypes.
+	IncludeCommitted bool `json:"-" form:"-"`
 
 	// IDAfter keeps line items whose ID sorts after it. With Sort "id" it pages by key.
 	IDAfter string `json:"-" form:"-"`
@@ -113,4 +122,49 @@ func (f *SubscriptionLineItemFilter) IsUnlimited() bool {
 		return false
 	}
 	return f.QueryFilter.IsUnlimited()
+}
+
+// IncludesProjectedLineItems reports whether the search can match a projected plan charge.
+func (f *SubscriptionLineItemFilter) IncludesProjectedLineItems() bool {
+	status := f.GetStatus()
+	return len(f.AddonAssociationIDs) == 0 &&
+		(f.EntityType == nil || *f.EntityType == SubscriptionLineItemEntityTypePlan) &&
+		(status == "" || status == string(StatusPublished))
+}
+
+// FiltersSubscriptionsByPrice reports whether prices should narrow the subscription query.
+func (f *SubscriptionLineItemFilter) FiltersSubscriptionsByPrice() bool {
+	if len(f.SubscriptionIDs) > 0 && len(f.SubscriptionIDs) <= MaxSubscriptionsPerProjection {
+		return false
+	}
+	if len(f.SubscriptionLineItemIDs) > 0 && len(f.SubscriptionLineItemIDs) <= MaxSubscriptionsPerProjection {
+		return false
+	}
+	return len(f.PriceIDs) > 0 || len(f.MeterIDs) > 0
+}
+
+// MaxSubscriptionsPerProjection bounds the subscriptions whose price schedules one search can load.
+const MaxSubscriptionsPerProjection = 500
+
+// ValidateLineItemProjectionScope prevents a partial page or count when a search is too broad.
+func ValidateLineItemProjectionScope(owners int) error {
+	if owners <= MaxSubscriptionsPerProjection {
+		return nil
+	}
+	return ierr.NewError("too many subscriptions for plan charge search").
+		WithHint("Narrow the search or split IDs into batches of at most 500 latest subscriptions.").
+		Mark(ierr.ErrValidation)
+}
+
+// SubscriptionBillingPeriods narrows the subscription query for recurring charges.
+// Setup fees can belong to a subscription of any cadence.
+func (f *SubscriptionLineItemFilter) SubscriptionBillingPeriods() []BillingPeriod {
+	if slices.Contains(f.BillingPeriods, string(BILLING_PERIOD_ONETIME)) {
+		return nil
+	}
+	periods := make([]BillingPeriod, len(f.BillingPeriods))
+	for i, period := range f.BillingPeriods {
+		periods[i] = BillingPeriod(period)
+	}
+	return periods
 }

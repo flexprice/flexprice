@@ -25,11 +25,16 @@ func SetTracingService(svc *tracing.Service) {
 // with db.system=postgresql so it is recognized as a database call by trace
 // backends (e.g. SigNoz's Database Calls tab).
 func StartRepositorySpan(ctx context.Context, repository, operation string, params map[string]interface{}) *tracing.Span {
-	if tracingSvc == nil {
-		return nil
-	}
-	span, _ := tracingSvc.StartRepositorySpan(ctx, "postgresql", repository, operation, params)
+	span, _ := startRepositorySpanWithContext(ctx, repository, operation, params)
 	return span
+}
+
+// Pass the returned context to nested repository, database and cache calls.
+func startRepositorySpanWithContext(ctx context.Context, repository, operation string, params map[string]any) (*tracing.Span, context.Context) {
+	if tracingSvc == nil {
+		return nil, ctx
+	}
+	return tracingSvc.StartRepositorySpan(ctx, "postgresql", repository, operation, params)
 }
 
 // FinishSpan safely finishes a span, handling nil spans.

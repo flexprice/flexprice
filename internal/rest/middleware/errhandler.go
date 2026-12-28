@@ -22,7 +22,7 @@ func ErrorHandler() gin.HandlerFunc {
 
 			response := ierr.ErrorResponse{
 				Code:           code,
-				Message:        getDisplayMessage(err),
+				Message:        ierr.DisplayMessage(err),
 				HTTPStatusCode: status,
 				Details:        ierr.ReportableDetails(err),
 			}
@@ -30,11 +30,4 @@ func ErrorHandler() gin.HandlerFunc {
 			c.JSON(status, response)
 		}
 	}
-}
-
-func getDisplayMessage(err error) string {
-	if hint := ierr.Hint(err); hint != "" {
-		return hint
-	}
-	return "An unexpected error occurred"
 }

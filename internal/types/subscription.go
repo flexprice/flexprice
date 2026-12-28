@@ -328,6 +328,12 @@ func (s PauseStatus) Validate() error {
 
 // SubscriptionFilter represents filters for subscription queries
 type SubscriptionFilter struct {
+	HasSubscriptionGrant bool                    `json:"-" form:"-"`
+	AddonID              string                  `json:"-" form:"-"`
+	PricingMode          SubscriptionPricingMode `json:"-" form:"-"`
+	PriceCurrency        string                  `json:"-" form:"-"`
+	PricePeriodCount     int                     `json:"-" form:"-"`
+
 	*QueryFilter
 	*TimeRangeFilter
 
@@ -728,4 +734,100 @@ type UsageSource string
 // UseFinal returns true when the source requires FINAL in ClickHouse feature_usage queries.
 func (s UsageSource) UseFinal() bool {
 	return s == UsageSourceInvoiceCreation
+}
+
+// SubscriptionPricingMode selects the line source for the life of a subscription.
+type SubscriptionPricingMode string
+
+const (
+	SubscriptionPricingManual SubscriptionPricingMode = "manual"
+	SubscriptionPricingLatest SubscriptionPricingMode = "latest"
+)
+
+func (m SubscriptionPricingMode) Default() SubscriptionPricingMode {
+	if m == "" {
+		return SubscriptionPricingManual
+	}
+	return m
+}
+
+func (m SubscriptionPricingMode) Validate() error {
+	switch m.Default() {
+	case SubscriptionPricingManual, SubscriptionPricingLatest:
+		return nil
+	default:
+		return ierr.NewError("invalid pricing mode").
+			WithHint("Choose manual or latest.").
+			Mark(ierr.ErrValidation)
+	}
+}
+
+// ManualPricingFeature identifies a change that needs subscription-owned charges.
+type ManualPricingFeature string
+
+const (
+	ManualPriceSelection ManualPricingFeature = "selecting specific plan prices or mixing recurring billing periods"
+	ManualBackdatedPrice ManualPricingFeature = "backdating plan prices"
+	ManualLineChanges    ManualPricingFeature = "line item changes, overrides and seat quantities"
+	ManualLineCoupons    ManualPricingFeature = "line item coupons"
+	ManualCommitments    ManualPricingFeature = "commitments"
+	ManualDrafts         ManualPricingFeature = "creating, editing or activating drafts outside checkout"
+	ManualTermCheckout   ManualPricingFeature = "checkout with a future start or fixed end date"
+	ManualMonetaryGrants ManualPricingFeature = "subscription-wide monetary entitlement grants"
+	ManualTrials         ManualPricingFeature = "trials"
+	ManualPhases         ManualPricingFeature = "subscription phases"
+	ManualAddons         ManualPricingFeature = "add-ons"
+	ManualHierarchy      ManualPricingFeature = "inheritance and grouped invoicing"
+	ManualPlanChanges    ManualPricingFeature = "plan changes"
+	ManualPause          ManualPricingFeature = "pausing a subscription"
+	ManualProration      ManualPricingFeature = "changing proration"
+	ManualThresholds     ManualPricingFeature = "automatic invoice thresholds"
+)
+
+// Validate limits the pricing error hint to known operations.
+func (f ManualPricingFeature) Validate() error {
+	switch f {
+	case ManualPriceSelection, ManualBackdatedPrice,
+		ManualLineChanges, ManualLineCoupons, ManualCommitments, ManualTrials, ManualPhases,
+		ManualAddons, ManualHierarchy, ManualPlanChanges, ManualPause, ManualProration, ManualThresholds,
+		ManualDrafts, ManualTermCheckout, ManualMonetaryGrants:
+		return nil
+	default:
+		return ierr.NewError("unknown manual pricing feature").Mark(ierr.ErrValidation)
+	}
+}
+
+// ValidateRequestedStatus checks explicit status changes. Checkout owns its internal draft.
+func (m SubscriptionPricingMode) ValidateRequestedStatus(status SubscriptionStatus) error {
+	switch status {
+	case SubscriptionStatusDraft:
+		return m.RequireManual(ManualDrafts)
+	case SubscriptionStatusPaused:
+		return m.RequireManual(ManualPause)
+	case SubscriptionStatusTrialing:
+		return m.RequireManual(ManualTrials)
+	default:
+		return m.Validate()
+	}
+}
+
+// RequireManual is the pricing policy shared by creation, preview, execution and replay.
+func (m SubscriptionPricingMode) RequireManual(feature ManualPricingFeature) error {
+	if err := m.Validate(); err != nil {
+		return err
+	}
+	if err := feature.Validate(); err != nil {
+		return err
+	}
+	if m.Default() == SubscriptionPricingManual {
+		return nil
+	}
+	err := ierr.NewError("subscription follows plan prices").
+		WithReportableDetails(map[string]any{"feature": feature})
+	switch feature {
+	case ManualBackdatedPrice:
+		return err.WithHint("Latest subscriptions use this rate. Omit the effective date to publish now or schedule a future change.").Mark(ierr.ErrValidation)
+	default:
+		return err.WithHintf("Use manual pricing for %s.", feature).Mark(ierr.ErrValidation)
+	}
 }
