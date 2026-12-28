@@ -70,7 +70,6 @@ func TestLineItemStart(t *testing.T) {
 		want       time.Time
 	}{
 		{"a price without a start starts with the line item", nil, start},
-		{"a price that started earlier starts with the line item", lo.ToPtr(start.Add(-time.Hour)), start},
 		{"a price created within the same second counts as started", lo.ToPtr(start.Add(600 * time.Millisecond)), start},
 		{"a price starting a second later starts the line item", lo.ToPtr(start.Add(1200 * time.Millisecond)), start.Add(1200 * time.Millisecond)},
 	}

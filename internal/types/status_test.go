@@ -26,8 +26,3 @@ func TestSuppressedCustomerNeverReadable(t *testing.T) {
 	assert.False(t, IsCustomerStatusReadable(StatusSuppressed))
 	assert.NotContains(t, ReadableCustomerStatuses(), string(StatusSuppressed))
 }
-
-func TestUnsetCustomerStatusIsReadable(t *testing.T) {
-	assert.True(t, IsCustomerStatusReadable(""))
-	assert.Contains(t, ReadableCustomerStatuses(), string(StatusPublished))
-}

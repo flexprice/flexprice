@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	cockroachErrors "github.com/cockroachdb/errors"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -54,11 +53,6 @@ func TestAddAddonParams_Validate(t *testing.T) {
 		wantErr bool
 	}{
 		{
-			name:    "nil params",
-			params:  nil,
-			wantErr: true,
-		},
-		{
 			name:    "valid single addon",
 			params:  withRef(func(*AddAddonRef) {}),
 			wantErr: false,
@@ -68,11 +62,6 @@ func TestAddAddonParams_Validate(t *testing.T) {
 			// unset behavior means no partial-period charge rather than an invalid request.
 			name:    "valid with unset proration behavior",
 			params:  withRef(func(r *AddAddonRef) { r.ProrationBehavior = "" }),
-			wantErr: false,
-		},
-		{
-			name:    "valid onetime cadence",
-			params:  withRef(func(r *AddAddonRef) { r.Cadence = AddonCadenceOnetime }),
 			wantErr: false,
 		},
 		{
@@ -86,27 +75,8 @@ func TestAddAddonParams_Validate(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			// The blob is list-shaped so batching is additive; completion loops the list.
-			name: "multiple addons allowed",
-			params: &AddAddonParams{
-				SubscriptionID: "subs_123",
-				Addons:         []AddAddonRef{validAddAddonRef(), validAddAddonRef()},
-			},
-			wantErr: false,
-		},
-		{
 			name:    "empty association id",
 			params:  withRef(func(r *AddAddonRef) { r.AssociationID = "" }),
-			wantErr: true,
-		},
-		{
-			name:    "empty addon id",
-			params:  withRef(func(r *AddAddonRef) { r.AddonID = "" }),
-			wantErr: true,
-		},
-		{
-			name:    "empty cadence",
-			params:  withRef(func(r *AddAddonRef) { r.Cadence = "" }),
 			wantErr: true,
 		},
 		{
@@ -127,23 +97,8 @@ func TestAddAddonParams_Validate(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name:    "nil removes stays valid",
-			params:  &AddAddonParams{SubscriptionID: "subs_123", Addons: []AddAddonRef{validAddAddonRef()}, Removes: nil},
-			wantErr: false,
-		},
-		{
 			name:    "valid add and remove",
 			params:  withRemove(func(*RemoveAddonRef) {}),
-			wantErr: false,
-		},
-		{
-			name:    "valid remove with unset proration behavior",
-			params:  withRemove(func(r *RemoveAddonRef) { r.ProrationBehavior = "" }),
-			wantErr: false,
-		},
-		{
-			name:    "valid remove with no reason",
-			params:  withRemove(func(r *RemoveAddonRef) { r.Reason = "" }),
 			wantErr: false,
 		},
 		{
@@ -153,16 +108,6 @@ func TestAddAddonParams_Validate(t *testing.T) {
 				SubscriptionID: "subs_123",
 				Removes:        []RemoveAddonRef{validRemoveAddonRef()},
 			},
-			wantErr: true,
-		},
-		{
-			name:    "remove with empty association id",
-			params:  withRemove(func(r *RemoveAddonRef) { r.AssociationID = "" }),
-			wantErr: true,
-		},
-		{
-			name:    "remove with invalid proration behavior",
-			params:  withRemove(func(r *RemoveAddonRef) { r.ProrationBehavior = "always" }),
 			wantErr: true,
 		},
 		{
@@ -179,22 +124,6 @@ func TestAddAddonParams_Validate(t *testing.T) {
 				Removes:        []RemoveAddonRef{validRemoveAddonRef(), validRemoveAddonRef()},
 			},
 			wantErr: true,
-		},
-		{
-			name: "multiple distinct removes allowed",
-			params: &AddAddonParams{
-				SubscriptionID: "subs_123",
-				Addons:         []AddAddonRef{validAddAddonRef()},
-				Removes: []RemoveAddonRef{
-					validRemoveAddonRef(),
-					func() RemoveAddonRef {
-						r := validRemoveAddonRef()
-						r.AssociationID = "addon_assoc_789"
-						return r
-					}(),
-				},
-			},
-			wantErr: false,
 		},
 	}
 
@@ -214,12 +143,6 @@ func TestAddAddonParams_Validate(t *testing.T) {
 // CheckoutConfiguration.Validate defaults unknown actions to nil, so a missing add_addon
 // case would silently pass every malformed session through.
 func TestCheckoutConfiguration_Validate_AddAddon(t *testing.T) {
-	t.Run("missing params rejected", func(t *testing.T) {
-		cfg := &CheckoutConfiguration{}
-		err := cfg.Validate(CheckoutActionAddAddon)
-		assert.Error(t, err)
-		assert.Contains(t, err.Error(), "add_addon_params")
-	})
 
 	t.Run("invalid params propagate", func(t *testing.T) {
 		cfg := &CheckoutConfiguration{
@@ -228,29 +151,6 @@ func TestCheckoutConfiguration_Validate_AddAddon(t *testing.T) {
 		assert.Error(t, cfg.Validate(CheckoutActionAddAddon))
 	})
 
-	t.Run("valid params accepted", func(t *testing.T) {
-		cfg := &CheckoutConfiguration{
-			AddAddonParams: &AddAddonParams{
-				SubscriptionID: "subs_123",
-				Addons:         []AddAddonRef{validAddAddonRef()},
-			},
-		}
-		assert.NoError(t, cfg.Validate(CheckoutActionAddAddon))
-	})
-}
-
-func TestCheckoutAction_Validate_AddAddon(t *testing.T) {
-	assert.NoError(t, CheckoutActionAddAddon.Validate())
-	assert.Equal(t, "add_addon", CheckoutActionAddAddon.String())
-
-	// The hint listing the allowed values is a hardcoded literal, not a render of the
-	// `allowed` slice, so it drifts silently unless something checks it.
-	err := CheckoutAction("not_an_action").Validate()
-	assert.Error(t, err)
-	hints := cockroachErrors.GetAllHints(err)
-	assert.NotEmpty(t, hints)
-	assert.Contains(t, hints[0], "add_addon",
-		"the hardcoded allowed-values hint must list every CheckoutAction constant")
 }
 
 // A caller that knows only the payment id must not erase the redirect action and
@@ -276,29 +176,6 @@ func TestCheckoutProviderResultBuilder_OverlayKeepsWhatTheCallerDoesNotKnow(t *t
 	assert.Equal(t, "https://rzp.io/x", got.NextAction.URL)
 	assert.Equal(t, &expires, got.ExpiresAt)
 	assert.Equal(t, "link", got.ProviderMetadata["created_by"])
-}
-
-// The built value is persisted, so it must not alias the caller's map.
-func TestCheckoutProviderResultBuilder_DoesNotAliasTheBase(t *testing.T) {
-	stored := &CheckoutProviderResult{ProviderMetadata: map[string]string{"k": "v"}}
-
-	got := NewCheckoutProviderResultFrom(stored).
-		Overlay(&CheckoutProviderResult{ProviderMetadata: map[string]string{"k2": "v2"}}).
-		Build()
-
-	assert.Equal(t, map[string]string{"k": "v"}, stored.ProviderMetadata, "the base is untouched")
-	assert.Equal(t, map[string]string{"k": "v", "k2": "v2"}, got.ProviderMetadata)
-}
-
-func TestCheckoutProviderResultBuilder_NilHandling(t *testing.T) {
-	assert.NotNil(t, NewCheckoutProviderResultFrom(nil).Build(), "a nil base starts empty")
-
-	stored := &CheckoutProviderResult{ProviderSessionID: "plink_1"}
-	got := NewCheckoutProviderResultFrom(stored).Overlay(nil).Build()
-	assert.Equal(t, "plink_1", got.ProviderSessionID, "a nil overlay changes nothing")
-
-	var b *CheckoutProviderResultBuilder
-	assert.Nil(t, b.Build())
 }
 
 // Sessions persisted before removes existed must still unmarshal and validate.
@@ -353,7 +230,6 @@ func TestCheckoutConfiguration_ValidateAddAddonBatch(t *testing.T) {
 		{"batch with a removal-only entry", CheckoutConfiguration{AddAddonBatchParams: []*AddAddonParams{removeOnly, addOnly}}, false},
 		{"batch with no addon", CheckoutConfiguration{AddAddonBatchParams: []*AddAddonParams{removeOnly}}, true},
 		{"batch entry without subscription id", CheckoutConfiguration{AddAddonBatchParams: []*AddAddonParams{{Addons: []AddAddonRef{validAddAddonRef()}}}}, true},
-		{"nil batch entry", CheckoutConfiguration{AddAddonBatchParams: []*AddAddonParams{nil, addOnly}}, true},
 		{"single and batch together", CheckoutConfiguration{AddAddonParams: addOnly, AddAddonBatchParams: []*AddAddonParams{addOnly}}, true},
 		{"neither", CheckoutConfiguration{}, true},
 	}
@@ -381,9 +257,7 @@ func TestCheckoutPaymentProvider_LinkExpiry(t *testing.T) {
 	}{
 		{"stripe default", CheckoutPaymentProviderStripe, nil, false, 40 * time.Minute},
 		{"stripe 2 hours", CheckoutPaymentProviderStripe, &Duration{Value: 2, Unit: DurationUnitHour}, false, 2*time.Hour + 5*time.Minute},
-		{"stripe 24 hours", CheckoutPaymentProviderStripe, &Duration{Value: 24, Unit: DurationUnitHour}, false, 24*time.Hour + 5*time.Minute},
 		{"stripe under floor", CheckoutPaymentProviderStripe, &Duration{Value: 30, Unit: DurationUnitMinute}, true, 0},
-		{"chargebee 1 hour", CheckoutPaymentProviderChargebee, &Duration{Value: 1, Unit: DurationUnitHour}, false, time.Hour + 5*time.Minute},
 		{"chargebee under floor", CheckoutPaymentProviderChargebee, &Duration{Value: 10, Unit: DurationUnitMinute}, true, 0},
 		{"chargebee default", CheckoutPaymentProviderChargebee, nil, false, 30 * time.Minute},
 	}

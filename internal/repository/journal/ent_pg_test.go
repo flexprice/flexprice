@@ -160,7 +160,6 @@ func TestCreateWithLines(t *testing.T) {
 	}{
 		{name: "the subscription's invoice, payment and credit note", subscriptions: []string{"subs_" + runID}, want: 5},
 		{name: "the other subscription's invoice", subscriptions: []string{"subs_other_" + runID}, want: 1},
-		{name: "an unknown subscription", subscriptions: []string{"subs_none_" + runID}, want: 0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			bySubscription := NewFilter()

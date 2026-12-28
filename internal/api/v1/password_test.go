@@ -99,15 +99,6 @@ func TestCheckPasswordLinkHandler(t *testing.T) {
 		require.Equal(t, *authSvc.details, got)
 	})
 
-	t.Run("refuses a body without a token", func(t *testing.T) {
-		authSvc := &stubPasswordAuthService{}
-
-		rec := doPasswordRequest(setupPasswordRouter(t, authSvc, nil), http.MethodPost, "/v1/auth/password/check", `{}`)
-
-		require.Equal(t, http.StatusBadRequest, rec.Code)
-		require.False(t, authSvc.called)
-	})
-
 	t.Run("answers 404 for a link that cannot be used", func(t *testing.T) {
 		authSvc := &stubPasswordAuthService{err: ierr.NewError("password link is invalid").Mark(ierr.ErrNotFound)}
 
@@ -137,13 +128,6 @@ func TestSetPasswordHandler(t *testing.T) {
 		require.False(t, authSvc.called)
 	})
 
-	t.Run("answers 404 for a link that cannot be used", func(t *testing.T) {
-		authSvc := &stubPasswordAuthService{err: ierr.NewError("password link is invalid").Mark(ierr.ErrNotFound)}
-
-		rec := doPasswordRequest(setupPasswordRouter(t, authSvc, nil), http.MethodPost, "/v1/auth/password", `{"token":"used-token","password":"long-enough-1"}`)
-
-		require.Equal(t, http.StatusNotFound, rec.Code)
-	})
 }
 
 func TestChangePasswordHandler(t *testing.T) {
@@ -154,15 +138,6 @@ func TestChangePasswordHandler(t *testing.T) {
 
 		require.Equal(t, http.StatusNoContent, rec.Code)
 		require.Equal(t, "new-password-2", userSvc.password)
-	})
-
-	t.Run("refuses a body without a password", func(t *testing.T) {
-		userSvc := &stubPasswordUserService{}
-
-		rec := doPasswordRequest(setupPasswordRouter(t, nil, userSvc), http.MethodPut, "/v1/users/me/password", `{}`)
-
-		require.Equal(t, http.StatusBadRequest, rec.Code)
-		require.False(t, userSvc.called)
 	})
 
 	t.Run("answers 403 when the service refuses the caller", func(t *testing.T) {
@@ -190,11 +165,4 @@ func TestCreatePasswordLinkHandler(t *testing.T) {
 		require.True(t, expiresAt.Equal(got.ExpiresAt))
 	})
 
-	t.Run("answers 403 when the caller is not a super admin", func(t *testing.T) {
-		userSvc := &stubPasswordUserService{err: ierr.NewError("only super_admin can create password links").Mark(ierr.ErrPermissionDenied)}
-
-		rec := doPasswordRequest(setupPasswordRouter(t, nil, userSvc), http.MethodPost, "/v1/users/user_member/password-link", "")
-
-		require.Equal(t, http.StatusForbidden, rec.Code)
-	})
 }

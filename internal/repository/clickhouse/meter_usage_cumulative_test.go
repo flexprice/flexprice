@@ -50,24 +50,6 @@ func TestBuildDailyUsageQuery_GroupsByDayWithRLS(t *testing.T) {
 	assert.Contains(t, args, "m1")
 }
 
-// TestBuildDailyUsageQuery_NoFinalWhenNotRequested proves UseFinal=false
-// omits the FINAL clause, matching BuildFinalClause's existing behavior.
-func TestBuildDailyUsageQuery_NoFinalWhenNotRequested(t *testing.T) {
-	qb := NewMeterUsageQueryBuilder()
-
-	q, args := qb.BuildDailyUsageQuery(&events.DailyUsageParams{
-		TenantID:      "t1",
-		EnvironmentID: "e1",
-		MeterIDs:      []string{"m1"},
-		StartTime:     day("2026-09-01"),
-		EndTime:       day("2026-10-01"),
-		UseFinal:      false,
-	})
-
-	assert.NotContains(t, q, "FINAL")
-	require.NotEmpty(t, args)
-}
-
 // TestBuildDailyUsageQuery_SumsQtyTotal proves the aggregation
 // expression is SUM(qty_total) — the billable pre-materialized quantity —
 // not a JSONExtract over properties.

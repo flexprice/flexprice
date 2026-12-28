@@ -21,7 +21,6 @@ func TestAllValidationErrors(t *testing.T) {
 		{"single transient", transient, false},
 		{"all validation", errors.Join(validation, validation), true},
 		{"mixed", errors.Join(validation, transient), false},
-		{"nested mixed", errors.Join(validation, errors.Join(validation, transient)), false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

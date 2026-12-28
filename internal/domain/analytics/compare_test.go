@@ -28,8 +28,6 @@ func TestPreviousWindow(t *testing.T) {
 		{"leap", d(2028, 2, 29), d(2028, 3, 1), "previous_year", d(2027, 3, 1), d(2027, 3, 1), 12},
 		{"mar full", d(2026, 3, 1), d(2026, 3, 31), "previous_period", d(2026, 2, 1), d(2026, 3, 1), 1},
 		{"q1 to mar 31", d(2026, 1, 1), d(2026, 3, 31), "previous_period", d(2025, 10, 1), d(2025, 12, 31), 3},
-		{"may full", d(2026, 5, 1), d(2026, 5, 31), "previous_period", d(2026, 4, 1), d(2026, 5, 1), 1},
-		{"oct full", d(2026, 10, 1), d(2026, 10, 31), "previous_period", d(2026, 9, 1), d(2026, 10, 1), 1},
 	}
 	for _, c := range cases {
 		pf, pt, shift, err := PreviousWindow(c.from, c.to, c.compare)

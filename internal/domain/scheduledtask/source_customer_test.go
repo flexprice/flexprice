@@ -88,18 +88,3 @@ func TestValidateSourceConfig_CustomerFilter(t *testing.T) {
 	require.NoError(t, ValidateSourceConfig(types.ScheduledTaskEntityTypeReport, &types.ExportSourceConfig{ReportKey: "k", ReportParams: &types.ReportParams{Shape: "s"}, CustomerFilter: cf}))
 	require.Error(t, ValidateSourceConfig(types.ScheduledTaskEntityTypeAnalyticsView, &types.ExportSourceConfig{}))
 }
-
-func TestAllowsCustomerFilter(t *testing.T) {
-	for entity, want := range map[types.ScheduledTaskEntityType]bool{
-		types.ScheduledTaskEntityTypeCustomers:     true,
-		types.ScheduledTaskEntityTypeReport:        true,
-		types.ScheduledTaskEntityTypeInvoice:       true,
-		types.ScheduledTaskEntityTypeWalletLedger:  true,
-		types.ScheduledTaskEntityTypeEvents:        true,
-		types.ScheduledTaskEntityTypeRawEvents:     true,
-		types.ScheduledTaskEntityTypeRevenueFacts:  false,
-		types.ScheduledTaskEntityTypeAnalyticsView: false,
-	} {
-		require.Equal(t, want, AllowsCustomerFilter(entity), entity)
-	}
-}

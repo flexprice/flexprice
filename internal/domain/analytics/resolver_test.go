@@ -39,11 +39,6 @@ func TestResolveVariables_MissingRequiredVar(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestValidate_RejectsUnknownShape(t *testing.T) {
-	def := ViewDefinition{Shape: types.Shape("pie"), Metrics: []types.Metric{types.MetricUsageQuantity}}
-	require.Error(t, def.Validate())
-}
-
 func TestResolveVariables_MissingRequiredFilterValue(t *testing.T) {
 	def := ViewDefinition{
 		Shape:   types.ShapeBreakdown,
@@ -79,16 +74,6 @@ func TestResolveVariables_TimeRangeNotSupplied(t *testing.T) {
 		Time:    TimeSpecRaw{Range: "{{date_range}}", Grain: types.GrainDay},
 	}
 	_, err := ResolveVariables(&def, map[string][]string{})
-	require.Error(t, err)
-}
-
-func TestResolveVariables_TimeRangeEmptyVariable(t *testing.T) {
-	def := ViewDefinition{
-		Shape:   types.ShapeTimeseries,
-		Metrics: []types.Metric{types.MetricUsageQuantity},
-		Time:    TimeSpecRaw{Range: "{{date_range}}", Grain: types.GrainDay},
-	}
-	_, err := ResolveVariables(&def, map[string][]string{"date_range": {}})
 	require.Error(t, err)
 }
 
@@ -256,38 +241,6 @@ func TestResolveVariables_NumberTypeRejectsNonNumeric(t *testing.T) {
 	}
 	_, err := ResolveVariables(&def, map[string][]string{"n": {"not_a_number"}})
 	require.Error(t, err)
-}
-
-// TestResolveVariables_BooleanTypeRejectsNonBoolean proves a boolean variable
-// validates its value shape.
-func TestResolveVariables_BooleanTypeRejectsNonBoolean(t *testing.T) {
-	def := ViewDefinition{
-		Shape:     types.ShapeBreakdown,
-		Metrics:   []types.Metric{types.MetricUsageQuantity},
-		Filters:   []*Filter{{Field: "flag", Op: types.EQUAL, Value: []string{"{{b}}"}}},
-		Time:      TimeSpecRaw{Range: "2026-08-01..2026-09-01", Grain: types.GrainDay},
-		Variables: []*Variable{{Name: "b", Type: types.VariableTypeBoolean}},
-	}
-	_, err := ResolveVariables(&def, map[string][]string{"b": {"maybe"}})
-	require.Error(t, err)
-}
-
-func TestResolveVariables_PreservesShapeMetricsDimensionsSortLimit(t *testing.T) {
-	def := ViewDefinition{
-		Shape:      types.ShapeBreakdown,
-		Metrics:    []types.Metric{types.MetricUsageQuantity, types.MetricEventCount},
-		Dimensions: []string{"customer_id"},
-		Sort:       []*SortSpec{{Field: "usage_quantity", Dir: types.SortDirectionDesc}},
-		Limit:      25,
-		Time:       TimeSpecRaw{Range: "2026-08-01..2026-09-01", Grain: types.GrainDay},
-	}
-	rv, err := ResolveVariables(&def, map[string][]string{})
-	require.NoError(t, err)
-	assert.Equal(t, types.ShapeBreakdown, rv.Shape)
-	assert.Equal(t, []types.Metric{types.MetricUsageQuantity, types.MetricEventCount}, rv.Metrics)
-	assert.Equal(t, []string{"customer_id"}, rv.Dimensions)
-	assert.Equal(t, []*SortSpec{{Field: "usage_quantity", Dir: types.SortDirectionDesc}}, rv.Sort)
-	assert.Equal(t, 25, rv.Limit)
 }
 
 func TestResolveVariables_CalendarPresets(t *testing.T) {

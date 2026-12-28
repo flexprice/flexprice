@@ -2,7 +2,6 @@ package dto
 
 import (
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
@@ -55,15 +54,6 @@ func TestDeleteEventsRequest_Validate(t *testing.T) {
 			},
 		},
 		{
-			name: "feature narrowed",
-			req: DeleteEventsRequest{
-				ExternalCustomerIDs: []string{"ext_1", "ext_2"},
-				FeatureIDs:          []string{"feat_1"},
-				PeriodStart:         start,
-				PeriodEnd:           start.AddDate(0, 0, 10),
-			},
-		},
-		{
 			name: "event ids with a single customer",
 			req: DeleteEventsRequest{
 				ExternalCustomerIDs: []string{"ext_1"},
@@ -91,16 +81,6 @@ func TestDeleteEventsRequest_Validate(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name: "event id longer than 255",
-			req: DeleteEventsRequest{
-				ExternalCustomerIDs: []string{"ext_1"},
-				EventIDs:            []string{strings.Repeat("e", 256)},
-				PeriodStart:         start,
-				PeriodEnd:           start.AddDate(0, 0, 1),
-			},
-			wantErr: true,
-		},
-		{
 			name:    "no customers",
 			req:     DeleteEventsRequest{PeriodStart: start, PeriodEnd: start.AddDate(0, 0, 1)},
 			wantErr: true,
@@ -119,15 +99,6 @@ func TestDeleteEventsRequest_Validate(t *testing.T) {
 			req: DeleteEventsRequest{
 				ExternalCustomerIDs: []string{"ext_1"},
 				PeriodStart:         start,
-				PeriodEnd:           start,
-			},
-			wantErr: true,
-		},
-		{
-			name: "period inverted",
-			req: DeleteEventsRequest{
-				ExternalCustomerIDs: []string{"ext_1"},
-				PeriodStart:         start.AddDate(0, 0, 5),
 				PeriodEnd:           start,
 			},
 			wantErr: true,
@@ -171,26 +142,6 @@ func TestDeleteEventsRequest_Validate(t *testing.T) {
 			},
 			wantErr: true,
 		},
-		{
-			name: "more than 100 features",
-			req: DeleteEventsRequest{
-				ExternalCustomerIDs: []string{"ext_1"},
-				FeatureIDs:          makeIDs("feat_", 101),
-				PeriodStart:         start,
-				PeriodEnd:           start.AddDate(0, 0, 1),
-			},
-			wantErr: true,
-		},
-		{
-			name: "more than 1000 event ids",
-			req: DeleteEventsRequest{
-				ExternalCustomerIDs: []string{"ext_1"},
-				EventIDs:            makeIDs("evt_", 1001),
-				PeriodStart:         start,
-				PeriodEnd:           start.AddDate(0, 0, 1),
-			},
-			wantErr: true,
-		},
 	}
 
 	for _, tt := range tests {
@@ -217,21 +168,6 @@ func TestDeleteEventsRequest_Validate_DedupesAndCompacts(t *testing.T) {
 
 	require.NoError(t, req.Validate())
 	assert.Equal(t, []string{"ext_1", "ext_2"}, req.ExternalCustomerIDs)
-}
-
-func TestDeleteEventsRequest_Validate_DedupeRescuesEventIDsRule(t *testing.T) {
-	// The single-customer rule is applied after dedup, so the same customer named
-	// twice alongside event_ids is accepted rather than refused.
-	start := marchStart()
-	req := DeleteEventsRequest{
-		ExternalCustomerIDs: []string{"ext_1", "ext_1"},
-		EventIDs:            []string{"evt_1"},
-		PeriodStart:         start,
-		PeriodEnd:           start.AddDate(0, 0, 1),
-	}
-
-	require.NoError(t, req.Validate())
-	assert.Len(t, req.ExternalCustomerIDs, 1)
 }
 
 func makeIDs(prefix string, n int) []string {

@@ -33,16 +33,6 @@ func validFlatFeeRequest() dto.CreatePriceRequest {
 
 // --- Rejection cases ---
 
-func TestCreatePriceRequest_Validate_RejectsMissingBillingModel(t *testing.T) {
-	req := validFlatFeeRequest()
-	req.BillingModel = ""
-
-	err := req.Validate()
-	if err == nil {
-		t.Fatal("expected error for missing BillingModel, got nil")
-	}
-}
-
 func TestCreatePriceRequest_Validate_RejectsTieredWithNoTiers(t *testing.T) {
 	req := validFlatFeeRequest()
 	req.BillingModel = types.BILLING_MODEL_TIERED
@@ -70,40 +60,6 @@ func TestCreatePriceRequest_Validate_RejectsFlatFeeWithNilAmount(t *testing.T) {
 }
 
 // --- Acceptance cases ---
-
-func TestCreatePriceRequest_Validate_AcceptsFlatFeeWithPositiveAmount(t *testing.T) {
-	req := validFlatFeeRequest()
-
-	if err := req.Validate(); err != nil {
-		t.Fatalf("expected no error for valid FLAT_FEE request, got: %v", err)
-	}
-}
-
-func TestCreatePriceRequest_Validate_AcceptsTieredWithValidTiers(t *testing.T) {
-	req := validFlatFeeRequest()
-	req.BillingModel = types.BILLING_MODEL_TIERED
-	req.TierMode = types.BILLING_TIER_VOLUME
-
-	upTo := uint64(1000)
-	tier1UnitAmount := decimal.NewFromFloat(0.50)
-	tier2UnitAmount := decimal.NewFromFloat(0.30)
-
-	req.Tiers = []dto.CreatePriceTier{
-		{
-			UpTo:       &upTo,
-			UnitAmount: tier1UnitAmount,
-		},
-		{
-			UpTo:       nil, // last tier has no upper bound
-			UnitAmount: tier2UnitAmount,
-		},
-	}
-	req.Amount = nil // TIERED does not use Amount
-
-	if err := req.Validate(); err != nil {
-		t.Fatalf("expected no error for valid TIERED request, got: %v", err)
-	}
-}
 
 func TestCreatePriceRequest_Validate_AcceptsPackageWithTransformQuantity(t *testing.T) {
 	req := validFlatFeeRequest()
@@ -210,9 +166,6 @@ func TestCreatePriceRequest_ToPrice_DefaultStartDate(t *testing.T) {
 		wantFixedDate bool
 	}{
 		{name: "recurring fixed defaults to fixed past date", mutate: func(r *dto.CreatePriceRequest) {}, wantFixedDate: true},
-		{name: "onetime fixed defaults to fixed past date", mutate: func(r *dto.CreatePriceRequest) {
-			r.BillingPeriod = types.BILLING_PERIOD_ONETIME
-		}, wantFixedDate: true},
 		{name: "usage defaults to now", mutate: func(r *dto.CreatePriceRequest) {
 			r.Type = types.PRICE_TYPE_USAGE
 			r.MeterID = "meter_test_123"

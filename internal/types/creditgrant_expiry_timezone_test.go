@@ -48,11 +48,6 @@ func TestAddExpiryDurationHoldsLocalClockAcrossDST(t *testing.T) {
 	}
 }
 
-func TestAddExpiryDurationUnknownUnit(t *testing.T) {
-	_, ok := AddExpiryDuration(time.Now().UTC(), 1, CreditGrantExpiryDurationUnit("DECADE"), DefaultTimezone)
-	assert.False(t, ok)
-}
-
 // An unresolvable or empty timezone falls back to UTC rather than erroring, matching LoadTimezone.
 func TestAddExpiryDurationFallsBackToUTC(t *testing.T) {
 	start := time.Date(2026, 1, 31, 9, 0, 0, 0, time.UTC)

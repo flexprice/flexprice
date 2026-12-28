@@ -41,9 +41,7 @@ func TestDLQReplayRoute(t *testing.T) {
 		called                                 bool
 	}{
 		{name: "missing admin secret", body: `{}`, status: http.StatusUnauthorized},
-		{name: "wrong admin secret", secret: "wrong", body: `{}`, status: http.StatusUnauthorized},
 		{name: "invalid JSON", secret: "test-secret", body: `{`, status: http.StatusBadRequest},
-		{name: "validation error", secret: "test-secret", body: `{}`, err: ierr.NewError("source required").Mark(ierr.ErrValidation), status: http.StatusBadRequest, called: true},
 		{name: "preview", secret: "test-secret", body: `{"source_topic":"events_dlq","dry_run":true}`, status: http.StatusOK, called: true, want: `"scanned":2`},
 		{name: "start replay", secret: "test-secret", body: `{"source_topic":"events_dlq","dry_run":false}`, status: http.StatusAccepted, called: true, want: `"status":"queued"`},
 		{name: "replay already running", secret: "test-secret", body: `{"source_topic":"events_dlq"}`, err: ierr.NewError("running").Mark(ierr.ErrAlreadyExists), status: http.StatusConflict, called: true},

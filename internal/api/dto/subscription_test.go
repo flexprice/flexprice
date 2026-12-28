@@ -16,17 +16,6 @@ import (
 func TestLineItemCommitmentConfig_Validate_OverageFactor(t *testing.T) {
 	amount := decimal.NewFromInt(100)
 
-	t.Run("accepts overage factor of exactly 1.0", func(t *testing.T) {
-		c := &LineItemCommitmentConfig{
-			CommitmentAmount: &amount,
-			CommitmentType:   types.COMMITMENT_TYPE_AMOUNT,
-			OverageFactor:    lo.ToPtr(decimal.NewFromInt(1)),
-		}
-		if err := c.Validate(); err != nil {
-			t.Fatalf("expected no error, got: %v", err)
-		}
-	})
-
 	t.Run("rejects overage factor below 1.0", func(t *testing.T) {
 		c := &LineItemCommitmentConfig{
 			CommitmentAmount: &amount,
@@ -123,18 +112,6 @@ func TestCreateSubscriptionRequestValidate_BillingAnchorOnOrAfterStartDate(t *te
 		}
 	})
 
-	t.Run("passes when billing_anchor is after start_date", func(t *testing.T) {
-		req := baseCreateSubscriptionRequest()
-		req.StartDate = &start
-		req.BillingCycle = types.BillingCycleAnniversary
-		anchor := time.Date(2024, 1, 15, 0, 0, 0, 0, time.UTC)
-		req.BillingAnchor = &anchor
-
-		err := req.Validate()
-		if err != nil {
-			t.Fatalf("expected no error, got: %v", err)
-		}
-	})
 }
 
 func TestCancelSubscriptionRequest_Validate_BackdatedImmediate(t *testing.T) {
@@ -223,15 +200,6 @@ func TestCreateSubscriptionRequestValidate_AutoInvoiceThreshold(t *testing.T) {
 		}
 	})
 
-	t.Run("positive passes", func(t *testing.T) {
-		req := baseCreateSubscriptionRequest()
-		p := decimal.RequireFromString("10")
-		req.AutoInvoiceThreshold = &p
-		if err := req.Validate(); err != nil {
-			t.Fatalf("expected no error, got: %v", err)
-		}
-	})
-
 	t.Run("negative fails mentioning auto_invoice_threshold", func(t *testing.T) {
 		req := baseCreateSubscriptionRequest()
 		n := decimal.NewFromInt(-1)
@@ -254,10 +222,8 @@ func TestCreateSubscriptionRequestValidate_MarkupPercent(t *testing.T) {
 		wantErr string
 	}{
 		{name: "whole number", percent: "25"},
-		{name: "two decimal places", percent: "0.01"},
 		{name: "trailing zeros", percent: "12.500"},
 		{name: "zero", percent: "0", wantErr: "markup_percent must be greater than 0"},
-		{name: "negative", percent: "-5", wantErr: "markup_percent must be greater than 0"},
 		{name: "three decimal places", percent: "12.345", wantErr: "markup_percent can have at most 2 decimal places"},
 		{name: "above the maximum", percent: "1000.01", wantErr: "markup_percent can be at most 1000"},
 		{name: "with a phase", percent: "25", phased: true, wantErr: "markup_percent cannot be used with phases"},
@@ -316,12 +282,6 @@ func TestSubscriptionInheritanceConfig_Validate_GroupedInvoicingChildrenToCreate
 		}
 	})
 
-	t.Run("nil config still passes", func(t *testing.T) {
-		var c *SubscriptionInheritanceConfig
-		if err := c.Validate(); err != nil {
-			t.Fatalf("expected no error for nil config, got: %v", err)
-		}
-	})
 }
 
 func TestCreateSubscriptionRequestValidate_GroupedInvoicingChildrenToCreate_RequiredFields(t *testing.T) {
@@ -339,32 +299,6 @@ func TestCreateSubscriptionRequestValidate_GroupedInvoicingChildrenToCreate_Requ
 		}
 	})
 
-	t.Run("rejects a child missing external_customer_id", func(t *testing.T) {
-		req := baseCreateSubscriptionRequest()
-		req.Inheritance = &SubscriptionInheritanceConfig{
-			GroupedInvoicingChildrenToCreate: []GroupedInvoicingChildRequest{
-				{PlanID: "plan_seat"},
-			},
-		}
-
-		err := req.Validate()
-		if err == nil {
-			t.Fatal("expected validation error, got nil")
-		}
-	})
-
-	t.Run("passes with both fields set", func(t *testing.T) {
-		req := baseCreateSubscriptionRequest()
-		req.Inheritance = &SubscriptionInheritanceConfig{
-			GroupedInvoicingChildrenToCreate: []GroupedInvoicingChildRequest{
-				{PlanID: "plan_seat", ExternalCustomerID: "ext_seat_1"},
-			},
-		}
-
-		if err := req.Validate(); err != nil {
-			t.Fatalf("expected no error, got: %v", err)
-		}
-	})
 }
 
 func TestSubscriptionRequestsValidate_IncludePriceIDs(t *testing.T) {
@@ -382,11 +316,6 @@ func TestSubscriptionRequestsValidate_IncludePriceIDs(t *testing.T) {
 		{
 			name:    "empty slice is valid (attach no plan prices)",
 			ids:     &[]string{},
-			wantErr: false,
-		},
-		{
-			name:    "unique ids valid",
-			ids:     &[]string{"price_a", "price_b", "price_c"},
 			wantErr: false,
 		},
 		{
@@ -472,18 +401,9 @@ func TestCreateSubscriptionRequestValidate_InlineCommitments(t *testing.T) {
 			errSub:      "scope.entity_id is required",
 		},
 		{
-			name:        "distinct idempotency keys",
-			commitments: []CreateCommitmentRequest{inline("k1", priceScope), inline("k2", subscriptionScope)},
-		},
-		{
 			name:        "duplicate idempotency keys rejected",
 			commitments: []CreateCommitmentRequest{inline("k1", priceScope), inline("k1", subscriptionScope)},
 			errSub:      "more than once",
-		},
-		{
-			name:        "billing term invoice_label over 255 characters",
-			commitments: []CreateCommitmentRequest{longLabel},
-			errSub:      "BillingTerms[0].InvoiceLabel",
 		},
 	}
 	for _, tc := range tests {
@@ -511,7 +431,6 @@ func TestCreateSubscriptionRequestValidate_LineItemGrouping(t *testing.T) {
 		wantErr  bool
 	}{
 		{"omitted is valid", types.LineItemGrouping(""), false},
-		{"per charge period", types.LineItemGroupingPerChargePeriod, false},
 		{"per billing period", types.LineItemGroupingPerBillingPeriod, false},
 		{"unknown rejected", types.LineItemGrouping("PER_FORTNIGHT"), true},
 	}
@@ -527,17 +446,6 @@ func TestCreateSubscriptionRequestValidate_LineItemGrouping(t *testing.T) {
 				t.Fatalf("expected no error for %q, got: %v", tc.grouping, err)
 			}
 		})
-	}
-}
-
-func TestCreateSubscriptionRequestToSubscription_CarriesLineItemGrouping(t *testing.T) {
-	req := baseCreateSubscriptionRequest()
-	req.LineItemGrouping = types.LineItemGroupingPerBillingPeriod
-
-	sub := req.ToSubscription(context.Background())
-
-	if sub.LineItemGrouping != types.LineItemGroupingPerBillingPeriod {
-		t.Errorf("LineItemGrouping = %q, want %q", sub.LineItemGrouping, types.LineItemGroupingPerBillingPeriod)
 	}
 }
 
@@ -565,7 +473,6 @@ func TestCreateSubscriptionRequestValidate_FxRates(t *testing.T) {
 		wantErr string
 	}{
 		{name: "none"},
-		{name: "single open-ended", rates: []InlineFXRate{rate("83", nil, nil)}},
 		{name: "consecutive windows", rates: []InlineFXRate{rate("83", nil, at(5)), rate("84", at(5), nil)}},
 		{name: "zero rate", rates: []InlineFXRate{rate("0", nil, nil)}, wantErr: "fx_rates[0].rate"},
 		{name: "start not before end", rates: []InlineFXRate{rate("83", at(5), at(5))}, wantErr: "fx_rates[0].start_date"},

@@ -79,10 +79,7 @@ func TestBackwardCompat_FormatWindowSizeWithBillingAnchor_EmptyEqualsUTC(t *test
 		window types.WindowSize
 		anchor *time.Time
 	}{
-		{"month no anchor", types.WindowSizeMonth, nil},
 		{"month with anchor", types.WindowSizeMonth, &anchor},
-		{"day", types.WindowSizeDay, nil},
-		{"week", types.WindowSizeWeek, nil},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

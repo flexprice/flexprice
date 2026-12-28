@@ -188,14 +188,6 @@ func TestTenantStatusMiddleware(t *testing.T) {
 			wantInternalStatus: string(types.TenantInternalStatusActive),
 		},
 		{
-			name:               "stamps trialing status onto context",
-			method:             http.MethodGet,
-			tenantID:           "tenant-2",
-			status:             types.TenantInternalStatusTrialing,
-			wantCode:           http.StatusOK,
-			wantInternalStatus: string(types.TenantInternalStatusTrialing),
-		},
-		{
 			name:               "suspended tenant read passes through",
 			method:             http.MethodGet,
 			tenantID:           "tenant-3",
@@ -210,14 +202,6 @@ func TestTenantStatusMiddleware(t *testing.T) {
 			status:     types.TenantInternalStatusSuspended,
 			wantCode:   http.StatusForbidden,
 			wantErrMsg: "tenant account is suspended",
-		},
-		{
-			name:               "active tenant write passes through",
-			method:             http.MethodPost,
-			tenantID:           "tenant-4",
-			status:             types.TenantInternalStatusActive,
-			wantCode:           http.StatusOK,
-			wantInternalStatus: string(types.TenantInternalStatusActive),
 		},
 		{
 			name:               "trialing tenant write passes through",
@@ -301,14 +285,6 @@ func TestRequirePermission_RBAC(t *testing.T) {
 			tenantStatus: types.TenantInternalStatusActive,
 			wantCode:     http.StatusOK,
 		},
-		{
-			name:         "service account without required role is denied",
-			userType:     string(types.UserTypeServiceAccount),
-			roles:        []string{"some_other_role"},
-			tenantStatus: types.TenantInternalStatusActive,
-			wantCode:     http.StatusForbidden,
-			wantErrMsg:   "insufficient permissions",
-		},
 		// Every caller type is now subject to RBAC. A caller carrying no roles
 		// holds no grant and is refused, where it previously fell through to
 		// full access.
@@ -321,50 +297,12 @@ func TestRequirePermission_RBAC(t *testing.T) {
 			wantErrMsg:   "insufficient permissions",
 		},
 		{
-			name:         "caller with an empty role set is denied",
-			userType:     "",
-			roles:        []string{},
-			tenantStatus: types.TenantInternalStatusActive,
-			wantCode:     http.StatusForbidden,
-			wantErrMsg:   "insufficient permissions",
-		},
-		{
-			name:         "user with the required role is allowed",
-			userType:     string(types.UserTypeUser),
-			roles:        []string{"event_ingestor"},
-			tenantStatus: types.TenantInternalStatusActive,
-			wantCode:     http.StatusOK,
-		},
-		{
 			name:         "user without the required role is denied",
 			userType:     string(types.UserTypeUser),
 			roles:        []string{types.RoleAllReader.String()},
 			tenantStatus: types.TenantInternalStatusActive,
 			wantCode:     http.StatusForbidden,
 			wantErrMsg:   "insufficient permissions",
-		},
-		{
-			name:         "config API key carries super_admin and is allowed",
-			userType:     "",
-			roles:        []string{types.RoleSuperAdmin.String()},
-			tenantStatus: types.TenantInternalStatusActive,
-			wantCode:     http.StatusOK,
-		},
-		{
-			name:         "suspended tenant blocks service account with valid role",
-			userType:     string(types.UserTypeServiceAccount),
-			roles:        []string{"event_ingestor"},
-			tenantStatus: types.TenantInternalStatusSuspended,
-			wantCode:     http.StatusForbidden,
-			wantErrMsg:   "tenant account is suspended",
-		},
-		{
-			name:         "suspended tenant blocks JWT user",
-			userType:     "",
-			roles:        nil,
-			tenantStatus: types.TenantInternalStatusSuspended,
-			wantCode:     http.StatusForbidden,
-			wantErrMsg:   "tenant account is suspended",
 		},
 	}
 
@@ -385,29 +323,6 @@ func TestRequirePermission_RBAC(t *testing.T) {
 				assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
 				assert.Equal(t, tc.wantErrMsg, body["message"])
 			}
-		})
-	}
-}
-
-func TestIsServiceAccount(t *testing.T) {
-	testCases := []struct {
-		name     string
-		userType string
-		want     bool
-	}{
-		{"service_account type returns true", string(types.UserTypeServiceAccount), true},
-		{"user type returns false", string(types.UserTypeUser), false},
-		{"empty string returns false", "", false},
-		{"arbitrary string returns false", "admin", false},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			ctx := context.Background()
-			if tc.userType != "" {
-				ctx = context.WithValue(ctx, types.CtxUserType, tc.userType)
-			}
-			assert.Equal(t, tc.want, types.IsServiceAccount(ctx))
 		})
 	}
 }

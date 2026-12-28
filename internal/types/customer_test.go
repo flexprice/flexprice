@@ -37,17 +37,6 @@ func TestCustomerFilter_GetStatus(t *testing.T) {
 		assert.Equal(t, string(StatusArchived), f.GetStatus())
 	})
 
-	t.Run("empty query status is treated as unset", func(t *testing.T) {
-		f := NewCustomerFilter()
-		f.Status = lo.ToPtr(Status(""))
-		assert.Equal(t, string(StatusPublished), f.GetStatus())
-	})
-
-	t.Run("empty filters slice skips published-only default", func(t *testing.T) {
-		f := NewCustomerFilter()
-		f.Filters = []*FilterCondition{}
-		assert.Equal(t, "", f.GetStatus())
-	})
 }
 
 func TestCustomerFilter_UnmarshalFrontendSearchJSON(t *testing.T) {

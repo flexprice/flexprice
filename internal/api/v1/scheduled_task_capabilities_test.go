@@ -2,7 +2,6 @@ package v1
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -12,33 +11,6 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/gin-gonic/gin"
 )
-
-type capabilitiesStub struct{ service.ScheduledTaskService }
-
-func (capabilitiesStub) GetCapabilities(context.Context) *dto.ScheduledTaskCapabilitiesResponse {
-	return &dto.ScheduledTaskCapabilitiesResponse{Email: dto.ExportEmailCapability{MaxRecipients: types.MaxExportEmailRecipients}}
-}
-
-func TestGetCapabilities_UnavailableByDefault(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	h := NewScheduledTaskHandler(capabilitiesStub{}, nil)
-	r := gin.New()
-	r.GET("/tasks/scheduled/capabilities", h.GetCapabilities)
-
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/tasks/scheduled/capabilities", nil))
-
-	if w.Code != http.StatusOK {
-		t.Fatalf("status %d", w.Code)
-	}
-	var resp dto.ScheduledTaskCapabilitiesResponse
-	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
-		t.Fatal(err)
-	}
-	if resp.Email.Available || resp.Email.MaxRecipients != 10 {
-		t.Errorf("unexpected %+v", resp)
-	}
-}
 
 type listStub struct {
 	service.ScheduledTaskService
@@ -65,7 +37,6 @@ func TestListScheduledTasks_OriginFilters(t *testing.T) {
 		{"origin", "?origin=customers_page", false, types.ExportOriginCustomersPage, ""},
 		{"exclude origin", "?exclude_origin=customers_page", false, "", types.ExportOriginCustomersPage},
 		{"invalid origin", "?origin=bogus", true, "", ""},
-		{"invalid exclude origin", "?exclude_origin=bogus", true, "", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

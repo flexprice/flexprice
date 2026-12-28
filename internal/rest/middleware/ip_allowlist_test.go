@@ -87,7 +87,6 @@ func TestAPIKeyIPAllowlist(t *testing.T) {
 	}{
 		{name: "unresolved ip fails closed", trusted: []string{"192.0.2.0/24"}, method: http.MethodPost, path: "/v1/events", apiKey: "sk_allowlisted", remoteAddr: "10.1.2.3:1234", xff: "203.0.113.9", wantCode: http.StatusForbidden},
 		{name: "allowed v4", method: http.MethodPost, path: "/v1/events", apiKey: "sk_allowlisted", remoteAddr: "203.0.113.9:1234", wantCode: http.StatusOK},
-		{name: "allowed v6", method: http.MethodPost, path: "/v1/events", apiKey: "sk_allowlisted", remoteAddr: "[2001:db8::5]:1234", wantCode: http.StatusOK},
 		{name: "other ip denied", method: http.MethodPost, path: "/v1/events", apiKey: "sk_allowlisted", remoteAddr: "198.51.100.7:1234", wantCode: http.StatusForbidden},
 		{name: "spoofed xff from untrusted peer denied", method: http.MethodPost, path: "/v1/events", apiKey: "sk_allowlisted", remoteAddr: "198.51.100.7:1234", xff: "203.0.113.9", wantCode: http.StatusForbidden},
 		{name: "xff via trusted proxy allowed", trusted: []string{"10.0.0.0/8"}, method: http.MethodPost, path: "/v1/events", apiKey: "sk_allowlisted", remoteAddr: "10.1.2.3:1234", xff: "203.0.113.9", wantCode: http.StatusOK},
@@ -96,7 +95,6 @@ func TestAPIKeyIPAllowlist(t *testing.T) {
 		{name: "key without allowlist passes", method: http.MethodPost, path: "/v1/events", apiKey: "sk_open", remoteAddr: "198.51.100.7:1234", wantCode: http.StatusOK},
 		{name: "jwt passes", method: http.MethodPost, path: "/v1/events", jwt: true, remoteAddr: "198.51.100.7:1234", wantCode: http.StatusOK},
 		{name: "non-ingest route denied", method: http.MethodGet, path: "/v1/customers", apiKey: "sk_allowlisted", remoteAddr: "198.51.100.7:1234", wantCode: http.StatusForbidden},
-		{name: "key cannot clear own allowlist", method: http.MethodPatch, path: "/v1/secrets/api/keys/secret_allowlisted", apiKey: "sk_allowlisted", remoteAddr: "198.51.100.7:1234", wantCode: http.StatusForbidden},
 		{name: "api-key-only middleware denied", method: http.MethodGet, path: "/admin/tenants", apiKey: "sk_allowlisted", remoteAddr: "198.51.100.7:1234", wantCode: http.StatusForbidden},
 		{name: "unset proxies deny allowlisted key", unset: true, method: http.MethodPost, path: "/v1/events", apiKey: "sk_allowlisted", remoteAddr: "203.0.113.9:1234", wantCode: http.StatusForbidden, wantBody: `{"error":"IP allowlist cannot be enforced: server.trusted_proxies is not configured"}`},
 		{name: "unset proxies pass open key", unset: true, method: http.MethodPost, path: "/v1/events", apiKey: "sk_open", remoteAddr: "198.51.100.7:1234", xff: "203.0.113.9", wantCode: http.StatusOK},

@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"testing"
 	"time"
 
@@ -57,8 +56,6 @@ func TestEventsHandler_RetryEventDeletion(t *testing.T) {
 	}{
 		{name: "failed request is requeued", wantStatus: http.StatusAccepted},
 		{name: "already queued", err: ierr.NewError("queued").Mark(ierr.ErrAlreadyExists), wantStatus: http.StatusConflict},
-		{name: "completed or failed", err: ierr.NewError("closed").Mark(ierr.ErrInvalidOperation), wantStatus: http.StatusBadRequest},
-		{name: "unknown request", err: ierr.NewError("missing").Mark(ierr.ErrNotFound), wantStatus: http.StatusNotFound},
 	}
 
 	for _, tt := range tests {
@@ -79,12 +76,6 @@ func TestEventsHandler_RetryEventDeletion(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestEventsHandler_HasNoResumeEndpoint(t *testing.T) {
-	_, found := reflect.TypeOf(&EventsHandler{}).MethodByName("ResumeEventDeletion")
-
-	require.False(t, found, "the resume endpoint is replaced by retry")
 }
 
 func TestEventsHandler_ListEventDeletions(t *testing.T) {

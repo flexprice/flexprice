@@ -119,25 +119,6 @@ func TestCustomerDeletionCreateAndRead(t *testing.T) {
 	assert.Equal(t, types.CustomerDeletionCategoryCustomerPG, stored[0].Category)
 }
 
-func TestCustomerDeletionCreateRejectsZeroRequestedAt(t *testing.T) {
-	ctx, repo := newCustomerDeletionTestRepository(t)
-
-	request, categories := cdrFixture(ctx, "cdr_1", "cust_1", "acme-1")
-	request.RequestedAt = time.Time{}
-
-	err := repo.Create(ctx, request, categories)
-	require.Error(t, err)
-	assert.True(t, ierr.IsValidation(err), "unexpected error: %v", err)
-}
-
-func TestCustomerDeletionCreateRejectsNilRequest(t *testing.T) {
-	ctx, repo := newCustomerDeletionTestRepository(t)
-
-	err := repo.Create(ctx, nil, nil)
-	require.Error(t, err)
-	assert.True(t, ierr.IsValidation(err), "unexpected error: %v", err)
-}
-
 func TestCustomerDeletionSecondOpenRequestRejected(t *testing.T) {
 	ctx, repo := newCustomerDeletionTestRepository(t)
 

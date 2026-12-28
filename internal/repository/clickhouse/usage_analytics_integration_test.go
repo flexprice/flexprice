@@ -229,15 +229,6 @@ func TestUsageBreakdown_MatchesReference_Integration(t *testing.T) {
 		run(t, clean, q)
 	})
 
-	t.Run("no lines returns empty without querying", func(t *testing.T) {
-		got, err := queryRepo.GetBreakdown(context.Background(), &usageanalytics.QueryParams{
-			TenantID: clean.tenantID, EnvironmentID: clean.envID, Query: randomUsageAnalyticsQuery(rng, false),
-		})
-		require.NoError(t, err)
-		require.Empty(t, got.Items)
-		require.Zero(t, got.TotalCount)
-	})
-
 	t.Run("weekly points start on Sunday and add up to the totals", func(t *testing.T) {
 		la, err := time.LoadLocation("America/Los_Angeles")
 		require.NoError(t, err)

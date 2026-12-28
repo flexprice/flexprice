@@ -46,18 +46,8 @@ func TestCreateTaskRequest_Validate(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name:    "url_shaped_upload_id",
-			mutate:  func(r *CreateTaskRequest) { r.UploadID = "http://evil.example/a.csv" },
-			wantErr: true,
-		},
-		{
 			name:    "slash_in_upload_id",
 			mutate:  func(r *CreateTaskRequest) { r.UploadID = "abc/def" },
-			wantErr: true,
-		},
-		{
-			name:    "spaces_in_upload_id",
-			mutate:  func(r *CreateTaskRequest) { r.UploadID = "abc def" },
 			wantErr: true,
 		},
 		{

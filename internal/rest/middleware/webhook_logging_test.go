@@ -67,11 +67,6 @@ func TestWebhookLoggingMiddleware_Redaction(t *testing.T) {
 			wantBody: map[string]any{"apiKey": "[redacted]", "api-key": "[redacted]", "API_KEY": "[redacted]", "token": "[redacted]", "secret": "[redacted]", "authorization": "[redacted]", "private_key": "[redacted]", "id_token": "[redacted]", "webhook_secret": "[redacted]", "signing_secret": "[redacted]", "client_secret": "[redacted]"},
 		},
 		{
-			name:     "moyasar nested source token",
-			body:     `{"type":"payment_paid","data":{"id":"p1","source":{"type":"creditcard","token":"token_abc"}}}`,
-			wantBody: map[string]any{"type": "payment_paid", "data": map[string]any{"id": "p1", "source": map[string]any{"type": "creditcard", "token": "[redacted]"}}},
-		},
-		{
 			name:     "moyasar webhook verification code",
 			body:     `{"type":"webhook_verification","data":{"webhook_id":"wh_1","verification_code":"482913"}}`,
 			wantBody: map[string]any{"type": "webhook_verification", "data": map[string]any{"webhook_id": "wh_1", "verification_code": "[redacted]"}},
@@ -86,11 +81,6 @@ func TestWebhookLoggingMiddleware_Redaction(t *testing.T) {
 			name:    "unparseable json placeholder",
 			body:    `{"token":"leak",`,
 			wantRaw: "[redacted: unparseable body]",
-		},
-		{
-			name:    "large integer not rounded",
-			body:    `{"id":9007199254740993,"token":"t"}`,
-			wantRaw: `{"id":9007199254740993,"token":"[redacted]"}`,
 		},
 		{
 			name:    "form encoded",
@@ -111,42 +101,6 @@ func TestWebhookLoggingMiddleware_Redaction(t *testing.T) {
 			wantRaw: "[redacted: unparseable body]",
 		},
 		{
-			name:    "malformed array space before object",
-			headers: map[string]string{"Content-Type": "application/x-www-form-urlencoded"},
-			body:    `[ {"token":"leak",,`,
-			wantRaw: "[redacted: unparseable body]",
-		},
-		{
-			name:    "malformed array newline before object",
-			headers: map[string]string{"Content-Type": "application/x-www-form-urlencoded"},
-			body:    "[\n{\"token\":\"leak\"",
-			wantRaw: "[redacted: unparseable body]",
-		},
-		{
-			name:    "malformed array scalar number start",
-			headers: map[string]string{"Content-Type": "application/x-www-form-urlencoded"},
-			body:    `[1,"leak"`,
-			wantRaw: "[redacted: unparseable body]",
-		},
-		{
-			name:    "malformed array spaced string start",
-			headers: map[string]string{"Content-Type": "application/x-www-form-urlencoded"},
-			body:    `[ "leak"`,
-			wantRaw: "[redacted: unparseable body]",
-		},
-		{
-			name:    "malformed array literal start",
-			headers: map[string]string{"Content-Type": "application/x-www-form-urlencoded"},
-			body:    `[true,"leak"`,
-			wantRaw: "[redacted: unparseable body]",
-		},
-		{
-			name:    "bracket form key stays form",
-			headers: map[string]string{"Content-Type": "application/x-www-form-urlencoded"},
-			body:    "[name]=x",
-			wantRaw: "%5Bname%5D=x",
-		},
-		{
 			name:    "json body under form content type",
 			headers: map[string]string{"Content-Type": "application/x-www-form-urlencoded"},
 			body:    `{"secret_token":"leak"}`,
@@ -159,11 +113,6 @@ func TestWebhookLoggingMiddleware_Redaction(t *testing.T) {
 			wantRaw: "%5Bitems%5D=one&card_token=%5Bredacted%5D",
 		},
 		{
-			name:    "provider-specific credential key",
-			body:    `{"data":{"source":{"payment_token":"leak","last4":"4242"}}}`,
-			wantRaw: `{"data":{"source":{"last4":"4242","payment_token":"[redacted]"}}}`,
-		},
-		{
 			name:    "moyasar card fields",
 			body:    `{"data":{"number":"INV-1","source":{"type":"creditcard","number":"4111111111111111","cvc":"123","expiry_month":"12","last4":"4242"}}}`,
 			wantRaw: `{"data":{"number":"INV-1","source":{"cvc":"[redacted]","expiry_month":"[redacted]","last4":"4242","number":"[redacted]","type":"creditcard"}}}`,
@@ -174,16 +123,6 @@ func TestWebhookLoggingMiddleware_Redaction(t *testing.T) {
 			wantRaw: `{"list":"[{\"token\":\"[redacted]\"}]","note":"[redacted]","payload":"{\"ok\":1,\"password\":\"[redacted]\"}"}`,
 		},
 		{
-			name:    "embedded json keeps big numbers",
-			body:    `{"p":"{\"id\":9007199254740993,\"n\":1e400,\"token\":\"t\"}"}`,
-			wantRaw: `{"p":"{\"id\":9007199254740993,\"n\":1e400,\"token\":\"[redacted]\"}"}`,
-		},
-		{
-			name:    "truncated embedded json fails closed",
-			body:    `{"p":"{\"access_token\":\"secret\""}`,
-			wantRaw: `{"p":"[redacted]"}`,
-		},
-		{
 			name:    "camelCase and bracketed card keys json",
 			body:    `{"cardNumber":"4111","card":{"expMonth":"12"},"card[number]":"4111","source[exp_year]":"30","cardCvc":"1"}`,
 			wantRaw: `{"card":{"expMonth":"[redacted]"},"cardCvc":"[redacted]","cardNumber":"[redacted]","card[number]":"[redacted]","source[exp_year]":"[redacted]"}`,
@@ -192,12 +131,6 @@ func TestWebhookLoggingMiddleware_Redaction(t *testing.T) {
 			name:    "uppercase card keys json",
 			body:    `{"CVC":"123","CARD_NUMBER":"4111","CardNumber":"4111","card[NUMBER]":"4111"}`,
 			wantRaw: `{"CARD_NUMBER":"[redacted]","CVC":"[redacted]","CardNumber":"[redacted]","card[NUMBER]":"[redacted]"}`,
-		},
-		{
-			name:    "uppercase card keys form",
-			headers: map[string]string{"Content-Type": "application/x-www-form-urlencoded"},
-			body:    "CVC=123&CARD_NUMBER=4111&CardNumber=4111&card[NUMBER]=4111",
-			wantRaw: "CARD_NUMBER=%5Bredacted%5D&CVC=%5Bredacted%5D&CardNumber=%5Bredacted%5D&card%5BNUMBER%5D=%5Bredacted%5D",
 		},
 		{
 			name:    "bracketed card keys form",

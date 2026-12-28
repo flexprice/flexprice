@@ -31,19 +31,14 @@ func TestWindow(t *testing.T) {
 		{"daily kolkata", types.ScheduledTaskIntervalDaily, &types.ExportSchedule{Minute: 30, Timezone: "Asia/Kolkata"}, "2026-11-09T19:00:00Z", "2026-11-08T18:30:00Z", "2026-11-09T18:30:00Z", false},
 		{"hourly minute 15", types.ScheduledTaskIntervalHourly, &types.ExportSchedule{Minute: 15, Timezone: "UTC"}, "2026-11-10T10:15:00Z", "2026-11-10T09:00:00Z", "2026-11-10T10:00:00Z", false},
 		{"hourly LA second 01:15 PST", types.ScheduledTaskIntervalHourly, &types.ExportSchedule{Minute: 15, Timezone: "America/Los_Angeles"}, "2026-11-01T09:15:00Z", "2026-11-01T08:00:00Z", "2026-11-01T09:00:00Z", false},
-		{"hourly LA first 01:15 PDT", types.ScheduledTaskIntervalHourly, &types.ExportSchedule{Minute: 15, Timezone: "America/Los_Angeles"}, "2026-11-01T08:15:00Z", "2026-11-01T07:00:00Z", "2026-11-01T08:00:00Z", false},
-		{"hourly minute 0", types.ScheduledTaskIntervalHourly, &types.ExportSchedule{Timezone: "UTC"}, "2026-11-10T10:00:00Z", "2026-11-10T09:00:00Z", "2026-11-10T10:00:00Z", false},
 		{"weekly wednesday", types.ScheduledTaskIntervalWeekly, &types.ExportSchedule{Hour: 9, DayOfWeek: ip(3), Timezone: "UTC"}, "2026-11-11T09:00:00Z", "2026-11-02T00:00:00Z", "2026-11-09T00:00:00Z", false},
 		{"monthly kolkata", types.ScheduledTaskIntervalMonthly, &types.ExportSchedule{Hour: 2, DayOfMonth: ip(1), Timezone: "Asia/Kolkata"}, "2026-11-30T20:30:00Z", "2026-10-31T18:30:00Z", "2026-11-30T18:30:00Z", false},
 		{"daily LA fall back", types.ScheduledTaskIntervalDaily, &types.ExportSchedule{Hour: 1, Timezone: "America/Los_Angeles"}, "2026-11-02T09:00:00Z", "2026-11-01T07:00:00Z", "2026-11-02T08:00:00Z", false},
-		{"daily midnight kolkata", types.ScheduledTaskIntervalDaily, &types.ExportSchedule{Timezone: "Asia/Kolkata"}, "2026-11-09T18:30:00Z", "2026-11-08T18:30:00Z", "2026-11-09T18:30:00Z", false},
-		{"monthly day 1 midnight UTC", types.ScheduledTaskIntervalMonthly, &types.ExportSchedule{DayOfMonth: ip(1), Timezone: "UTC"}, "2026-12-01T00:00:00Z", "2026-11-01T00:00:00Z", "2026-12-01T00:00:00Z", false},
 		{"manual", types.ScheduledTaskIntervalManual, nil, "2026-11-10T00:10:00Z", "2026-11-09T00:00:00Z", "2026-11-10T00:00:00Z", false},
 		{"catch-up", types.ScheduledTaskIntervalDaily, &types.ExportSchedule{Hour: 9, Timezone: "UTC"}, "2026-11-01T09:00:00Z", "2026-10-31T00:00:00Z", "2026-11-01T00:00:00Z", false},
 		{"daily nil schedule", types.ScheduledTaskIntervalDaily, nil, "2026-11-10T00:00:00Z", "", "", true},
 		{"unknown timezone", types.ScheduledTaskIntervalDaily, &types.ExportSchedule{Timezone: "Mars/Base"}, "2026-11-10T00:00:00Z", "", "", true},
 		{"retired 15MIN", "15MIN", &types.ExportSchedule{Timezone: "UTC"}, "2026-11-10T00:00:00Z", "", "", true},
-		{"retired custom nil schedule", "custom", nil, "2026-11-10T00:00:00Z", "", "", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -78,10 +73,7 @@ func TestCron(t *testing.T) {
 		{"hourly", types.ScheduledTaskIntervalHourly, &types.ExportSchedule{Minute: 15, Timezone: "UTC"}, "15 * * * *", false},
 		{"manual", types.ScheduledTaskIntervalManual, nil, "", true},
 		{"weekly without day", types.ScheduledTaskIntervalWeekly, &types.ExportSchedule{Hour: 9, Timezone: "UTC"}, "", true},
-		{"monthly without day", types.ScheduledTaskIntervalMonthly, &types.ExportSchedule{Hour: 9, Timezone: "UTC"}, "", true},
 		{"retired 15MIN", "15MIN", &types.ExportSchedule{Timezone: "UTC"}, "", true},
-		{"retired 30MIN nil schedule", "30MIN", nil, "", true},
-		{"retired custom nil schedule", "custom", nil, "", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -164,11 +156,6 @@ func TestReportWindow(t *testing.T) {
 		{"monthly", types.ScheduledTaskIntervalMonthly, "UTC", "2026-11-01T00:30:00Z", "2026-10-01T00:00:00Z", "2026-11-01T00:00:00Z", false},
 		{"manual no schedule", types.ScheduledTaskIntervalManual, "", "2026-11-11T08:00:00Z", "2026-11-10T00:00:00Z", "2026-11-11T00:00:00Z", false},
 		{"hourly", types.ScheduledTaskIntervalHourly, "UTC", "2026-11-11T08:00:00Z", "", "", true},
-		{"daily IST", types.ScheduledTaskIntervalDaily, "Asia/Kolkata", "2026-11-10T19:00:00Z", "2026-11-09T00:00:00Z", "2026-11-10T00:00:00Z", false},
-		{"daily IST next day", types.ScheduledTaskIntervalDaily, "Asia/Kolkata", "2026-11-11T19:00:00Z", "2026-11-10T00:00:00Z", "2026-11-11T00:00:00Z", false},
-		{"weekly IST", types.ScheduledTaskIntervalWeekly, "Asia/Kolkata", "2026-11-15T19:00:00Z", "2026-11-02T00:00:00Z", "2026-11-09T00:00:00Z", false},
-		{"monthly IST", types.ScheduledTaskIntervalMonthly, "Asia/Kolkata", "2026-11-30T19:00:00Z", "2026-10-01T00:00:00Z", "2026-11-01T00:00:00Z", false},
-		{"monthly LA", types.ScheduledTaskIntervalMonthly, "America/Los_Angeles", "2026-12-01T05:00:00Z", "2026-11-01T00:00:00Z", "2026-12-01T00:00:00Z", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

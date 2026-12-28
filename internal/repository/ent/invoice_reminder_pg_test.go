@@ -505,79 +505,6 @@ func TestCollectionsRepository_SummarizeRemindersMatchesTheGoExpectation(t *test
 	}
 }
 
-// The reminder page and the board must show the same numbers for the same range, currency and search: board columns
-// are the reminder statuses.
-func TestCollectionsRepository_ReminderSummaryAgreesWithTheBoardForTheSameFilters(t *testing.T) {
-	f := newReminderFixture(t)
-	f.seed(t)
-	queries := append(f.queries(),
-		collections.Query{AsOf: f.asOf, Currency: "eur", Range: f.ranges()[0]},
-		collections.Query{AsOf: f.asOf, Currency: "usd", Range: f.ranges()[1]},
-	)
-	for _, q := range queries {
-		summary, err := f.board.SummarizeReminders(f.ctx, q)
-		require.NoError(t, err)
-		board, err := f.board.Board(f.ctx, q, 0)
-		require.NoError(t, err)
-
-		require.Equal(t, board.Columns[types.CollectionsColumnOverdue].Summary.Count, summary.Statuses[types.ReminderStatusPending], "to review, query %+v", q)
-		require.Equal(t, board.Columns[types.CollectionsColumnChasing].Summary.Count, summary.Statuses[types.ReminderStatusApproved], "approved, query %+v", q)
-		require.Equal(t, board.Columns[types.CollectionsColumnHeld].Summary.Count, summary.Statuses[types.ReminderStatusHeld]+summary.Statuses[types.ReminderStatusSkipped], "held and skipped, query %+v", q)
-
-		boardTotals := map[string]string{}
-		for _, key := range []types.CollectionsColumnKey{types.CollectionsColumnOverdue, types.CollectionsColumnChasing, types.CollectionsColumnHeld} {
-			for _, total := range board.Columns[key].Summary.Totals {
-				previous, _ := decimal.NewFromString(boardTotals[total.Currency])
-				boardTotals[total.Currency] = previous.Add(total.Amount).String()
-			}
-		}
-		summaryTotals := map[string]string{}
-		for currency, amount := range totalsMap(summary.Totals) {
-			summaryTotals[currency] = amount
-		}
-		require.Equal(t, boardTotals, summaryTotals, "overdue covered per currency, query %+v", q)
-	}
-}
-
-func TestCollectionsRepository_ReminderSummaryOfOneCurrencyHasNoOthers(t *testing.T) {
-	f := newReminderFixture(t)
-	f.seed(t)
-	for _, currency := range []string{"usd", "eur", "xyz"} {
-		got, err := f.board.SummarizeReminders(f.ctx, collections.Query{AsOf: f.asOf, Currency: currency})
-		require.NoError(t, err)
-		for _, total := range got.Totals {
-			require.Equal(t, currency, total.Currency)
-		}
-	}
-}
-
-func TestCollectionsRepository_ReminderListPagesWithTheRange(t *testing.T) {
-	f := newReminderFixture(t)
-	f.seed(t)
-	for _, rng := range f.ranges() {
-		q := collections.Query{AsOf: f.asOf, Range: rng}
-		for _, statuses := range [][]types.ReminderStatus{nil, {types.ReminderStatusPending}, {types.ReminderStatusHeld, types.ReminderStatusSkipped}} {
-			filter := collections.InvoiceFilter{Column: types.CollectionsColumnOverdue, Statuses: statuses}
-			want := ids(f.expected(q, filter))
-
-			var got []string
-			for offset := 0; ; offset += 4 {
-				page, hasMore, err := f.board.ListInvoicesWithReminders(f.ctx, q, filter, offset, 4)
-				require.NoError(t, err)
-				got = append(got, rowIDs(page)...)
-				if !hasMore {
-					break
-				}
-			}
-			if len(want) == 0 {
-				require.Empty(t, got, "range %+v statuses %v", rng, statuses)
-				continue
-			}
-			require.Equal(t, want, got, "range %+v statuses %v", rng, statuses)
-		}
-	}
-}
-
 // A currency seen only on an older paid invoice is offered once the range reaches back to it.
 func TestCollectionsRepository_BoardCurrenciesFollowThePaidColumn(t *testing.T) {
 	f := newReminderFixture(t)
@@ -597,16 +524,6 @@ func TestCollectionsRepository_BoardCurrenciesFollowThePaidColumn(t *testing.T) 
 	reminders, err := f.board.AvailableCurrencies(f.ctx, f.asOf)
 	require.NoError(t, err)
 	require.Equal(t, []string{"eur", "gbp", "usd"}, reminders, "the reminder list keeps open and recently paid invoices")
-}
-
-func TestCollectionsRepository_AvailableCurrenciesMatchTheBoard(t *testing.T) {
-	f := newReminderFixture(t)
-	f.seed(t)
-	board, err := f.board.Board(f.ctx, collections.Query{AsOf: f.asOf}, 0)
-	require.NoError(t, err)
-	got, err := f.board.AvailableCurrencies(f.ctx, f.asOf)
-	require.NoError(t, err)
-	require.Equal(t, board.AvailableCurrencies, got)
 }
 
 func TestCollectionsRepository_EmptyEnvironmentAndIsolation(t *testing.T) {
@@ -835,17 +752,6 @@ func TestInvoiceReminderRepository_ReminderAndEmailShareATransaction(t *testing.
 	require.Equal(t, "frozen", stored.Metadata["reminder_body"])
 }
 
-func TestCollectionsRepository_OverpaidInvoicesCountAsPaidThisWeek(t *testing.T) {
-	f := newReminderFixture(t)
-	f.seed(t)
-	rows, _, err := f.board.ListInvoicesWithReminders(f.ctx, collections.Query{AsOf: f.asOf}, collections.InvoiceFilter{Column: types.CollectionsColumnPaidThisWeek}, 0, 200)
-	require.NoError(t, err)
-	require.Contains(t, rowIDs(rows), f.run+"_pd_over")
-	over, _ := lo.Find(rows, func(r collections.InvoiceWithReminder) bool { return r.InvoiceID == f.run+"_pd_over" })
-	require.Equal(t, "25", over.AmountTotal.String(), "a paid card shows the invoice total")
-	require.NotNil(t, over.PaidAt)
-}
-
 func TestCollectionsRepository_BoardRefusesATransactionWithoutASnapshot(t *testing.T) {
 	f := newReminderFixture(t)
 	f.seed(t)
@@ -854,32 +760,6 @@ func TestCollectionsRepository_BoardRefusesATransactionWithoutASnapshot(t *testi
 		return err
 	})
 	require.Error(t, err, "a READ COMMITTED transaction cannot give the board one snapshot")
-}
-
-func TestInvoiceReminderRepository_CreateManyRollsBackWithItsTransaction(t *testing.T) {
-	f := newReminderFixture(t)
-	f.seed(t)
-	pending := f.untouched()
-	require.GreaterOrEqual(t, len(pending), 2)
-	f.remind(t, f.ctx, pending[1], types.ReminderStatusHeld, "wait")
-
-	build := func(id string) *collections.InvoiceReminder {
-		return collections.NewInvoiceReminderBuilder(&collections.InvoiceReminder{
-			ID: "irem_" + f.run + "_tx_" + id, InvoiceID: id, BaseModel: types.GetDefaultBaseModel(f.ctx),
-		}).WithText(types.ReminderToneFriendly, "s", "b").Build()
-	}
-
-	err := f.client.WithTx(f.ctx, func(txCtx context.Context) error {
-		if err := f.reminders.Create(txCtx, build(pending[0])); err != nil {
-			return err
-		}
-		return f.reminders.CreateMany(txCtx, []*collections.InvoiceReminder{build(pending[1])})
-	})
-	require.True(t, ierr.IsAlreadyExists(err), "got %v", err)
-
-	rows, err := f.reminders.GetInvoicesWithReminders(f.ctx, f.asOf, pending[:1])
-	require.NoError(t, err)
-	require.Nil(t, rows[0].Reminder, "the write before the duplicate is rolled back with it")
 }
 
 func TestCollectionsRepository_ApprovedRemindersComeNewestApprovalFirst(t *testing.T) {

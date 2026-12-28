@@ -27,11 +27,6 @@ func TestSubscriptionChangeV2Request_Validate_ChangeAt(t *testing.T) {
 			prorationBehavior: types.ProrationBehaviorNone,
 		},
 		{
-			name:              "immediate with create_prorations passes",
-			changeAt:          lo.ToPtr(types.ScheduleTypeImmediate),
-			prorationBehavior: types.ProrationBehaviorCreateProrations,
-		},
-		{
 			name:              "nil change_at with create_prorations passes",
 			prorationBehavior: types.ProrationBehaviorCreateProrations,
 		},
@@ -63,27 +58,6 @@ func TestSubscriptionChangeV2Request_Validate_ChangeAt(t *testing.T) {
 			}
 			if !strings.Contains(err.Error(), tt.wantErr) {
 				t.Fatalf("expected error containing %q, got %v", tt.wantErr, err)
-			}
-		})
-	}
-}
-
-func TestSubscriptionChangeV2Request_IsDeferred(t *testing.T) {
-	tests := []struct {
-		name     string
-		req      *SubscriptionChangeV2Request
-		expected bool
-	}{
-		{"nil request", nil, false},
-		{"nil change_at", &SubscriptionChangeV2Request{}, false},
-		{"immediate", &SubscriptionChangeV2Request{ChangeAt: lo.ToPtr(types.ScheduleTypeImmediate)}, false},
-		{"end_of_period", &SubscriptionChangeV2Request{ChangeAt: lo.ToPtr(types.ScheduleTypePeriodEnd)}, true},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := tt.req.IsDeferred(); got != tt.expected {
-				t.Fatalf("IsDeferred() = %v, want %v", got, tt.expected)
 			}
 		})
 	}

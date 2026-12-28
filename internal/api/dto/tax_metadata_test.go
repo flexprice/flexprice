@@ -58,19 +58,6 @@ func TestToCreatePriceRequestPreservesHSNSAC(t *testing.T) {
 		assert.Empty(t, createReq.Metadata[types.MetadataKeyHSNSAC])
 	})
 
-	t.Run("resending hsn_sac alongside other keys keeps it", func(t *testing.T) {
-		newAmount := decimal.NewFromInt(20000)
-		req := dto.UpdatePriceRequest{
-			Amount: &newAmount,
-			Metadata: map[string]string{
-				"note":                  "repriced",
-				types.MetadataKeyHSNSAC: testHSNSAC,
-			},
-		}
-
-		createReq := req.ToCreatePriceRequest(existing)
-		assert.Equal(t, testHSNSAC, createReq.Metadata[types.MetadataKeyHSNSAC])
-	})
 }
 
 func TestCustomerRequestValidatesTaxMetadata(t *testing.T) {

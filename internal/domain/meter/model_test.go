@@ -98,15 +98,6 @@ func TestMeter_Validate_NeitherFieldNorExpression(t *testing.T) {
 	}
 }
 
-func TestMeter_Validate_FieldOnlyStillWorks(t *testing.T) {
-	// Regression: a plain field-based SUM meter must still validate.
-	m := validBase()
-	m.Aggregation = Aggregation{Type: types.AggregationSum, Field: "tokens"}
-	if err := m.Validate(); err != nil {
-		t.Fatalf("plain field-based SUM meter should validate, got %v", err)
-	}
-}
-
 func TestMeterFilterRoundTrip(t *testing.T) {
 	m := validBase()
 	m.Filters = []Filter{

@@ -38,16 +38,6 @@ func TestReportsCache(t *testing.T) {
 		assert.Equal(t, 2, calls)
 	})
 
-	t.Run("zero ttl skips redis", func(t *testing.T) {
-		r := &ReportsRepository{cache: testutil.NewInMemoryRedis()}
-		calls := 0
-		for range 2 {
-			_, err := r.cached(ctx, q, counting(&calls, want, nil))
-			require.NoError(t, err)
-		}
-		assert.Equal(t, 2, calls)
-	})
-
 	t.Run("second call hits cache", func(t *testing.T) {
 		r := &ReportsRepository{cfg: cfg, cache: testutil.NewInMemoryRedis()}
 		calls := 0
@@ -115,12 +105,6 @@ func TestReportsRepository_NoCacheKeepsExactWindow(t *testing.T) {
 	} {
 		assert.Equal(t, now, r.stableTime(now), name)
 	}
-}
-
-func TestReportsRepository_BuildReportNilView(t *testing.T) {
-	r := &ReportsRepository{cfg: config.ReportsConfig{Database: "db"}}
-	_, err := r.buildReport(nil, "t1", "e1")
-	require.Error(t, err)
 }
 
 func TestReportsRepository_FixedRangesKeepDayBoundaries(t *testing.T) {

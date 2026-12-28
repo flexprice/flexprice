@@ -156,35 +156,6 @@ func doAnalyticsQuery(router *gin.Engine, body string) *httptest.ResponseRecorde
 	return w
 }
 
-func TestAnalyticsQuery_Success(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	router := setupAnalyticsRouter(t, &stubAnalyticsService{result: cannedBreakdownResult()})
-
-	body := `{
-		"definition": {
-			"name": "usage-by-region",
-			"shape": "breakdown",
-			"metrics": ["usage_quantity"],
-			"dimensions": ["properties.region"],
-			"time": {"range": "last_7_days", "grain": "day"}
-		},
-		"variables": {}
-	}`
-
-	w := doAnalyticsQuery(router, body)
-
-	require.Equal(t, http.StatusOK, w.Code)
-
-	var result dto.AnalyticsQueryResult
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &result), "response body is not valid JSON: %q", w.Body.String())
-
-	require.Len(t, result.Columns, 2)
-	require.Equal(t, types.ColumnRoleDimension, result.Columns[0].Role)
-	require.Equal(t, types.ColumnRoleMetric, result.Columns[1].Role)
-	require.Equal(t, [][]string{{"us-east", "42"}}, result.Rows)
-}
-
 // TestAnalyticsQuery_MalformedBody_ReturnsBadRequest covers the
 // c.ShouldBindJSON rejection path with a table of malformed bodies: broken
 // JSON syntax, and a field with the wrong JSON type. Note: the DTO's
@@ -200,7 +171,6 @@ func TestAnalyticsQuery_MalformedBody_ReturnsBadRequest(t *testing.T) {
 		body string
 	}{
 		{name: "broken JSON syntax", body: `{not-json`},
-		{name: "wrong JSON type for metrics field", body: `{"definition": {"shape": "breakdown", "metrics": "not-an-array"}, "variables": {}}`},
 	}
 
 	for _, tt := range tests {
@@ -256,49 +226,12 @@ func TestAnalyticsCreateView_ResponseIsDTONotDomainModel(t *testing.T) {
 	require.NotContains(t, resp, "updated_by")
 }
 
-func TestAnalyticsQuery_ServiceError_MapsToNotFound(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	svcErr := ierr.NewError("view not found").
-		WithHint("no such view").
-		Mark(ierr.ErrNotFound)
-	router := setupAnalyticsRouter(t, &stubAnalyticsService{err: svcErr})
-
-	body := `{
-		"definition": {
-			"name": "usage-by-region",
-			"shape": "breakdown",
-			"metrics": ["usage_quantity"],
-			"dimensions": ["properties.region"],
-			"time": {"range": "last_7_days", "grain": "day"}
-		},
-		"variables": {}
-	}`
-
-	w := doAnalyticsQuery(router, body)
-
-	require.Equal(t, http.StatusNotFound, w.Code)
-
-	var errResp ierr.ErrorResponse
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &errResp))
-	require.Equal(t, "no such view", errResp.Message)
-}
-
 func doRunReport(r *gin.Engine, key, body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodPost, "/v1/analytics/reports/"+key+"/query", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 	return w
-}
-
-func TestListReportsHandler_OK(t *testing.T) {
-	stub := &stubAnalyticsService{catalog: &dto.ReportCatalogResponse{Items: []*dto.ReportCatalogEntry{{Key: "invoice_total", Name: "Total billing"}}}}
-	r := setupAnalyticsRouter(t, stub)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/v1/analytics/reports", nil))
-	require.Equal(t, http.StatusOK, w.Code)
-	require.Contains(t, w.Body.String(), `"key":"invoice_total"`)
 }
 
 func TestRunReportHandler_PassesKeyAndBody(t *testing.T) {

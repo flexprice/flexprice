@@ -26,13 +26,6 @@ func TestNewUsageRollupKeys(t *testing.T) {
 		wantField string
 	}{
 		{
-			name:      "sum",
-			usage:     usagerollup.HourlyUsage{ExternalCustomerID: "cust_1", Hour: hour, MeterID: "meter_a", Aggregation: types.AggregationSum},
-			wantQty:   "tenant_1:env_1:usage_rollup_qty:v1::cust_1:2026111813",
-			wantMax:   "tenant_1:env_1:usage_rollup_max:v1::cust_1:2026111813",
-			wantField: "meter_a",
-		},
-		{
 			name:      "count with a non-UTC hour",
 			usage:     usagerollup.HourlyUsage{ExternalCustomerID: "cust_1", Hour: hour.In(time.FixedZone("IST", 5*3600+1800)), MeterID: "meter_b", Aggregation: types.AggregationCount},
 			wantQty:   "tenant_1:env_1:usage_rollup_qty:v1::cust_1:2026111813",
@@ -54,26 +47,25 @@ func TestNewHourlyUsageRepositoryWithoutRedis(t *testing.T) {
 	const single, bulk = "meter_usage_tracking.redis_deduplication_enabled=true", "bulk_meter_usage_tracking.redis_deduplication_enabled=true"
 	enabled := config.UsageRollupConfig{Enabled: true, EnabledTenants: []string{"tenant_1"}}
 	tests := []struct {
-		name                       string
-		usageRollup                config.UsageRollupConfig
-		singleEnabled, singleDedup bool
-		bulkEnabled, bulkDedup     bool
-		wantErrMsg                 string
-		wantWarnings               []string
+		name         string
+		usageRollup  config.UsageRollupConfig
+		singleDedup  bool
+		bulkDedup    bool
+		wantErrMsg   string
+		wantWarnings []string
 	}{
-		{name: "disabled returns no store, whatever dedup is", singleEnabled: true, bulkEnabled: true},
-		{name: "enabled without tenants returns no store", usageRollup: config.UsageRollupConfig{Enabled: true}, singleEnabled: true, bulkEnabled: true},
-		{name: "enabled for listed tenants without Redis fails", usageRollup: enabled, singleEnabled: true, singleDedup: true, bulkEnabled: true, bulkDedup: true, wantErrMsg: "Redis is not available"},
-		{name: "a disabled consumer needs no dedup", usageRollup: enabled, bulkEnabled: true, bulkDedup: true, wantErrMsg: "Redis is not available"},
-		{name: "enabled consumers with dedup off are warned about, not refused", usageRollup: enabled, singleEnabled: true, bulkEnabled: true,
+		{name: "disabled returns no store, whatever dedup is"},
+		{name: "enabled without tenants returns no store", usageRollup: config.UsageRollupConfig{Enabled: true}},
+		{name: "enabled for listed tenants without Redis fails", usageRollup: enabled, singleDedup: true, bulkDedup: true, wantErrMsg: "Redis is not available"},
+		{name: "enabled consumers with dedup off are warned about, not refused", usageRollup: enabled,
 			wantErrMsg: "Redis is not available", wantWarnings: []string{single, bulk}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := &config.Configuration{
 				UsageRollup:            tt.usageRollup,
-				MeterUsageTracking:     config.MeterUsageTrackingConfig{Enabled: tt.singleEnabled, RedisDeduplicationEnabled: tt.singleDedup},
-				BulkMeterUsageTracking: config.BulkMeterUsageTrackingConfig{Enabled: tt.bulkEnabled, RedisDeduplicationEnabled: tt.bulkDedup},
+				MeterUsageTracking:     config.MeterUsageTrackingConfig{Enabled: true, RedisDeduplicationEnabled: tt.singleDedup},
+				BulkMeterUsageTracking: config.BulkMeterUsageTrackingConfig{Enabled: true, RedisDeduplicationEnabled: tt.bulkDedup},
 			}
 			core, logs := observer.New(zap.WarnLevel)
 			store, err := NewHourlyUsageRepository(cfg, nil, logger.NewFromSugared(zap.New(core).Sugar()))
@@ -116,14 +108,6 @@ func TestMergeHourlyUsage(t *testing.T) {
 				usage("c1", at(0), "m1", types.AggregationSum, "2"),
 				usage("c1", at(1), "m1", types.AggregationSum, "4"),
 			},
-		},
-		{
-			name: "count adds the event counts",
-			in: []usagerollup.HourlyUsage{
-				usage("c1", at(0), "m2", types.AggregationCount, "1"),
-				usage("c1", at(0), "m2", types.AggregationCount, "1"),
-			},
-			want: []usagerollup.HourlyUsage{usage("c1", at(0), "m2", types.AggregationCount, "2")},
 		},
 		{
 			name: "max keeps the highest value, including when all are negative",

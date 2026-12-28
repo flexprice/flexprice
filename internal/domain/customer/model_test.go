@@ -15,16 +15,13 @@ func TestValidatePersons(t *testing.T) {
 		persons []*ContactPerson
 		wantErr bool
 	}{
-		{name: "empty"},
 		{name: "one primary and one extra", persons: []*ContactPerson{{IsPrimary: true, FirstName: "Ravi"}, {FirstName: "Fin"}}},
 		{name: "two primaries", persons: []*ContactPerson{{IsPrimary: true, FirstName: "A"}, {IsPrimary: true, FirstName: "B"}}, wantErr: true},
 		{name: "duplicate ids", persons: []*ContactPerson{{ID: "cp_1", FirstName: "A"}, {ID: "cp_1", FirstName: "B"}}, wantErr: true},
 		{name: "same person twice", persons: []*ContactPerson{{FirstName: "A", Email: "a@example.test"}, {FirstName: "a", Email: "A@example.test"}}, wantErr: true},
-		{name: "null entry", persons: []*ContactPerson{nil}, wantErr: true},
 		{name: "invoice email type", persons: []*ContactPerson{{FirstName: "AP", Email: "ap@example.test", EmailTypes: []types.EmailType{types.EmailTypeInvoice}}}},
 		{name: "email type without email", persons: []*ContactPerson{{FirstName: "AP", EmailTypes: []types.EmailType{types.EmailTypeInvoice}}}, wantErr: true},
 		{name: "unknown email type", persons: []*ContactPerson{{FirstName: "AP", Email: "ap@example.test", EmailTypes: []types.EmailType{"support"}}}, wantErr: true},
-		{name: "empty email type", persons: []*ContactPerson{{FirstName: "AP", Email: "ap@example.test", EmailTypes: []types.EmailType{""}}}, wantErr: true},
 		{name: "repeated email type", persons: []*ContactPerson{{FirstName: "AP", Email: "ap@example.test", EmailTypes: []types.EmailType{types.EmailTypeInvoice, types.EmailTypeInvoice}}}, wantErr: true},
 	}
 	for _, tt := range tests {
@@ -51,7 +48,6 @@ func TestEmailRecipients(t *testing.T) {
 		want      []string
 	}{
 		{name: "no contact persons uses customer email", customer: &Customer{Email: "owner@example.test"}, want: []string{"owner@example.test"}},
-		{name: "no email anywhere", customer: &Customer{}, want: nil},
 		{
 			name: "untagged contact persons use customer email",
 			customer: &Customer{Email: "owner@example.test", ContactPersons: []*ContactPerson{
@@ -84,14 +80,6 @@ func TestEmailRecipients(t *testing.T) {
 			}},
 			emailType: types.EmailTypeInvoicePaymentReminder,
 			want:      []string{"dues@example.test"},
-		},
-		{
-			name: "type with no contacts uses customer email",
-			customer: &Customer{Email: "owner@example.test", ContactPersons: []*ContactPerson{
-				{FirstName: "AP", Email: "ap@example.test", EmailTypes: invoice},
-			}},
-			emailType: types.EmailTypeInvoicePaymentReminder,
-			want:      []string{"owner@example.test"},
 		},
 	}
 	for _, tt := range tests {

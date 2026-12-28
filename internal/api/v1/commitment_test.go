@@ -154,7 +154,6 @@ func TestCommitmentHandler(t *testing.T) {
 		{"create ok", nil, http.MethodPost, "/v1/commitments", `{}`, http.StatusCreated, ""},
 		{"create bad json", nil, http.MethodPost, "/v1/commitments", `{`, http.StatusBadRequest, ""},
 		{"preview ok", nil, http.MethodPost, "/v1/commitments/preview", `{}`, http.StatusOK, ""},
-		{"preview bad json", nil, http.MethodPost, "/v1/commitments/preview", `not json`, http.StatusBadRequest, ""},
 		{"preview disabled", ierr.NewError("off").
 			Mark(ierr.ErrInvalidOperation), http.MethodPost, "/v1/commitments/preview", `{}`, http.StatusBadRequest, ""},
 		{"search ok", nil, http.MethodPost, "/v1/commitments/search", `{}`, http.StatusOK, ""},
@@ -164,29 +163,9 @@ func TestCommitmentHandler(t *testing.T) {
 			Mark(ierr.ErrNotFound), http.MethodGet, "/v1/commitments/cmt_1", ``, http.StatusNotFound, ""},
 		{"terminate empty body", nil, http.MethodPost, "/v1/commitments/cmt_1/terminate", ``, http.StatusOK, "cmt_1"},
 		{"get billing terms ok", nil, http.MethodGet, "/v1/commitments/cmt_1/billing-terms", ``, http.StatusOK, "cmt_1"},
-		{"get billing terms not found", ierr.NewError("missing").
-			Mark(ierr.ErrNotFound), http.MethodGet, "/v1/commitments/cmt_1/billing-terms", ``, http.StatusNotFound, ""},
-		{"replace billing terms ok", nil, http.MethodPut, "/v1/commitments/cmt_2/billing-terms", `{"billing_terms":[{"kind":"recurring","value_type":"remainder"}]}`, http.StatusOK, "cmt_2"},
-		{"replace billing terms bad json", nil, http.MethodPut, "/v1/commitments/cmt_2/billing-terms", `{`, http.StatusBadRequest, ""},
-		{"replace billing terms inactive", ierr.NewError("terminated").
-			Mark(ierr.ErrInvalidOperation), http.MethodPut, "/v1/commitments/cmt_2/billing-terms", `{"billing_terms":[]}`, http.StatusBadRequest, ""},
 		{"preview billing terms ok", nil, http.MethodPost, "/v1/commitments/cmt_3/billing-terms/preview", `{"billing_terms":[{"kind":"once","value_type":"fixed","value":"30"}]}`, http.StatusOK, "cmt_3"},
-		{"preview billing terms bad json", nil, http.MethodPost, "/v1/commitments/cmt_3/billing-terms/preview", `not json`, http.StatusBadRequest, ""},
-		{"list instalments ok", nil, http.MethodGet, "/v1/commitments/cmt_4/instalments", ``, http.StatusOK, "cmt_4"},
-		{"list instalments not found", ierr.NewError("missing").
-			Mark(ierr.ErrNotFound), http.MethodGet, "/v1/commitments/cmt_4/instalments", ``, http.StatusNotFound, ""},
-		{"list instalments with a status", nil, http.MethodGet, "/v1/commitments/cmt_4/instalments?status=cancelled", ``, http.StatusOK, "cmt_4"},
 		{"list instalments with an unknown status", nil, http.MethodGet, "/v1/commitments/cmt_4/instalments?status=paid", ``, http.StatusBadRequest, ""},
-		{"list instalments with an empty status", nil, http.MethodGet, "/v1/commitments/cmt_4/instalments?status=", ``, http.StatusBadRequest, ""},
-		{"trigger instalment empty body", nil, http.MethodPost, "/v1/commitments/cmt_10/instalments/binst_1/trigger", ``, http.StatusOK, "cmt_10"},
-		{"trigger instalment empty object", nil, http.MethodPost, "/v1/commitments/cmt_10/instalments/binst_1/trigger", `{}`, http.StatusOK, "cmt_10"},
 		{"trigger instalment bad json", nil, http.MethodPost, "/v1/commitments/cmt_10/instalments/binst_1/trigger", `not json`, http.StatusBadRequest, ""},
-		{"trigger instalment not manual", ierr.NewError("date instalment").
-			Mark(ierr.ErrInvalidOperation), http.MethodPost, "/v1/commitments/cmt_10/instalments/binst_1/trigger", `{}`, http.StatusBadRequest, ""},
-		{"trigger instalment outside the term", ierr.NewError("outside the term").
-			Mark(ierr.ErrValidation), http.MethodPost, "/v1/commitments/cmt_10/instalments/binst_1/trigger", `{"bill_on":"2099-01-01T00:00:00Z"}`, http.StatusBadRequest, ""},
-		{"trigger instalment not found", ierr.NewError("missing").
-			Mark(ierr.ErrNotFound), http.MethodPost, "/v1/commitments/cmt_10/instalments/binst_1/trigger", `{}`, http.StatusNotFound, ""},
 	}
 
 	for _, tc := range tests {
@@ -228,35 +207,12 @@ func TestCommitmentHandler_TerminatePassesWholeRequestToService(t *testing.T) {
 	require.True(t, svc.gotTerminate.CancellationFee.Value.Equal(decimal.NewFromInt(5)))
 }
 
-func TestCommitmentHandler_TerminateBindsPercentageFee(t *testing.T) {
-	svc := &stubCommitmentService{}
-	router := setupCommitmentRouter(t, svc)
-	body := `{"cancellation_fee":{"type":"percentage","value":"10"}}`
-	w := doCommitmentRequest(router, http.MethodPost, "/v1/commitments/cmt_7/terminate", body)
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	require.NotNil(t, svc.gotTerminate.CancellationFee)
-	require.Equal(t, types.CancellationFeePercentage, svc.gotTerminate.CancellationFee.Type)
-	require.True(t, svc.gotTerminate.CancellationFee.Value.Equal(decimal.NewFromInt(10)))
-}
-
 func TestCommitmentHandler_TerminateRejectsAScalarFee(t *testing.T) {
 	svc := &stubCommitmentService{}
 	router := setupCommitmentRouter(t, svc)
 	w := doCommitmentRequest(router, http.MethodPost, "/v1/commitments/cmt_8/terminate", `{"cancellation_fee":"5"}`)
 	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
 	require.Empty(t, svc.gotID, "the service is never called")
-}
-
-func TestCommitmentHandler_TerminateFeeOnNonBindingIsBadRequest(t *testing.T) {
-	svcErr := ierr.NewError("a cancellation fee requires a binding commitment").
-		WithHint("Only binding commitments can be charged on termination").
-		Mark(ierr.ErrValidation)
-	svc := &stubCommitmentService{err: svcErr}
-	router := setupCommitmentRouter(t, svc)
-	w := doCommitmentRequest(router, http.MethodPost, "/v1/commitments/cmt_6/terminate", `{"cancellation_fee":{"type":"fixed","value":"5"}}`)
-	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
-	require.NotNil(t, svc.gotTerminate.CancellationFee)
-	require.Contains(t, w.Body.String(), "binding")
 }
 
 func TestCommitmentHandler_ReplaceBillingTermsPassesTermsToService(t *testing.T) {

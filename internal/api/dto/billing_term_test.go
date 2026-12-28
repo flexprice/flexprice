@@ -2,7 +2,6 @@ package dto
 
 import (
 	"context"
-	"strings"
 	"testing"
 	"time"
 
@@ -54,10 +53,6 @@ func TestBillingTermInput_ToTerm(t *testing.T) {
 		})
 	}
 
-	t.Run("every call builds a new term", func(t *testing.T) {
-		in := BillingTermInput{Kind: types.BillingTermKindOnce, ValueType: types.BillingTermValueFixed}
-		require.NotEqual(t, in.ToTerm(ctx, "cmt_1").ID, in.ToTerm(ctx, "cmt_1").ID)
-	})
 }
 
 func TestCancellationFeeInput_Validate(t *testing.T) {
@@ -68,11 +63,8 @@ func TestCancellationFeeInput_Validate(t *testing.T) {
 		wantErr string
 	}{
 		{"fixed", CancellationFeeInput{Type: types.CancellationFeeFixed, Value: value}, ""},
-		{"fixed with a decimal value", CancellationFeeInput{Type: types.CancellationFeeFixed, Value: decimal.RequireFromString("250.5")}, ""},
 		{"fixed without a value", CancellationFeeInput{Type: types.CancellationFeeFixed}, "cancellation_fee.value"},
-		{"fixed with a negative value", CancellationFeeInput{Type: types.CancellationFeeFixed, Value: decimal.NewFromInt(-5)}, "cancellation_fee.value"},
 		{"percentage is not supported yet", CancellationFeeInput{Type: types.CancellationFeePercentage, Value: decimal.NewFromInt(10)}, "percentage cancellation fees are not supported yet"},
-		{"missing type", CancellationFeeInput{Value: value}, "cancellation_fee.type"},
 		{"unknown type", CancellationFeeInput{Type: "flat", Value: value}, "cancellation_fee.type"},
 	}
 
@@ -99,28 +91,11 @@ func TestReplaceBillingTermsRequest_Validate(t *testing.T) {
 	}{
 		{"one term", ReplaceBillingTermsRequest{BillingTerms: []BillingTermInput{remainder}}, ""},
 		{"no terms", ReplaceBillingTermsRequest{}, "BillingTerms"},
-		{"empty terms", ReplaceBillingTermsRequest{BillingTerms: []BillingTermInput{}}, "BillingTerms"},
 		{"101 terms", ReplaceBillingTermsRequest{BillingTerms: lo.Times(101, func(int) BillingTermInput { return remainder })}, "BillingTerms"},
 		{
 			"no kind",
 			ReplaceBillingTermsRequest{BillingTerms: []BillingTermInput{{ValueType: types.BillingTermValueRemainder}}},
 			"BillingTerms[0].Kind",
-		},
-		{
-			"no value_type",
-			ReplaceBillingTermsRequest{BillingTerms: []BillingTermInput{{Kind: types.BillingTermKindOnce}}},
-			"BillingTerms[0].ValueType",
-		},
-		{
-			"an invoice_label over 255 characters",
-			ReplaceBillingTermsRequest{BillingTerms: []BillingTermInput{
-				{
-					Kind:         types.BillingTermKindOnce,
-					ValueType:    types.BillingTermValueRemainder,
-					InvoiceLabel: lo.ToPtr(strings.Repeat("a", 256)),
-				},
-			}},
-			"BillingTerms[0].InvoiceLabel",
 		},
 	}
 

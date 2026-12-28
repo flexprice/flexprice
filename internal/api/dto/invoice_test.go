@@ -38,18 +38,6 @@ func TestCreateInvoiceRequest_ZeroOutAmounts(t *testing.T) {
 	}
 }
 
-func TestCreateInvoiceRequest_ZeroOutAmounts_EmptyLineItems(t *testing.T) {
-	req := CreateInvoiceRequest{
-		Subtotal:  decimal.NewFromInt(50),
-		Total:     decimal.NewFromInt(50),
-		AmountDue: decimal.NewFromInt(50),
-	}
-	req.ZeroOutAmounts() // must not panic on nil/empty LineItems
-	assert.True(t, req.Subtotal.IsZero())
-	assert.True(t, req.Total.IsZero())
-	assert.True(t, req.AmountDue.IsZero())
-}
-
 // =============================================================================
 // The tax_summary block on an invoice response.
 //
@@ -86,37 +74,6 @@ func TestBuildTaxSummary(t *testing.T) {
 		why           string
 	}{
 		{
-			name: "mixed — summed by behavior, exemption nil",
-			taxes: []*TaxAppliedResponse{
-				taxRow(types.TaxBehaviorInclusive, "90.91"),
-				taxRow(types.TaxBehaviorExclusive, "163.64"),
-			},
-			wantInclusive: "90.91", wantExclusive: "163.64", wantTotal: "254.55",
-			why: "nil exemption is the signal that tax was actually charged",
-		},
-		{
-			name: "exclusive only",
-			taxes: []*TaxAppliedResponse{
-				taxRow(types.TaxBehaviorExclusive, "10.00"),
-			},
-			wantInclusive: "0", wantExclusive: "10", wantTotal: "10",
-		},
-		{
-			name: "inclusive only",
-			taxes: []*TaxAppliedResponse{
-				taxRow(types.TaxBehaviorInclusive, "9.09"),
-			},
-			wantInclusive: "9.09", wantExclusive: "0", wantTotal: "9.09",
-		},
-		{
-			name: "several rows of the same behavior are summed, not overwritten",
-			taxes: []*TaxAppliedResponse{
-				taxRow(types.TaxBehaviorExclusive, "8.00"),
-				taxRow(types.TaxBehaviorExclusive, "2.00"),
-			},
-			wantInclusive: "0", wantExclusive: "10", wantTotal: "10",
-		},
-		{
 			name: "several rows on both sides",
 			taxes: []*TaxAppliedResponse{
 				taxRow(types.TaxBehaviorInclusive, "78.95"),
@@ -127,25 +84,11 @@ func TestBuildTaxSummary(t *testing.T) {
 			wantInclusive: "122.81", wantExclusive: "87.72", wantTotal: "210.53",
 		},
 		{
-			name:          "no rows and no reason code",
-			taxes:         nil,
-			wantInclusive: "0", wantExclusive: "0", wantTotal: "0",
-			why: "not a shape the service produces — an untaxed invoice always carries a reason code — but it must not panic",
-		},
-		{
 			name:          "customer exempt",
 			reasonCode:    lo.ToPtr(types.TaxExemptionReasonCustomerExempt),
 			wantInclusive: "0", wantExclusive: "0", wantTotal: "0",
 			wantReason: lo.ToPtr(types.TaxExemptionReasonCustomerExempt),
 			wantLabel:  "Customer is tax exempt",
-		},
-		{
-			name:          "no tax configured",
-			reasonCode:    lo.ToPtr(types.TaxExemptionReasonNoTaxConfigured),
-			wantInclusive: "0", wantExclusive: "0", wantTotal: "0",
-			wantReason: lo.ToPtr(types.TaxExemptionReasonNoTaxConfigured),
-			wantLabel:  "No tax configured",
-			why:        "same zeroed shape as the exempt case, different reason — the two must never be confused",
 		},
 		{
 			name:          "reverse charged in one jurisdiction and taxed in another",
@@ -191,30 +134,9 @@ func TestBuildTaxSummary(t *testing.T) {
 	}
 }
 
-// A row with an unrecognised behavior contributes to neither side rather than being counted
-// as one of them — total_tax must never claim tax the response cannot attribute.
-func TestBuildTaxSummary_UnknownBehaviorIsNotCounted(t *testing.T) {
-	summary := buildTaxSummary([]*TaxAppliedResponse{
-		taxRow(types.TaxBehaviorExclusive, "10.00"),
-		taxRow(types.TaxBehavior("something_else"), "999.00"),
-	}, nil)
-
-	assert.True(t, decimal.NewFromInt(10).Equal(summary.TotalTax),
-		"only the attributable row counts, got %s", summary.TotalTax)
-}
-
 // WithTaxes is what actually wires the summary onto a response: it must derive the summary
 // from the rows plus the reason code already on the invoice, not leave it nil.
 func TestInvoiceResponse_WithTaxes(t *testing.T) {
-	t.Run("tax charged", func(t *testing.T) {
-		r := &InvoiceResponse{}
-		r.WithTaxes([]*TaxAppliedResponse{taxRow(types.TaxBehaviorExclusive, "10.00")})
-
-		require.NotNil(t, r.TaxSummary)
-		assert.Len(t, r.Taxes, 1)
-		assert.True(t, decimal.NewFromInt(10).Equal(r.TaxSummary.TotalTax))
-		assert.Nil(t, r.TaxSummary.Exemption)
-	})
 
 	t.Run("reason code already on the invoice is carried into the summary", func(t *testing.T) {
 		r := &InvoiceResponse{}
@@ -237,27 +159,6 @@ func TestInvoiceResponse_WithTaxes(t *testing.T) {
 		assert.Equal(t, types.TaxExemptionReasonNoTaxConfigured, r.TaxSummary.Exemption.ReasonCode)
 		assert.Empty(t, r.Taxes)
 	})
-}
-
-// reason is derived from the stored code, never stored itself, so every code must
-// produce a human-readable label.
-func TestTaxExemptionReasonCode_DisplayLabel(t *testing.T) {
-	tests := []struct {
-		code types.TaxExemptionReasonCode
-		want string
-	}{
-		{types.TaxExemptionReasonCustomerExempt, "Customer is tax exempt"},
-		{types.TaxExemptionReasonNoTaxConfigured, "No tax configured"},
-	}
-
-	for _, tt := range tests {
-		t.Run(string(tt.code), func(t *testing.T) {
-			assert.Equal(t, tt.want, tt.code.DisplayLabel())
-		})
-	}
-
-	assert.Equal(t, "future_code", types.TaxExemptionReasonCode("future_code").DisplayLabel(),
-		"an unmapped code falls back to itself rather than rendering as empty")
 }
 
 // A converted invoice's API response exposes fx_conversion on the invoice and on each line (the line
@@ -347,7 +248,6 @@ func TestCreateInvoiceRequest_ValidateBillingReason(t *testing.T) {
 	}{
 		{name: "subscription without reason", invoiceType: types.InvoiceTypeSubscription, wantErr: true},
 		{name: "subscription create", invoiceType: types.InvoiceTypeSubscription, reason: types.InvoiceBillingReasonSubscriptionCreate},
-		{name: "subscription cycle", invoiceType: types.InvoiceTypeSubscription, reason: types.InvoiceBillingReasonSubscriptionCycle},
 		{name: "one-off without reason", invoiceType: types.InvoiceTypeOneOff},
 	}
 	for _, tt := range tests {

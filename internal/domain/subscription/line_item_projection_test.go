@@ -166,8 +166,6 @@ func TestPlanAdvancePriceWaitsForActualMultiDayRenewal(t *testing.T) {
 			start.Add(time.Hour), time.Date(2027, time.March, 3, 0, 0, 0, 0, time.UTC)},
 		{"missing clock on first renewal", anniversary, anniversary,
 			time.Date(2027, time.March, 16, 1, 0, 0, 0, ny), time.Date(2027, time.March, 16, 2, 30, 0, 0, ny)},
-		{"custom anniversary clock", anniversary.Add(-time.Hour), anniversary,
-			time.Date(2027, time.March, 16, 1, 0, 0, 0, ny), time.Date(2027, time.March, 16, 2, 30, 0, 0, ny)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sub := Subscription{

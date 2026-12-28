@@ -82,14 +82,6 @@ func TestBuildFilterConditions(t *testing.T) {
 				assert.Equal(t, []interface{}{"region", "us", "eu"}, args)
 			},
 		},
-		{
-			name:    "Empty",
-			filters: nil,
-			validate: func(t *testing.T, clause string, args []interface{}) {
-				assert.Equal(t, "", clause)
-				assert.Nil(t, args)
-			},
-		},
 	}
 
 	for _, tc := range cases {

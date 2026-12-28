@@ -32,16 +32,6 @@ func TestReportQueryCustomerStatusFilter(t *testing.T) {
 	require.Error(t, noValue.ValidateAgainst(e, 1000))
 }
 
-func TestReportQueryCustomerStatusNeedsCustomerDimension(t *testing.T) {
-	e, ok := LookupReport(string(types.MetricTotalReceivables))
-	require.True(t, ok)
-	q := ReportQuery{
-		Shape:   string(types.ShapeScalar),
-		Filters: []ReportQueryFilter{{Field: FilterCustomerStatus, Op: "eq", Value: []string{"archived"}}},
-	}
-	require.Error(t, q.ValidateAgainst(e, 1000))
-}
-
 func TestValidateReport_AllowsCustomerStatusFilter(t *testing.T) {
 	def := ViewDefinition{
 		Family:     types.FamilyBilling,

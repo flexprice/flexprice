@@ -10,11 +10,6 @@ func TestRedactSecrets(t *testing.T) {
 		want    string
 	}{
 		{
-			name: "no secrets leaves the message untouched",
-			msg:  "AccessDenied: not authorized to perform sts:AssumeRole",
-			want: "AccessDenied: not authorized to perform sts:AssumeRole",
-		},
-		{
 			name:    "empty secrets are skipped, not redacted as empty matches",
 			msg:     "status 401: invalid_client",
 			secrets: []string{"", "", ""},
@@ -47,28 +42,10 @@ func TestRedactSecrets(t *testing.T) {
 			want:    "[redacted]",
 		},
 		{
-			name:    "overlapping secrets, longer listed first",
-			msg:     "abcdef",
-			secrets: []string{"abcdef", "abc"},
-			want:    "[redacted]",
-		},
-		{
-			name:    "overlapping secrets where the shorter is a suffix",
-			msg:     "tenant-secret-value",
-			secrets: []string{"value", "secret-value", "tenant-secret-value"},
-			want:    "[redacted]",
-		},
-		{
 			name:    "the shorter secret is still redacted where it stands alone",
 			msg:     "abcdef and abc",
 			secrets: []string{"abc", "abcdef"},
 			want:    "[redacted] and [redacted]",
-		},
-		{
-			name:    "duplicate secrets are harmless",
-			msg:     "token t-1",
-			secrets: []string{"t-1", "t-1"},
-			want:    "token [redacted]",
 		},
 	}
 

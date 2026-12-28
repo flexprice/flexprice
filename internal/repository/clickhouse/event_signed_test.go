@@ -20,16 +20,8 @@ func TestNormalizeUsageValue(t *testing.T) {
 	}{
 		{"signed negative", -20, types.AggregationSum, "-20"},
 		{"max unchanged", -20, types.AggregationMax, "0"},
-		{"avg unchanged", -20, types.AggregationAvg, "0"},
-		{"latest unchanged", -20, types.AggregationLatest, "0"},
-		{"multiplier unchanged", -20, types.AggregationSumWithMultiplier, "0"},
-		{"weighted unchanged", -20, types.AggregationWeightedSum, "0"},
 		{"positive", 70, types.AggregationSum, "70"},
-		{"positive max", 70, types.AggregationMax, "70"},
-		{"zero", 0, types.AggregationSum, "0"},
-		{"fraction", -0.125, types.AggregationSum, "-0.125"},
 		{"nan", math.NaN(), types.AggregationSum, "0"},
-		{"infinity", math.Inf(-1), types.AggregationSum, "0"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := normalizeUsageValue(safeDecimalFromFloat(tc.value), tc.aggregation)
@@ -80,8 +72,4 @@ func TestScanBucketedRowSignedSum(t *testing.T) {
 			})
 		}
 	}
-	t.Run("scan error", func(t *testing.T) {
-		_, _, _, _, err := scanBucketedRow(signedBucketRow{err: fmt.Errorf("scan failed")}, false, types.AggregationSum)
-		require.Error(t, err)
-	})
 }

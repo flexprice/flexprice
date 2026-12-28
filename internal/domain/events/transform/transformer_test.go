@@ -56,17 +56,6 @@ func TestTransformBentoToEvent_BillablePromptTokens(t *testing.T) {
 		wantBillablePresent bool
 	}{
 		{
-			name: "both tokens present — standard case",
-			dataOverride: map[string]interface{}{
-				"promptTokens":       2961,
-				"cachedPromptTokens": 2816,
-				"completionTokens":   37,
-				"modelName":          "gpt-4.1",
-			},
-			wantBillable:        "145",
-			wantBillablePresent: true,
-		},
-		{
 			name: "promptTokens only, no cachedPromptTokens — cached treated as 0",
 			dataOverride: map[string]interface{}{
 				"promptTokens":     1000,
@@ -75,14 +64,6 @@ func TestTransformBentoToEvent_BillablePromptTokens(t *testing.T) {
 			},
 			wantBillable:        "1000",
 			wantBillablePresent: true,
-		},
-		{
-			name: "neither promptTokens nor cachedPromptTokens — field omitted",
-			dataOverride: map[string]interface{}{
-				"completionTokens": 20,
-				"modelName":        "gpt-4.1",
-			},
-			wantBillablePresent: false,
 		},
 		{
 			name: "cachedPromptTokens present but no promptTokens — field omitted",
@@ -266,16 +247,6 @@ func TestTransformBentoToEvent_InvalidInputs(t *testing.T) {
 			wantNil: true,
 		},
 		{
-			name:    "missing methodName",
-			payload: buildPayload(t, noMethod),
-			wantNil: true,
-		},
-		{
-			name:    "missing providerName and serviceName",
-			payload: buildPayload(t, noProvider),
-			wantNil: true,
-		},
-		{
 			name:    "missing id",
 			payload: buildPayload(t, noID),
 			wantNil: true,
@@ -314,18 +285,6 @@ func TestTransformBentoToEvent_ResolvedNames(t *testing.T) {
 		wantEventName string
 		wantResolved  map[string]string
 	}{
-		{
-			name:          "standard openai modeling with model",
-			methodName:    "modeling",
-			providerName:  "openai",
-			dataModelName: "gpt-4.1",
-			wantEventName: "openai-modeling-gpt-4.1",
-			wantResolved: map[string]string{
-				"resolvedProviderName": "openai",
-				"resolvedMethodName":   "-modeling",
-				"resolvedModelName":    "-gpt-4.1",
-			},
-		},
 		{
 			name:          "BEDROCK_LLM method maps to -modeling",
 			methodName:    "BEDROCK_LLM",

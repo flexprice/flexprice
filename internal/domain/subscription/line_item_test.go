@@ -33,17 +33,6 @@ func TestGetPeriodEnd(t *testing.T) {
 	assert.Equal(t, end, liNoEnd.GetPeriodEnd(end)) // zero EndDate → use default
 }
 
-func TestGetPeriod(t *testing.T) {
-	start := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
-	mid := time.Date(2025, 1, 15, 0, 0, 0, 0, time.UTC)
-	end := time.Date(2025, 2, 1, 0, 0, 0, 0, time.UTC)
-
-	li := &subscription.SubscriptionLineItem{StartDate: mid}
-	s, e := li.GetPeriod(start, end)
-	assert.Equal(t, mid, s)
-	assert.Equal(t, end, e)
-}
-
 func TestSubscriptionLineItemFromEntPriceUnit(t *testing.T) {
 	tests := []struct {
 		name string

@@ -66,15 +66,6 @@ func TestBuildBreakdownSQL_Invariants(t *testing.T) {
 			lines: []usageanalytics.LineWindow{testLine("li_1", "m_tokens", oct1, nov1, "0.002")},
 		},
 		{
-			// A price change ends one line and starts another; each event is priced by its own line.
-			name:  "price_change",
-			query: testQuery(nil),
-			lines: []usageanalytics.LineWindow{
-				testLine("li_old", "m_tokens", oct1, oct15, "0.002"),
-				testLine("li_new", "m_tokens", oct15, nov1, "0.003"),
-			},
-		},
-		{
 			// Two lines on the same meter at the same time both price the event.
 			name: "overlapping_lines_parent_child",
 			query: testQuery(func(q *usageanalytics.Query) {

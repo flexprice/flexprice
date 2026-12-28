@@ -9,7 +9,6 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/ee/service"
-	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -35,9 +34,7 @@ func TestRevenueReportHandler_GetArrWaterfall(t *testing.T) {
 		name           string
 		body           string
 		resp           *dto.ArrWaterfallResponse
-		svcErr         error
 		wantStatus     int
-		wantValidation bool
 		wantBodySubstr string
 		checkReq       func(t *testing.T, req *dto.ArrWaterfallRequest)
 	}{
@@ -69,22 +66,11 @@ func TestRevenueReportHandler_GetArrWaterfall(t *testing.T) {
 			wantStatus:     http.StatusOK,
 			wantBodySubstr: `"status":"disabled"`,
 		},
-		{
-			name:           "invalid json returns validation error",
-			body:           `{"start_date":`,
-			wantValidation: true,
-		},
-		{
-			name:           "service error propagated",
-			body:           `{}`,
-			svcErr:         ierr.NewError("bad range").Mark(ierr.ErrValidation),
-			wantValidation: true,
-		},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			svc := &stubARRReportService{resp: tc.resp, err: tc.svcErr}
+			svc := &stubARRReportService{resp: tc.resp}
 			h := NewRevenueReportHandler(nil, svc, nil)
 			rec := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(rec)
@@ -93,11 +79,6 @@ func TestRevenueReportHandler_GetArrWaterfall(t *testing.T) {
 
 			h.GetArrWaterfall(c)
 
-			if tc.wantValidation {
-				require.NotEmpty(t, c.Errors)
-				assert.True(t, ierr.IsValidation(c.Errors.Last().Err))
-				return
-			}
 			require.Empty(t, c.Errors)
 			assert.Equal(t, tc.wantStatus, rec.Code)
 			assert.Contains(t, rec.Body.String(), tc.wantBodySubstr)

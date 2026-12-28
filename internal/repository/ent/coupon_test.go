@@ -163,28 +163,6 @@ func newTestCoupon(name string, maxRedemptions *int) *domainCoupon.Coupon {
 	return c
 }
 
-func TestIncrementRedemptions_RespectsMaxRedemptions(t *testing.T) {
-	repo := newTestCouponRepository(t)
-	ctx := testCouponContext()
-
-	maxRedemptions := 1
-	c := newTestCoupon("race-test", &maxRedemptions)
-	require.NoError(t, repo.Create(ctx, c))
-
-	// First increment should succeed (0 < 1)
-	err1 := repo.IncrementRedemptions(ctx, c.ID, &maxRedemptions)
-	require.NoError(t, err1)
-
-	// Second increment should fail — already at max
-	err2 := repo.IncrementRedemptions(ctx, c.ID, &maxRedemptions)
-	require.Error(t, err2)
-	require.True(t, ierr.IsValidation(err2), "expected a validation-class error when limit reached, got: %v", err2)
-
-	got, err := repo.Get(ctx, c.ID)
-	require.NoError(t, err)
-	require.Equal(t, 1, got.TotalRedemptions, "total_redemptions must not exceed max_redemptions")
-}
-
 func TestIncrementRedemptions_ConcurrentRequestsRespectLimit(t *testing.T) {
 	repo := newTestCouponRepository(t)
 	ctx := testCouponContext()

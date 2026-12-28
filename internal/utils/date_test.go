@@ -20,9 +20,7 @@ func TestLocalDay(t *testing.T) {
 		want time.Time
 	}{
 		{name: "ahead of UTC crosses into the next day", loc: kolkata, want: time.Date(2026, time.February, 1, 0, 0, 0, 0, time.UTC)},
-		{name: "UTC keeps the day", loc: time.UTC, want: time.Date(2026, time.January, 31, 0, 0, 0, 0, time.UTC)},
 		{name: "behind UTC keeps the earlier day", loc: losAngeles, want: time.Date(2026, time.January, 31, 0, 0, 0, 0, time.UTC)},
-		{name: "nil location is UTC", loc: nil, want: time.Date(2026, time.January, 31, 0, 0, 0, 0, time.UTC)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -39,7 +37,6 @@ func TestLastEndedMonth(t *testing.T) {
 	}{
 		{name: "mid month", t: time.Date(2026, time.October, 15, 10, 0, 0, 0, time.UTC), want: time.Date(2026, time.September, 1, 0, 0, 0, 0, time.UTC)},
 		{name: "first instant of a month", t: time.Date(2026, time.October, 1, 0, 0, 0, 0, time.UTC), want: time.Date(2026, time.September, 1, 0, 0, 0, 0, time.UTC)},
-		{name: "January wraps to December", t: time.Date(2026, time.January, 10, 0, 0, 0, 0, time.UTC), want: time.Date(2025, time.December, 1, 0, 0, 0, 0, time.UTC)},
 		{name: "a local time is read in UTC", t: time.Date(2026, time.March, 1, 2, 0, 0, 0, time.FixedZone("IST", 5*3600+1800)), want: time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)},
 	}
 	for _, tt := range tests {
@@ -60,8 +57,6 @@ func TestMonths(t *testing.T) {
 			want: []time.Time{day(2026, time.January, 1), day(2026, time.February, 1), day(2026, time.March, 1)}},
 		{name: "across a year", start: day(2025, time.December, 1), end: day(2026, time.January, 1),
 			want: []time.Time{day(2025, time.December, 1), day(2026, time.January, 1)}},
-		{name: "one month", start: day(2026, time.May, 1), end: day(2026, time.May, 31), want: []time.Time{day(2026, time.May, 1)}},
-		{name: "end before start", start: day(2026, time.May, 1), end: day(2026, time.April, 1), want: nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

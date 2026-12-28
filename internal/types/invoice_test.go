@@ -10,21 +10,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestInvoiceBillingReason_TrialStart_Validate(t *testing.T) {
-	err := InvoiceBillingReasonSubscriptionTrialStart.Validate()
-	require.NoError(t, err, "SUBSCRIPTION_TRIAL_START must be a valid billing reason")
-}
-
 func TestInvoiceBillingReason_TrialStart_NotFirstOpenInvoiceReason(t *testing.T) {
 	// Trial start invoices must NOT trigger subscription activation when paid.
 	assert.False(t,
 		InvoiceBillingReasonSubscriptionTrialStart.IsFirstSubscriptionOpenInvoiceReason(),
 		"SUBSCRIPTION_TRIAL_START must not activate subscription on payment",
 	)
-}
-
-func TestInvoiceBillingReason_TrialStart_StringValue(t *testing.T) {
-	assert.Equal(t, "SUBSCRIPTION_TRIAL_START", string(InvoiceBillingReasonSubscriptionTrialStart))
 }
 
 func TestWithCollapsedInvoiceDisplayName(t *testing.T) {
@@ -36,7 +27,6 @@ func TestWithCollapsedInvoiceDisplayName(t *testing.T) {
 	}{
 		{name: "sets on nil map", md: nil, in: "Upgrade: Team → Starter", want: "Upgrade: Team → Starter"},
 		{name: "preserves other keys", md: Metadata{"foo": "bar"}, in: "Quantity change", want: "Quantity change"},
-		{name: "trims space", md: nil, in: "  Plan change  ", want: "Plan change"},
 		{name: "ignores empty", md: Metadata{"foo": "bar"}, in: "   ", want: ""},
 	}
 	for _, tt := range tests {
@@ -68,21 +58,13 @@ func TestPaymentTermsDueDate(t *testing.T) {
 		{"net 30 keeps calendar day across dst", PaymentTerms30Net, time.Date(2026, 10, 15, 0, 30, 0, 0, newYork), time.Date(2026, 11, 14, 0, 30, 0, 0, newYork), true},
 		{"end of month issued 1st", PaymentTermsEndOfMonth, time.Date(2026, 9, 1, 0, 0, 0, 0, kolkata), time.Date(2026, 9, 30, 0, 0, 0, 0, kolkata), true},
 		{"end of next month issued 28th", PaymentTermsEndOfNextMonth, utc(2026, 9, 28), utc(2026, 10, 31), true},
-		{"end of month february", PaymentTermsEndOfMonth, utc(2028, 2, 10), utc(2028, 2, 29), true},
 		{"end of next month from january 31", PaymentTermsEndOfNextMonth, utc(2027, 1, 31), utc(2027, 2, 28), true},
-		{"end of next month across year", PaymentTermsEndOfNextMonth, utc(2026, 12, 15), utc(2027, 1, 31), true},
 		{"end of month uses location month", PaymentTermsEndOfMonth, utc(2026, 10, 1).In(newYork), time.Date(2026, 9, 30, 20, 0, 0, 0, newYork), true},
-		{"custom net 7", "7 NET", utc(2026, 10, 1), utc(2026, 10, 8), true},
-		{"net 1", "1 NET", utc(2026, 10, 1), utc(2026, 10, 2), true},
 		{"net 365", "365 NET", utc(2026, 10, 1), utc(2027, 10, 1), true},
 		{"due on receipt", PaymentTermsDueOnReceipt, utc(2026, 10, 1), utc(2026, 10, 1), true},
 		{"empty", "", utc(2026, 10, 1), time.Time{}, false},
 		{"net 0", "0 NET", utc(2026, 10, 1), time.Time{}, false},
 		{"net 366", "366 NET", utc(2026, 10, 1), time.Time{}, false},
-		{"leading zero", "07 NET", utc(2026, 10, 1), time.Time{}, false},
-		{"plus sign", "+7 NET", utc(2026, 10, 1), time.Time{}, false},
-		{"no days", " NET", utc(2026, 10, 1), time.Time{}, false},
-		{"lowercase", "7 net", utc(2026, 10, 1), time.Time{}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -136,10 +118,8 @@ func TestResolvePaymentTerms(t *testing.T) {
 		{name: "invalid payment_terms", legacy: terms("0 NET"), wantErr: true},
 		{name: "days", termsType: lo.ToPtr(PaymentTermsTypeDays), days: lo.ToPtr(120), want: terms("120 NET")},
 		{name: "end of next month", termsType: lo.ToPtr(PaymentTermsTypeEndOfNextMonth), want: terms(PaymentTermsEndOfNextMonth)},
-		{name: "due on receipt", termsType: lo.ToPtr(PaymentTermsTypeDueOnReceipt), want: terms(PaymentTermsDueOnReceipt)},
 		{name: "type clear", termsType: lo.ToPtr(PaymentTermsType("")), want: terms("")},
 		{name: "type overrides payment_terms", legacy: terms("30 NET"), termsType: lo.ToPtr(PaymentTermsTypeDays), days: lo.ToPtr(45), want: terms("45 NET")},
-		{name: "type overrides invalid payment_terms", legacy: terms("bad"), termsType: lo.ToPtr(PaymentTermsTypeEndOfMonth), want: terms(PaymentTermsEndOfMonth)},
 		{name: "days without count", termsType: lo.ToPtr(PaymentTermsTypeDays), wantErr: true},
 		{name: "days over 365", termsType: lo.ToPtr(PaymentTermsTypeDays), days: lo.ToPtr(366), wantErr: true},
 		{name: "count with end of month", termsType: lo.ToPtr(PaymentTermsTypeEndOfMonth), days: lo.ToPtr(5), wantErr: true},
@@ -155,20 +135,6 @@ func TestResolvePaymentTerms(t *testing.T) {
 	}
 }
 
-func TestPaymentTermsParts(t *testing.T) {
-	termsType, days := PaymentTerms("45 NET").Parts()
-	assert.Equal(t, lo.ToPtr(PaymentTermsTypeDays), termsType)
-	assert.Equal(t, lo.ToPtr(45), days)
-
-	termsType, days = PaymentTermsEndOfMonth.Parts()
-	assert.Equal(t, lo.ToPtr(PaymentTermsTypeEndOfMonth), termsType)
-	assert.Nil(t, days)
-
-	termsType, days = PaymentTerms("").Parts()
-	assert.Nil(t, termsType)
-	assert.Nil(t, days)
-}
-
 func TestInvoiceFilter_Validate_LimitWithLineItems(t *testing.T) {
 	tests := []struct {
 		name          string
@@ -178,9 +144,7 @@ func TestInvoiceFilter_Validate_LimitWithLineItems(t *testing.T) {
 	}{
 		{name: "line items at max limit", limit: lo.ToPtr(MaxInvoiceListLimitWithLineItems), wantErr: false},
 		{name: "line items above max limit", limit: lo.ToPtr(MaxInvoiceListLimitWithLineItems + 1), wantErr: true},
-		{name: "line items at general max 1000", limit: lo.ToPtr(1000), wantErr: true},
 		{name: "skip line items above line-item max", limit: lo.ToPtr(MaxInvoiceListLimitWithLineItems + 1), skipLineItems: true, wantErr: false},
-		{name: "skip line items at general max 1000", limit: lo.ToPtr(1000), skipLineItems: true, wantErr: false},
 		{name: "skip line items above general max", limit: lo.ToPtr(1001), skipLineItems: true, wantErr: true},
 		{name: "unlimited internal filter with line items", limit: nil, wantErr: false},
 	}

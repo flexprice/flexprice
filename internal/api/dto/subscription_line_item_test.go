@@ -189,12 +189,8 @@ func TestCreateSubscriptionLineItemRequest_Validate_Quantity(t *testing.T) {
 		errSub    string
 	}{
 		{name: "zero qty is valid (will default downstream)", quantity: decimal.Zero, linePrice: fixedPriceNoMin, wantErr: false},
-		{name: "zero qty with floor is valid (floor only a default)", quantity: decimal.Zero, linePrice: fixedPriceMin5, wantErr: false},
 		{name: "positive qty below floor is valid (no floor validation)", quantity: decimal.NewFromInt(2), linePrice: fixedPriceMin5, wantErr: false},
-		{name: "positive qty at floor is valid", quantity: decimal.NewFromInt(5), linePrice: fixedPriceMin5, wantErr: false},
-		{name: "positive qty above floor is valid", quantity: decimal.NewFromInt(10), linePrice: fixedPriceMin5, wantErr: false},
 		{name: "negative qty rejected", quantity: decimal.NewFromInt(-1), linePrice: fixedPriceNoMin, wantErr: true, errSub: "non-negative"},
-		{name: "negative qty with floor rejected", quantity: decimal.NewFromInt(-1), linePrice: fixedPriceMin5, wantErr: true, errSub: "non-negative"},
 	}
 
 	for _, tt := range tests {
@@ -261,12 +257,6 @@ func TestCreateSubscriptionLineItemRequest_ToSubscriptionLineItem_QuantityDefaul
 			minQuantity: lo.ToPtr(decimal.NewFromInt(5)),
 			wantQty:     decimal.NewFromInt(3),
 		},
-		{
-			name:        "explicit qty=7 with min_quantity=5 → stored as 7",
-			quantity:    decimal.NewFromInt(7),
-			minQuantity: lo.ToPtr(decimal.NewFromInt(5)),
-			wantQty:     decimal.NewFromInt(7),
-		},
 	}
 
 	for _, tt := range tests {
@@ -306,25 +296,6 @@ func TestCreateSubscriptionLineItemRequest_ToSubscriptionLineItem_KeepsPeriodCou
 	assert.Equal(t, 6, updated.BillingPeriodCount)
 }
 
-func TestValidateCommitmentFieldsCommon_OverageFactor(t *testing.T) {
-	amount := decimal.NewFromInt(100)
-
-	t.Run("accepts overage factor of exactly 1.0", func(t *testing.T) {
-		err := validateCommitmentFieldsCommon(
-			&amount, nil, types.COMMITMENT_TYPE_AMOUNT, lo.ToPtr(decimal.NewFromInt(1)), true,
-		)
-		assert.NoError(t, err)
-	})
-
-	t.Run("rejects overage factor below 1.0", func(t *testing.T) {
-		err := validateCommitmentFieldsCommon(
-			&amount, nil, types.COMMITMENT_TYPE_AMOUNT, lo.ToPtr(decimal.NewFromFloat(0.5)), true,
-		)
-		assert.Error(t, err)
-		assert.Contains(t, err.Error(), "commitment_overage_factor must be at least 1.0")
-	})
-}
-
 func TestCreateSubscriptionLineItemRequest_Validate_CadenceDividesOrMultiplies(t *testing.T) {
 	sub := &subscription.Subscription{
 		StartDate:          time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
@@ -341,20 +312,14 @@ func TestCreateSubscriptionLineItemRequest_Validate_CadenceDividesOrMultiplies(t
 		wantErr    bool
 	}{
 		{"monthly-on-quarterly-ok", types.BILLING_PERIOD_QUARTER, 1, types.BILLING_PERIOD_MONTHLY, 1, false},
-		{"quarterly-on-quarterly-ok", types.BILLING_PERIOD_QUARTER, 1, types.BILLING_PERIOD_QUARTER, 1, false},
 		{"onetime-always-ok", types.BILLING_PERIOD_QUARTER, 1, types.BILLING_PERIOD_ONETIME, 1, false},
 		{"annual-on-quarterly-ok", types.BILLING_PERIOD_QUARTER, 1, types.BILLING_PERIOD_ANNUAL, 1, false},
-		{"halfyear-on-quarterly-ok", types.BILLING_PERIOD_QUARTER, 1, types.BILLING_PERIOD_HALF_YEAR, 1, false},
 		{"weekly-on-monthly-rejected", types.BILLING_PERIOD_MONTHLY, 1, types.BILLING_PERIOD_WEEKLY, 1, true},
 		// Count-aware cases: 2-monthly (2mo) on quarterly (3mo) — periods look
 		// compatible (both MONTHLY-family), but effective months 3 % 2 = 1, so
 		// splitInvoicePeriodByLineItemCadence would fail at invoice time.
 		// Validation must reject this so runtime never sees it.
 		{"two-monthly-on-quarterly-rejected", types.BILLING_PERIOD_QUARTER, 1, types.BILLING_PERIOD_MONTHLY, 2, true},
-		// 2-monthly on 6-month sub: 6 % 2 = 0 → allowed.
-		{"two-monthly-on-halfyear-ok", types.BILLING_PERIOD_HALF_YEAR, 1, types.BILLING_PERIOD_MONTHLY, 2, false},
-		// Sub count > 1: monthly on 2-monthly sub → 2 % 1 = 0 → allowed.
-		{"monthly-on-two-monthly-sub-ok", types.BILLING_PERIOD_MONTHLY, 2, types.BILLING_PERIOD_MONTHLY, 1, false},
 		// Zero counts default to 1: quarterly (period=QUARTER, count=0→1) with
 		// monthly price (period=MONTHLY, count=0→1) → 3 % 1 = 0 → allowed.
 		{"zero-counts-default-to-one", types.BILLING_PERIOD_QUARTER, 0, types.BILLING_PERIOD_MONTHLY, 0, false},

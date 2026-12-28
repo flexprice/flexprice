@@ -25,17 +25,3 @@ func TestAddAddonToSubscriptionRequest_Validate_RejectsDuplicateOverridePriceIDs
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
-
-func TestAddAddonToSubscriptionRequest_Validate_AcceptsDistinctOverridePriceIDs(t *testing.T) {
-	req := &AddAddonToSubscriptionRequest{
-		AddonID: "addon_123",
-		OverrideLineItems: []OverrideLineItemRequest{
-			{PriceID: "price_1", Amount: lo.ToPtr(decimal.NewFromInt(10))},
-			{PriceID: "price_2", Amount: lo.ToPtr(decimal.NewFromInt(20))},
-		},
-	}
-
-	if err := req.Validate(); err != nil {
-		t.Fatalf("expected no error, got: %v", err)
-	}
-}

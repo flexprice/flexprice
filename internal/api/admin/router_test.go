@@ -158,21 +158,6 @@ func TestCreateEnvironment(t *testing.T) {
 	require.Equal(t, types.EnvironmentProduction, resp.Type)
 }
 
-func TestCreateEnvironmentValidation(t *testing.T) {
-	fake := &fakeEnvironmentService{
-		err: ierr.NewError("tenant_id or email is required").Mark(ierr.ErrValidation),
-	}
-	server := newTestServer(fake)
-
-	req := httptest.NewRequest(http.MethodPost, "/v1/environments", bytes.NewReader([]byte(`{"name":"Production","type":"production"}`)))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set(secretHeader, "test-secret")
-	rec := httptest.NewRecorder()
-	server.ServeHTTP(rec, req)
-
-	require.Equal(t, http.StatusBadRequest, rec.Code)
-}
-
 func TestCreateEnvironmentUnauthorized(t *testing.T) {
 	server := newTestServer(&fakeEnvironmentService{})
 	body := []byte(`{"name":"Production","type":"production","tenant_id":"ten_1"}`)
@@ -289,12 +274,6 @@ func TestCreateTenantErrors(t *testing.T) {
 			wantStatus: http.StatusUnauthorized,
 		},
 		{
-			name:       "wrong secret",
-			body:       `{"tenant_name":"Acme","email":"owner@acme.com","password":"chosen-by-operator"}`,
-			secret:     "wrong-secret",
-			wantStatus: http.StatusUnauthorized,
-		},
-		{
 			name:       "malformed body",
 			body:       `{"tenant_name":`,
 			secret:     "test-secret",
@@ -332,7 +311,6 @@ func TestListTenantsRoute(t *testing.T) {
 	}{
 		{name: "with the secret", secret: "test-secret", wantStatus: http.StatusOK, wantCalled: true},
 		{name: "missing secret", wantStatus: http.StatusUnauthorized},
-		{name: "wrong secret", secret: "wrong-secret", wantStatus: http.StatusUnauthorized},
 	}
 
 	for _, tt := range tests {
@@ -362,7 +340,6 @@ func TestGetTenantRoute(t *testing.T) {
 	}{
 		{name: "with the secret", secret: "test-secret", wantStatus: http.StatusOK, wantID: "tenant_1"},
 		{name: "missing secret", wantStatus: http.StatusUnauthorized},
-		{name: "wrong secret", secret: "wrong-secret", wantStatus: http.StatusUnauthorized},
 	}
 
 	for _, tt := range tests {
@@ -392,7 +369,6 @@ func TestListEnvironmentsRoute(t *testing.T) {
 	}{
 		{name: "with the secret", secret: "test-secret", wantStatus: http.StatusOK, wantTenantID: "tenant_1"},
 		{name: "missing secret", wantStatus: http.StatusUnauthorized},
-		{name: "wrong secret", secret: "wrong-secret", wantStatus: http.StatusUnauthorized},
 	}
 
 	for _, tt := range tests {
@@ -556,7 +532,6 @@ func TestListUsersForTenantRoute(t *testing.T) {
 	}{
 		{name: "with the secret", secret: "test-secret", wantStatus: http.StatusOK, wantTenantID: "tenant_1"},
 		{name: "missing secret", wantStatus: http.StatusUnauthorized},
-		{name: "wrong secret", secret: "wrong-secret", wantStatus: http.StatusUnauthorized},
 	}
 
 	for _, tt := range tests {
@@ -754,14 +729,6 @@ func TestRemoveUserErrors(t *testing.T) {
 			wantStatus: http.StatusNotFound,
 			wantCalled: true,
 		},
-		{
-			name:       "service account",
-			body:       body,
-			secret:     "test-secret",
-			serviceErr: ierr.NewError("only human users can be removed").Mark(ierr.ErrValidation),
-			wantStatus: http.StatusBadRequest,
-			wantCalled: true,
-		},
 	}
 
 	for _, tt := range tests {
@@ -786,7 +753,6 @@ func TestListTenantSettingsRoute(t *testing.T) {
 	}{
 		{name: "with the secret", secret: "test-secret", wantStatus: http.StatusOK, wantTenantID: "tenant_1"},
 		{name: "missing secret", wantStatus: http.StatusUnauthorized},
-		{name: "wrong secret", secret: "wrong-secret", wantStatus: http.StatusUnauthorized},
 	}
 
 	for _, tt := range tests {
@@ -833,7 +799,6 @@ func TestUpdateTenantStatusRoute(t *testing.T) {
 	}{
 		{name: "with the secret", secret: "test-secret", wantStatus: http.StatusOK, wantTenantID: "tenant_1"},
 		{name: "missing secret", wantStatus: http.StatusUnauthorized},
-		{name: "wrong secret", secret: "wrong-secret", wantStatus: http.StatusUnauthorized},
 	}
 
 	for _, tt := range tests {

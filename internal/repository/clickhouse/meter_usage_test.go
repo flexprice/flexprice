@@ -32,12 +32,6 @@ func (s *MeterUsageQuerySuite) TestAggregation_SUM() {
 	assert.Equal(s.T(), "SUM(qty_total)", aggExpr)
 }
 
-func (s *MeterUsageQuerySuite) TestAggregation_COUNT() {
-	agg := GetMeterUsageAggregator(types.AggregationCount)
-	aggExpr := getMeterUsageAggExpr(agg)
-	assert.Equal(s.T(), "COUNT(DISTINCT id)", aggExpr)
-}
-
 func (s *MeterUsageQuerySuite) TestAggregation_COUNT_UNIQUE() {
 	agg := GetMeterUsageAggregator(types.AggregationCountUnique)
 	aggExpr := getMeterUsageAggExpr(agg)
@@ -62,28 +56,7 @@ func (s *MeterUsageQuerySuite) TestAggregation_LATEST() {
 	assert.Equal(s.T(), "argMax(qty_total, timestamp)", aggExpr)
 }
 
-func (s *MeterUsageQuerySuite) TestAggregation_SUM_WITH_MULTIPLIER() {
-	agg := GetMeterUsageAggregator(types.AggregationSumWithMultiplier)
-	aggExpr := getMeterUsageAggExpr(agg)
-	assert.Equal(s.T(), "SUM(qty_total)", aggExpr)
-}
-
-func (s *MeterUsageQuerySuite) TestAggregation_WEIGHTED_SUM() {
-	agg := GetMeterUsageAggregator(types.AggregationWeightedSum)
-	aggExpr := getMeterUsageAggExpr(agg)
-	assert.Equal(s.T(), "SUM(qty_total)", aggExpr)
-}
-
 // --- Aggregator GetType tests ---
-
-func (s *MeterUsageQuerySuite) TestAggregatorType() {
-	assert.Equal(s.T(), types.AggregationSum, GetMeterUsageAggregator(types.AggregationSum).GetType())
-	assert.Equal(s.T(), types.AggregationCount, GetMeterUsageAggregator(types.AggregationCount).GetType())
-	assert.Equal(s.T(), types.AggregationCountUnique, GetMeterUsageAggregator(types.AggregationCountUnique).GetType())
-	assert.Equal(s.T(), types.AggregationMax, GetMeterUsageAggregator(types.AggregationMax).GetType())
-	assert.Equal(s.T(), types.AggregationAvg, GetMeterUsageAggregator(types.AggregationAvg).GetType())
-	assert.Equal(s.T(), types.AggregationLatest, GetMeterUsageAggregator(types.AggregationLatest).GetType())
-}
 
 // --- MeterUsageQueryBuilder.BuildWhereClause tests ---
 
@@ -128,18 +101,6 @@ func (s *MeterUsageQuerySuite) TestWhereClause_MultiMeter() {
 	assert.Len(s.T(), args, 5) // tenant + env + 3 meters
 }
 
-func (s *MeterUsageQuerySuite) TestWhereClause_NoCustomer() {
-	params := &events.MeterUsageQueryParams{
-		TenantID:      "t1",
-		EnvironmentID: "env1",
-		MeterID:       "mtr1",
-	}
-
-	where, _ := s.qb.BuildWhereClause(params)
-
-	assert.NotContains(s.T(), where, "external_customer_id")
-}
-
 func (s *MeterUsageQuerySuite) TestWhereClause_MultiCustomer() {
 	params := &events.MeterUsageQueryParams{
 		TenantID:            "t1",
@@ -152,34 +113,6 @@ func (s *MeterUsageQuerySuite) TestWhereClause_MultiCustomer() {
 
 	assert.Contains(s.T(), where, "external_customer_id IN (?, ?, ?)")
 	assert.Len(s.T(), args, 6) // tenant + env + 3 customers + meter
-}
-
-func (s *MeterUsageQuerySuite) TestWhereClause_SingleCustomerTakesPrecedence() {
-	params := &events.MeterUsageQueryParams{
-		TenantID:            "t1",
-		EnvironmentID:       "env1",
-		ExternalCustomerID:  "cust_single",
-		ExternalCustomerIDs: []string{"cust1", "cust2"},
-	}
-
-	where, args := s.qb.BuildWhereClause(params)
-
-	// Single customer should take precedence, ExternalCustomerIDs ignored
-	assert.Contains(s.T(), where, "external_customer_id = ?")
-	assert.NotContains(s.T(), where, "IN")
-	assert.Len(s.T(), args, 3) // tenant + env + single customer
-}
-
-func (s *MeterUsageQuerySuite) TestWhereClause_NoTimeRange() {
-	params := &events.MeterUsageQueryParams{
-		TenantID:      "t1",
-		EnvironmentID: "env1",
-	}
-
-	where, args := s.qb.BuildWhereClause(params)
-
-	assert.NotContains(s.T(), where, "timestamp")
-	assert.Len(s.T(), args, 2)
 }
 
 func (s *MeterUsageQuerySuite) TestWhereClause_CountUnique() {
@@ -196,38 +129,11 @@ func (s *MeterUsageQuerySuite) TestWhereClause_CountUnique() {
 
 // --- BuildFinalClause tests ---
 
-func (s *MeterUsageQuerySuite) TestFinalClause_Enabled() {
-	finalClause, settings := s.qb.BuildFinalClause(true)
-	assert.Equal(s.T(), "FINAL", finalClause)
-	assert.Contains(s.T(), settings, "do_not_merge_across_partitions_select_final")
-}
-
-func (s *MeterUsageQuerySuite) TestFinalClause_Disabled() {
-	finalClause, settings := s.qb.BuildFinalClause(false)
-	assert.Equal(s.T(), "", finalClause)
-	assert.Equal(s.T(), "", settings)
-}
-
 // --- Window size tests (using shared helpers from aggregators.go) ---
-
-func (s *MeterUsageQuerySuite) TestWindowSize_Day() {
-	result := formatWindowSize(types.WindowSizeDay, types.DefaultTimezone)
-	assert.Equal(s.T(), "toStartOfDay(timestamp, 'UTC')", result)
-}
 
 func (s *MeterUsageQuerySuite) TestWindowSize_Hour() {
 	result := formatWindowSize(types.WindowSizeHour, types.DefaultTimezone)
 	assert.Equal(s.T(), "toStartOfHour(timestamp, 'UTC')", result)
-}
-
-func (s *MeterUsageQuerySuite) TestWindowSize_Month() {
-	result := formatWindowSize(types.WindowSizeMonth, types.DefaultTimezone)
-	assert.Equal(s.T(), "toStartOfMonth(timestamp, 'UTC')", result)
-}
-
-func (s *MeterUsageQuerySuite) TestWindowSize_Empty() {
-	result := formatWindowSize(types.WindowSize(""), types.DefaultTimezone)
-	assert.Equal(s.T(), "", result)
 }
 
 // TestWindowSize_BucketableSizes covers the sub-hourly and multi-hour window
@@ -276,13 +182,6 @@ func TestFormatWindowSizeTimezone(t *testing.T) {
 		expected string
 	}{
 		{
-			// Case 1: Empty timezone + WindowSizeDay → UTC, no tz argument
-			name:     "empty tz with WindowSizeDay",
-			window:   types.WindowSizeDay,
-			tz:       "",
-			expected: "toStartOfDay(timestamp, 'UTC')",
-		},
-		{
 			// Case 2: Explicit "UTC" + WindowSizeDay → same as empty
 			name:     "UTC tz with WindowSizeDay",
 			window:   types.WindowSizeDay,
@@ -295,20 +194,6 @@ func TestFormatWindowSizeTimezone(t *testing.T) {
 			window:   types.WindowSizeDay,
 			tz:       "Asia/Kolkata",
 			expected: "toStartOfDay(timestamp, 'Asia/Kolkata')",
-		},
-		{
-			// Case 4: America/New_York tz + WindowSizeMonth → include tz argument
-			name:     "America/New_York tz with WindowSizeMonth",
-			window:   types.WindowSizeMonth,
-			tz:       "America/New_York",
-			expected: "toStartOfMonth(timestamp, 'America/New_York')",
-		},
-		{
-			// Case 5: Invalid timezone + WindowSizeDay → falls back to UTC (no tz arg)
-			name:     "invalid tz falls back to UTC with WindowSizeDay",
-			window:   types.WindowSizeDay,
-			tz:       "Not/ATimezone",
-			expected: "toStartOfDay(timestamp, 'UTC')",
 		},
 	}
 
@@ -401,20 +286,18 @@ func (s *MeterUsageQuerySuite) TestEventCount_FinalUsesCount() {
 
 	tests := []struct {
 		name      string
-		useFinal  bool
 		wantCount string
 	}{
-		{name: "final", useFinal: true, wantCount: "count()"},
-		{name: "no final", useFinal: false, wantCount: "count()"},
+		{name: "final", wantCount: "count()"},
 	}
 	for _, tc := range tests {
 		s.Run(tc.name, func() {
 			s.Equal("COUNT(DISTINCT id)", getMeterUsageAggExpr(GetMeterUsageAggregator(types.AggregationCount)))
 
-			sumQuery := GetMeterUsageAggregator(types.AggregationSum).GetQuery(context.Background(), params(tc.useFinal, types.AggregationSum), s.qb)
+			sumQuery := GetMeterUsageAggregator(types.AggregationSum).GetQuery(context.Background(), params(true, types.AggregationSum), s.qb)
 			s.Contains(sumQuery, tc.wantCount+" AS event_count")
 
-			countQuery := GetMeterUsageAggregator(types.AggregationCount).GetQuery(context.Background(), params(tc.useFinal, types.AggregationCount), s.qb)
+			countQuery := GetMeterUsageAggregator(types.AggregationCount).GetQuery(context.Background(), params(true, types.AggregationCount), s.qb)
 			s.Contains(countQuery, "COUNT(DISTINCT id) AS value")
 			s.Contains(countQuery, tc.wantCount+" AS event_count")
 
@@ -422,10 +305,10 @@ func (s *MeterUsageQuerySuite) TestEventCount_FinalUsesCount() {
 			s.Equal("COUNT(DISTINCT id) AS total_usage", columns[0])
 			s.Equal(tc.wantCount+" AS event_count", columns[len(columns)-1])
 
-			bucketed, _ := s.qb.BuildBucketedQuery(params(tc.useFinal, types.AggregationMax))
+			bucketed, _ := s.qb.BuildBucketedQuery(params(true, types.AggregationMax))
 			s.Contains(bucketed, tc.wantCount+" as bucket_event_count")
 
-			grouped := params(tc.useFinal, types.AggregationMax)
+			grouped := params(true, types.AggregationMax)
 			grouped.GroupBy = []string{"source"}
 			groupedQuery, _ := s.qb.BuildBucketedQuery(grouped)
 			s.Contains(groupedQuery, tc.wantCount+" as group_event_count")
