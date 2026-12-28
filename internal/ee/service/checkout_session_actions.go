@@ -409,12 +409,11 @@ func (s *checkoutSessionService) completeChangePlanCheckout(
 	if err := params.Validate(); err != nil {
 		return err
 	}
-	ctx = params.ActorContext(ctx)
 
 	subSvc := &subscriptionService{ServiceParams: s.ServiceParams}
 	if err := subSvc.applyChangePlanCheckoutParams(ctx, params, *session.CheckoutInvoiceID); err != nil {
 		if ierr.IsInvalidOperation(err) {
-			if _, cleanupErr := s.terminateCheckoutSession(ctx, session, err, false); cleanupErr != nil {
+			if cleanupErr := s.cleanupCheckoutSession(ctx, session, err, false); cleanupErr != nil {
 				s.Logger.Error(ctx, "failed to fail plan change checkout that no longer applies",
 					"error", cleanupErr,
 					"session_id", session.ID,
@@ -429,7 +428,6 @@ func (s *checkoutSessionService) completeChangePlanCheckout(
 	}
 
 	subSvc.publishSystemEvent(ctx, types.WebhookEventSubscriptionPlanChanged, params.SubscriptionID)
-	subSvc.publishSystemEvent(ctx, types.WebhookEventSubscriptionUpdated, params.SubscriptionID)
 	return nil
 }
 

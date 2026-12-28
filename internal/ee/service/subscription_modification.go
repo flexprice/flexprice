@@ -896,7 +896,6 @@ func (s *subscriptionModificationService) publishSystemEvent(ctx context.Context
 		SubscriptionID: subscriptionID,
 		TenantID:       types.GetTenantID(ctx),
 	}
-	eventPayload.Actor, eventPayload.Source = webhookDto.EventActorFromContext(ctx)
 
 	webhookPayload, err := json.Marshal(eventPayload)
 	if err != nil {

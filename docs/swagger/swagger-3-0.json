@@ -18604,7 +18604,7 @@
             }
           },
           "409": {
-            "description": "An invoice already exists for the cancellation period",
+            "description": "An invoice already exists for the cancellation period, or a checkout is already open for this subscription",
             "content": {
               "application/json": {
                 "schema": {
@@ -18693,6 +18693,16 @@
               }
             }
           },
+          "409": {
+            "description": "A checkout is already open for this subscription",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Server error",
             "content": {
@@ -18766,6 +18776,16 @@
           },
           "404": {
             "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A checkout is already open for this subscription",
             "content": {
               "application/json": {
                 "schema": {
@@ -18856,6 +18876,16 @@
               }
             }
           },
+          "409": {
+            "description": "A checkout is already open for this subscription",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Server error",
             "content": {
@@ -18929,6 +18959,16 @@
           },
           "404": {
             "description": "Subscription or plan not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A checkout is already open for this subscription",
             "content": {
               "application/json": {
                 "schema": {
@@ -51261,22 +51301,6 @@
         ],
         "x-speakeasy-name-override": "ARRWaterfallStatus"
       },
-      "types.ActorType": {
-        "type": "string",
-        "enum": [
-          "user",
-          "api_key",
-          "customer",
-          "system"
-        ],
-        "x-enum-varnames": [
-          "ActorTypeUser",
-          "ActorTypeAPIKey",
-          "ActorTypeCustomer",
-          "ActorTypeSystem"
-        ],
-        "x-speakeasy-name-override": "ActorType"
-      },
       "types.BankAccountSource": {
         "type": "string",
         "enum": [
@@ -51373,17 +51397,12 @@
           "from_plan_id",
           "on_pending_schedule",
           "proration_behavior",
+          "quoted_price_ids",
           "subscription_id",
           "target_plan_id"
         ],
         "type": "object",
         "properties": {
-          "actor_id": {
-            "type": "string"
-          },
-          "actor_type": {
-            "$ref": "#/components/schemas/types.ActorType"
-          },
           "addon_behaviour": {
             "$ref": "#/components/schemas/types.EntityChangeBehaviour"
           },
@@ -51409,8 +51428,11 @@
           "proration_behavior": {
             "$ref": "#/components/schemas/types.ProrationBehavior"
           },
-          "source": {
-            "$ref": "#/components/schemas/types.Source"
+          "quoted_price_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "subscription_id": {
             "type": "string"
@@ -52248,28 +52270,6 @@
           }
         },
         "x-speakeasy-name-override": "ReportParams"
-      },
-      "types.Source": {
-        "type": "string",
-        "enum": [
-          "dashboard",
-          "api",
-          "customer_portal",
-          "workflow",
-          "webhook",
-          "consumer",
-          "hosted_invoice"
-        ],
-        "x-enum-varnames": [
-          "SourceDashboard",
-          "SourceAPI",
-          "SourceCustomerPortal",
-          "SourceWorkflow",
-          "SourceWebhook",
-          "SourceConsumer",
-          "SourceHostedInvoice"
-        ],
-        "x-speakeasy-name-override": "Source"
       },
       "types.StatementDateOrder": {
         "type": "string",
