@@ -237,6 +237,26 @@ func (_u *InvoiceLineItemUpdate) ClearInvoiceLevelDiscount() *InvoiceLineItemUpd
 	return _u
 }
 
+// SetProductID sets the "product_id" field.
+func (_u *InvoiceLineItemUpdate) SetProductID(v string) *InvoiceLineItemUpdate {
+	_u.mutation.SetProductID(v)
+	return _u
+}
+
+// SetNillableProductID sets the "product_id" field if the given value is not nil.
+func (_u *InvoiceLineItemUpdate) SetNillableProductID(v *string) *InvoiceLineItemUpdate {
+	if v != nil {
+		_u.SetProductID(*v)
+	}
+	return _u
+}
+
+// ClearProductID clears the value of the "product_id" field.
+func (_u *InvoiceLineItemUpdate) ClearProductID() *InvoiceLineItemUpdate {
+	_u.mutation.ClearProductID()
+	return _u
+}
+
 // SetAdjustedEntitlementQuantity sets the "adjusted_entitlement_quantity" field.
 func (_u *InvoiceLineItemUpdate) SetAdjustedEntitlementQuantity(v decimal.Decimal) *InvoiceLineItemUpdate {
 	_u.mutation.SetAdjustedEntitlementQuantity(v)
@@ -496,6 +516,12 @@ func (_u *InvoiceLineItemUpdate) sqlSave(ctx context.Context) (_node int, err er
 	}
 	if _u.mutation.BillingInstalmentIDCleared() {
 		_spec.ClearField(invoicelineitem.FieldBillingInstalmentID, field.TypeString)
+	}
+	if value, ok := _u.mutation.ProductID(); ok {
+		_spec.SetField(invoicelineitem.FieldProductID, field.TypeString, value)
+	}
+	if _u.mutation.ProductIDCleared() {
+		_spec.ClearField(invoicelineitem.FieldProductID, field.TypeString)
 	}
 	if value, ok := _u.mutation.AdjustedEntitlementQuantity(); ok {
 		_spec.SetField(invoicelineitem.FieldAdjustedEntitlementQuantity, field.TypeOther, value)
@@ -789,6 +815,26 @@ func (_u *InvoiceLineItemUpdateOne) ClearInvoiceLevelDiscount() *InvoiceLineItem
 	return _u
 }
 
+// SetProductID sets the "product_id" field.
+func (_u *InvoiceLineItemUpdateOne) SetProductID(v string) *InvoiceLineItemUpdateOne {
+	_u.mutation.SetProductID(v)
+	return _u
+}
+
+// SetNillableProductID sets the "product_id" field if the given value is not nil.
+func (_u *InvoiceLineItemUpdateOne) SetNillableProductID(v *string) *InvoiceLineItemUpdateOne {
+	if v != nil {
+		_u.SetProductID(*v)
+	}
+	return _u
+}
+
+// ClearProductID clears the value of the "product_id" field.
+func (_u *InvoiceLineItemUpdateOne) ClearProductID() *InvoiceLineItemUpdateOne {
+	_u.mutation.ClearProductID()
+	return _u
+}
+
 // SetAdjustedEntitlementQuantity sets the "adjusted_entitlement_quantity" field.
 func (_u *InvoiceLineItemUpdateOne) SetAdjustedEntitlementQuantity(v decimal.Decimal) *InvoiceLineItemUpdateOne {
 	_u.mutation.SetAdjustedEntitlementQuantity(v)
@@ -1078,6 +1124,12 @@ func (_u *InvoiceLineItemUpdateOne) sqlSave(ctx context.Context) (_node *Invoice
 	}
 	if _u.mutation.BillingInstalmentIDCleared() {
 		_spec.ClearField(invoicelineitem.FieldBillingInstalmentID, field.TypeString)
+	}
+	if value, ok := _u.mutation.ProductID(); ok {
+		_spec.SetField(invoicelineitem.FieldProductID, field.TypeString, value)
+	}
+	if _u.mutation.ProductIDCleared() {
+		_spec.ClearField(invoicelineitem.FieldProductID, field.TypeString)
 	}
 	if value, ok := _u.mutation.AdjustedEntitlementQuantity(); ok {
 		_spec.SetField(invoicelineitem.FieldAdjustedEntitlementQuantity, field.TypeOther, value)

@@ -28,6 +28,9 @@ type InMemoryJournalStore struct {
 	periods *InMemoryAccountingPeriodStore
 }
 
+// NoJournalEntries is a filter that matches no entry, so a test's Post only adds the entries it is given.
+var NoJournalEntries = &journalRepo.Filter{SourceEntityIDs: []string{"none"}}
+
 func NewInMemoryJournalStore(periods *InMemoryAccountingPeriodStore) *InMemoryJournalStore {
 	return &InMemoryJournalStore{
 		InMemoryStore: NewInMemoryStore[*journal.Entry](),
@@ -37,22 +40,21 @@ func NewInMemoryJournalStore(periods *InMemoryAccountingPeriodStore) *InMemoryJo
 	}
 }
 
-func (s *InMemoryJournalStore) CreateWithLines(ctx context.Context, e *journal.Entry) error {
-	if err := e.EntryStatus().Validate(); err != nil {
-		return err
-	}
-	if err := journal.ValidateEntry(e.Lines()); err != nil {
-		return err
-	}
-	if e.IdempotencyKey() != "" {
-		if err := s.keys.Create(ctx, s.key(ctx, e.IdempotencyKey()), e.ID()); err != nil {
+func (s *InMemoryJournalStore) CreateWithLines(ctx context.Context, entries ...*journal.Entry) error {
+	for _, e := range entries {
+		if e.IdempotencyKey() != "" {
+			if err := s.keys.Create(ctx, s.key(ctx, e.IdempotencyKey()), e.ID()); err != nil {
+				return err
+			}
+		}
+		if err := s.owners.Create(ctx, e.ID(), s.key(ctx, "")); err != nil {
+			return err
+		}
+		if err := s.InMemoryStore.Create(ctx, e.ID(), journal.NewBuilder(e).Build()); err != nil {
 			return err
 		}
 	}
-	if err := s.owners.Create(ctx, e.ID(), s.key(ctx, "")); err != nil {
-		return err
-	}
-	return s.InMemoryStore.Create(ctx, e.ID(), journal.NewBuilder(e).Build())
+	return nil
 }
 
 // owned mirrors the tenant and environment filter every Postgres query applies.
@@ -61,20 +63,12 @@ func (s *InMemoryJournalStore) owned(ctx context.Context, id string) bool {
 	return err == nil && owner == s.key(ctx, "")
 }
 
-func (s *InMemoryJournalStore) SoftDeleteNonFinalized(ctx context.Context, ids []string) error {
+func (s *InMemoryJournalStore) Delete(ctx context.Context, ids []string) error {
 	ids = lo.Filter(ids, func(id string, _ int) bool { return s.owned(ctx, id) })
 	for _, id := range ids {
-		e, err := s.InMemoryStore.Get(ctx, id)
-		if err != nil {
-			continue
+		if e, err := s.InMemoryStore.Get(ctx, id); err == nil && e.IdempotencyKey() != "" {
+			_ = s.keys.Delete(ctx, s.key(ctx, e.IdempotencyKey()))
 		}
-		if e.EntryStatus() == types.JournalEntryStatusFinalized {
-			return ierr.NewError("cannot delete finalized journal entries").
-				WithHint("Finalized journal entries are immutable").
-				Mark(ierr.ErrValidation)
-		}
-	}
-	for _, id := range ids {
 		_ = s.InMemoryStore.Delete(ctx, id)
 	}
 	return nil
@@ -103,12 +97,12 @@ func (s *InMemoryJournalStore) SumEntryLines(ctx context.Context, f *journalRepo
 			if (len(f.POBIDs) > 0 && !lo.Contains(f.POBIDs, l.POBID())) || (len(f.Accounts) > 0 && !lo.Contains(f.Accounts, l.Account())) {
 				continue
 			}
-			key := string(l.Account()) + ":" + l.POBID()
+			key := string(l.Account()) + ":" + l.POBID() + ":" + l.ProductID() + ":" + l.InvoiceLineItemID()
 			sum, ok := byKey[key]
 			if !ok {
 				sum = &journalRepo.EntryLineSum{EntryID: e.ID(), EventType: e.EventType(), EntryStatus: e.EntryStatus(),
 					SourceEntityType: e.SourceEntityType(), SourceEntityID: e.SourceEntityID(), BusinessDate: e.BusinessDate(),
-					Account: l.Account(), POBID: l.POBID()}
+					Account: l.Account(), POBID: l.POBID(), ProductID: l.ProductID(), InvoiceLineItemID: l.InvoiceLineItemID()}
 				byKey[key] = sum
 				sums = append(sums, sum)
 			}
@@ -121,44 +115,40 @@ func (s *InMemoryJournalStore) SumEntryLines(ctx context.Context, f *journalRepo
 	return sums, nil
 }
 
-func (s *InMemoryJournalStore) UpdatePreviewLines(ctx context.Context, entryID string, lines []*journal.Line) error {
-	e, err := s.Get(ctx, entryID)
-	if err != nil {
-		return err
-	}
-	if e.EntryStatus() != types.JournalEntryStatusPreview {
-		return ierr.NewError("only a preview journal entry's lines can change").
-			WithHint("Draft and finalized journal entries are immutable").
-			Mark(ierr.ErrValidation)
-	}
-	byID := lo.KeyBy(lines, func(l *journal.Line) string { return l.ID() })
-	updated := lo.Map(e.Lines(), func(l *journal.Line, _ int) *journal.Line {
-		if next, ok := byID[l.ID()]; ok {
-			return journal.NewLineBuilder(l).WithDirection(next.Direction()).WithAmount(next.Amount()).Build()
+func (s *InMemoryJournalStore) ReplaceLines(ctx context.Context, entries ...*journal.Entry) error {
+	for _, next := range entries {
+		e, err := s.Get(ctx, next.ID())
+		if err != nil {
+			return err
 		}
-		return l
-	})
-	return s.InMemoryStore.Update(ctx, entryID, journal.NewBuilder(e).WithLines(updated).Build())
-}
-
-func (s *InMemoryJournalStore) MarkFinalized(ctx context.Context, periodID string) error {
-	entries, err := s.InMemoryStore.List(ctx, nil, nil, nil)
-	if err != nil {
-		return err
-	}
-	for _, e := range entries {
-		if e.AccountingPeriodID() == periodID && e.EntryStatus() == types.JournalEntryStatusDraft {
-			updated := journal.NewBuilder(e).WithEntryStatus(types.JournalEntryStatusFinalized).Build()
-			if err := s.InMemoryStore.Update(ctx, e.ID(), updated); err != nil {
-				return err
-			}
+		if err := s.InMemoryStore.Update(ctx, e.ID(), journal.NewBuilder(e).WithLines(next.Lines()).Build()); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-func (s *InMemoryJournalStore) GetIDByIdempotencyKey(ctx context.Context, key string) (string, error) {
-	return s.keys.Get(ctx, s.key(ctx, key))
+func (s *InMemoryJournalStore) SetLineProduct(ctx context.Context, sourceIDs, invoiceLineItemIDs []string, productID string) error {
+	entries, err := s.InMemoryStore.List(ctx, nil, nil, nil)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if !s.owned(ctx, e.ID()) || !lo.Contains(sourceIDs, e.SourceEntityID()) {
+			continue
+		}
+		var lines []*journal.Line
+		for _, l := range e.Lines() {
+			if l.POBID() == "" && lo.Contains(invoiceLineItemIDs, l.InvoiceLineItemID()) {
+				l = journal.NewLineBuilder(l).WithProductID(productID).Build()
+			}
+			lines = append(lines, l)
+		}
+		if err := s.InMemoryStore.Update(ctx, e.ID(), journal.NewBuilder(e).WithLines(lines).Build()); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *InMemoryJournalStore) key(ctx context.Context, idempotencyKey string) string {
@@ -211,10 +201,10 @@ func (s *InMemoryJournalStore) Count(ctx context.Context, filter *journalRepo.Fi
 
 // sumKey is one SumLines group; zero values stand for the opening row or an ungrouped key.
 type sumKey struct {
-	periodStart                   time.Time
-	account                       types.LedgerAccountKey
-	eventType                     types.JournalEventType
-	customerID, contractID, pobID string
+	periodStart                              time.Time
+	account                                  types.LedgerAccountKey
+	eventType                                types.JournalEventType
+	customerID, contractID, pobID, productID string
 }
 
 func (s *InMemoryJournalStore) SumLines(ctx context.Context, f *journalRepo.SumFilter) ([]*journalRepo.LineSum, error) {
@@ -238,7 +228,7 @@ func (s *InMemoryJournalStore) SumLines(ctx context.Context, f *journalRepo.SumF
 	for _, e := range entries {
 		start := starts[e.AccountingPeriodID()]
 		if e.Currency() != f.Currency || start.After(f.PeriodEnd) || !matches(f.CustomerIDs, e.CustomerID()) ||
-			!matches(f.ContractIDs, e.ContractID()) || (f.CreatedAtLTE != nil && e.CreatedAt().After(*f.CreatedAtLTE)) ||
+			!matches(f.ContractIDs, e.ContractID()) ||
 			(len(f.EntryStatuses) > 0 && !lo.Contains(f.EntryStatuses, e.EntryStatus())) {
 			continue
 		}
@@ -247,7 +237,7 @@ func (s *InMemoryJournalStore) SumLines(ctx context.Context, f *journalRepo.SumF
 			continue
 		}
 		for _, l := range e.Lines() {
-			if (len(f.Accounts) > 0 && !lo.Contains(f.Accounts, l.Account())) || !matches(f.POBIDs, l.POBID()) {
+			if (len(f.Accounts) > 0 && !lo.Contains(f.Accounts, l.Account())) || !matches(f.POBIDs, l.POBID()) || !matches(f.ProductIDs, l.ProductID()) {
 				continue
 			}
 			key := sumKey{
@@ -257,6 +247,7 @@ func (s *InMemoryJournalStore) SumLines(ctx context.Context, f *journalRepo.SumF
 				customerID:  grouped(types.RevenueReportGroupByCustomer, e.CustomerID()),
 				contractID:  grouped(types.RevenueReportGroupByContract, e.ContractID()),
 				pobID:       grouped(types.RevenueReportGroupByPOB, l.POBID()),
+				productID:   grouped(types.RevenueReportGroupByProduct, l.ProductID()),
 			}
 			nets[key] = nets[key].Add(l.Net())
 		}
@@ -270,6 +261,7 @@ func (s *InMemoryJournalStore) SumLines(ctx context.Context, f *journalRepo.SumF
 			CustomerID:  lo.EmptyableToPtr(k.customerID),
 			ContractID:  lo.EmptyableToPtr(k.contractID),
 			POBID:       lo.EmptyableToPtr(k.pobID),
+			ProductID:   lo.EmptyableToPtr(k.productID),
 			Net:         net,
 		}
 	}), nil

@@ -99,6 +99,7 @@ func TestErrors(t *testing.T) {
 		{name: "no credits", cfg: config.ReductoConfig{APIKey: "k"}, status: http.StatusPaymentRequired, body: `{}`, call: extractCall, matches: ierr.IsServiceUnavailable},
 		{name: "bad key", cfg: config.ReductoConfig{APIKey: "k"}, status: http.StatusUnauthorized, body: `{"detail":"Invalid access token"}`, call: extractCall, matches: ierr.IsServiceUnavailable},
 		{name: "unprocessable", cfg: config.ReductoConfig{APIKey: "k"}, status: http.StatusUnprocessableEntity, body: `{"detail":[{"msg":"bad"}]}`, call: extractCall, matches: ierr.IsInvalidOperation},
+		{name: "unreadable file", cfg: config.ReductoConfig{APIKey: "k"}, status: http.StatusUnsupportedMediaType, body: `{}`, call: extractCall, matches: ierr.IsInvalidOperation},
 		{name: "server error", cfg: config.ReductoConfig{APIKey: "k"}, status: http.StatusBadGateway, body: `{}`, call: extractCall, matches: ierr.IsHTTPClient},
 		{name: "empty result", cfg: config.ReductoConfig{APIKey: "k"}, status: http.StatusOK, body: `{"job_id":"j"}`, call: extractCall, matches: ierr.IsHTTPClient},
 		{name: "upload without file id", cfg: config.ReductoConfig{APIKey: "k"}, status: http.StatusOK, body: `{}`, call: func(c *Client) error {
