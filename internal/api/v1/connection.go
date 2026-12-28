@@ -41,7 +41,7 @@ func (h *ConnectionHandler) CreateConnection(c *gin.Context) {
 	}
 
 	if req.ProviderType == types.SecretProviderNylas {
-		// A mailbox is connected through its provider's authorization, which proves the address; see /connections/nylas/oauth/start.
+		// A mailbox is connected through its provider's authorization, which proves the address; see /connections/email-sender/oauth/start.
 		c.Error(ierr.NewError("mailbox connections cannot be created directly").
 			WithHint("Connect a mailbox from Integrations > Email").
 			Mark(ierr.ErrValidation))
@@ -157,7 +157,7 @@ func (h *ConnectionHandler) QueryConnections(c *gin.Context) {
 // @Success 200 {object} dto.StartEmailSenderOAuthResponse
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
-// @Router /connections/nylas/oauth/start [post]
+// @Router /connections/email-sender/oauth/start [post]
 func (h *ConnectionHandler) StartEmailSenderOAuth(c *gin.Context) {
 	var req dto.StartEmailSenderOAuthRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -203,7 +203,7 @@ func (h *ConnectionHandler) EmailSenderOAuthCallback(c *gin.Context) {
 // @Success 200 {object} dto.CompleteEmailSenderOAuthResponse
 // @Failure 400 {object} ierr.ErrorResponse "Invalid or expired authorization"
 // @Failure 403 {object} ierr.ErrorResponse "Authorization started by another session"
-// @Router /connections/nylas/oauth/complete [post]
+// @Router /connections/email-sender/oauth/complete [post]
 func (h *ConnectionHandler) CompleteEmailSenderOAuth(c *gin.Context) {
 	var req dto.CompleteEmailSenderOAuthRequest
 	if err := c.ShouldBindJSON(&req); err != nil {

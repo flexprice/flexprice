@@ -121,7 +121,7 @@ func newRecoveryFixture(t *testing.T) *recoveryFixture {
 		ID: f.connID, Name: "AR mailbox", ProviderType: types.SecretProviderNylas, EnvironmentID: recoveryEnv,
 		EncryptedSecretData: types.ConnectionMetadata{Nylas: &types.NylasConnectionMetadata{GrantID: encGrant}},
 		Metadata: map[string]interface{}{
-			"sender_status": "connected", "grant_hash": enc.Hash(recoveryGrant), "email_address": "ar@flex.test",
+			types.MailboxMetaSenderStatus: string(types.MailboxStatusConnected), "grant_hash": enc.Hash(recoveryGrant), "email_address": "ar@flex.test",
 		},
 		BaseModel: types.GetDefaultBaseModel(tenantCtx),
 	}))
@@ -505,7 +505,7 @@ func TestRateLimitedMailboxEmailIsListedOnceItsMailboxIsLost(t *testing.T) {
 
 	conn, err := f.svc.ConnectionRepo.Get(ctx, f.connID)
 	require.NoError(t, err)
-	require.NoError(t, patchMailboxMetadata(ctx, f.svc.ServiceParams, conn, map[string]interface{}{"sender_status": "reauth_required"}, nil))
+	require.NoError(t, patchMailboxMetadata(ctx, f.svc.ServiceParams, conn, map[string]interface{}{types.MailboxMetaSenderStatus: string(types.MailboxStatusReauthRequired)}, nil))
 	require.True(t, listed(), "the mailbox is lost, so the wait no longer applies")
 }
 
@@ -1051,7 +1051,7 @@ func TestGrantHoldersAreFoundAcrossTenantsAndLockedWhileHeld(t *testing.T) {
 	require.NoError(t, f.svc.markGrantDisconnected(context.Background(), recoveryGrant))
 	conn, err := f.svc.ConnectionRepo.Get(ctx, f.connID)
 	require.NoError(t, err)
-	require.Equal(t, "reauth_required", conn.Metadata["sender_status"])
+	require.Equal(t, "reauth_required", conn.Metadata[types.MailboxMetaSenderStatus])
 }
 
 // Removing a mailbox archives it only while the grant it read is still the stored one, so the grant it revokes is the
@@ -1155,7 +1155,7 @@ func TestRemovingAMailboxAwaitingReconnectionIsStillFenced(t *testing.T) {
 	secret := conn.EncryptedSecretData
 	secret.Nylas = &types.NylasConnectionMetadata{GrantID: encryptedNewer}
 	require.NoError(t, patchMailboxMetadata(ctx, f.svc.ServiceParams, conn, map[string]interface{}{
-		"sender_status": "reauth_required", "grant_hash": f.svc.EncryptionService.Hash("newer-grant"),
+		types.MailboxMetaSenderStatus: string(types.MailboxStatusReauthRequired), "grant_hash": f.svc.EncryptionService.Hash("newer-grant"),
 	}, &secret))
 	_, _, grantErr := nylasGrant(ctx, f.svc.ServiceParams, f.connID)
 	require.Error(t, grantErr, "the mailbox cannot send")

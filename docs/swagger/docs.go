@@ -3783,7 +3783,7 @@ const docTemplate = `{
                 "x-scope": "delete"
             }
         },
-        "/connections/nylas/oauth/complete": {
+        "/connections/email-sender/oauth/complete": {
             "post": {
                 "security": [
                     {
@@ -3835,7 +3835,7 @@ const docTemplate = `{
                 "x-scope": "write"
             }
         },
-        "/connections/nylas/oauth/start": {
+        "/connections/email-sender/oauth/start": {
             "post": {
                 "security": [
                     {
@@ -26829,7 +26829,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "result": {
-                    "type": "string"
+                    "$ref": "#/definitions/types.MailboxConnectResult"
                 }
             }
         },
@@ -51177,6 +51177,17 @@ const docTemplate = `{
                     "$ref": "#/definitions/types.PaginationResponse"
                 }
             }
+        },
+        "types.MailboxConnectResult": {
+            "type": "string",
+            "enum": [
+                "connected",
+                "already_connected"
+            ],
+            "x-enum-varnames": [
+                "MailboxConnected",
+                "MailboxAlreadyConnected"
+            ]
         },
         "types.MarketplaceFailureReason": {
             "type": "string",
