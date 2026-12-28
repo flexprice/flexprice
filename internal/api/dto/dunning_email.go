@@ -16,7 +16,6 @@ type ListEmailSendersResponse struct {
 
 type StartEmailSenderOAuthRequest struct {
 	Provider string `json:"provider" binding:"required,oneof=google microsoft"`
-	ReturnTo string `json:"return_to" binding:"required,oneof=settings integrations"`
 }
 
 type StartEmailSenderOAuthResponse struct {
