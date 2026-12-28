@@ -14,6 +14,7 @@ import (
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/product"
+	"github.com/flexprice/flexprice/internal/domain/subscription"
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/interfaces"
@@ -663,12 +664,7 @@ func (s *productService) productMovements(
 		}
 	}
 
-	var keptIDs []string
-	for _, p := range kept {
-		if p.EndDate == nil || p.EndDate.After(now) {
-			keptIDs = append(keptIDs, p.ID)
-		}
-	}
+	keptIDs := lo.Map(kept, func(p *price.Price, _ int) string { return p.ID })
 
 	var invoiceIDs []string
 	for _, ids := range lo.Chunk(lo.Keys(pricesByID), productMoveBatchSize) {
@@ -779,9 +775,8 @@ func (s *productService) activeSubscriptionIDs(ctx context.Context, prices []*pr
 		if err != nil {
 			return nil, err
 		}
-		for _, c := range commitments {
-			subscriptionIDs = append(subscriptionIDs, c.SubscriptionID)
-		}
+		ofCommitments := lo.Map(commitments, func(c *commitment.Commitment, _ int) string { return c.SubscriptionID })
+		subscriptionIDs = append(subscriptionIDs, ofCommitments...)
 	}
 
 	var active []string
@@ -793,9 +788,8 @@ func (s *productService) activeSubscriptionIDs(ctx context.Context, prices []*pr
 		if err != nil {
 			return nil, err
 		}
-		for _, sub := range subscriptions {
-			active = append(active, sub.ID)
-		}
+		activeIDs := lo.Map(subscriptions, func(sub *subscription.Subscription, _ int) string { return sub.ID })
+		active = append(active, activeIDs...)
 	}
 	return active, nil
 }

@@ -916,7 +916,7 @@ func (s *ProductServiceSuite) TestContractPricesKeepTheirProduct() {
 	planPrice := s.seedPrice("prod_old", onMeter("meter_1"))
 	override := s.seedPrice("prod_old", onMeter("meter_1"), onSubscription("subs_1", planPrice.ID))
 	contractOverride := s.seedPrice("prod_old", onMeter("meter_1"), onSubscription("subs_contract", planPrice.ID))
-	billedByContract := s.seedPrice("prod_old", onMeter("meter_1"))
+	billedByContract := s.seedPrice("prod_old", onMeter("meter_1"), func(p *price.Price) { p.EndDate = lo.ToPtr(time.Now().UTC().Add(-time.Hour)) })
 	costsheetPrice := s.seedPrice("prod_old", onMeter("meter_1"), onCostsheet)
 	s.seedContractSubscription("subs_contract", contractOverride.ID, billedByContract.ID)
 	all := []string{planPrice.ID, override.ID, contractOverride.ID, billedByContract.ID, costsheetPrice.ID}
@@ -929,7 +929,7 @@ func (s *ProductServiceSuite) TestContractPricesKeepTheirProduct() {
 	}{
 		{"a plan price leaves the contract's override", dto.ProductItemsRequest{PriceIDs: []string{planPrice.ID}},
 			[]string{planPrice.ID, override.ID}, []string{contractOverride.ID}},
-		{"a feature leaves every price a contract bills", dto.ProductItemsRequest{FeatureIDs: []string{f.ID}},
+		{"a feature leaves every price a contract bills, an ended one too", dto.ProductItemsRequest{FeatureIDs: []string{f.ID}},
 			[]string{planPrice.ID, override.ID, costsheetPrice.ID}, []string{contractOverride.ID, billedByContract.ID}},
 	}
 	for _, tt := range tests {

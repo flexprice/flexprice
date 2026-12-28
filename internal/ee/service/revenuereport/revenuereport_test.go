@@ -388,6 +388,7 @@ func TestGetWaterfallValidation(t *testing.T) {
 		{name: "end before start", req: &dto.WaterfallRequest{PeriodStart: "2026-02", PeriodEnd: "2026-01", Currency: "usd"}},
 		{name: "37 months", req: &dto.WaterfallRequest{PeriodStart: "2026-01", PeriodEnd: "2029-01", Currency: "usd"}},
 		{name: "unknown group_by", req: &dto.WaterfallRequest{PeriodStart: "2026-01", PeriodEnd: "2026-02", Currency: "usd", GroupBy: "plan_id"}},
+		{name: "blank product", req: &dto.WaterfallRequest{PeriodStart: "2026-01", PeriodEnd: "2026-02", Currency: "usd", ProductIDs: []string{""}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -720,11 +721,6 @@ func TestReportsERDExample(t *testing.T) {
 		require.Equal(t, "prod_sli_annual", lo.FromPtr(resp.Items[0].ProductID))
 		require.Equal(t, "Platform", lo.FromPtr(resp.Items[0].ProductName))
 		require.Equal(t, join(months(time.January, time.February, "100/0/0"), months(time.March, time.March, "0/45.16/54.84"), months(time.April, time.December, "0/0/100")), totals)
-	})
-
-	t.Run("a blank product is refused", func(t *testing.T) {
-		_, err := e.reports.GetWaterfall(e.ctx, &dto.WaterfallRequest{PeriodStart: "2026-01", PeriodEnd: "2026-12", ProductIDs: []string{""}})
-		require.True(t, ierr.IsValidation(err), "got %v", err)
 	})
 
 	t.Run("details: deferred 1,100 then 1,000; March has not ended", func(t *testing.T) {
