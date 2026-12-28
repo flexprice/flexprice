@@ -311,6 +311,14 @@ func (s *emailSenderService) DeleteEmailSender(ctx context.Context, id string) e
 	})
 }
 
+// nylasClient is the deployment's Nylas client, or an invalid-operation error when Nylas is not configured.
+func nylasClient(p ServiceParams) (*nylas.Client, error) {
+	if p.NylasClient == nil {
+		return nil, ierr.NewError("nylas is not configured").WithHint("Connected mailboxes are not configured").Mark(ierr.ErrInvalidOperation)
+	}
+	return p.NylasClient, nil
+}
+
 // mailboxStatus reads a Nylas connection's MailboxStatus from its metadata.
 func mailboxStatus(conn *connection.Connection) types.MailboxStatus {
 	return types.MailboxStatus(metadataString(conn.Metadata, types.MailboxMetaSenderStatus))
