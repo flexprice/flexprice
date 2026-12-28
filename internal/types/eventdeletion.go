@@ -179,19 +179,3 @@ func (f *EventDeletionRequestFilter) Validate() error {
 
 	return nil
 }
-
-// GetLimit implements BaseFilter interface
-func (f *EventDeletionRequestFilter) GetLimit() int {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetLimit()
-	}
-	return f.QueryFilter.GetLimit()
-}
-
-// GetOffset implements BaseFilter interface
-func (f *EventDeletionRequestFilter) GetOffset() int {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetOffset()
-	}
-	return f.QueryFilter.GetOffset()
-}

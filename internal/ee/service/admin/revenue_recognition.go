@@ -16,6 +16,7 @@ import (
 // RevenueRecognitionService rebuilds an environment's revenue recognition from history and runs recognition on demand.
 type RevenueRecognitionService interface {
 	// StartBackfill starts the environment's backfill; one runs at a time, and only while revenue recognition is on.
+	// With no tenant it starts one for every enabled environment and returns no run ID.
 	StartBackfill(ctx context.Context, req admindto.StartRevenueRecognitionBackfillRequest) (*admindto.WorkflowRun, error)
 	// StartRun starts a recognition run, limited to a tenant or environment when given; one runs at a time per scope.
 	StartRun(ctx context.Context, req admindto.StartRevenueRecognitionRunRequest) (*admindto.WorkflowRun, error)
@@ -41,6 +42,22 @@ func (s *revenueRecognitionService) StartBackfill(ctx context.Context, req admin
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
+	if req.TenantID == "" {
+		targets, err := s.settings.ListEnabledEnvironments(ctx, types.FeatureFlagRevRec)
+		if err != nil {
+			return nil, err
+		}
+		for _, target := range targets {
+			in := tmodels.RevenueRecognitionBackfillInput{TenantID: target.TenantID, EnvironmentID: target.EnvironmentID}
+			envCtx := types.SetEnvironmentID(types.SetTenantID(ctx, target.TenantID), target.EnvironmentID)
+			_, err := s.startRun(envCtx, in.WorkflowID(), types.TemporalRevenueRecognitionBackfillWorkflow, in)
+			if err != nil && !ierr.IsAlreadyExists(err) {
+				return nil, err
+			}
+		}
+		return &admindto.WorkflowRun{Status: admindto.ReplayStatusQueued}, nil
+	}
+
 	ctx, err := environmentContext(ctx, s.ServiceParams, req.TenantID, req.EnvironmentID)
 	if err != nil {
 		return nil, err
@@ -56,8 +73,8 @@ func (s *revenueRecognitionService) StartBackfill(ctx context.Context, req admin
 			Mark(ierr.ErrValidation)
 	}
 
-	return s.startRun(ctx, "revenue-recognition-backfill-"+req.EnvironmentID, types.TemporalRevenueRecognitionBackfillWorkflow,
-		tmodels.RevenueRecognitionBackfillInput{TenantID: req.TenantID, EnvironmentID: req.EnvironmentID})
+	in := tmodels.RevenueRecognitionBackfillInput{TenantID: req.TenantID, EnvironmentID: req.EnvironmentID}
+	return s.startRun(ctx, in.WorkflowID(), types.TemporalRevenueRecognitionBackfillWorkflow, in)
 }
 
 func (s *revenueRecognitionService) StartRun(ctx context.Context, req admindto.StartRevenueRecognitionRunRequest) (*admindto.WorkflowRun, error) {
@@ -79,7 +96,7 @@ func (s *revenueRecognitionService) StartRun(ctx context.Context, req admindto.S
 	}
 
 	return s.startRun(ctx, "revenue-recognition-run-"+scope, types.TemporalRevenueRecognitionWorkflow,
-		tmodels.RevenueRecognitionInput{Since: req.Since, TenantID: req.TenantID, EnvironmentID: req.EnvironmentID})
+		tmodels.RevenueRecognitionInput{TenantID: req.TenantID, EnvironmentID: req.EnvironmentID})
 }
 
 // startRun starts workflow under workflowID; while a run is open there, another is refused.

@@ -9,6 +9,7 @@ import (
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/types"
 	"github.com/stretchr/testify/require"
 )
 
@@ -59,18 +60,30 @@ func TestExtract_MapsCitedFieldsToTerms(t *testing.T) {
 	require.Equal(t, []extraction.Box{{Page: 1, Left: 0.1, Top: 0.2, Width: 0.3, Height: 0.01}}, name.Boxes)
 	require.Equal(t, []string{}, name.Options)
 
+	box := extraction.Box{Page: 1, Left: 0.1, Top: 0.2, Width: 0.3, Height: 0.01}
+	require.Equal(t, "Seattle", r.Customer.City.Value)
+	require.Equal(t, "US", r.Customer.Country.Value)
+	require.Equal(t, extraction.Term{Value: "1200 Harbor Boulevard, Seattle, WA, 98101, US", Confidence: 91, Page: 1,
+		Quote: "1200 Harbor Boulevard, Seattle, WA 98101, United States", Options: []string{}, Boxes: []extraction.Box{box}},
+		r.Customer.BillingAddress, "the parts on one line, as sure as the weakest")
+
 	require.Equal(t, extraction.Term{Options: []string{}}, r.Customer.BillingEmail, "a missing field carries no evidence")
 	require.Equal(t, "12", r.Term.RenewalTermMonths.Value, "numbers become strings")
 	require.Equal(t, "true", r.Term.AutoRenew.Value)
 
 	require.Equal(t, []extraction.Document{{Type: DocumentTypeMSA, Title: "Master Services Agreement", PageStart: 1, PageEnd: 14}}, r.Documents)
-	require.Len(t, r.Charges, 2)
-	require.Equal(t, ChargeKindRecurringFixed, r.Charges[0].Kind)
+	require.Len(t, r.Charges, 3)
+	require.Equal(t, types.ContractChargeKindRecurringFixed, r.Charges[0].Kind)
+	require.Equal(t, "184000", r.Charges[0].Amount.Value)
+	require.Equal(t, "200000", r.Charges[0].ListAmount.Value)
+	require.False(t, r.Charges[1].ListAmount.IsSet())
+	require.False(t, r.Charges[1].Waived)
+	require.True(t, r.Charges[2].Waived, "only the zero is quoted, so the reader's own answer decides")
 	require.Equal(t, "QUARTERLY", r.Charges[0].BillingPeriod.Value)
 	require.Equal(t, 88, r.Charges[0].BillingPeriod.Confidence)
 	require.Equal(t, BillingTimingAdvance, r.Charges[0].BillingTiming.Value)
 	require.False(t, r.Charges[0].BillingTiming.Derived, "a stated timing is kept as read")
-	require.Equal(t, ChargeKindOneTime, r.Charges[1].Kind)
+	require.Equal(t, types.ContractChargeKindOneTime, r.Charges[1].Kind)
 	require.Equal(t, "25000", r.Charges[1].Amount.Value)
 	require.Equal(t, extraction.Term{Value: BillingTimingAdvance, Options: []string{}, Note: noteTimingAssumed, Derived: true}, r.Charges[1].BillingTiming, "an unstated timing is assumed in advance")
 	require.Equal(t, "2027-01-31", r.Credits[0].Expiry.Value)

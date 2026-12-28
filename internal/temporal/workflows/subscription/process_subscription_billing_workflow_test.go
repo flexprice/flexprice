@@ -188,3 +188,79 @@ func TestProcessSubscriptionBillingWorkflow_OtherStepsKeepSingleAttempt(t *testi
 	require.Error(t, env.GetWorkflowError(), "steps other than STEP 6 still fail the workflow")
 	require.Equal(t, 1, attempts, "the scoped policy must not leak onto other activities")
 }
+
+// Before the period ends, a run whose cycle invoice is due early raises the current period's invoice and starts its
+// invoice workflow at once. The period, cancellation and plan changes stay with the rollover at period end.
+func TestProcessSubscriptionBillingWorkflow_EarlyCycle(t *testing.T) {
+	periodStart := time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)
+	currentPeriod := dto.Period{Start: periodStart, End: periodStart.AddDate(0, 1, 0)}
+
+	tests := []struct {
+		name       string
+		earlyCycle bool
+		wantRaised bool
+	}{
+		{"due early raises the current period's invoice at once", true, true},
+		{"not due early leaves the open period alone", false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ts := &testsuite.WorkflowTestSuite{}
+			env := ts.NewTestWorkflowEnvironment()
+
+			register := func(fn any, name string) {
+				env.RegisterActivityWithOptions(fn, activity.RegisterOptions{Name: name})
+			}
+			register(checkDraftStub, ActivityCheckDraftSubscription)
+			register(calculatePeriodsStub, ActivityCalculatePeriods)
+			register(createDraftInvoicesStub, ActivityCreateDraftInvoices)
+			register(updateCurrentPeriodStub, ActivityUpdateCurrentPeriod)
+			register(checkCancellationStub, ActivityCheckCancellation)
+			register(processPlanChangeStub, ActivityProcessPlanChange)
+			register(triggerInvoiceWorkflowStub, ActivityTriggerInvoiceWorkflow)
+
+			env.OnActivity(ActivityCheckDraftSubscription, mock.Anything, mock.Anything).
+				Return(&subscriptionModels.CheckDraftSubscriptionActivityOutput{IsDraft: false}, nil)
+			env.OnActivity(ActivityCalculatePeriods, mock.Anything, mock.Anything).
+				Return(&subscriptionModels.CalculatePeriodsActivityOutput{
+					ShouldProcess: false,
+					EarlyCycle:    tt.earlyCycle,
+					Periods:       []dto.Period{currentPeriod},
+				}, nil)
+
+			var createInput subscriptionModels.CreateInvoicesActivityInput
+			env.OnActivity(ActivityCreateDraftInvoices, mock.Anything, mock.Anything).
+				Return(func(_ context.Context, in subscriptionModels.CreateInvoicesActivityInput) (*subscriptionModels.CreateInvoicesActivityOutput, error) {
+					createInput = in
+					return &subscriptionModels.CreateInvoicesActivityOutput{InvoiceIDs: []string{"inv_1"}}, nil
+				})
+			var triggerInput invoiceModels.TriggerInvoiceWorkflowActivityInput
+			env.OnActivity(ActivityTriggerInvoiceWorkflow, mock.Anything, mock.Anything).
+				Return(func(_ context.Context, in invoiceModels.TriggerInvoiceWorkflowActivityInput) (*invoiceModels.TriggerInvoiceWorkflowActivityOutput, error) {
+					triggerInput = in
+					return &invoiceModels.TriggerInvoiceWorkflowActivityOutput{TriggeredCount: 1}, nil
+				})
+			env.OnActivity(ActivityUpdateCurrentPeriod, mock.Anything, mock.Anything).
+				Return(&subscriptionModels.UpdateSubscriptionPeriodActivityOutput{Success: true}, nil)
+			env.OnActivity(ActivityCheckCancellation, mock.Anything, mock.Anything).
+				Return(&subscriptionModels.CheckSubscriptionCancellationActivityOutput{Success: true}, nil)
+			env.OnActivity(ActivityProcessPlanChange, mock.Anything, mock.Anything).
+				Return(&subscriptionModels.ProcessPendingPlanChangesActivityOutput{Success: true}, nil)
+
+			env.ExecuteWorkflow(ProcessSubscriptionBillingWorkflow, billingInput())
+
+			require.True(t, env.IsWorkflowCompleted())
+			require.NoError(t, env.GetWorkflowError())
+			env.AssertNotCalled(t, ActivityUpdateCurrentPeriod, mock.Anything, mock.Anything)
+			env.AssertNotCalled(t, ActivityCheckCancellation, mock.Anything, mock.Anything)
+			env.AssertNotCalled(t, ActivityProcessPlanChange, mock.Anything, mock.Anything)
+			if !tt.wantRaised {
+				env.AssertNotCalled(t, ActivityCreateDraftInvoices, mock.Anything, mock.Anything)
+				env.AssertNotCalled(t, ActivityTriggerInvoiceWorkflow, mock.Anything, mock.Anything)
+				return
+			}
+			require.Equal(t, []dto.Period{currentPeriod}, createInput.Periods, "the early invoice bills the current period")
+			require.Equal(t, []string{"inv_1"}, triggerInput.InvoiceIDs)
+		})
+	}
+}

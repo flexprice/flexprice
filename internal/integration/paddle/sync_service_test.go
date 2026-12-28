@@ -1073,6 +1073,16 @@ func (m *mockSubscriptionService) GetSubscriptionLineItemHistory(ctx context.Con
 func (m *mockSubscriptionService) ProcessAutoCancellationSubscriptions(ctx context.Context) error {
 	return nil
 }
+func (m *mockSubscriptionService) ListEarlyCycleEnvironments(ctx context.Context) ([]types.TenantEnvironment, error) {
+	return nil, nil
+}
+func (m *mockSubscriptionService) ListEarlyCycleSubscriptions(ctx context.Context) ([]*subscription.Subscription, error) {
+	return nil, nil
+}
+func (m *mockSubscriptionService) IsEarlyCycleDue(ctx context.Context, subscriptionID string) (bool, error) {
+	return false, nil
+}
+
 func (m *mockSubscriptionService) ProcessOverdueSubscriptionInvoices(ctx context.Context) error {
 	return nil
 }

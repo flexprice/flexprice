@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/domain/settings"
+	"github.com/flexprice/flexprice/internal/utils"
 
 	"github.com/flexprice/flexprice/internal/activity"
 	"github.com/flexprice/flexprice/internal/api/dto"
@@ -440,7 +442,6 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 	if sub.PricingMode == types.SubscriptionPricingLatest {
 		sub = subscription.NewSubscriptionBuilder(sub).WithLineItems(lineItems).Build()
 	}
-	NotifySubscriptionChanged(ctx, s.ServiceParams, sub.ID)
 
 	// Inline fx_rates: create the subscription-scope rates now that the subscription id exists.
 	if err := s.handleFxOverride(ctx, sub, inlineFXTarget, req.FxRates); err != nil {
@@ -641,8 +642,7 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 		if (req.Workflow == nil || *req.Workflow != types.TemporalStripeIntegrationWorkflow) &&
 			sub.SubscriptionStatus == types.SubscriptionStatusIncomplete &&
 			(invoice == nil || invoice.PaymentStatus == types.PaymentStatusSucceeded) {
-			sub.SubscriptionStatus = types.SubscriptionStatusActive
-			if err = s.SubRepo.Update(ctx, sub); err != nil {
+			if err = s.SubRepo.Activate(ctx, sub); err != nil {
 				return nil, err
 			}
 			activatedOnCreate = true
@@ -1062,11 +1062,15 @@ func (s *subscriptionService) ActivateDraftSubscription(ctx context.Context, sub
 		}
 
 		if sub.SubscriptionStatus != targetStatus {
-			sub.SubscriptionStatus = targetStatus
 			if targetStatus == types.SubscriptionStatusActive || targetStatus == types.SubscriptionStatusTrialing {
 				ctx = activity.WithAction(ctx, sub.ID, activity.SubscriptionActivated)
 			}
-			err = s.SubRepo.Update(ctx, sub)
+			if targetStatus == types.SubscriptionStatusActive {
+				err = s.SubRepo.Activate(ctx, sub)
+			} else {
+				sub.SubscriptionStatus = targetStatus
+				err = s.SubRepo.Update(ctx, sub)
+			}
 			if err != nil {
 				return err
 			}
@@ -1077,7 +1081,6 @@ func (s *subscriptionService) ActivateDraftSubscription(ctx context.Context, sub
 	if err != nil {
 		return nil, err
 	}
-	NotifySubscriptionChanged(ctx, s.ServiceParams, sub.ID)
 
 	// Create response
 	response := &dto.SubscriptionResponse{Subscription: sub}
@@ -2216,6 +2219,7 @@ func (s *subscriptionService) UpdateSubscription(ctx context.Context, subscripti
 	}
 
 	// Update fields from request
+	activating := req.Status == types.SubscriptionStatusActive && subscription.SubscriptionStatus != req.Status
 	if req.Status != "" {
 		subscription.SubscriptionStatus = req.Status
 	}
@@ -2275,7 +2279,11 @@ func (s *subscriptionService) UpdateSubscription(ctx context.Context, subscripti
 	}
 
 	// Update the subscription in the database
-	err = s.SubRepo.Update(ctx, subscription)
+	if activating {
+		err = s.SubRepo.Activate(ctx, subscription)
+	} else {
+		err = s.SubRepo.Update(ctx, subscription)
+	}
 	if err != nil {
 		return nil, ierr.WithError(err).
 			WithHint("Failed to update subscription").
@@ -2591,10 +2599,6 @@ func (s *subscriptionService) CancelSubscription(
 		// Returned unwrapped: re-marking as ErrDatabase stacks a 500 mark on top of the
 		// inner mark (e.g. ErrAlreadyExists → 409) and the resolved status becomes random.
 		return nil, err
-	}
-	NotifySubscriptionChanged(ctx, s.ServiceParams, subscription.ID)
-	for _, childID := range cancelledGroupedChildIDs {
-		NotifySubscriptionChanged(ctx, s.ServiceParams, childID)
 	}
 
 	if !req.SuppressWebhook {
@@ -3073,7 +3077,7 @@ func (s *subscriptionService) hydrateLineItemMeters(ctx context.Context, subscri
 func (s *subscriptionService) GetUsageBySubscription(ctx context.Context, req *dto.GetUsageBySubscriptionRequest) (*dto.GetUsageBySubscriptionResponse, error) {
 	response := &dto.GetUsageBySubscriptionResponse{}
 
-	eventService := NewEventService(s.EventRepo, s.MeterRepo, s.EventPublisher, s.Logger, s.Config, s.TracingSvc, nil)
+	eventService := NewEventService(s.EventRepo, s.MeterUsageRepo, s.MeterRepo, s.EventPublisher, s.Logger, s.Config, s.TracingSvc, nil)
 	priceService := NewPriceService(s.ServiceParams)
 
 	// Get subscription with line items
@@ -3231,7 +3235,7 @@ func (s *subscriptionService) GetUsageBySubscription(ctx context.Context, req *d
 			StartTime:           lineItem.GetPeriodStart(usageStartTime),
 			EndTime:             lineItem.GetPeriodEnd(usageEndTime),
 		}
-		usageRequest.Filters = usageRequest.Meter.InclusionFilters()
+		usageRequest.Filters = usageRequest.Meter.UsageQueryFilters()
 		meterUsageRequests = append(meterUsageRequests, usageRequest)
 	}
 
@@ -3999,7 +4003,6 @@ func (s *subscriptionService) processSubscriptionPeriod(ctx context.Context, sub
 
 		if sub.SubscriptionStatus == types.SubscriptionStatusCancelled {
 			isSubscriptionCancelled = true
-			NotifySubscriptionChanged(ctx, s.ServiceParams, sub.ID)
 			if err := s.CascadeCancelToInheritedSubscriptions(ctx, sub); err != nil {
 				return err
 			}
@@ -4043,7 +4046,6 @@ func (s *subscriptionService) processSubscriptionPeriod(ctx context.Context, sub
 		s.PublishCancellationEvents(ctx, sub)
 		s.StartMarketplaceFlushOnCancellation(ctx, sub)
 		for _, child := range cancelledGroupedChildren {
-			NotifySubscriptionChanged(ctx, s.ServiceParams, child.ID)
 			s.PublishCancellationEvents(ctx, child)
 		}
 	}
@@ -4424,21 +4426,10 @@ func filterAddonPricesForSubscription(prices []*dto.PriceResponse, subscription 
 	return validPrices
 }
 
-// filterValidPricesForSubscription filters prices attachable to a subscription.
-//
-// Cadence gating depends on whether the caller passed an explicit include list:
-//   - includeIDs == nil (default): PERIOD-EQUAL cadence — only prices whose
-//     billing_period matches the sub's are attached (mirrors the historical
-//     pre-multi-cadence behavior on main, so callers who omit include_price_ids
-//     see no behavior change). billing_period_count is not compared, matching
-//     the historical check exactly. ONETIME prices always attach. Multi-cadence
-//     attachment (monthly-on-quarterly etc.) requires opt-in via include_price_ids.
-//   - includeIDs == []: attach nothing.
-//   - includeIDs == [X, Y, …]: attach the intersection of {X, Y, …} with the
-//     allowed cadences (IsCadenceAllowed: equal, divides, or a whole multiple).
-//     Callers upstream (ValidateAndFilterPricesForSubscription) must have
-//     already validated that each id resolves to a plan price and is
-//     cadence-compatible, so this loop trusts the include set.
+// filterValidPricesForSubscription filters prices attachable to a subscription. Nil includeIDs keeps ONETIME
+// and prices whose period and count both equal the sub's, as plan price sync does; an unset count means 1.
+// A non-nil list keeps only its members on an allowed cadence (IsCadenceAllowed), so [] keeps nothing.
+// ValidateAndFilterPricesForSubscription has already rejected unknown or incompatible ids.
 func filterValidPricesForSubscription(
 	prices []*dto.PriceResponse,
 	subscription *subscription.Subscription,
@@ -4470,10 +4461,8 @@ func filterValidPricesForSubscription(
 			continue
 		}
 		if include == nil {
-			// Default: match main's period-only equality. Count is intentionally
-			// NOT compared — historical behavior didn't check it, and preserving
-			// that keeps this PR non-breaking for callers who don't opt in.
-			if p.Price.BillingPeriod == subscription.BillingPeriod {
+			if p.Price.BillingPeriod == subscription.BillingPeriod &&
+				max(p.Price.BillingPeriodCount, 1) == max(subscription.BillingPeriodCount, 1) {
 				validPrices = append(validPrices, p)
 			}
 			continue
@@ -4729,7 +4718,7 @@ func (s *subscriptionService) PauseSubscription(
 			}
 		} else {
 			settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-			subscriptionConfig, err := GetSetting[types.SubscriptionConfig](settingsSvc, txCtx, types.SettingKeySubscriptionConfig)
+			subscriptionConfig, err := GetSetting[settings.SubscriptionConfig](settingsSvc, txCtx, types.SettingKeySubscriptionConfig)
 			if err != nil {
 				return err
 			}
@@ -5928,10 +5917,7 @@ func (s *subscriptionService) activateIncompleteSubscription(ctx context.Context
 	}
 
 	// Update subscription status to active
-	sub.SubscriptionStatus = types.SubscriptionStatusActive
-
-	// Update the subscription in database
-	err := s.SubRepo.Update(activity.WithAction(ctx, sub.ID, activity.SubscriptionActivated), sub)
+	err := s.SubRepo.Activate(activity.WithAction(ctx, sub.ID, activity.SubscriptionActivated), sub)
 	if err != nil {
 		return ierr.WithError(err).
 			WithHint("Failed to update subscription status").
@@ -5940,7 +5926,6 @@ func (s *subscriptionService) activateIncompleteSubscription(ctx context.Context
 			}).
 			Mark(ierr.ErrDatabase)
 	}
-	NotifySubscriptionChanged(ctx, s.ServiceParams, sub.ID)
 
 	s.Logger.Info(ctx, "successfully activated incomplete subscription",
 		"subscription_id", subscriptionID,
@@ -6052,7 +6037,7 @@ func (s *subscriptionService) ProcessOverdueSubscriptionInvoices(ctx context.Con
 		tenantCtx := context.WithValue(ctx, types.CtxTenantID, env.TenantID)
 		tenantCtx = context.WithValue(tenantCtx, types.CtxEnvironmentID, env.EnvironmentID)
 
-		config, err := GetSetting[types.SubscriptionConfig](settingsSvc, tenantCtx, types.SettingKeySubscriptionConfig)
+		config, err := GetSetting[settings.SubscriptionConfig](settingsSvc, tenantCtx, types.SettingKeySubscriptionConfig)
 		if err != nil {
 			s.Logger.Error(ctx, "failed to get subscription config for overdue processing",
 				"error", err,
@@ -6118,9 +6103,8 @@ func (s *subscriptionService) completeTrialConversionToActive(ctx context.Contex
 		if lockedSub.SubscriptionStatus != types.SubscriptionStatusIncomplete {
 			return nil
 		}
-		lockedSub.SubscriptionStatus = types.SubscriptionStatusActive
 		txCtx = activity.WithAction(txCtx, lockedSub.ID, activity.SubscriptionActivated)
-		if err := s.SubRepo.Update(txCtx, lockedSub); err != nil {
+		if err := s.SubRepo.Activate(txCtx, lockedSub); err != nil {
 			return err
 		}
 		activatedChildIDs, err = s.cascadeTrialActivationToInherited(txCtx, lockedSub)
@@ -6138,7 +6122,6 @@ func (s *subscriptionService) completeTrialConversionToActive(ctx context.Contex
 
 	if activated {
 		s.publishSystemEvent(ctx, types.WebhookEventSubscriptionActivated, sub.ID)
-		NotifySubscriptionChanged(ctx, s.ServiceParams, sub.ID)
 		for _, childID := range activatedChildIDs {
 			s.publishSystemEvent(ctx, types.WebhookEventSubscriptionActivated, childID)
 		}
@@ -6287,7 +6270,7 @@ func (s *subscriptionService) ProcessAutoCancellationSubscriptions(ctx context.C
 		tenantCtx := context.WithValue(ctx, types.CtxTenantID, env.TenantID)
 		tenantCtx = context.WithValue(tenantCtx, types.CtxEnvironmentID, env.EnvironmentID)
 
-		envConfig, err := GetSetting[types.SubscriptionConfig](settingsSvc, tenantCtx, types.SettingKeySubscriptionConfig)
+		envConfig, err := GetSetting[settings.SubscriptionConfig](settingsSvc, tenantCtx, types.SettingKeySubscriptionConfig)
 		if err != nil {
 			s.Logger.Error(ctx, "failed to get subscription config for auto-cancellation",
 				"error", err,
@@ -6295,7 +6278,7 @@ func (s *subscriptionService) ProcessAutoCancellationSubscriptions(ctx context.C
 				"environment_id", env.EnvironmentID)
 			continue
 		}
-		tenantConfig := &types.TenantEnvSubscriptionConfig{TenantID: env.TenantID, EnvironmentID: env.EnvironmentID, SubscriptionConfig: &envConfig}
+		tenantConfig := &settings.TenantEnvSubscriptionConfig{TenantID: env.TenantID, EnvironmentID: env.EnvironmentID, SubscriptionConfig: &envConfig}
 
 		s.Logger.Debug(ctx, "processing tenant",
 			"tenant_id", tenantConfig.TenantID,
@@ -9208,4 +9191,195 @@ func (s *subscriptionService) StartMarketplaceFlushOnCancellation(ctx context.Co
 	if !types.RegisterPostCommit(ctx, startFlush) {
 		startFlush()
 	}
+}
+
+// ListEarlyCycleEnvironments lists the environments whose subscription_config sets a positive
+// renewal_invoice_lead_days. It reads across tenants for the early cycle invoice cron.
+func (s *subscriptionService) ListEarlyCycleEnvironments(ctx context.Context) ([]types.TenantEnvironment, error) {
+	tenantEnvConfigs, err := s.SettingsRepo.ListAllTenantEnvSettingsByKey(ctx, types.SettingKeySubscriptionConfig)
+	if err != nil {
+		return nil, err
+	}
+
+	environments := make([]types.TenantEnvironment, 0)
+	for _, tenantEnvConfig := range tenantEnvConfigs {
+		if tenantEnvConfig.TenantID == "" || tenantEnvConfig.EnvironmentID == "" {
+			continue
+		}
+
+		config, err := utils.ToStruct[settings.SubscriptionConfig](tenantEnvConfig.Config)
+		if err != nil {
+			s.Logger.Info(ctx, "skipping tenant with malformed subscription_config for early cycle invoices",
+				"tenant_id", tenantEnvConfig.TenantID,
+				"environment_id", tenantEnvConfig.EnvironmentID,
+				"error", err)
+			continue
+		}
+		if config.RenewalInvoiceLeadDays <= 0 {
+			continue
+		}
+
+		environments = append(environments, types.TenantEnvironment{
+			TenantID:      tenantEnvConfig.TenantID,
+			EnvironmentID: tenantEnvConfig.EnvironmentID,
+		})
+	}
+	return environments, nil
+}
+
+// ListEarlyCycleSubscriptions returns the subscriptions of the environment on ctx whose cycle invoice is due early and
+// not raised yet.
+func (s *subscriptionService) ListEarlyCycleSubscriptions(ctx context.Context) ([]*subscription.Subscription, error) {
+	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+	config, err := GetSetting[settings.SubscriptionConfig](settingsSvc, ctx, types.SettingKeySubscriptionConfig)
+	if err != nil {
+		return nil, err
+	}
+	leadDays := config.RenewalInvoiceLeadDays
+	if leadDays <= 0 {
+		return nil, nil
+	}
+
+	const pageSize = 100
+	now := clock.Now()
+	filter := types.NewNoLimitSubscriptionFilter()
+	filter.Limit = lo.ToPtr(pageSize)
+	filter.SubscriptionStatus = []types.SubscriptionStatus{types.SubscriptionStatusActive}
+	filter.SubscriptionTypes = []types.SubscriptionType{types.SubscriptionTypeStandalone, types.SubscriptionTypeParent}
+	filter.TimeRangeFilter = &types.TimeRangeFilter{EndTime: lo.ToPtr(now.AddDate(0, 0, leadDays))}
+	filter.Sort = []*types.SortCondition{{Field: "id", Direction: types.SortDirectionAsc}}
+
+	dueSubs := make([]*subscription.Subscription, 0)
+	for offset := 0; ; offset += pageSize {
+		filter.Offset = lo.ToPtr(offset)
+		subs, err := s.SubRepo.List(ctx, filter)
+		if err != nil {
+			return nil, err
+		}
+
+		for _, sub := range subs {
+			// A cycle invoice already there is left alone, so later runs do not start a workflow for it again.
+			existing, err := s.InvoiceRepo.GetForPeriod(ctx, sub.ID, sub.CurrentPeriodStart, sub.CurrentPeriodEnd,
+				string(types.InvoiceBillingReasonSubscriptionCycle))
+			if err != nil && !ierr.IsNotFound(err) {
+				s.Logger.Error(ctx, "failed to check early cycle invoice eligibility", "error", err, "subscription_id", sub.ID)
+				continue
+			}
+			if existing != nil {
+				continue
+			}
+
+			eligible, err := s.eligibleForEarlyCycle(ctx, sub, leadDays, now)
+			if err != nil {
+				s.Logger.Error(ctx, "failed to check early cycle invoice eligibility", "error", err, "subscription_id", sub.ID)
+				continue
+			}
+			if eligible {
+				dueSubs = append(dueSubs, sub)
+			}
+		}
+
+		if len(subs) < pageSize {
+			return dueSubs, nil
+		}
+	}
+}
+
+// IsEarlyCycleDue reports whether the subscription's cycle invoice for its current period is due now, ahead of the
+// period end, under renewal_invoice_lead_days. The billing workflow checks it on fresh data before raising it.
+func (s *subscriptionService) IsEarlyCycleDue(ctx context.Context, subscriptionID string) (bool, error) {
+	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+	config, err := GetSetting[settings.SubscriptionConfig](settingsSvc, ctx, types.SettingKeySubscriptionConfig)
+	if err != nil {
+		return false, err
+	}
+	if config.RenewalInvoiceLeadDays <= 0 {
+		return false, nil
+	}
+
+	sub, err := s.SubRepo.Get(ctx, subscriptionID)
+	if err != nil {
+		return false, err
+	}
+
+	// A cycle invoice already finalized is left alone. A draft is still due, so it is finalized early.
+	existing, err := s.InvoiceRepo.GetForPeriod(ctx, sub.ID, sub.CurrentPeriodStart, sub.CurrentPeriodEnd,
+		string(types.InvoiceBillingReasonSubscriptionCycle))
+	if err != nil && !ierr.IsNotFound(err) {
+		return false, err
+	}
+	if existing != nil && existing.InvoiceStatus != types.InvoiceStatusDraft {
+		return false, nil
+	}
+
+	return s.eligibleForEarlyCycle(ctx, sub, config.RenewalInvoiceLeadDays, clock.Now())
+}
+
+// eligibleForEarlyCycle reports whether auto_process is on, sub is inside its lead window, renews into another
+// period and bills no usage charges. A parent's cycle invoice
+// carries its grouped children's charges, so they must bill no usage either.
+func (s *subscriptionService) eligibleForEarlyCycle(ctx context.Context, sub *subscription.Subscription, leadDays int, now time.Time) (bool, error) {
+	invoiceService := NewInvoiceService(s.ServiceParams)
+	autoProcess, err := invoiceService.IsAutoProcessingEnabled(ctx)
+	if err != nil {
+		return false, err
+	}
+	// With auto_process off the period-end rollover leaves its cycle invoices unprocessed, so none is raised early.
+	if !autoProcess {
+		s.Logger.Info(ctx, "skipping early cycle invoice: auto_process is off", "subscription_id", sub.ID)
+		return false, nil
+	}
+
+	if sub.SubscriptionStatus != types.SubscriptionStatusActive {
+		return false, nil
+	}
+	if sub.SubscriptionType != types.SubscriptionTypeStandalone && sub.SubscriptionType != types.SubscriptionTypeParent {
+		return false, nil
+	}
+	if now.Before(sub.CurrentPeriodEnd.AddDate(0, 0, -leadDays)) || !now.Before(sub.CurrentPeriodEnd) {
+		return false, nil
+	}
+	if sub.CancelAtPeriodEnd ||
+		(sub.CancelAt != nil && !sub.CancelAt.After(sub.CurrentPeriodEnd)) ||
+		(sub.EndDate != nil && !sub.EndDate.After(sub.CurrentPeriodEnd)) {
+		return false, nil
+	}
+
+	hasUsage, err := s.hasUsageCharges(ctx, sub)
+	if err != nil || hasUsage {
+		return false, err
+	}
+
+	children, err := getGroupedInvoicingChildren(ctx, s.ServiceParams, sub, false)
+	if err != nil {
+		return false, err
+	}
+	for _, child := range children {
+		childHasUsage, err := s.hasUsageCharges(ctx, child)
+		if err != nil {
+			return false, err
+		}
+		if childHasUsage {
+			s.Logger.Info(ctx, "skipping early cycle invoice: grouped child bills usage charges",
+				"subscription_id", sub.ID,
+				"child_subscription_id", child.ID)
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// hasUsageCharges reports whether sub has a usage line item billed in its current period.
+func (s *subscriptionService) hasUsageCharges(ctx context.Context, sub *subscription.Subscription) (bool, error) {
+	lineItems, err := listActiveLineItems(ctx, s.SubscriptionLineItemRepo, sub.ID, sub.CurrentPeriodStart)
+	if err != nil {
+		return false, err
+	}
+
+	for _, item := range lineItems {
+		if item.IsUsage() && item.StartDate.Before(sub.CurrentPeriodEnd) {
+			return true, nil
+		}
+	}
+	return false, nil
 }

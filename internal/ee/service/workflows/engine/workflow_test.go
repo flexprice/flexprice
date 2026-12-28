@@ -155,7 +155,6 @@ const exampleWorkflowDefinition = `{
      "inputs": {
        "customer_id": {"$ref": "steps.customer.output.customer_id"},
        "plan_id": "plan_pro",
-       "replace": "any",
        %s,
        "currency": "usd", "billing_cycle": "anniversary", "billing_period": %s
      }}
@@ -224,7 +223,7 @@ func TestValidate(t *testing.T) {
 		{name: "duplicate step id", def: strings.Replace(manyCustomers(2), `"c1"`, `"c0"`, 1), wantPaths: []string{"steps.c0"}},
 		{
 			name:      "unknown input name",
-			def:       strings.Replace(example(immediateChange, `"MONTHLY"`), `"replace": "any"`, `"replaces": "any"`, 1),
+			def:       strings.Replace(example(immediateChange, `"MONTHLY"`), `"plan_id": "plan_pro",`, `"plan_id": "plan_pro", "replaces": "any",`, 1),
 			wantPaths: []string{"steps.plan.inputs.replaces"},
 		},
 		{
@@ -421,6 +420,94 @@ func TestCheckRunInput(t *testing.T) {
 				return
 			}
 			assert.Equal(t, tt.wantPaths, fieldErrorPaths(t, err))
+		})
+	}
+}
+
+func TestDecideChangePlan(t *testing.T) {
+	active := func(id, plan string) actions.SubscriptionFact {
+		return actions.SubscriptionFact{ID: id, PlanID: plan, Status: types.SubscriptionStatusActive}
+	}
+	with := func(s actions.SubscriptionFact, edit func(*actions.SubscriptionFact)) actions.SubscriptionFact {
+		edit(&s)
+		return s
+	}
+
+	tests := []struct {
+		name          string
+		subs          []actions.SubscriptionFact
+		changeAt      types.ScheduleType
+		wantKind      actions.OutcomeKind
+		wantMessage   string
+		wantSub       string
+		wantSupersede bool
+	}{
+		{name: "none creates", wantKind: actions.OutcomeCreate},
+		{name: "cancelled and draft are ignored", subs: []actions.SubscriptionFact{
+			with(active("sub_1", "plan_basic"), func(s *actions.SubscriptionFact) { s.Status = types.SubscriptionStatusCancelled }),
+			with(active("sub_2", "plan_basic"), func(s *actions.SubscriptionFact) { s.Status = types.SubscriptionStatusDraft }),
+		}, wantKind: actions.OutcomeCreate},
+		{name: "active on basic changes", subs: []actions.SubscriptionFact{active("sub_1", "plan_basic")}, wantKind: actions.OutcomeChange, wantSub: "sub_1"},
+		{name: "trialing on basic changes", subs: []actions.SubscriptionFact{
+			with(active("sub_1", "plan_basic"), func(s *actions.SubscriptionFact) { s.Status = types.SubscriptionStatusTrialing }),
+		}, wantKind: actions.OutcomeChange, wantSub: "sub_1"},
+		{name: "active on pro is unchanged", subs: []actions.SubscriptionFact{active("sub_1", "plan_pro")}, wantKind: actions.OutcomeUnchanged, wantSub: "sub_1"},
+		{name: "paused", subs: []actions.SubscriptionFact{
+			with(active("sub_77", "plan_basic"), func(s *actions.SubscriptionFact) { s.Status = types.SubscriptionStatusPaused }),
+		}, wantKind: actions.OutcomeFail, wantMessage: "is paused"},
+		{name: "scheduled pause", subs: []actions.SubscriptionFact{
+			with(active("sub_1", "plan_basic"), func(s *actions.SubscriptionFact) { s.PauseStatus = types.PauseStatusScheduled }),
+		}, wantKind: actions.OutcomeFail, wantMessage: "scheduled pause"},
+		{name: "incomplete", subs: []actions.SubscriptionFact{
+			with(active("sub_1", "plan_basic"), func(s *actions.SubscriptionFact) { s.Status = types.SubscriptionStatusIncomplete }),
+		}, wantKind: actions.OutcomeFail, wantMessage: "is incomplete"},
+		{name: "two active", subs: []actions.SubscriptionFact{active("sub_1", "plan_basic"), active("sub_2", "plan_basic")}, wantKind: actions.OutcomeFail, wantMessage: "more than one"},
+		{name: "active and incomplete", subs: []actions.SubscriptionFact{
+			active("sub_1", "plan_basic"),
+			with(active("sub_2", "plan_basic"), func(s *actions.SubscriptionFact) { s.Status = types.SubscriptionStatusIncomplete }),
+		}, wantKind: actions.OutcomeFail, wantMessage: "more than one"},
+		{name: "active and draft", subs: []actions.SubscriptionFact{
+			active("sub_1", "plan_basic"),
+			with(active("sub_2", "plan_basic"), func(s *actions.SubscriptionFact) { s.Status = types.SubscriptionStatusDraft }),
+		}, wantKind: actions.OutcomeChange, wantSub: "sub_1"},
+		{name: "pending change to another plan", subs: []actions.SubscriptionFact{
+			with(active("sub_1", "plan_pro"), func(s *actions.SubscriptionFact) { s.PendingPlanChangeTo = "plan_basic" }),
+		}, wantKind: actions.OutcomeFail, wantMessage: "scheduled change or cancellation"},
+		{name: "pending change to the plan, immediate", subs: []actions.SubscriptionFact{
+			with(active("sub_1", "plan_basic"), func(s *actions.SubscriptionFact) { s.PendingPlanChangeTo = "plan_pro" }),
+		}, wantKind: actions.OutcomeChange, wantSub: "sub_1", wantSupersede: true},
+		{name: "pending change to the plan, end of period", changeAt: types.ScheduleTypePeriodEnd, subs: []actions.SubscriptionFact{
+			with(active("sub_1", "plan_basic"), func(s *actions.SubscriptionFact) { s.PendingPlanChangeTo = "plan_pro" }),
+		}, wantKind: actions.OutcomeScheduled, wantSub: "sub_1"},
+		{name: "pending cancellation", subs: []actions.SubscriptionFact{
+			with(active("sub_1", "plan_pro"), func(s *actions.SubscriptionFact) { s.PendingCancellation = true }),
+		}, wantKind: actions.OutcomeFail, wantMessage: "scheduled change or cancellation"},
+		{name: "pending cancellation next to a change to the plan", subs: []actions.SubscriptionFact{
+			with(active("sub_1", "plan_basic"), func(s *actions.SubscriptionFact) {
+				s.PendingCancellation = true
+				s.PendingPlanChangeTo = "plan_pro"
+			}),
+		}, wantKind: actions.OutcomeFail, wantMessage: "scheduled change or cancellation"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := actions.DecideChangePlan(actions.ChangePlanFacts{
+				CustomerID:    "cust_1",
+				Subscriptions: tt.subs,
+				PlanID:        "plan_pro",
+				ChangeAt:      tt.changeAt,
+			})
+
+			assert.Equal(t, tt.wantKind, got.Kind)
+			assert.Equal(t, tt.wantSub, got.SubscriptionID)
+			assert.Equal(t, tt.wantSupersede, got.Supersede)
+			if tt.wantMessage == "" {
+				assert.Nil(t, got.Err)
+				return
+			}
+			require.NotNil(t, got.Err)
+			assert.Contains(t, got.Err.Message, tt.wantMessage)
 		})
 	}
 }

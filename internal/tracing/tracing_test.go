@@ -2,6 +2,7 @@ package tracing
 
 import (
 	"context"
+	"errors"
 	"os"
 	"slices"
 	"testing"
@@ -531,5 +532,25 @@ func TestTemporalMetricViewsExponential(t *testing.T) {
 	}
 	if _, ok := hist.DataPoints[0].Min.Value(); ok {
 		t.Error("min should not be recorded")
+	}
+}
+
+// OTEL_SERVICE_NAME cannot override FLEXPRICE_OTEL_SERVICE_NAME on traces or metrics.
+func TestResourcesPinServiceName(t *testing.T) {
+	t.Setenv("OTEL_SERVICE_NAME", "from-env")
+	s := &Service{cfg: &config.Configuration{Otel: config.OtelConfig{ServiceName: "flexprice-admin"}}}
+
+	for name, build := range map[string]func(context.Context) (*resource.Resource, error){
+		"metrics": s.newMetricResource,
+		"traces":  s.newResource,
+	} {
+		res, err := build(context.Background())
+		if err != nil && !errors.Is(err, resource.ErrPartialResource) {
+			t.Fatalf("%s resource: %v", name, err)
+		}
+		v, _ := res.Set().Value(semconv.ServiceNameKey)
+		if v.AsString() != "flexprice-admin" {
+			t.Errorf("%s service.name = %q, want flexprice-admin", name, v.AsString())
+		}
 	}
 }

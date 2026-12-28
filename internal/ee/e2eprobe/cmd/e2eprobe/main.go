@@ -334,7 +334,7 @@ func newRuntime(cat *scenario.Catalog, cfg *e2eprobe.Config, s *suite.Suite, cli
 	}
 	notifier := incident.Multi(notifiers...)
 	tracker, err := incident.NewTracker(func(k incident.Key) incident.Policy {
-		a := s.AlertPolicy(suiteEntryFor(s, k.Scenario))
+		a := s.AlertPolicy(k.Scenario)
 		return incident.Policy{AfterFailures: a.AfterFailures, AfterDuration: a.AfterDuration.Duration, RenotifyEvery: a.RenotifyEvery.Duration, SkipAfter: a.SkipAfter.Duration}
 	}, incident.DefaultRollup(), notifier, incident.FileStore(opts.stateFile), time.Now)
 	if err != nil {
@@ -409,7 +409,7 @@ const readAfterWriteGrace = 3 * time.Second
 // newClient builds the API client and returns, with it, the facts the
 // read-after-write guard reports in the digest.
 func newClient(ctx context.Context, cfg *e2eprobe.Config, lg *logger.Logger) (e2eprobe.Client, func() map[string]string) {
-	guard := e2eprobe.NewReadAfterWrite(nil, readAfterWriteGrace)
+	guard := e2eprobe.NewReadAfterWrite(e2eprobe.NewCallTimer(nil), readAfterWriteGrace)
 	var client e2eprobe.Client = e2eprobe.NewSDKClient(cfg.APIHost, cfg.APIKey, e2eprobe.WithTransport(guard))
 	if cfg.DryRun {
 		client = e2eprobe.NewDryRunClient(client, lg)
@@ -626,20 +626,4 @@ func splitList(raw string) []string {
 		}
 	}
 	return out
-}
-
-// suiteEntryFor maps a catalog name back to the suite entry that enabled it,
-// so family scenarios share their entry's alert override.
-func suiteEntryFor(s *suite.Suite, scenarioName string) string {
-	for _, sc := range s.Scenarios {
-		if sc.Name == scenarioName {
-			return sc.Name
-		}
-		for _, f := range sc.Families {
-			if sc.Name+"-"+f == scenarioName {
-				return sc.Name
-			}
-		}
-	}
-	return scenarioName
 }

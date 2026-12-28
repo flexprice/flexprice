@@ -9,20 +9,21 @@ import (
 
 // ArrWaterfallRequest specifies filters and options for the ARR waterfall report.
 type ArrWaterfallRequest struct {
-	StartDate    string                        `json:"start_date,omitempty"` // YYYY-MM-DD; defaults to 12 months back
-	EndDate      string                        `json:"end_date,omitempty"`   // YYYY-MM-DD; defaults to today, and a later date reads up to today
-	Granularity  types.ARRWaterfallGranularity `json:"granularity,omitempty"`
-	Currency     string                        `json:"currency,omitempty"`
-	Metric       types.ARRWaterfallMetric      `json:"metric,omitempty"`
-	Discounts    types.ARRWaterfallDiscounts   `json:"discounts,omitempty"`
-	ClassifyBy   types.ARRWaterfallClassifyBy  `json:"classify_by,omitempty"`
-	CustomerIDs  []string                      `json:"customer_ids,omitempty"`
-	PlanIDs      []string                      `json:"plan_ids,omitempty"`
-	ProductIDs   []string                      `json:"product_ids,omitempty"`
-	IncludeItems bool                          `json:"include_items,omitempty"`
-	Movement     types.ARRWaterfallMovement    `json:"movement,omitempty"`
-	Limit        int                           `json:"limit,omitempty"`
-	Offset       int                           `json:"offset,omitempty"`
+	StartDate    string                         `json:"start_date,omitempty"` // YYYY-MM-DD; defaults to 12 months back
+	EndDate      string                         `json:"end_date,omitempty"`   // YYYY-MM-DD; defaults to today, and a later date reads up to today
+	Granularity  types.ARRWaterfallGranularity  `json:"granularity,omitempty"`
+	Currency     string                         `json:"currency,omitempty"`
+	Metric       types.ARRWaterfallMetric       `json:"metric,omitempty"`
+	Discounts    types.ARRWaterfallDiscounts    `json:"discounts,omitempty"`
+	ClassifyBy   types.ARRWaterfallClassifyBy   `json:"classify_by,omitempty"`
+	CustomerView types.ARRWaterfallCustomerView `json:"customer_view,omitempty"`
+	CustomerIDs  []string                       `json:"customer_ids,omitempty"`
+	PlanIDs      []string                       `json:"plan_ids,omitempty"`
+	ProductIDs   []string                       `json:"product_ids,omitempty"`
+	IncludeItems bool                           `json:"include_items,omitempty"`
+	Movement     types.ARRWaterfallMovement     `json:"movement,omitempty"`
+	Limit        int                            `json:"limit,omitempty"`
+	Offset       int                            `json:"offset,omitempty"`
 }
 
 // ArrWaterfallResponse is returned by POST /v1/revenue_reports/arr_waterfall.

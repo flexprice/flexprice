@@ -12,6 +12,7 @@ import (
 	"github.com/flexprice/flexprice/internal/ee/service/selfbilling"
 	workflowsvc "github.com/flexprice/flexprice/internal/ee/service/workflows"
 	workflowCustomerActivities "github.com/flexprice/flexprice/internal/ee/service/workflows/activities/customer"
+	workflowSubscriptionActivities "github.com/flexprice/flexprice/internal/ee/service/workflows/activities/subscription"
 	workflowRunActivities "github.com/flexprice/flexprice/internal/ee/service/workflows/activities/workflowrun"
 	"github.com/flexprice/flexprice/internal/ee/service/workflows/runner"
 	"github.com/flexprice/flexprice/internal/integration/awsmarketplace"
@@ -38,6 +39,7 @@ import (
 	paddleActivities "github.com/flexprice/flexprice/internal/temporal/activities/paddle"
 	planActivities "github.com/flexprice/flexprice/internal/temporal/activities/plan"
 	prepareProcessedEventsActivities "github.com/flexprice/flexprice/internal/temporal/activities/prepareprocessedevents"
+	productActivities "github.com/flexprice/flexprice/internal/temporal/activities/product"
 	qbActivities "github.com/flexprice/flexprice/internal/temporal/activities/quickbooks"
 	razorpayActivities "github.com/flexprice/flexprice/internal/temporal/activities/razorpay"
 	stripeActivities "github.com/flexprice/flexprice/internal/temporal/activities/stripe"
@@ -190,6 +192,8 @@ func RegisterWorkflowsAndActivities(
 	subscriptionService := service.NewSubscriptionService(params)
 
 	arrService := service.NewARRService(params)
+	productService := service.NewProductService(params)
+	productActivities := productActivities.NewProductActivities(productService, arrService, params.Logger)
 	arrActs := arrActivities.NewARRActivities(params.SubRepo, systemEventRepo, arrService, params.Logger)
 
 	scheduleBillingActivities := subscriptionActivities.NewSubscriptionActivities(subscriptionService)
@@ -349,10 +353,13 @@ func RegisterWorkflowsAndActivities(
 	lifecycle := workflowRunActivities.NewWorkflowRunActivities(workflowRunService)
 	customerActions := workflowsvc.NewCustomerActions(service.NewCustomerService(params), workflowRunService)
 	customerWorkflowActs := workflowCustomerActivities.NewCustomerActivities(customerActions)
+	subscriptionActions := workflowsvc.NewSubscriptionActions(params, subscriptionService, workflowRunService)
+	subscriptionWorkflowActs := workflowSubscriptionActivities.NewSubscriptionActivities(subscriptionActions)
 	workflowRunActivityFuncs := []interface{}{
 		lifecycle.MarkWorkflowRunStartedActivity,
 		lifecycle.FinishWorkflowRunActivity,
 		customerWorkflowActs.FindOrCreateCustomerActivity,
+		subscriptionWorkflowActs.ChangePlanActivity,
 	}
 
 	// Reprocess raw events activities
@@ -402,7 +409,7 @@ func RegisterWorkflowsAndActivities(
 		dailyDraftAndCompute:         cronActivities.NewDailyDraftAndComputeActivities(service.NewInvoiceService(params), subscriptionService, params.Logger),
 		revenueRollup:                cronActivities.NewRevenueRollupActivities(revenue.New(params), params.Config, params.Logger),
 		meterUsageOptimize:           cronActivities.NewMeterUsageOptimizeActivities(chStore.GetConn(), params.Config),
-		revenueRecognition:           cronActivities.NewRevenueRecognitionActivities(params.RevenueRecognitionService, params.BillingJournalService, params.SettingsRepo, params.Logger),
+		revenueRecognition:           cronActivities.NewRevenueRecognitionActivities(params.RevenueRecognitionService, params.BillingAccountingService, params.AccountingService, settingsService, params.Logger),
 		selfBillingHourly:            cronActivities.NewSelfBillingHourlyActivities(selfbilling.New(params), params.Logger),
 		usageCheckpoint:              cronActivities.NewUsageCheckpointActivities(service.NewUsageCheckpointService(params), params.Config, params.Logger),
 		commitment:                   cronActivities.NewCommitmentCronActivities(service.NewCommitmentService(params), params.Logger),
@@ -418,6 +425,7 @@ func RegisterWorkflowsAndActivities(
 			workflowTrackingActivities,
 			planActivities,
 			addonActivities,
+			productActivities,
 			prepareEventsActivities,
 			taskActivities,
 			taskActivity,
@@ -477,6 +485,7 @@ func buildWorkerConfig(
 	workflowTrackingActivities *workflowActivities.WorkflowTrackingActivities,
 	planActivities *planActivities.PlanActivities,
 	addonActivities *addonActivities.AddonActivities,
+	productActivities *productActivities.ProductActivities,
 	prepareEventsActivities *prepareProcessedEventsActivities.PrepareProcessedEventsActivities,
 	taskActivities *taskActivities.TaskActivities,
 	taskActivity *exportActivities.TaskActivity,
@@ -606,12 +615,14 @@ func buildWorkerConfig(
 			workflows.PriceSyncWorkflow,
 			workflows.PriceSyncV2Workflow,
 			workflows.AddonPriceSyncWorkflow,
+			workflows.ProductMoveWorkflow,
 			workflows.QuickBooksPriceSyncWorkflow,
 		)
 		activitiesList = append(activitiesList,
 			planActivities.SyncPlanPrices,
 			planActivities.SyncPlanPricesV2,
 			addonActivities.SyncAddonPrices,
+			productActivities.MoveProduct,
 			qbPriceSyncActivities.SyncPriceToQuickBooks,
 		)
 
@@ -642,6 +653,8 @@ func buildWorkerConfig(
 		activitiesList = append(activitiesList,
 			// Schedule billing activities
 			scheduleBillingActivities.ScheduleBillingActivity,
+			// Early cycle invoice activities
+			scheduleBillingActivities.ScheduleEarlyCycleInvoicesActivity,
 			// Subscription billing period activities
 			billingActivities.CheckDraftSubscriptionActivity,
 			billingActivities.CalculatePeriodsActivity,
@@ -787,7 +800,6 @@ func buildWorkerConfig(
 			cron.revenueRollup.RollupDirtyActivity,
 			cron.revenueRollup.ReconcileBookedInvoicesActivity,
 			cron.meterUsageOptimize.OptimizeMeterUsageActivity,
-			cron.revenueRecognition.ReconcileBillingActivity,
 			cron.revenueRecognition.RecognizeRevenueActivity,
 			cron.revenueRecognition.BackfillRevenueActivity,
 			cron.selfBillingHourly.SelfBillingHourlyActivity,

@@ -16,6 +16,7 @@ type ARRWaterfallQuery struct {
 	Metric       types.ARRWaterfallMetric
 	Discounts    types.ARRWaterfallDiscounts
 	ClassifyBy   types.ARRWaterfallClassifyBy
+	CustomerView types.ARRWaterfallCustomerView
 	CustomerIDs  []string
 	PlanIDs      []string
 	ProductIDs   []string

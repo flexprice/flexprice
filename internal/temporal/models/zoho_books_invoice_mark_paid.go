@@ -1,10 +1,6 @@
 package models
 
-import (
-	"encoding/json"
-
-	ierr "github.com/flexprice/flexprice/internal/errors"
-)
+import "encoding/json"
 
 // ZohoBooksInvoiceMarkPaidWorkflowInput contains the input for the Zoho Books mark-paid workflow
 type ZohoBooksInvoiceMarkPaidWorkflowInput struct {
@@ -52,22 +48,7 @@ func (input *ZohoBooksInvoiceMarkPaidWorkflowInput) SetEnvironmentID(environment
 }
 
 func (input *ZohoBooksInvoiceMarkPaidWorkflowInput) Validate() error {
-	if input.InvoiceID() == "" {
-		return ierr.NewError("invoice_id is required").
-			WithHint("InvoiceID must not be empty").
-			Mark(ierr.ErrValidation)
-	}
-	if input.TenantID() == "" {
-		return ierr.NewError("tenant_id is required").
-			WithHint("TenantID must not be empty").
-			Mark(ierr.ErrValidation)
-	}
-	if input.EnvironmentID() == "" {
-		return ierr.NewError("environment_id is required").
-			WithHint("EnvironmentID must not be empty").
-			Mark(ierr.ErrValidation)
-	}
-	return nil
+	return validateSyncWorkflowInput("invoice_id", "InvoiceID", input.InvoiceID(), input.TenantID(), input.EnvironmentID())
 }
 
 func (input ZohoBooksInvoiceMarkPaidWorkflowInput) MarshalJSON() ([]byte, error) {
