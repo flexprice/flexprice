@@ -236,8 +236,7 @@ func TestMailboxFailureMarks(t *testing.T) {
 		w.WriteHeader(http.StatusTooManyRequests)
 	}))
 	defer srv.Close()
-	client, err := nylas.New(nylas.Config{APIKey: "key", BaseURL: srv.URL})
-	require.NoError(t, err)
+	client := testNylasClient(t, srv.URL)
 	_, rateLimited := client.Send(context.Background(), "g", email.OutboundEmail{To: []string{"a@b.c"}, Text: "x"}, "")
 	require.True(t, nylas.IsRateLimited(rateLimited))
 

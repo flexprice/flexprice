@@ -116,8 +116,8 @@ func TestReminderEmail_ApproveOnlyQueuesTheFrozenText(t *testing.T) {
 	require.Equal(t, "billing@flex.test", e.ReplyTo)
 	require.Equal(t, types.EmailDeliveryStatusQueued, e.DeliveryStatus)
 	require.Equal(t, "Custom subject", e.Subject)
-	require.Equal(t, "Custom body", e.Metadata[types.EmailMetaReminderBody])
-	require.Equal(t, types.ReminderEmailKey("a1", f.reminders.All(ctx)[0].ID, *approved.ApprovedAt), lo.FromPtr(e.IdempotencyKey))
+	require.Equal(t, "Custom body", e.Metadata[emaillog.MetaReminderBody])
+	require.Equal(t, emaillog.ReminderEmailKey("a1", f.reminders.All(ctx)[0].ID, *approved.ApprovedAt), lo.FromPtr(e.IdempotencyKey))
 	require.Equal(t, &dto.ReminderEmailStatus{Status: types.EmailDeliveryStatusQueued, To: []string{"ap@acme.test"}}, approved.Email)
 
 	_, err = f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
@@ -584,9 +584,9 @@ func TestReminderEmail_ReplyBetweenApprovalAndQueueingStopsTheReminder(t *testin
 	_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
 	require.NoError(t, err)
 	e := f.emails(t, ctx, "a1")[0]
-	require.NotEmpty(t, e.Metadata[types.EmailMetaApprovedAt], "the approval time travels with the email")
+	require.NotEmpty(t, e.Metadata[emaillog.MetaApprovedAt], "the approval time travels with the email")
 	// Widen the gap between approval and queueing so the reply lands inside it.
-	e.Metadata[types.EmailMetaApprovedAt] = e.CreatedAt.Add(-time.Minute).UTC().Format(time.RFC3339Nano)
+	e.Metadata[emaillog.MetaApprovedAt] = e.CreatedAt.Add(-time.Minute).UTC().Format(time.RFC3339Nano)
 	require.NoError(t, f.logs.Update(ctx, e))
 	f.customerReplied(ctx, t, "a1", e.CreatedAt.Add(-30*time.Second))
 

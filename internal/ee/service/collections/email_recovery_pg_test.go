@@ -44,7 +44,7 @@ type recoveryFixture struct {
 	// revokes counts the grant revocations Nylas received.
 	revokes int
 	engine  service.ServiceParams
-	client  *nylas.Client
+	client  nylas.Client
 }
 
 const (
@@ -199,7 +199,7 @@ func (f *recoveryFixture) reply(threadID string) *nylas.Message {
 func TestReplyToASentEmailWithoutARecordedThreadRecordsTheThread(t *testing.T) {
 	f := newRecoveryFixture(t)
 	logID := f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{
-		pendingThreadColumn: "pthread-lost", types.EmailMetaReminderBody: "Hi Acme, please pay INV-1.",
+		pendingThreadColumn: "pthread-lost", emaillog.MetaReminderBody: "Hi Acme, please pay INV-1.",
 	})
 
 	require.NoError(t, f.svc.recordNylasMessage(context.Background(), f.reply("pthread-lost"), false, false))
@@ -398,7 +398,7 @@ func TestReconcileFailedAtTheBudgetStillMovesBehindTheOthers(t *testing.T) {
 func TestMailboxReminderShowsInItsThreadAsWritten(t *testing.T) {
 	f := newRecoveryFixture(t)
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
-	logID := f.emailLog(t, types.EmailDeliveryStatusQueued, map[string]string{types.EmailMetaReminderBody: "Hi Acme,\n\nPlease pay INV-1."})
+	logID := f.emailLog(t, types.EmailDeliveryStatusQueued, map[string]string{emaillog.MetaReminderBody: "Hi Acme,\n\nPlease pay INV-1."})
 	f.recordedSend(ctx, t, logID, emailtypes.SendResult{ProviderMessageID: "msg-out", ProviderThreadID: "pthread-1"}, false,
 		"Hi Acme,\n\nPlease pay INV-1.", []string{"INV-1.pdf"})
 	threads, err := f.svc.listInvoiceThreadRows(ctx, []string{"inv_recover"})
@@ -755,7 +755,7 @@ func TestRemovingAMailboxRetiresTheGrantItRead(t *testing.T) {
 			conns := f.svc.ConnectionRepo
 			conn, err := conns.Get(ctx, f.connID)
 			require.NoError(t, err)
-			require.NoError(t, f.svc.Mailboxes.PatchMetadata(ctx, conn, map[string]interface{}{"grant_hash": f.svc.EncryptionService.Hash(tc.storedHash)}, nil))
+			require.NoError(t, patchMailbox(ctx, conns, conn, map[string]interface{}{"grant_hash": f.svc.EncryptionService.Hash(tc.storedHash)}))
 
 			err = f.svc.Mailboxes.Delete(ctx, f.connID)
 			_, getErr := conns.Get(ctx, f.connID)
@@ -859,9 +859,10 @@ func TestRemovingAMailboxAwaitingReconnectionIsStillFenced(t *testing.T) {
 
 	secret := conn.EncryptedSecretData
 	secret.Nylas = &types.NylasConnectionMetadata{GrantID: encryptedNewer}
-	require.NoError(t, f.svc.Mailboxes.PatchMetadata(ctx, conn, map[string]interface{}{
+	conn.EncryptedSecretData = secret
+	require.NoError(t, patchMailbox(ctx, conns, conn, map[string]interface{}{
 		types.MailboxMetaSenderStatus: string(types.MailboxStatusReauthRequired), "grant_hash": f.svc.EncryptionService.Hash("newer-grant"),
-	}, &secret))
+	}))
 	_, _, grantErr := f.svc.Mailboxes.Grant(ctx, f.connID)
 	require.Error(t, grantErr, "the mailbox cannot send")
 
@@ -887,7 +888,7 @@ func TestGrantRevokeAndMailboxConnectTakeTheGrantLock(t *testing.T) {
 
 	conn, err := f.svc.ConnectionRepo.Get(ctx, f.connID)
 	require.NoError(t, err)
-	require.NoError(t, f.svc.Mailboxes.PatchMetadata(ctx, conn, map[string]interface{}{"grant_hash": f.svc.EncryptionService.Hash(recoveryGrant)}, nil))
+	require.NoError(t, patchMailbox(ctx, f.svc.ConnectionRepo, conn, map[string]interface{}{"grant_hash": f.svc.EncryptionService.Hash(recoveryGrant)}))
 	holder, err := f.raw.Begin()
 	require.NoError(t, err)
 
@@ -916,7 +917,7 @@ func TestThreadReadAcrossAMailboxChangeIsReadAgain(t *testing.T) {
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
 	conn, err := f.svc.ConnectionRepo.Get(ctx, f.connID)
 	require.NoError(t, err)
-	require.NoError(t, f.svc.Mailboxes.PatchMetadata(ctx, conn, map[string]interface{}{"grant_hash": f.svc.EncryptionService.Hash("newer-grant")}, nil))
+	require.NoError(t, patchMailbox(ctx, f.svc.ConnectionRepo, conn, map[string]interface{}{"grant_hash": f.svc.EncryptionService.Hash("newer-grant")}))
 
 	require.True(t, ierr.IsVersionConflict(f.svc.reconcileMailboxThread(ctx, logID)))
 
@@ -952,9 +953,16 @@ func TestMessageOfAGrantTheMailboxNoLongerHoldsIsNotStored(t *testing.T) {
 	require.NoError(t, err)
 
 	newHash := f.svc.EncryptionService.Hash("newer-grant")
-	require.NoError(t, f.svc.Mailboxes.PatchMetadata(tenantCtx, conn, map[string]interface{}{"grant_hash": newHash}, nil))
+	require.NoError(t, patchMailbox(tenantCtx, f.svc.ConnectionRepo, conn, map[string]interface{}{"grant_hash": newHash}))
 	svc := *f.svc
 	svc.ConnectionRepo = staleGrantMatch{Repository: f.svc.ConnectionRepo, oldHash: f.svc.EncryptionService.Hash(recoveryGrant), newHash: newHash}
 	require.NoError(t, svc.recordNylasMessage(ctx, f.reply("pthread-lost"), false, false))
 	require.Equal(t, before, countMessages(), "the message read with the old grant was skipped")
+}
+
+// patchMailbox writes patch over the stored mailbox's metadata, as a reconnect or removal would.
+func patchMailbox(ctx context.Context, repo connection.Repository, conn *connection.Connection, patch map[string]interface{}) error {
+	conn.Metadata = lo.Assign(map[string]interface{}{}, conn.Metadata, patch)
+
+	return repo.Update(ctx, conn)
 }

@@ -17,8 +17,10 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/nylas"
+	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
+	"github.com/samber/lo"
 )
 
 type EmailSenderService interface {
@@ -181,7 +183,8 @@ func (s *emailSenderService) connectEmailSender(ctx context.Context, code string
 	var result types.MailboxConnectResult
 
 	err = s.mailboxes.db.WithTx(ctx, func(txCtx context.Context) error {
-		if err := s.mailboxes.lockGrant(txCtx, s.mailboxes.encryption.Hash(grantID)); err != nil {
+		lock := postgres.LockRequest{Key: grantLockKeyPrefix + s.mailboxes.encryption.Hash(grantID), Timeout: lo.ToPtr(MailboxLockWait)}
+		if err := s.mailboxes.db.LockWithWait(txCtx, lock); err != nil {
 			return ierr.WithError(err).WithHint("The mailbox is being updated; try connecting it again").Mark(ierr.ErrServiceUnavailable)
 		}
 
@@ -210,7 +213,8 @@ func (s *emailSenderService) revokeUnheldGrant(ctx context.Context, grantID stri
 	client, err := s.mailboxes.Client()
 	if err == nil {
 		err = s.mailboxes.db.WithTx(ctx, func(txCtx context.Context) error {
-			if err := s.mailboxes.lockGrant(txCtx, hash); err != nil {
+			lock := postgres.LockRequest{Key: grantLockKeyPrefix + hash, Timeout: lo.ToPtr(MailboxLockWait)}
+			if err := s.mailboxes.db.LockWithWait(txCtx, lock); err != nil {
 				return err
 			}
 
@@ -223,7 +227,8 @@ func (s *emailSenderService) revokeUnheldGrant(ctx context.Context, grantID stri
 	}
 }
 
-func (s *emailSenderService) storeEmailSender(ctx context.Context, client *nylas.Client, grantID string, state emailOAuthState) (types.MailboxConnectResult, error) {
+// storeEmailSender stores the mailbox for a newly authorized grant, reconnecting the one already stored for it.
+func (s *emailSenderService) storeEmailSender(ctx context.Context, client nylas.Client, grantID string, state emailOAuthState) (types.MailboxConnectResult, error) {
 	mailbox, err := client.GetGrant(ctx, grantID)
 	if err != nil {
 		return "", s.nylasOAuthError(ctx, err, "Could not read the connected mailbox; try connecting it again")
@@ -267,7 +272,7 @@ func (s *emailSenderService) storeEmailSender(ctx context.Context, client *nylas
 			"grant_hash":                  grantHash,
 			types.MailboxMetaSenderStatus: string(types.MailboxStatusConnected),
 		}
-		if err := s.mailboxes.PatchMetadata(ctx, conn, patch, &secret); err != nil {
+		if err := s.mailboxes.patchMetadata(ctx, conn, patch, &secret); err != nil {
 			return "", err
 		}
 

@@ -286,7 +286,7 @@ func TestDeleteEmailSender_RevokesTheGrantWhenTheRedirectURLIsNotHTTPS(t *testin
 	s.config.Email.Nylas.APIKey = "api-key"
 	s.config.Email.Nylas.BaseURL = srv.URL
 	s.config.Email.Nylas.RedirectURL = "http://console.test/integrations"
-	s.mailboxes.client = nylas.NewClientFromConfig(s.config, logger.NewNoopLogger())
+	s.mailboxes.client = nylas.NewClient(s.config, logger.NewNoopLogger())
 	ctx := testutil.SetupContext()
 	mailbox := storedMailbox(ctx, t, s, repo, "ar@flex.test", "grant-1", nil)
 
@@ -461,6 +461,17 @@ func TestDeleteEmailSender_LeavesAMailboxReconnectedMidRemoval(t *testing.T) {
 	require.Equal(t, "connected", kept.Metadata[types.MailboxMetaSenderStatus])
 }
 
+func testNylasClient(t *testing.T, baseURL string) nylas.Client {
+	t.Helper()
+
+	cfg := &config.Configuration{}
+	cfg.Email.Nylas = config.NylasEmailConfig{APIKey: "api-key", BaseURL: baseURL}
+	client := nylas.NewClient(cfg, logger.NewNoopLogger())
+	require.NotNil(t, client)
+
+	return client
+}
+
 // A code Nylas refuses is the user's to restart; Nylas failing or the grant gone is a 503. Each has one
 // classification and the hint for the step that failed.
 func TestConnectEmailSender_ReportsOneClassificationForNylasFailures(t *testing.T) {
@@ -496,15 +507,6 @@ func TestConnectEmailSender_ReportsOneClassificationForNylasFailures(t *testing.
 			require.Equal(t, tc.wantHint, ierr.Hint(err))
 		})
 	}
-}
-
-func testNylasClient(t *testing.T, baseURL string) *nylas.Client {
-	t.Helper()
-
-	client, err := nylas.New(nylas.Config{APIKey: "api-key", BaseURL: baseURL})
-	require.NoError(t, err)
-
-	return client
 }
 
 // grantLockBusy fails every grant lock, as one held by a removal revoking the grant would after its wait.

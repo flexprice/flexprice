@@ -9,7 +9,6 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
-	"github.com/flexprice/flexprice/internal/nylas"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -37,8 +36,7 @@ func senderTestMailboxes(t *testing.T, repo connection.Repository, webhookSecret
 	cfg := &config.Configuration{}
 	cfg.Email.Provider = string(types.EmailProviderResend)
 	cfg.Email.Nylas.APIKey, cfg.Email.Nylas.WebhookSecret = "key", webhookSecret
-	client, err := nylas.New(nylas.Config{APIKey: "key", BaseURL: "https://api.us.nylas.com"})
-	require.NoError(t, err)
+	client := testNylasClient(t, "https://api.us.nylas.com")
 
 	return NewMailboxService(client, repo, nil, nil, cfg, logger.NewNoopLogger()), cfg
 }
@@ -68,21 +66,21 @@ func TestDefaultNylasSender_NeverUsesAnotherEntitysMailbox(t *testing.T) {
 
 	connectedTestMailbox(ctx, t, repo, "conn_shared", "")
 
-	got, err := s.DefaultSender(ctx)
+	got, err := s.defaultSender(ctx)
 	require.NoError(t, err)
 	require.Equal(t, "conn_shared", got.ID, "without billing entities, the environment's mailbox serves every invoice")
 
 	connectedTestMailbox(ctx, t, repo, "conn_entity_b", "be_b")
 
-	got, err = s.DefaultSender(types.SetBillingEntityID(ctx, "be_a"))
+	got, err = s.defaultSender(types.SetBillingEntityID(ctx, "be_a"))
 	require.NoError(t, err)
 	require.Nil(t, got, "entity A's invoice goes from neither entity B's mailbox nor an unowned one")
 
-	got, err = s.DefaultSender(ctx)
+	got, err = s.defaultSender(ctx)
 	require.NoError(t, err)
 	require.Nil(t, got, "with no entity in scope and an owned mailbox, none is picked")
 
-	got, err = s.DefaultSender(types.SetBillingEntityID(ctx, "be_b"))
+	got, err = s.defaultSender(types.SetBillingEntityID(ctx, "be_b"))
 	require.NoError(t, err)
 	require.Equal(t, "conn_entity_b", got.ID, "an entity's own mailbox")
 }
@@ -108,7 +106,7 @@ func TestDefaultNylasSender_UsesTheFirstConnectedMailbox(t *testing.T) {
 
 	s, _ := senderTestMailboxes(t, repo, "whsec")
 
-	got, err := s.DefaultSender(ctx)
+	got, err := s.defaultSender(ctx)
 	require.NoError(t, err)
 	require.Equal(t, "conn_first", got.ID, "the earliest connected mailbox that can send, whatever the list order")
 }
@@ -120,7 +118,7 @@ func TestDefaultNylasSender_StaysOnTheSharedSenderUnlessRepliesAreReceived(t *te
 	connectedTestMailbox(ctx, t, repo, "conn_shared", "")
 
 	s, cfg := senderTestMailboxes(t, repo, "whsec")
-	got, err := s.DefaultSender(ctx)
+	got, err := s.defaultSender(ctx)
 	require.NoError(t, err)
 	require.Equal(t, "conn_shared", got.ID, "every condition met")
 
@@ -147,7 +145,7 @@ func TestDefaultNylasSender_StaysOnTheSharedSenderUnlessRepliesAreReceived(t *te
 		t.Run(name, func(t *testing.T) {
 			routeMailboxReplies(t)
 
-			got, err := mailboxes().DefaultSender(ctx)
+			got, err := mailboxes().defaultSender(ctx)
 			require.NoError(t, err)
 			require.Nil(t, got, "the reminder stays on the shared sender")
 		})

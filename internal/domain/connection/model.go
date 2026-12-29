@@ -6,7 +6,6 @@ import (
 	"github.com/flexprice/flexprice/ent"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/flexprice/flexprice/internal/utils"
 )
 
 // Connection represents an integration connection in the system
@@ -388,6 +387,12 @@ func FromEnt(entConn *ent.Connection) *Connection {
 	}
 }
 
+// MailboxStatus is a Nylas mailbox's sender status, read from its metadata.
+func (c *Connection) MailboxStatus() types.MailboxStatus {
+	status, _ := c.Metadata[types.MailboxMetaSenderStatus].(string)
+	return types.MailboxStatus(status)
+}
+
 // GetSyncConfig returns the sync config or default (all disabled) if not set
 func (c *Connection) GetSyncConfig() *types.SyncConfig {
 	if c.SyncConfig == nil {
@@ -542,11 +547,6 @@ func (c *Connection) MarketplaceUsage() (MarketplaceUsageConfig, error) {
 		}
 	}
 	return MarketplaceUsageConfig{Policy: policy, FinalFlushDelay: time.Duration(minutes) * time.Minute}, nil
-}
-
-// MailboxStatus reads a Nylas connection's MailboxStatus from its metadata.
-func (c *Connection) MailboxStatus() types.MailboxStatus {
-	return types.MailboxStatus(utils.MapString(c.Metadata, types.MailboxMetaSenderStatus))
 }
 
 // MailboxSendable reports a Nylas connection that email can be sent from.

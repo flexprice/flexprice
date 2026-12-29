@@ -15,8 +15,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/logger"
 )
 
 func sign(body []byte, secret string) string {
@@ -81,8 +83,7 @@ func TestSendBuildsReplyAndMapsErrors(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c, err := New(Config{APIKey: "key", BaseURL: srv.URL})
-	require.NoError(t, err)
+	c := testClient(t, srv.URL)
 	res, err := c.Send(context.Background(), "grant/1", emailtypes.OutboundEmail{
 		IdempotencyKey: "email_1", From: "Acme Billing <billing@acme.com>", ReplyTo: "billing@acme.com",
 		To: []string{"ap@customer.com"}, Subject: "Re: Invoice", Text: "Line one\nLine <two>",
@@ -110,7 +111,7 @@ func TestSendBuildsReplyAndMapsErrors(t *testing.T) {
 			w.WriteHeader(status)
 			_, _ = w.Write([]byte(`{"error":{"message":"nope"}}`))
 		}))
-		c, _ := New(Config{APIKey: "key", BaseURL: failing.URL})
+		c := testClient(t, failing.URL)
 		_, err := c.Send(context.Background(), "g", emailtypes.OutboundEmail{To: []string{"a@b.c"}, Text: "x"}, "")
 		assert.True(t, check(err), "HTTP %d mapped to %v", status, err)
 		failing.Close()
@@ -135,8 +136,7 @@ func TestIsSent(t *testing.T) {
 			`{"id":"AAMkCustom","name":"Sent by vendors","attributes":[]}]}`))
 	}))
 	defer srv.Close()
-	c, err := New(Config{APIKey: "key", BaseURL: srv.URL})
-	require.NoError(t, err)
+	c := testClient(t, srv.URL)
 	ctx := context.Background()
 
 	sent, err := c.IsSent(ctx, &Message{GrantID: "google-grant", Folders: []string{"INBOX", "SENT"}})
@@ -192,10 +192,9 @@ func TestIsSentFailsWhenTheFolderListingIsCut(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c, err := New(Config{APIKey: "key", BaseURL: srv.URL})
-	require.NoError(t, err)
+	c := testClient(t, srv.URL)
 
-	_, err = c.IsSent(context.Background(), &Message{GrantID: "big-grant", Folders: []string{"AAMkSent"}})
+	_, err := c.IsSent(context.Background(), &Message{GrantID: "big-grant", Folders: []string{"AAMkSent"}})
 	require.True(t, ierr.IsServiceUnavailable(err), "a cut listing is an error, not a message outside Sent: %v", err)
 
 	pages = maxFolderPages
@@ -210,9 +209,8 @@ func TestConcurrentIdempotentRequestIsRetryable(t *testing.T) {
 		_, _ = w.Write([]byte(`{"error":{"type":"api.concurrent_idempotent_request","message":"in flight"}}`))
 	}))
 	defer srv.Close()
-	c, err := New(Config{APIKey: "key", BaseURL: srv.URL})
-	require.NoError(t, err)
-	_, err = c.Send(context.Background(), "g", emailtypes.OutboundEmail{To: []string{"a@b.c"}, Text: "x"}, "k")
+	c := testClient(t, srv.URL)
+	_, err := c.Send(context.Background(), "g", emailtypes.OutboundEmail{To: []string{"a@b.c"}, Text: "x"}, "k")
 	assert.True(t, ierr.IsServiceUnavailable(err), "in-flight duplicate should be retried, got %v", err)
 }
 
@@ -225,9 +223,8 @@ func TestRateLimitKeepsRetryAfter(t *testing.T) {
 			w.WriteHeader(http.StatusTooManyRequests)
 			_, _ = w.Write([]byte(`{"error":{"type":"rate_limit","message":"slow down"}}`))
 		}))
-		c, err := New(Config{APIKey: "key", BaseURL: srv.URL})
-		require.NoError(t, err)
-		_, err = c.Send(context.Background(), "g", emailtypes.OutboundEmail{To: []string{"a@b.c"}, Text: "x"}, "")
+		c := testClient(t, srv.URL)
+		_, err := c.Send(context.Background(), "g", emailtypes.OutboundEmail{To: []string{"a@b.c"}, Text: "x"}, "")
 		srv.Close()
 		require.True(t, IsRateLimited(err), "Retry-After %q", header)
 		assert.Equal(t, want, RetryAfter(err), "Retry-After %q", header)
@@ -245,15 +242,15 @@ func TestNewRejectsPlainHTTPBaseURL(t *testing.T) {
 		"http://api.nylas.com":     false,
 		"ftp://api.nylas.com":      false,
 	} {
-		_, err := New(Config{APIKey: "key", BaseURL: raw})
-		assert.Equal(t, ok, err == nil, raw)
+		cfg := &config.Configuration{}
+		cfg.Email.Nylas = config.NylasEmailConfig{APIKey: "key", BaseURL: raw}
+		assert.Equal(t, ok, NewClient(cfg, logger.NewNoopLogger()) != nil, raw)
 	}
 }
 
 func TestTransportFailureLeavesTheGrantIDOutOfTheError(t *testing.T) {
-	c, err := New(Config{APIKey: "key", BaseURL: "http://127.0.0.1:1"})
-	require.NoError(t, err)
-	err = c.RevokeGrant(context.Background(), "grant-secret-123")
+	c := testClient(t, "http://127.0.0.1:1")
+	err := c.RevokeGrant(context.Background(), "grant-secret-123")
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "grant-secret-123")
 }
@@ -263,20 +260,20 @@ func TestRedirectToPlainHTTPIsRefused(t *testing.T) {
 		http.Redirect(w, r, "http://nylas.example"+r.URL.Path, http.StatusTemporaryRedirect)
 	}))
 	defer srv.Close()
-	c, err := New(Config{APIKey: "key", BaseURL: srv.URL})
-	require.NoError(t, err)
+
+	c := testClient(t, srv.URL)
+
 	c.httpClient.Transport = srv.Client().Transport
-	err = c.RevokeGrant(context.Background(), "grant-secret-123")
+	err := c.RevokeGrant(context.Background(), "grant-secret-123")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "must use https", "refused before following, not a failed dial")
 	assert.NotContains(t, err.Error(), "grant-secret-123")
 }
 
 func TestSendRejectsAttachmentsOverEncodedLimit(t *testing.T) {
-	c, err := New(Config{APIKey: "key", BaseURL: "http://127.0.0.1:1"})
-	require.NoError(t, err)
+	c := testClient(t, "http://127.0.0.1:1")
 	// 2.5 MB raw is under 3 MB but over it once base64 encoded.
-	_, err = c.Send(context.Background(), "g", emailtypes.OutboundEmail{
+	_, err := c.Send(context.Background(), "g", emailtypes.OutboundEmail{
 		To: []string{"a@b.c"}, Text: "x",
 		Attachments: []emailtypes.Attachment{{Filename: "a.pdf", Content: make([]byte, 5<<19)}},
 	}, "")
@@ -287,10 +284,9 @@ func TestSendRejectsRequestsOverTheWholeRequestLimit(t *testing.T) {
 	called := false
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { called = true }))
 	defer srv.Close()
-	c, err := New(Config{APIKey: "key", BaseURL: srv.URL})
-	require.NoError(t, err)
+	c := testClient(t, srv.URL)
 	attachment := emailtypes.Attachment{Filename: "inv.pdf", Content: make([]byte, MaxAttachmentBytes)}
-	_, err = c.Send(context.Background(), "g", emailtypes.OutboundEmail{
+	_, err := c.Send(context.Background(), "g", emailtypes.OutboundEmail{
 		To: []string{"a@b.c"}, HTML: strings.Repeat("x", 600<<10), Attachments: []emailtypes.Attachment{attachment},
 	}, "")
 	assert.True(t, ierr.IsValidation(err), "an allowed attachment plus a long body is over the request limit: %v", err)
@@ -320,8 +316,7 @@ func TestListThreadMessagesPageReadsFromTheGivenCursor(t *testing.T) {
 		_, _ = w.Write([]byte(`{"data":[{"id":"m2"}]}`))
 	}))
 	defer srv.Close()
-	c, err := New(Config{APIKey: "key", BaseURL: srv.URL})
-	require.NoError(t, err)
+	c := testClient(t, srv.URL)
 
 	first, err := c.ListThreadMessagesPage(context.Background(), "grant", "pthread", "")
 	require.NoError(t, err)
@@ -355,8 +350,8 @@ func TestExchangeCodeAndGetGrant(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	c, err := New(Config{APIKey: "key", BaseURL: srv.URL})
-	require.NoError(t, err)
+
+	c := testClient(t, srv.URL)
 
 	grantID, err := c.ExchangeCode(context.Background(), "client", "code-1", "https://console.test/integrations")
 	require.NoError(t, err)

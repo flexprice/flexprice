@@ -57,7 +57,7 @@ type EmailNotificationService interface {
 
 	// QueueReminderEmail queues the email of an approved payment reminder with its text frozen at approval.
 	// It fails when emails are off for the deployment or environment, or the tenant has no reply-to email.
-	QueueReminderEmail(ctx context.Context, reminder types.ReminderEmail) (*emaillog.EmailLog, error)
+	QueueReminderEmail(ctx context.Context, reminder emaillog.ReminderEmail) (*emaillog.EmailLog, error)
 
 	// CancelReminderEmail withdraws the email of a reminder approval being undone. An email that already went
 	// out cannot be withdrawn and returns a version conflict.
