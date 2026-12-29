@@ -83,9 +83,15 @@ func matchGrantThreads(threads []*emailthread.EmailThread, mailboxes grantMailbo
 		}
 
 		matches = append(matches, &grantThreadMatch{
-			ThreadID: t.ID, TenantID: t.TenantID, EnvironmentID: t.EnvironmentID, EntityType: t.EntityType, EntityID: t.EntityID,
-			ConnectionID: c.ID, MailboxAddress: utils.MapString(c.Metadata, "email_address"),
+			ThreadID:       t.ID,
+			TenantID:       t.TenantID,
+			EnvironmentID:  t.EnvironmentID,
+			EntityType:     t.EntityType,
+			EntityID:       t.EntityID,
+			ConnectionID:   c.ID,
+			MailboxAddress: utils.MapString(c.Metadata, "email_address"),
 		})
+
 		if len(matches) == 2 {
 			break
 		}
