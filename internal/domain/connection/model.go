@@ -6,6 +6,7 @@ import (
 	"github.com/flexprice/flexprice/ent"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/utils"
 )
 
 // Connection represents an integration connection in the system
@@ -24,6 +25,14 @@ type Connection struct {
 // IsFlexpriceManagedStorage reports a Flexprice-managed storage connection.
 func (c *Connection) IsFlexpriceManagedStorage() bool {
 	return c != nil && c.SyncConfig != nil && c.SyncConfig.Storage != nil && c.SyncConfig.Storage.IsFlexpriceManaged
+}
+
+func (c *Connection) MailboxStatus() types.MailboxStatus {
+	return types.MailboxStatus(utils.MapString(c.Metadata, types.MailboxMetaSenderStatus))
+}
+
+func (c *Connection) MailboxSendable() bool {
+	return c.MailboxStatus() == types.MailboxStatusConnected
 }
 
 // StripeConnection represents Stripe-specific connection metadata

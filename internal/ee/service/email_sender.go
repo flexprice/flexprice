@@ -1,4 +1,4 @@
-package nylas
+package service
 
 import (
 	"context"
@@ -17,6 +17,7 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/nylas"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
 )
@@ -29,12 +30,12 @@ type EmailSenderService interface {
 
 type emailSenderService struct {
 	mailboxes   *mailboxService
-	connections interfaces.ConnectionService
+	connections ConnectionService
 	config      *config.Configuration
 	logger      *logger.Logger
 }
 
-func NewEmailSenderService(mailboxes MailboxService, connections interfaces.ConnectionService, cfg *config.Configuration, log *logger.Logger) EmailSenderService {
+func NewEmailSenderService(mailboxes interfaces.MailboxService, connections ConnectionService, cfg *config.Configuration, log *logger.Logger) EmailSenderService {
 	return &emailSenderService{mailboxes: mailboxes.(*mailboxService), connections: connections, config: cfg, logger: log}
 }
 
@@ -62,7 +63,7 @@ func (s *emailSenderService) StartEmailSenderOAuth(ctx context.Context, req *dto
 
 	// The code travels to the redirect URL in the browser; refused here, not at client build, so connected
 	// mailboxes keep working.
-	if err := ValidateBaseURL(cfg.RedirectURL); err != nil {
+	if err := nylas.ValidateBaseURL(cfg.RedirectURL); err != nil {
 		return nil, ierr.WithError(err).
 			WithHint("The Nylas redirect URL must use https").
 			Mark(ierr.ErrInvalidOperation)
@@ -223,7 +224,7 @@ func (s *emailSenderService) revokeUnheldGrant(ctx context.Context, grantID stri
 	}
 }
 
-func (s *emailSenderService) storeEmailSender(ctx context.Context, client *Client, grantID string, state emailOAuthState) (types.MailboxConnectResult, error) {
+func (s *emailSenderService) storeEmailSender(ctx context.Context, client *nylas.Client, grantID string, state emailOAuthState) (types.MailboxConnectResult, error) {
 	mailbox, err := client.GetGrant(ctx, grantID)
 	if err != nil {
 		return "", s.nylasOAuthError(ctx, err, "Could not read the connected mailbox; try connecting it again")
@@ -243,7 +244,7 @@ func (s *emailSenderService) storeEmailSender(ctx context.Context, client *Clien
 		}
 
 		// A removal under way would revoke the grant this reconnect stores, so the reconnect waits for it to finish.
-		if StatusOf(conn) == types.MailboxStatusDisconnected {
+		if conn.MailboxStatus() == types.MailboxStatusDisconnected {
 			return "", ierr.NewError("email sender is being removed").
 				WithHint("This mailbox is being disconnected. Finish removing it, then connect it again").
 				Mark(ierr.ErrVersionConflict)
@@ -251,7 +252,7 @@ func (s *emailSenderService) storeEmailSender(ctx context.Context, client *Clien
 
 		// Nylas keeps the grant ID when an expired grant is reauthorized and issues a new one after a delete, so a
 		// different grant replaces the stored one even while the mailbox still reads as connected.
-		if StatusOf(conn) == types.MailboxStatusConnected && utils.MapString(conn.Metadata, "grant_hash") == grantHash {
+		if conn.MailboxStatus() == types.MailboxStatusConnected && utils.MapString(conn.Metadata, "grant_hash") == grantHash {
 			return types.MailboxAlreadyConnected, nil
 		}
 

@@ -9,9 +9,9 @@ import (
 
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/connection"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
-	"github.com/flexprice/flexprice/internal/nylas"
 	"github.com/flexprice/flexprice/internal/security"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -44,7 +44,7 @@ func TestHandleNylasWebhook_AGrantNotificationAsksForTheMailboxToBeReconnected(t
 	db := testutil.NewMockPostgresClient(log)
 	svc := newReminderService(Params{
 		Logger: log, Config: cfg, DB: db, EncryptionService: enc, ConnectionRepo: conns,
-		Mailboxes: nylas.NewMailboxService(nil, conns, db, enc, cfg, log),
+		Mailboxes: service.NewMailboxService(nil, conns, db, enc, cfg, log),
 	})
 	status := func() string {
 		c, err := conns.Get(ctx, "conn_1")

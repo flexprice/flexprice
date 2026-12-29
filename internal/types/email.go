@@ -6,6 +6,14 @@ import (
 	"strings"
 )
 
+const (
+	// EmailMetaSendAttempt gives each retry after a Nylas rate limit a fresh idempotency key.
+	EmailMetaSendAttempt  = "nylas_send_attempt"
+	EmailMetaKeyFirstUsed = "nylas_key_first_used_at"
+	// EmailMetaKeyGrant: Nylas idempotency keys are per grant.
+	EmailMetaKeyGrant = "nylas_key_grant_hash"
+)
+
 // NormalizeEmail trims and lowercases an email for storage and lookup.
 func NormalizeEmail(email string) string {
 	return strings.ToLower(strings.TrimSpace(email))

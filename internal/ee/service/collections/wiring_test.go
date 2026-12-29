@@ -10,7 +10,7 @@ import (
 
 // wire completes engine params as the server does: the mailbox service on client, then the collections hooks.
 func wire(sp service.ServiceParams, client *nylas.Client) service.ServiceParams {
-	sp.Mailboxes = nylas.NewMailboxService(client, sp.ConnectionRepo, sp.DB, sp.EncryptionService, sp.Config, sp.Logger)
+	sp.Mailboxes = service.NewMailboxService(client, sp.ConnectionRepo, sp.DB, sp.EncryptionService, sp.Config, sp.Logger)
 	sp.Collections = NewHooks(paramsOf(sp))
 
 	return sp

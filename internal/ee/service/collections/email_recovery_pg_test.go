@@ -21,6 +21,7 @@ import (
 	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/nylas"
 	entrepo "github.com/flexprice/flexprice/internal/repository/ent"
 	"github.com/flexprice/flexprice/internal/security"
@@ -55,8 +56,8 @@ const (
 )
 
 // mailboxes is the fixture's mailbox service reading connections from repo.
-func (f *recoveryFixture) mailboxes(repo connection.Repository) nylas.MailboxService {
-	return nylas.NewMailboxService(f.client, repo, f.svc.DB, f.svc.EncryptionService, f.svc.Config, f.svc.Logger)
+func (f *recoveryFixture) mailboxes(repo connection.Repository) interfaces.MailboxService {
+	return service.NewMailboxService(f.client, repo, f.svc.DB, f.svc.EncryptionService, f.svc.Config, f.svc.Logger)
 }
 
 func newRecoveryFixture(t *testing.T) *recoveryFixture {
@@ -261,7 +262,7 @@ func TestMessageInAnUnknownThreadWaitsOnlyForASendThatMayBeOut(t *testing.T) {
 	require.NoError(t, f.svc.recordNylasMessage(ctx, f.reply("pthread-other"), false, false), "unrelated mail is ignored")
 
 	logID := f.emailLog(t, types.EmailDeliveryStatusQueued, map[string]string{
-		nylas.EmailMetaKeyFirstUsed: time.Now().Add(-30 * time.Minute).UTC().Format(time.RFC3339),
+		types.EmailMetaKeyFirstUsed: time.Now().Add(-30 * time.Minute).UTC().Format(time.RFC3339),
 		// An earlier 429 left its wait behind; this retry stamped a new key, so it may be out.
 		nextAttemptColumn: time.Now().Add(-time.Minute).UTC().Format(time.RFC3339),
 	})
@@ -1017,10 +1018,10 @@ func TestConnectionHoldsGrantOnlyWhilePublishedWithIt(t *testing.T) {
 	require.False(t, holds(f.svc.EncryptionService.Hash("another-grant")), "reconnected with another grant")
 
 	// While a send holds the lock, another send goes ahead, and a change to the mailbox waits for both.
-	wait := nylas.LockWait
-	nylas.LockWait = 200 * time.Millisecond
+	wait := service.MailboxLockWait
+	service.MailboxLockWait = 200 * time.Millisecond
 
-	t.Cleanup(func() { nylas.LockWait = wait })
+	t.Cleanup(func() { service.MailboxLockWait = wait })
 
 	other := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv) // its own transaction
 	require.NoError(t, f.svc.DB.WithTx(ctx, func(txCtx context.Context) error {
@@ -1354,10 +1355,10 @@ func TestFailedConsoleReplyThatCannotSettleIsLeftToTheSweep(t *testing.T) {
 func TestGrantRevokeAndMailboxConnectTakeTheGrantLock(t *testing.T) {
 	f := newRecoveryFixture(t)
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
-	wait := nylas.LockWait
-	nylas.LockWait = 50 * time.Millisecond
+	wait := service.MailboxLockWait
+	service.MailboxLockWait = 50 * time.Millisecond
 
-	t.Cleanup(func() { nylas.LockWait = wait })
+	t.Cleanup(func() { service.MailboxLockWait = wait })
 
 	conn, err := f.svc.ConnectionRepo.Get(ctx, f.connID)
 	require.NoError(t, err)
