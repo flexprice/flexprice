@@ -4,6 +4,7 @@ package ent_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
@@ -102,7 +103,14 @@ func TestBankTransactionCreateBulkBatches(t *testing.T) {
 	lines[1].CustomerID, lines[1].Split, lines[1].ReconciliationReason = lo.ToPtr("cust_1"), placed, "reopened"
 	suggestions := suggestion.Suggestions{{Type: types.SuggestionTypeCustomer, Customer: &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{
 		{CustomerID: "cust_1", Name: "Acme", Evidence: &suggestion.SuggestionEvidence{Source: types.SuggestionSourceRules, Confidence: 100, Reason: "The name matches one customer exactly"}},
-	}}}}
+	}}}, {Type: types.SuggestionTypeInvoice, Invoice: &suggestion.InvoiceSuggestion{
+		Invoices: []*suggestion.InvoiceCandidate{}, UnappliedAmount: decimal.NewFromInt(50),
+		Evidence: &suggestion.SuggestionEvidence{Source: types.SuggestionSourceRules, Signals: []string{"ambiguous"}, Reason: "More than one set of invoices adds up to the payment"},
+		Candidates: [][]*suggestion.InvoiceCandidate{
+			{{InvoiceID: "inv_3", InvoiceNumber: "INV-3", Amount: decimal.NewFromInt(30)}, {InvoiceID: "inv_4", InvoiceNumber: "INV-4", Amount: decimal.NewFromInt(20)}},
+			{{InvoiceID: "inv_1", InvoiceNumber: "INV-1", Amount: decimal.NewFromInt(40)}, {InvoiceID: "inv_2", InvoiceNumber: "INV-2", Amount: decimal.NewFromInt(10)}},
+		},
+	}}}
 	lines[1].Suggestions = suggestions
 	require.NoError(t, repo.CreateBulk(f.ctx, lines))
 	require.Equal(t, len(lines), count())
@@ -118,7 +126,11 @@ func TestBankTransactionCreateBulkBatches(t *testing.T) {
 	nullSplits, err := f.client.Reader(f.ctx).BankTransaction.Query().Where(banktransaction.ID(lines[2].ID), banktransaction.SplitIsNil()).Count(f.ctx)
 	require.NoError(t, err)
 	require.Equal(t, 1, nullSplits, "an unset split is SQL NULL, not JSON null")
-	require.Equal(t, suggestions, saved.Suggestions)
+	want, err := json.Marshal(suggestions)
+	require.NoError(t, err)
+	got, err := json.Marshal(saved.Suggestions)
+	require.NoError(t, err)
+	require.JSONEq(t, string(want), string(got), "suggestions, an ambiguous line's invoice sets included, come back as saved")
 	nullSuggestions := func(id string) int {
 		n, err := f.client.Reader(f.ctx).BankTransaction.Query().Where(banktransaction.ID(id), banktransaction.SuggestionsIsNil()).Count(f.ctx)
 		require.NoError(t, err)

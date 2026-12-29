@@ -72,7 +72,8 @@ func (s *InvoiceSuggestionService) suggest(q *InvoiceQuery) *suggestiondomain.Su
 	case len(exact) == 1:
 		return s.split(q, exact, confidenceExactAmount, numbers(exact)+" owes exactly the payment", SignalExactAmount)
 	case len(exact) > 1:
-		return s.none(q, SignalAmbiguous, "More than one open invoice has the exact amount")
+		return s.ambiguous(q, lo.Map(exact, func(inv *InvoiceRecord, _ int) []*InvoiceRecord { return []*InvoiceRecord{inv} }),
+			"More than one open invoice has the exact amount")
 	}
 	if len(inCurrency) == 0 {
 		return s.none(q, SignalCurrencyMismatch, "No open invoice in "+strings.ToUpper(q.Currency))
@@ -82,7 +83,7 @@ func (s *InvoiceSuggestionService) suggest(q *InvoiceQuery) *suggestiondomain.Su
 		case len(subsets) == 1:
 			return s.split(q, subsets[0], confidenceExactSubset, numbers(subsets[0])+" add up to the payment", SignalExactSubset)
 		case len(subsets) > 1:
-			return s.none(q, SignalAmbiguous, "More than one set of invoices adds up to the payment")
+			return s.ambiguous(q, subsets, "More than one set of invoices adds up to the payment")
 		}
 	}
 
@@ -134,6 +135,20 @@ func (s *InvoiceSuggestionService) none(q *InvoiceQuery, signal, reason string) 
 		UnappliedAmount: q.Amount,
 		Evidence:        &suggestiondomain.SuggestionEvidence{Source: types.SuggestionSourceRules, Signals: lo.Compact([]string{signal}), Reason: reason},
 	}}
+}
+
+// ambiguous is no pick, listing the sets that each pay the whole amount. The sets come oldest first, since the
+// invoices are, and only the first few are kept.
+func (s *InvoiceSuggestionService) ambiguous(q *InvoiceQuery, sets [][]*InvoiceRecord, reason string) *suggestiondomain.Suggestion {
+	out := s.none(q, SignalAmbiguous, reason)
+	for _, set := range lo.Slice(sets, 0, maxCandidateSets) {
+		candidate := make([]*suggestiondomain.InvoiceCandidate, 0, len(set))
+		for _, inv := range set {
+			candidate = append(candidate, &suggestiondomain.InvoiceCandidate{InvoiceID: inv.ID, InvoiceNumber: inv.Number, Amount: inv.Remaining})
+		}
+		out.Invoice.Candidates = append(out.Invoice.Candidates, candidate)
+	}
+	return out
 }
 
 // byReference returns the invoices whose numbers the narration names, ignoring separators, a letter prefix and
