@@ -48,7 +48,11 @@ func NewAccountingService(db postgres.IClient, journal journalsvc.JournalService
 const documentsPerPost = 500
 
 func (s *accountingService) HandleEvents(ctx context.Context, req HandleEventsRequest) error {
-	eventsByDocument := lo.GroupBy(req.Events, func(e domainAccounting.Event) string { return e.SourceID })
+	ofCreditNotes, err := s.billing.CreditNoteEventsOfVoided(ctx, req.Events)
+	if err != nil {
+		return err
+	}
+	eventsByDocument := lo.GroupBy(slices.Concat(req.Events, ofCreditNotes), func(e domainAccounting.Event) string { return e.SourceID })
 	documentIDs := lo.Keys(eventsByDocument)
 	slices.Sort(documentIDs)
 

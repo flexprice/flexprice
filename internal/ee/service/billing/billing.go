@@ -33,6 +33,8 @@ type BillingAccountingService interface {
 	Load(ctx context.Context, events []domainAccounting.Event) (documents map[string]domainAccounting.Document, failed map[string]error, err error)
 	// EventsSince is the events of every document in the scope changed since `since`; zero is every document.
 	EventsSince(ctx context.Context, since time.Time, scope domainJournal.Scope) ([]domainAccounting.Event, error)
+	// CreditNoteEventsOfVoided is the events of the credit notes on the invoices the events void.
+	CreditNoteEventsOfVoided(ctx context.Context, events []domainAccounting.Event) ([]domainAccounting.Event, error)
 }
 
 type billingAccountingService struct {
@@ -409,8 +411,13 @@ func accountingCreditNote(cn *creditnote.CreditNote, inv *invoice.Invoice, timez
 		Total:       cn.TotalAmount,
 		Tax:         tax,
 	}
-	if cn.VoidedAt != nil {
-		data.VoidedOn = utils.LocalDay(*cn.VoidedAt, timezone)
+	// Voiding an invoice voids its credit notes too. e.g. 50 credited on a 120 invoice: its void takes back the 50 as well.
+	voidedAt := cn.VoidedAt
+	if voidedAt == nil || (inv.VoidedAt != nil && inv.VoidedAt.Before(*voidedAt)) {
+		voidedAt = inv.VoidedAt
+	}
+	if voidedAt != nil {
+		data.VoidedOn = utils.LocalDay(*voidedAt, timezone)
 	}
 
 	// The lines add up to the total with tax, so the amount before tax is shared out over them.
@@ -548,6 +555,29 @@ func CreditNoteEvents(cn *creditnote.CreditNote) []domainAccounting.Event {
 		events = append(events, domainAccounting.Event{Type: types.JournalEventCreditNoteVoided, SourceID: cn.ID})
 	}
 	return events
+}
+
+func (s *billingAccountingService) CreditNoteEventsOfVoided(ctx context.Context, events []domainAccounting.Event) ([]domainAccounting.Event, error) {
+	var invoiceIDs []string
+	for _, event := range events {
+		if event.Type == types.JournalEventInvoiceVoided {
+			invoiceIDs = append(invoiceIDs, event.SourceID)
+		}
+	}
+
+	var ofCreditNotes []domainAccounting.Event
+	for _, ids := range lo.Chunk(lo.Uniq(invoiceIDs), invoiceIDsPerQuery) {
+		filter := types.NewNoLimitCreditNoteFilter()
+		filter.InvoiceIDs = ids
+		creditNotes, err := s.creditNoteRepo.List(ctx, filter)
+		if err != nil {
+			return nil, err
+		}
+		for _, cn := range creditNotes {
+			ofCreditNotes = append(ofCreditNotes, CreditNoteEvents(cn)...)
+		}
+	}
+	return ofCreditNotes, nil
 }
 
 func PaymentEvents(p *payment.Payment) []domainAccounting.Event {
