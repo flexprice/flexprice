@@ -1072,7 +1072,8 @@ func (p *paymentProcessor) handleInvoicePostProcessing(ctx context.Context, paym
 		if err := p.InvoiceRepo.Update(txCtx, invoice); err != nil {
 			return err
 		}
-		return closeSettledInvoiceThreads(txCtx, p.ServiceParams, invoice)
+		closeSettledInvoiceThreads(txCtx, p.ServiceParams, invoice)
+		return nil
 	})
 	if err != nil {
 		return err

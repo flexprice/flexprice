@@ -9,6 +9,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/nylas"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -19,46 +20,71 @@ func envCtx(tenantID, env string) context.Context {
 	return types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), env)
 }
 
-func senderTestMailboxes(repo connection.Repository, webhookSecret string) MailboxService {
-	cfg := &config.Configuration{}
-	cfg.Email.Nylas.APIKey, cfg.Email.Nylas.WebhookSecret = "key", webhookSecret
+// routeMailboxReplies turns on mailbox reminders for the test, as the Nylas webhook layer does.
+func routeMailboxReplies(t *testing.T) {
+	t.Helper()
 
-	return NewMailboxService(nil, repo, nil, nil, cfg, logger.NewNoopLogger())
+	routed := MailboxRepliesRouted
+	MailboxRepliesRouted = true
+
+	t.Cleanup(func() { MailboxRepliesRouted = routed })
 }
 
+func senderTestMailboxes(t *testing.T, repo connection.Repository, webhookSecret string) (MailboxService, *config.Configuration) {
+	t.Helper()
+	routeMailboxReplies(t)
+
+	cfg := &config.Configuration{}
+	cfg.Email.Provider = string(types.EmailProviderResend)
+	cfg.Email.Nylas.APIKey, cfg.Email.Nylas.WebhookSecret = "key", webhookSecret
+	client, err := nylas.New(nylas.Config{APIKey: "key", BaseURL: "https://api.us.nylas.com"})
+	require.NoError(t, err)
+
+	return NewMailboxService(client, repo, nil, nil, cfg, logger.NewNoopLogger()), cfg
+}
+
+func connectedTestMailbox(ctx context.Context, t *testing.T, repo connection.Repository, id, owner string) {
+	t.Helper()
+
+	c := &connection.Connection{
+		ID: id, ProviderType: types.SecretProviderNylas, EnvironmentID: "env_a",
+		EncryptedSecretData: types.ConnectionMetadata{Nylas: &types.NylasConnectionMetadata{GrantID: "enc"}},
+		Metadata:            map[string]interface{}{types.MailboxMetaSenderStatus: string(types.MailboxStatusConnected)},
+		BaseModel:           types.GetDefaultBaseModel(ctx),
+	}
+	if owner != "" {
+		c.BillingEntityID = lo.ToPtr(owner)
+	}
+
+	require.NoError(t, repo.Create(ctx, c))
+}
+
+// The sender follows the billing entity scope: only the entity's own mailbox, and an unowned one only while no
+// connection is owned.
 func TestDefaultNylasSender_NeverUsesAnotherEntitysMailbox(t *testing.T) {
 	ctx := envCtx("tenant_a", "env_a")
 	repo := testutil.NewInMemoryConnectionStore()
-	mailbox := func(id, owner string) {
-		c := &connection.Connection{
-			ID: id, ProviderType: types.SecretProviderNylas, EnvironmentID: "env_a",
-			EncryptedSecretData: types.ConnectionMetadata{Nylas: &types.NylasConnectionMetadata{GrantID: "enc"}},
-			Metadata:            map[string]interface{}{types.MailboxMetaSenderStatus: string(types.MailboxStatusConnected)},
-			BaseModel:           types.GetDefaultBaseModel(ctx),
-		}
-		if owner != "" {
-			c.BillingEntityID = lo.ToPtr(owner)
-		}
+	s, _ := senderTestMailboxes(t, repo, "whsec")
 
-		require.NoError(t, repo.Create(ctx, c))
-	}
-	mailbox("conn_entity_b", "be_b")
+	connectedTestMailbox(ctx, t, repo, "conn_shared", "")
 
-	s := senderTestMailboxes(repo, "whsec")
-
-	got, err := s.DefaultSender(types.SetBillingEntityID(ctx, "be_a"))
+	got, err := s.DefaultSender(ctx)
 	require.NoError(t, err)
-	require.Nil(t, got, "entity A's invoice must not go from entity B's mailbox")
+	require.Equal(t, "conn_shared", got.ID, "without billing entities, the environment's mailbox serves every invoice")
 
-	mailbox("conn_shared", "")
+	connectedTestMailbox(ctx, t, repo, "conn_entity_b", "be_b")
 
 	got, err = s.DefaultSender(types.SetBillingEntityID(ctx, "be_a"))
 	require.NoError(t, err)
-	require.Equal(t, "conn_shared", got.ID, "an environment-wide mailbox serves every entity")
+	require.Nil(t, got, "entity A's invoice goes from neither entity B's mailbox nor an unowned one")
+
+	got, err = s.DefaultSender(ctx)
+	require.NoError(t, err)
+	require.Nil(t, got, "with no entity in scope and an owned mailbox, none is picked")
 
 	got, err = s.DefaultSender(types.SetBillingEntityID(ctx, "be_b"))
 	require.NoError(t, err)
-	require.Equal(t, "conn_entity_b", got.ID, "an entity's own mailbox wins")
+	require.Equal(t, "conn_entity_b", got.ID, "an entity's own mailbox")
 }
 
 // Until playbooks choose the sender, reminders go from the first mailbox connected that can still send.
@@ -80,27 +106,52 @@ func TestDefaultNylasSender_UsesTheFirstConnectedMailbox(t *testing.T) {
 	mailbox("conn_expired", "reauth_required", start)
 	mailbox("conn_removing", string(types.MailboxStatusDisconnected), start)
 
-	s := senderTestMailboxes(repo, "whsec")
+	s, _ := senderTestMailboxes(t, repo, "whsec")
 
 	got, err := s.DefaultSender(ctx)
 	require.NoError(t, err)
 	require.Equal(t, "conn_first", got.ID, "the earliest connected mailbox that can send, whatever the list order")
 }
 
-func TestDefaultNylasSender_NeedsAWebhookSecretToReceiveReplies(t *testing.T) {
+// Reminders stay on the shared sender whenever a mailbox could not send them or its replies would go unread.
+func TestDefaultNylasSender_StaysOnTheSharedSenderUnlessRepliesAreReceived(t *testing.T) {
 	ctx := envCtx("tenant_a", "env_a")
 	repo := testutil.NewInMemoryConnectionStore()
-	require.NoError(t, repo.Create(ctx, &connection.Connection{
-		ID: "conn_shared", ProviderType: types.SecretProviderNylas, EnvironmentID: "env_a",
-		EncryptedSecretData: types.ConnectionMetadata{Nylas: &types.NylasConnectionMetadata{GrantID: "enc"}},
-		Metadata:            map[string]interface{}{types.MailboxMetaSenderStatus: string(types.MailboxStatusConnected)},
-		BaseModel:           types.GetDefaultBaseModel(ctx),
-	}))
-	s := senderTestMailboxes(repo, "")
+	connectedTestMailbox(ctx, t, repo, "conn_shared", "")
 
+	s, cfg := senderTestMailboxes(t, repo, "whsec")
 	got, err := s.DefaultSender(ctx)
 	require.NoError(t, err)
-	require.Nil(t, got, "without a webhook secret, reminders stay on the shared sender")
+	require.Equal(t, "conn_shared", got.ID, "every condition met")
+
+	cases := map[string]func() MailboxService{
+		"no webhook secret": func() MailboxService {
+			s, _ := senderTestMailboxes(t, repo, "")
+			return s
+		},
+		"replies not routed yet": func() MailboxService {
+			MailboxRepliesRouted = false
+			return s
+		},
+		"no nylas client": func() MailboxService {
+			return NewMailboxService(nil, repo, nil, nil, cfg, logger.NewNoopLogger())
+		},
+		"local email provider": func() MailboxService {
+			s, cfg := senderTestMailboxes(t, repo, "whsec")
+			cfg.Email.Provider = string(types.EmailProviderLocal)
+
+			return s
+		},
+	}
+	for name, mailboxes := range cases {
+		t.Run(name, func(t *testing.T) {
+			routeMailboxReplies(t)
+
+			got, err := mailboxes().DefaultSender(ctx)
+			require.NoError(t, err)
+			require.Nil(t, got, "the reminder stays on the shared sender")
+		})
+	}
 }
 
 // staleConnectionReads answers Get with an older copy of each connection, as a lagging replica or cache entry does.
@@ -129,7 +180,9 @@ func TestNylasGrant_ReadsTheReconnectedMailboxPastAStaleCopy(t *testing.T) {
 	require.NoError(t, err, "the primary shows the mailbox connected again")
 	require.Equal(t, "grant-new", grantID)
 
-	// Expired on the primary too: still reported lost.
+	// Expired on the primary while the stale copy still shows it connected: reported lost.
+	connected := *conn
+	s.mailboxes.connections = &staleConnectionReads{InMemoryConnectionStore: repo, stale: map[string]*connection.Connection{conn.ID: &connected}}
 	require.NoError(t, repo.Update(ctx, &expired))
 	_, _, err = s.mailboxes.Grant(ctx, conn.ID)
 	require.True(t, ierr.IsInvalidOperation(err), "got %v", err)

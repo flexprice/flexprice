@@ -2650,7 +2650,8 @@ func (s *invoiceService) UpdatePaymentStatus(ctx context.Context, id string, sta
 		if err := s.InvoiceRepo.Update(txCtx, inv); err != nil {
 			return err
 		}
-		return closeSettledInvoiceThreads(txCtx, s.ServiceParams, inv)
+		closeSettledInvoiceThreads(txCtx, s.ServiceParams, inv)
+		return nil
 	})
 	if err != nil {
 		return err
@@ -2783,15 +2784,10 @@ func (s *invoiceService) ReconcilePaymentStatus(ctx context.Context, req dto.Rec
 	}
 
 	ctx = withInvoicePaid(ctx, req.InvoiceID, inv.PaymentStatus)
-	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		if err := s.InvoiceRepo.Update(txCtx, inv); err != nil {
-			return err
-		}
-		return closeSettledInvoiceThreads(txCtx, s.ServiceParams, inv)
-	})
-	if err != nil {
+	if err := s.InvoiceRepo.Update(ctx, inv); err != nil {
 		return err
 	}
+	closeSettledInvoiceThreads(ctx, s.ServiceParams, inv)
 
 	if req.PaymentStatus == types.PaymentStatusSucceeded || req.PaymentStatus == types.PaymentStatusOverpaid {
 		if err := s.HandleIncompleteSubscriptionPayment(ctx, inv); err != nil {
@@ -6605,10 +6601,26 @@ func (s *invoiceService) shouldAllowToPayInvoice(ctx context.Context, inv *dto.I
 		Mark(ierr.ErrInvalidOperation)
 }
 
-func closeSettledInvoiceThreads(ctx context.Context, p ServiceParams, inv *invoice.Invoice) error {
+// closeSettledInvoiceThreads closes a settled invoice's dunning threads in its own transaction once the invoice update
+// commits. A failure is logged and never rolls back the settlement: the payment is already recorded, and a thread
+// left open on a paid invoice sends nothing, since reminders stop once the invoice is no longer owed.
+func closeSettledInvoiceThreads(ctx context.Context, p ServiceParams, inv *invoice.Invoice) {
 	if p.Collections == nil {
-		return nil
+		return
 	}
 
-	return p.Collections.CloseSettledInvoiceThreads(ctx, inv)
+	settled := *inv
+	runCtx := types.WithoutDBTransaction(ctx)
+	run := func() {
+		err := p.DB.WithTx(runCtx, func(txCtx context.Context) error {
+			return p.Collections.CloseSettledInvoiceThreads(txCtx, &settled)
+		})
+		if err != nil {
+			p.Logger.Error(runCtx, "could not close a settled invoice's dunning threads", "error", err, "invoice_id", settled.ID)
+		}
+	}
+
+	if !types.RegisterPostCommit(ctx, run) {
+		run()
+	}
 }

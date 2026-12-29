@@ -95,7 +95,7 @@ func TestAwaitingReplySince_NewestExchangeDecides(t *testing.T) {
 
 	f.thread(ctx, t, "t2_a", "inv2", "", false, lo.ToPtr(f.at(3)))
 	f.thread(ctx, t, "t2_b", "inv2", "", true, lo.ToPtr(f.at(3)))
-	reply("t2_a", "inv2")
+	reply("t2_b", "inv2")
 
 	f.thread(ctx, t, "t3_a", "inv3", "", false, lo.ToPtr(f.at(1)))
 	f.thread(ctx, t, "t3_none", "inv3", "", true, nil)
@@ -110,7 +110,13 @@ func TestAwaitingReplySince_NewestExchangeDecides(t *testing.T) {
 	require.NoError(t, f.threads.Update(ctx, gone))
 	reply("t4_live", "inv4")
 
-	for invoiceID, want := range map[string]bool{"inv1": false, "inv2": true, "inv3": false, "inv4": true} {
+	// The newest exchange awaits, but the only reply after since is in an answered thread, as when recovery imports an
+	// older conversation: the approval stands.
+	f.thread(ctx, t, "t5_waiting", "inv5", "", true, lo.ToPtr(f.at(4)))
+	f.thread(ctx, t, "t5_answered", "inv5", "", false, lo.ToPtr(f.at(2)))
+	reply("t5_answered", "inv5")
+
+	for invoiceID, want := range map[string]bool{"inv1": false, "inv2": true, "inv3": false, "inv4": true, "inv5": false} {
 		got, err := f.p.awaitingReplySince(ctx, invoiceID, since)
 		require.NoError(t, err)
 		require.Equal(t, want, got, invoiceID)

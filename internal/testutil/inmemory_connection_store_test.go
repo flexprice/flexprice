@@ -6,6 +6,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
 )
 
@@ -67,4 +68,38 @@ func TestInMemoryConnectionStore_Get_DoesNotAliasMutableFields(t *testing.T) {
 	third, err := store.Get(ctx, "conn_1")
 	require.NoError(t, err)
 	require.Equal(t, "value1", third.Metadata["key1"], "Metadata on the input connection leaked into the store via Create()")
+}
+
+// A status condition replaces the published-only default only when complete, and an eq condition is applied as
+// Postgres applies it.
+func TestInMemoryConnectionStore_List_StatusConditions(t *testing.T) {
+	store := NewInMemoryConnectionStore()
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_1"), "env_1")
+
+	for id, status := range map[string]types.Status{"conn_live": types.StatusPublished, "conn_gone": types.StatusArchived} {
+		base := types.GetDefaultBaseModel(ctx)
+		base.Status = status
+		require.NoError(t, store.Create(ctx, &connection.Connection{ID: id, ProviderType: types.SecretProviderNylas, EnvironmentID: "env_1", BaseModel: base}))
+	}
+
+	ids := func(conditions ...*types.FilterCondition) []string {
+		filter := types.NewNoLimitConnectionFilter()
+		filter.Filters = conditions
+		conns, err := store.List(ctx, filter)
+		require.NoError(t, err)
+
+		out := make([]string, 0, len(conns))
+		for _, c := range conns {
+			out = append(out, c.ID)
+		}
+
+		return out
+	}
+
+	require.Equal(t, []string{"conn_live"}, ids(&types.FilterCondition{Field: lo.ToPtr("status")}), "an incomplete condition keeps the default")
+	require.Equal(t, []string{"conn_live"}, ids(&types.FilterCondition{
+		Field: lo.ToPtr("status"), Operator: lo.ToPtr(types.EQUAL), DataType: lo.ToPtr(types.DataTypeString),
+		Value: &types.Value{String: lo.ToPtr(string(types.StatusPublished))},
+	}), "eq published leaves the archived connection out")
+	require.ElementsMatch(t, []string{"conn_live", "conn_gone"}, ids(types.ConnectionStatusIn(types.StatusPublished, types.StatusArchived)))
 }

@@ -247,10 +247,11 @@ func (c *Client) sentFolderIDs(ctx context.Context, grantID string) ([]string, e
 	return ids, nil
 }
 
-// maxFolderPages bounds the folder listing; system folders such as Sent come back on the first page.
+// maxFolderPages bounds the folder listing.
 const maxFolderPages = 10
 
-// ListFolders lists the grant's folders or labels.
+// ListFolders lists the grant's folders or labels. A listing past the page cap is an error, so a partial Sent set is
+// never cached.
 func (c *Client) ListFolders(ctx context.Context, grantID string) ([]Folder, error) {
 	var folders []Folder
 	cursor := ""
@@ -271,11 +272,17 @@ func (c *Client) ListFolders(ctx context.Context, grantID string) ([]Folder, err
 		}
 
 		folders = append(folders, result.Data...)
-		if result.NextCursor == "" {
-			break
-		}
 
 		cursor = result.NextCursor
+		if cursor == "" {
+			break
+		}
+	}
+
+	if cursor != "" {
+		return nil, ierr.NewErrorf("nylas folder listing exceeds %d pages", maxFolderPages).
+			WithHint("The mailbox has too many folders to find its Sent folder").
+			Mark(ierr.ErrServiceUnavailable)
 	}
 
 	return folders, nil

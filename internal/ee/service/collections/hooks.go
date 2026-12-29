@@ -18,7 +18,8 @@ func NewHooks(p Params) interfaces.CollectionsHook {
 	return &hooks{s: newReminderService(p)}
 }
 
-// CloseSettledInvoiceThreads runs in the settling invoice update's transaction, without the conversation lock.
+// CloseSettledInvoiceThreads runs in its own transaction once the settling invoice update commits, without the
+// conversation lock.
 func (h *hooks) CloseSettledInvoiceThreads(ctx context.Context, inv *invoice.Invoice) error {
 	if !invoiceSettled(inv) {
 		return nil

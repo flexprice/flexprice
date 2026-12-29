@@ -79,6 +79,9 @@ func (s *emailNotificationService) CancelReminderEmail(ctx context.Context, key 
 	emailed := false
 	err = s.transition(ctx, e.ID, func(cur *emaillog.EmailLog) *emaillog.EmailLog {
 		switch {
+		// A mailbox attempt may be out unrecorded; the send finishing under its key records it.
+		case cur.DeliveryStatus == types.EmailDeliveryStatusQueued && mailboxMayHaveSent(cur):
+			emailed = true
 		case cur.DeliveryStatus == types.EmailDeliveryStatusQueued:
 			return emaillog.NewEmailLogBuilder(cur).
 				WithDeliveryStatus(types.EmailDeliveryStatusSkipped).
@@ -114,14 +117,19 @@ func (s *emailNotificationService) composeReminderEmail(ctx context.Context, e *
 	if err != nil {
 		return nil, err
 	}
-	if !invoiceStillOwed(inv.InvoiceStatus, inv.PaymentStatus, inv.AmountRemaining.IsPositive()) {
+	// An earlier mailbox attempt may be out: retried under its key, Nylas returns the accepted email instead of
+	// sending again, so it is recorded with its thread rather than failed for a payment or reply that came after.
+	resumed := mailboxMayHaveSent(e)
+	if !resumed && !invoiceStillOwed(inv.InvoiceStatus, inv.PaymentStatus, inv.AmountRemaining.IsPositive()) {
 		return nil, ierr.NewError("invoice is no longer owed").
 			WithHint("The invoice was paid or voided before the reminder was sent").
 			Mark(ierr.ErrInvalidOperation)
 	}
 	// Checked again under lock right before the send; failing here first skips building the email.
-	if err := s.replyStopsReminder(ctx, e); err != nil {
-		return nil, err
+	if !resumed {
+		if err := s.replyStopsReminder(ctx, e); err != nil {
+			return nil, err
+		}
 	}
 	if err := invoiceSvc.WithHostedInvoiceURLs(ctx, inv); err != nil {
 		return nil, err
@@ -182,11 +190,15 @@ func (s *emailNotificationService) replyStopsReminder(ctx context.Context, e *em
 
 // lockForSend locks a queued email for its send and makes the final checks. It returns nil when the email is no
 // longer queued, or when a check stopped it, which is then set in stopped for the caller to record after the
-// transaction. For a reminder the invoice's case row stays locked too, so a reply cannot be recorded mid-send.
-func (s *emailNotificationService) lockForSend(ctx context.Context, id string, stopped *error) (*emaillog.EmailLog, error) {
+// transaction. For a reminder the invoice's case row stays locked too, so a reply cannot be recorded mid-send. A
+// resumed send skips the reply check, as composeReminderEmail does.
+func (s *emailNotificationService) lockForSend(ctx context.Context, id string, resumed bool, stopped *error) (*emaillog.EmailLog, error) {
 	cur, err := s.EmailLogRepo.GetForUpdate(ctx, id)
 	if err != nil || cur.DeliveryStatus != types.EmailDeliveryStatusQueued {
 		return nil, err
+	}
+	if resumed {
+		return cur, nil
 	}
 	if err := s.replyStopsReminder(ctx, cur); err != nil {
 		if !ierr.IsInvalidOperation(err) {

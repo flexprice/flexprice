@@ -905,9 +905,12 @@ func ConnectionStatusIn(statuses ...Status) *FilterCondition {
 	}
 }
 
-// FiltersStatus reports whether the filter has a status condition.
+// FiltersStatus reports whether the filter has a complete status condition. The query skips an incomplete one, so it
+// keeps the published-only default.
 func (f *ConnectionFilter) FiltersStatus() bool {
-	return f != nil && lo.SomeBy(f.Filters, func(c *FilterCondition) bool { return c != nil && lo.FromPtr(c.Field) == "status" })
+	return f != nil && lo.SomeBy(f.Filters, func(c *FilterCondition) bool {
+		return c != nil && lo.FromPtr(c.Field) == "status" && c.Validate() == nil
+	})
 }
 
 // NewConnectionFilter creates a new ConnectionFilter with default values
