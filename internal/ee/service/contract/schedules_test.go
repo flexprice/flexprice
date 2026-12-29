@@ -163,7 +163,7 @@ func TestGetReviewSchedules(t *testing.T) {
 				require.NoError(t, pobStore.Create(ctx, domainPOB.NewBuilder(nil).WithID("pob_1").WithContractID(c.ID()).
 					WithAmortizationMethod(tt.amortization).WithStatus(types.StatusPublished).Build()))
 			}
-			pobs := pobsvc.NewPerformanceObligationService(pobStore, contracts, nil, nil, nil, nil, nil, nil, journalsvc.NewJournalService(testutil.NewInMemoryJournalStore(testutil.NewInMemoryAccountingPeriodStore()), nil))
+			pobs := pobsvc.NewPerformanceObligationService(pobStore, contracts, nil, nil, journalsvc.NewJournalService(testutil.NewInMemoryJournalStore(testutil.NewInMemoryAccountingPeriodStore()), nil))
 			ingest := contractsvc.NewContractIngestService(contracts, nil, nil, contractsvc.NewContractService(contracts), pobs, nil, nil, nil, nil,
 				testutil.NewStoreCustomerService(customers), noProducts{}, nil, nil, logger.NewNoopLogger())
 			if tt.timezone != "" {
