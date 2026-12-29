@@ -48,6 +48,9 @@ const (
 	minNarrationName = 4
 	// maxNarrationWords is the most words of a name read from a narration.
 	maxNarrationWords = 5
+	// maxNarrationSearches is the most words of one narration customers are searched on; a narration with more
+	// resolves nothing by rule.
+	maxNarrationSearches = 6
 )
 
 // narrationWords are words banks write in a narration, the first words of the APPLE PAY and GOOGLE PAY rails

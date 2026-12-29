@@ -10,36 +10,45 @@ signals and a reason, which is the "Why this matches" text.
 `customer.CustomerSuggestionService.Suggest`. It returns one suggestion per item, in item order. Each step fills only
 the items that are still empty.
 
-On a bank payment, leading whole-word rail prefixes are dropped from the payer name: NEFT, IMPS, UPI, RTGS, NACH, ACH,
-WIRE, ZELLE, SEPA, SWIFT, BACS, CHAPS, FPS, CARD, POS, and the two-word wallets APPLE PAY and GOOGLE PAY ("CARD
-OPTIMALITY" is "optimality"; "CARDINAL HEALTH" and "Apple Bees" keep their names; a lone rail is kept). The exact-name rule drops them from customer names too, so a customer named "Card
-Factory" still matches the payer "CARD FACTORY".
+On a bank payment, a payer name is tried in each of its forms, the full normalized name first, then the name less one
+leading whole-word rail prefix at a time: NEFT, IMPS, UPI, RTGS, NACH, ACH, WIRE, ZELLE, SEPA, SWIFT, BACS, CHAPS, FPS,
+CARD, POS, and the two-word wallets APPLE PAY and GOOGLE PAY ("NEFT CARD OPTIMALITY" is tried as "neft card
+optimality", "card optimality", "optimality"; "CARDINAL HEALTH" and "Apple Bees" have one form; a lone rail is kept).
+At each form an alias is tried, then the exact name, which compares the form with customers' normalized names. The
+full name so wins: with customers "Factory" and "Card Factory Ltd" and an alias "factory" for Factory, the payer "CARD
+FACTORY LTD" is Card Factory Ltd. A confirmed name is stored under its last form, the `AliasKey`; an alias confirmed
+before a rail joined the list ("card nw trading") still matches its longer form. One alias query serves every form of
+every item.
 
 A bank line's narration is read too, after the payer name and below it (confidence 90, signal `narration`). A name
-counts when it is a run of up to 5 whole words of the normalized narration, has at least 4 letters or digits, is not
-made only of bank or rail words ("payment", "transfer", "ref", NEFT...), and is not inside the payee's own name, the
-tenant's, which the bank service passes as `Payee`. Phrases are looked up as aliases in one query; customers are
-searched once per line, on the narration's longest word other than a bank word or one with digits, and a full page of
-50 resolves nothing. Exactly one customer named resolves; two, or none, go on to the agent. A second customer whose
-name does not hold the searched word is not seen, so it cannot veto the first.
+counts when it is a run of up to 5 whole words of the normalized narration, has at least 4 letters or digits (counted
+as characters, so "ÖBB" is short), is not made only of bank or rail words ("payment", "transfer", "ref", NEFT...), and
+is neither the payee's own name, cut out as whole words wherever and however often it appears, nor a run of its words.
+The payee is the tenant, which the bank service passes as `Payee` (with payee "Optimality Labs", "TRANSFER TO
+OPTIMALITY" names no one). Phrases are looked up as aliases in one query, and an alias counts only when its customer
+is still published, read in one bounded query, so an archived customer's alias cannot make a line ambiguous. Customers
+are searched on every one-word phrase without digits, each word once per request, so every customer a phrase names is
+seen; a narration with more than 6 such words, or a search that fills its page of 50, resolves nothing by rule.
+Exactly one customer named resolves; two ("NORTHWIND TRADERS QUILL" with customers Northwind Traders and Quill), or
+none, go on to the agent.
 
 ```mermaid
 flowchart TD
     A["Suggest(req)"] --> B{"validateRequest"}
     B -- invalid --> X["validation error"]
-    B -- ok --> C["nameKeys: AliasKey(name, subject)<br/>normalized; bank_payment also drops rail prefixes"]
-    C --> D["resolveByAlias<br/>alias.Find(customer, keys)"]
-    D --> D1{"alias found and<br/>customer published?"}
-    D1 -- yes --> R1["rules, confidence 100<br/>signal alias"]
-    D1 -- no --> E{"subject is<br/>bank_payment?"}
-    E -- yes --> F["resolveByExactName<br/>CONTAINS search on the longest word, page of 50"]
+    B -- ok --> C["resolveByName: forms of each name, full first<br/>bank_payment: then less each rail prefix<br/>one alias.Find for every form"]
+    C --> D{"at the next form: alias found<br/>and customer published?"}
+    D -- yes --> R1["rules, confidence 100<br/>signal alias"]
+    D -- no --> E{"subject is<br/>bank_payment?"}
+    E -- yes --> F["exact name of the form<br/>CONTAINS search on the longest word, page of 50"]
     F --> F1{"exactly one normalized name match<br/>and the page is not full?"}
     F1 -- yes --> R2["rules, confidence 100<br/>signal exact_name"]
-    F1 -- no --> N["resolveByNarration<br/>one alias.Find for every item;<br/>one CONTAINS search per item on its longest word"]
+    F1 -- "no, another form left" --> D
+    F1 -- "no, last form" --> N["resolveByNarration<br/>one alias.Find for every item;<br/>a CONTAINS search per eligible word, at most 6"]
     N --> N1{"exactly one customer's name or alias<br/>is whole words of the narration?"}
     N1 -- yes --> R4["rules, confidence 90<br/>signal narration"]
     N1 -- no --> G
-    E -- no --> G{"AI configured?"}
+    E -- "no, last form" --> G{"AI configured?"}
     G -- no --> R3["empty candidates: no pick"]
     G -- yes --> H["agent run per chunk of 20 items<br/>search / get tools, then submit_match"]
     H --> I["cleanCandidates<br/>only customers the tools returned, confidence clamped to 0-100, known signals"]
@@ -66,7 +75,7 @@ flowchart TD
     A["open invoices, oldest first"] --> B{"any open?"}
     B -- no --> N1["no pick: No open invoice"]
     B -- yes --> C{"one narration number names<br/>two invoices?"}
-    C -- "yes, one in the currency" --> A1["ambiguous, 40<br/>the most overdue named invoice"]
+    C -- "yes, one in the currency" --> A1["ambiguous, 40<br/>the one named invoice that owes exactly the payment,<br/>else the most overdue named invoice"]
     C -- "no, or none in the currency" --> D{"a referenced invoice is<br/>in another currency?"}
     D -- yes --> N3["no pick, currency_mismatch"]
     D -- no --> E{"reference fits what it owes?<br/>a digits-only one loses to another exact amount"}
@@ -96,6 +105,7 @@ flowchart TD
 | Oldest first | `oldest_first` | "Pays the oldest open invoices first: INV-1, INV-3" |
 | Money left over (any split) | same | adds "; the payment is more than they owe, 250 stays unapplied" |
 | Two invoices, one number | `ambiguous` | "More than one invoice has the number in the narration; BILL-12345 is the most overdue" |
+| Two invoices, one number, one owes the payment | `ambiguous` | "More than one invoice has the number in the narration; BILL-12345 owes exactly the payment" |
 | Two exact amounts | `ambiguous` | "More than one open invoice has the exact amount; INV-2 is the most overdue" |
 | Two exact sets | `ambiguous` | "More than one set of invoices adds up to the payment; INV-1, INV-2 are the most overdue" |
 | Referenced invoice in another currency | `currency_mismatch` | "The invoice in the narration is in another currency" |

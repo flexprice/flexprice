@@ -61,9 +61,14 @@ type fakeCustomers struct {
 
 // learn records name as an alias of customerID, as a confirmation would.
 func (f *fakeCustomers) learn(t *testing.T, name string, subject types.SuggestionSubject, customerID string) {
+	f.learnKey(t, AliasKey(name, subject), customerID)
+}
+
+// learnKey records an alias under a key as stored, such as one saved before a rail prefix was stripped.
+func (f *fakeCustomers) learnKey(t *testing.T, key, customerID string) {
 	ctx := testutil.SetupContext()
 	require.NoError(t, f.aliases.Create(ctx, &alias.Alias{ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_ALIAS), EntityID: customerID,
-		EntityType: types.AliasEntityTypeCustomer, ValueNormalized: AliasKey(name, subject), SourceType: types.AliasSourceContract,
+		EntityType: types.AliasEntityTypeCustomer, ValueNormalized: key, SourceType: types.AliasSourceContract,
 		SourceID: "contract_1", EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx)}))
 }
 
@@ -91,6 +96,10 @@ func customers(t *testing.T) *fakeCustomers {
 		{ID: "cust_payments", Name: "Payments Inc"},
 		{ID: "cust_own", Name: "Optimality Labs"},
 		{ID: "cust_apple", Name: "Apple"},
+		{ID: "cust_optimality", Name: "Optimality"},
+		{ID: "cust_factory", Name: "Factory"},
+		{ID: "cust_quill", Name: "Quill"},
+		{ID: "cust_obb", Name: "ÖBB"},
 		{ID: "cust_old", Name: "Oldco", BaseModel: types.BaseModel{Status: types.StatusArchived}},
 	} {
 		c.TenantID, c.EnvironmentID, c.Status = types.GetTenantID(ctx), types.GetEnvironmentID(ctx), lo.CoalesceOrEmpty(c.Status, types.StatusPublished)
@@ -298,14 +307,20 @@ func TestSuggest_ResolvedItemsNeedNoAgent(t *testing.T) {
 	for payer, want := range map[string]string{
 		"UPI-Northwind Traders":  "cust_other",
 		"CARD NORTHWIND TRADERS": "cust_other",
-		// The customer's own name starts with a rail word; it still matches the payer, whose rail word is dropped.
-		"CARD FACTORY LTD": "cust_card",
-		"Card Factory":     "cust_card",
+		// The full name is tried before the name less its rail word: a customer named so wins over "Factory" and its
+		// alias.
+		"CARD FACTORY LTD":    "cust_card",
+		"Card Factory":        "cust_card",
+		"NEFT CARD FACTORY":   "cust_card",
+		"FACTORY":             "cust_factory",
+		"CARD SUPPMAYER GMBH": "cust_supp",
 	} {
 		llm := &fakeLLM{}
 		req := &CustomerRequest{Subject: types.SuggestionSubjectBankPayment, Items: []*CustomerQuery{{Name: payer}}}
+		f := customers(t)
+		f.learn(t, "FACTORY", types.SuggestionSubjectBankPayment, "cust_factory")
 
-		got, err := newService(llm, customers(t), config.CustomerMatchConfig{Model: "m"}).Suggest(testutil.SetupContext(), req)
+		got, err := newService(llm, f, config.CustomerMatchConfig{Model: "m"}).Suggest(testutil.SetupContext(), req)
 		require.NoError(t, err)
 		require.Equal(t, want, got[0].GetCustomer().GetBestCustomerID(), payer)
 		require.Empty(t, llm.requests, payer)
@@ -565,16 +580,23 @@ func TestSuggest_AliasHitSkipsTheAgent(t *testing.T) {
 	for _, tt := range []struct {
 		subject types.SuggestionSubject
 		learned string
+		key     string
 		asked   string
 		want    string
 	}{
 		{subject: types.SuggestionSubjectContract, learned: "Suppmayer GmbH", asked: "SUPPMAYER G.m.b.H", want: "cust_supp_us"},
 		{subject: types.SuggestionSubjectBankPayment, learned: "NORTHWIND TRAD", asked: "NEFT/Northwind Trad", want: "cust_other"},
+		// Saved before CARD was a rail prefix: the stored key still has it.
+		{subject: types.SuggestionSubjectBankPayment, key: "card nw trading", asked: "NEFT CARD NW TRADING", want: "cust_other"},
 	} {
-		t.Run(string(tt.subject), func(t *testing.T) {
+		t.Run(string(tt.subject)+"/"+tt.asked, func(t *testing.T) {
 			llm := &fakeLLM{configured: true}
 			f := customers(t)
-			f.learn(t, tt.learned, tt.subject, tt.want)
+			if tt.key != "" {
+				f.learnKey(t, tt.key, tt.want)
+			} else {
+				f.learn(t, tt.learned, tt.subject, tt.want)
+			}
 
 			got, err := newService(llm, f, config.CustomerMatchConfig{Model: "m"}).Suggest(testutil.SetupContext(),
 				&CustomerRequest{Subject: tt.subject, Items: []*CustomerQuery{{Name: tt.asked}}})
@@ -608,12 +630,24 @@ func TestSuggest_NarrationNamesTheCustomer(t *testing.T) {
 		{name: "bank words only", narration: "PAYMENTS RECEIVED"},
 		{name: "a wallet rail is not a name", narration: "APPLE PAY 4412"},
 		{name: "the payee's own name", narration: "TRANSFER TO OPTIMALITY LABS"},
+		{name: "the payee's name shortened", narration: "TRANSFER TO OPTIMALITY"},
+		{name: "the payee's name shortened, as an alias", narration: "TRANSFER TO LABS REF 7"},
+		{name: "an alias of an archived customer does not make it ambiguous", narration: "NORTHWIND TRADERS OLDCO VENTURES",
+			want: "cust_other", signal: SignalNarration},
 		{name: "part of a longer word", narration: "NORTHWINDTRADERS 55"},
 		{name: "two customers named", narration: "SUPPMAYER USA"},
+		{name: "two customers named, found on different words", narration: "NORTHWIND TRADERS QUILL"},
+		{name: "too many words to search them all", narration: "NORTHWIND TRADERS ALPHA BRAVO CHARLIE DELTA ECHO"},
+		{name: "short name in another script", narration: "PAYMENT FROM ÖBB"},
+		{name: "the payee's name twice", narration: "OPTIMALITY LABS OPTIMALITY LABS NORTHWIND TRADERS",
+			want: "cust_other", signal: SignalNarration},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			f := customers(t)
 			f.learn(t, "NW TRADING", types.SuggestionSubjectBankPayment, "cust_other")
+			f.learn(t, "OPTIMALITY LABS", types.SuggestionSubjectBankPayment, "cust_own")
+			f.learn(t, "LABS", types.SuggestionSubjectBankPayment, "cust_own")
+			f.learn(t, "OLDCO VENTURES", types.SuggestionSubjectBankPayment, "cust_old")
 
 			got, err := newService(&fakeLLM{}, f, config.CustomerMatchConfig{Model: "m"}).Suggest(testutil.SetupContext(),
 				&CustomerRequest{Subject: types.SuggestionSubjectBankPayment, Payee: payee,
@@ -654,4 +688,12 @@ func TestSuggest_AliasOfAnUnpublishedCustomerFallsBack(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, llm.requests, 1)
 	require.Empty(t, got[0].GetCustomer().Candidates)
+}
+
+// The payee's name is cut out wherever it appears, twice in a row included, so no phrase runs across it.
+func TestNarrationPhrases_DropsThePayeeEachTime(t *testing.T) {
+	s := &CustomerSuggestionService{}
+	phrases, searches := s.narrationPhrases("OPTIMALITY LABS OPTIMALITY LABS NORTHWIND TRADERS", "optimality labs")
+	require.Equal(t, []string{"northwind", "northwind traders", "traders"}, phrases)
+	require.Equal(t, []string{"northwind", "traders"}, searches)
 }

@@ -50,6 +50,14 @@ func (s *InvoiceSuggestionService) suggest(q *InvoiceQuery) *suggestiondomain.Su
 	referenced, digitsOnly, ambiguous := s.byReference(open, q.Narration)
 	if ambiguous {
 		named := lo.Filter(referenced, func(inv *InvoiceRecord, _ int) bool { return strings.EqualFold(inv.Currency, q.Currency) })
+		// The invoice the payment pays in full goes before an older one it would only part-pay.
+		owesExactly := lo.Filter(named, func(inv *InvoiceRecord, _ int) bool { return inv.Remaining.Equal(q.Amount) })
+		if len(owesExactly) == 1 {
+			return s.split(q, owesExactly, confidenceAmbiguous, "More than one invoice has the number in the narration; %s owes exactly the payment", SignalAmbiguous)
+		}
+		if len(owesExactly) > 1 {
+			named = owesExactly
+		}
 		if len(named) > 0 {
 			return s.split(q, named[:1], confidenceAmbiguous, "More than one invoice has the number in the narration; %s is the most overdue", SignalAmbiguous)
 		}
