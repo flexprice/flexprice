@@ -97,8 +97,8 @@ func (s *SuggestSuite) aiPick(payerName, customerID string, confidence int) {
 		{CustomerID: customerID, Evidence: &suggestiondomain.SuggestionEvidence{Source: types.SuggestionSourceAI, Confidence: confidence}}}}
 }
 
-// One row per classification: the customer comes from an alias, the exact name or a sure AI pick, and the split
-// from the invoice rules.
+// One row per classification: the customer comes from an alias, the exact name or an AI pick (a guess below the
+// threshold), and the split from the invoice rules.
 func (s *SuggestSuite) TestClassify() {
 	ctx := s.GetContext()
 	for id, name := range map[string]string{
@@ -151,7 +151,7 @@ func (s *SuggestSuite) TestClassify() {
 		{line: &bankline.BankTransaction{ID: "btxn_ai_sure", PayerName: "GAM FDS", Amount: decimal.NewFromInt(300)}, ai: 90, aiCustomer: "cust_gamma",
 			classification: types.MatchClassificationExactMatch, customerID: "cust_gamma", split: map[string]int64{"inv_G-2": 300}},
 		{line: &bankline.BankTransaction{ID: "btxn_ai_unsure", PayerName: "ACM", Amount: decimal.NewFromInt(100)}, ai: 60, aiCustomer: "cust_acme",
-			classification: types.MatchClassificationCustomerUnclear},
+			classification: types.MatchClassificationCustomerUnclear, customerID: "cust_acme", split: map[string]int64{"inv_A-1001": 100}},
 		{line: &bankline.BankTransaction{ID: "btxn_unknown", PayerName: "RANDOM PERSON", Amount: decimal.NewFromInt(100)},
 			classification: types.MatchClassificationUnknownCustomer},
 		{line: &bankline.BankTransaction{ID: "btxn_blank", Amount: decimal.NewFromInt(100)},

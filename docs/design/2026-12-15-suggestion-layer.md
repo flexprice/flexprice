@@ -96,16 +96,19 @@ flowchart TD
     B --> C["one customer Suggest for every line<br/>subject bank_payment"]
     C --> D{"best candidate"}
     D -- "rules, or ai at 85 or more" --> E["picked customer"]
-    D -- "candidates, none sure" --> K2["customer_unclear"]
+    D -- "ai below 85" --> K2["guessed customer: the top candidate<br/>customer_unclear"]
     D -- "no candidate, or no name and no narration" --> K1["unknown_customer"]
-    E --> F["read the picked customers' open invoices once"]
+    E & K2 --> F["read the picked and guessed customers' open invoices once"]
     F --> G["one invoice Suggest for those lines"]
-    G --> H["classification from the invoice suggestion"]
-    H & K1 & K2 --> L["per line: tx + row lock;<br/>skip if no longer pending or already classified"]
+    G --> H["classification from the invoice suggestion;<br/>a guessed customer keeps customer_unclear"]
+    H & K1 --> L["per line: tx + row lock;<br/>skip if no longer pending or already classified"]
     L --> M["Upsert by type into suggestions;<br/>set classification, classified_at"]
     M --> P["customer_id and split stay empty"]
     P -.-> Q["a person confirms: customer_id, split;<br/>alias written with AliasKey(name, bank_payment)<br/>(later PR)"]
 ```
+
+A guessed customer's line gets the invoice suggestion too, so the drawer shows both, but its classification stays
+`customer_unclear`: who paid is the open question, and no path confirms a line without a person.
 
 | Invoice suggestion | classification |
 |---|---|
