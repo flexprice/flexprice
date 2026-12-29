@@ -2703,17 +2703,15 @@ func (s *walletService) evaluateAlertsInTurn(ctx context.Context, w *wallet.Wall
 		s.Logger.Error(ctx, "failed to acquire auto top-up lock, skipping wallet alerts", "error", err, "wallet_id", w.ID)
 		return
 	}
-	if lock != nil {
-		if !lock.AcquiredSuccessfully() {
-			s.Logger.Info(ctx, "timed out waiting for auto top-up lock, skipping wallet alerts", "wallet_id", w.ID)
-			return
-		}
-		defer func() {
-			if err := lock.Release(ctx); err != nil {
-				s.Logger.Error(ctx, "failed to release auto top-up lock", "error", err, "wallet_id", w.ID)
-			}
-		}()
+	if lock == nil || !lock.AcquiredSuccessfully() {
+		s.Logger.Info(ctx, "auto top-up lock not available, skipping wallet alerts", "wallet_id", w.ID)
+		return
 	}
+	defer func() {
+		if err := lock.Release(ctx); err != nil {
+			s.Logger.Error(ctx, "failed to release auto top-up lock", "error", err, "wallet_id", w.ID)
+		}
+	}()
 
 	ctx, cancel := context.WithTimeout(ctx, autoTopupTimeout)
 	defer cancel()
