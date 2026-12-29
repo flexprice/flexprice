@@ -92,12 +92,12 @@ func (s *emailNotificationService) sendFromMailboxLocked(ctx context.Context, id
 		return err
 	}
 	// A key rotated by another worker's 429 has no committed first-use time yet; the next dispatch stamps it.
-	if mailboxBackingOff(cur) || cur.Metadata[nylas.EmailMetaKeyFirstUsed] == "" {
+	if mailboxBackingOff(cur) || cur.Metadata[types.EmailMetaKeyFirstUsed] == "" {
 		a.backingOff = true
 		return nil
 	}
 	// Nylas remembers a key per grant: a reconnected mailbox has a new grant that would send the email again.
-	if stamped := cur.Metadata[nylas.EmailMetaKeyGrant]; stamped != "" && stamped != s.EncryptionService.Hash(grantID) {
+	if stamped := cur.Metadata[types.EmailMetaKeyGrant]; stamped != "" && stamped != s.EncryptionService.Hash(grantID) {
 		a.stopped = ierr.NewError("mailbox send may have gone out").
 			WithHint("The mailbox was reconnected after an attempt that may have sent this email, so it was not sent again").
 			Mark(ierr.ErrInvalidOperation)
@@ -146,7 +146,7 @@ func sameMailbox(e *emaillog.EmailLog, connectionID string) bool {
 
 // mailboxSendKey is the log id, numbered after each 429 because Nylas caches the rejection against the old key.
 func mailboxSendKey(e *emaillog.EmailLog) string {
-	if n := e.Metadata[nylas.EmailMetaSendAttempt]; n != "" {
+	if n := e.Metadata[types.EmailMetaSendAttempt]; n != "" {
 		return e.ID + "-" + n
 	}
 
@@ -283,14 +283,14 @@ func (s *emailNotificationService) noteMailboxKeyUse(ctx context.Context, id, co
 		mayHaveSent = mailboxMayHaveSent(cur)
 		// Not while waiting out a rate limit: the key's window starts with its first real send.
 		if cur.DeliveryStatus != types.EmailDeliveryStatusQueued || !sameMailbox(cur, connectionID) ||
-			cur.Metadata[nylas.EmailMetaKeyFirstUsed] != "" || mailboxBackingOff(cur) {
+			cur.Metadata[types.EmailMetaKeyFirstUsed] != "" || mailboxBackingOff(cur) {
 			return nil
 		}
 
 		next := *cur
 		next.Metadata = lo.Assign(types.Metadata{}, cur.Metadata, types.Metadata{
-			nylas.EmailMetaKeyFirstUsed: clock.Now().UTC().Format(time.RFC3339),
-			nylas.EmailMetaKeyGrant:     s.EncryptionService.Hash(grantID),
+			types.EmailMetaKeyFirstUsed: clock.Now().UTC().Format(time.RFC3339),
+			types.EmailMetaKeyGrant:     s.EncryptionService.Hash(grantID),
 		})
 
 		return &next
@@ -300,7 +300,7 @@ func (s *emailNotificationService) noteMailboxKeyUse(ctx context.Context, id, co
 }
 
 func mailboxKeyExpired(e *emaillog.EmailLog) bool {
-	at, err := time.Parse(time.RFC3339, e.Metadata[nylas.EmailMetaKeyFirstUsed])
+	at, err := time.Parse(time.RFC3339, e.Metadata[types.EmailMetaKeyFirstUsed])
 	return err == nil && clock.Now().Sub(at) > mailboxKeyWindow
 }
 
@@ -311,13 +311,13 @@ func mailboxFailureMarks(cur *emaillog.EmailLog, sendErr error) (types.Metadata,
 		return types.Metadata{}, nil
 	}
 
-	prev, _ := strconv.Atoi(cur.Metadata[nylas.EmailMetaSendAttempt])
+	prev, _ := strconv.Atoi(cur.Metadata[types.EmailMetaSendAttempt])
 	retryAt := clock.Now().Add(mailboxRetryDelay(sendErr, prev+1))
 
 	return types.Metadata{
-		nylas.EmailMetaSendAttempt:  strconv.Itoa(prev + 1),
-		nylas.EmailMetaKeyFirstUsed: "", // the next attempt uses a new key
-		nylas.EmailMetaKeyGrant:     "",
+		types.EmailMetaSendAttempt:  strconv.Itoa(prev + 1),
+		types.EmailMetaKeyFirstUsed: "", // the next attempt uses a new key
+		types.EmailMetaKeyGrant:     "",
 	}, &retryAt
 }
 
@@ -362,7 +362,7 @@ func (s *emailNotificationService) queuedForDispatch(ctx context.Context, limit 
 	}
 
 	usable := lo.FilterMap(mailboxes, func(c *connection.Connection, _ int) (string, bool) {
-		return c.ID, nylas.Sendable(c)
+		return c.ID, c.MailboxSendable()
 	})
 	now := clock.Now()
 
@@ -400,7 +400,7 @@ func (s *emailNotificationService) failIfMailboxUnusable(ctx context.Context, e 
 // mailboxMayHaveSent: the key stamp is committed before each send and cleared only after a 429, so such an email
 // stays on the mailbox where the same key cannot send it twice.
 func mailboxMayHaveSent(e *emaillog.EmailLog) bool {
-	return e.Metadata[nylas.EmailMetaKeyFirstUsed] != ""
+	return e.Metadata[types.EmailMetaKeyFirstUsed] != ""
 }
 
 func (s *emailNotificationService) mailboxUsable(ctx context.Context, e *emaillog.EmailLog) error {

@@ -37,3 +37,11 @@ func BareAddress(s string) string {
 
 	return s
 }
+
+const (
+	// EmailMetaSendAttempt gives each retry after a Nylas rate limit a fresh idempotency key.
+	EmailMetaSendAttempt  = "nylas_send_attempt"
+	EmailMetaKeyFirstUsed = "nylas_key_first_used_at"
+	// EmailMetaKeyGrant: Nylas idempotency keys are per grant.
+	EmailMetaKeyGrant = "nylas_key_grant_hash"
+)

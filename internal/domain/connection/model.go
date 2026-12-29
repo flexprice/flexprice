@@ -6,6 +6,7 @@ import (
 	"github.com/flexprice/flexprice/ent"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/utils"
 )
 
 // Connection represents an integration connection in the system
@@ -541,4 +542,12 @@ func (c *Connection) MarketplaceUsage() (MarketplaceUsageConfig, error) {
 		}
 	}
 	return MarketplaceUsageConfig{Policy: policy, FinalFlushDelay: time.Duration(minutes) * time.Minute}, nil
+}
+
+func (c *Connection) MailboxStatus() types.MailboxStatus {
+	return types.MailboxStatus(utils.MapString(c.Metadata, types.MailboxMetaSenderStatus))
+}
+
+func (c *Connection) MailboxSendable() bool {
+	return c.MailboxStatus() == types.MailboxStatusConnected
 }

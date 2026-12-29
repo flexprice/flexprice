@@ -1,4 +1,4 @@
-package nylas
+package service
 
 import (
 	"context"
@@ -9,7 +9,9 @@ import (
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/nylas"
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/security"
 	"github.com/flexprice/flexprice/internal/types"
@@ -17,41 +19,10 @@ import (
 	"github.com/samber/lo"
 )
 
-var LockWait = 10 * time.Second
-
-const (
-	// EmailMetaSendAttempt gives each retry after a Nylas rate limit a fresh idempotency key.
-	EmailMetaSendAttempt  = "nylas_send_attempt"
-	EmailMetaKeyFirstUsed = "nylas_key_first_used_at"
-	// EmailMetaKeyGrant: Nylas idempotency keys are per grant.
-	EmailMetaKeyGrant = "nylas_key_grant_hash"
-)
-
-// MailboxService owns the connected Nylas mailboxes: their status, locks and grants, and removing them.
-type MailboxService interface {
-	Client() (*Client, error)
-
-	// Lock is shared by sends and exclusive for a change, held until the transaction ends.
-	Lock(ctx context.Context, id string, exclusive bool) error
-
-	Current(ctx context.Context, id string) (*connection.Connection, error)
-
-	// HoldsGrant locks the mailbox, and its row when forUpdate.
-	HoldsGrant(ctx context.Context, id, grantHash string, forUpdate bool) (bool, error)
-
-	PatchMetadata(ctx context.Context, conn *connection.Connection, patch map[string]interface{}, secret *types.ConnectionMetadata) error
-
-	DefaultSender(ctx context.Context) (*connection.Connection, error)
-
-	Grant(ctx context.Context, connectionID string) (*connection.Connection, string, error)
-
-	GrantHolders(ctx context.Context, grantHash string) (map[string]*connection.Connection, error)
-
-	Delete(ctx context.Context, id string) error
-}
+var MailboxLockWait = 10 * time.Second
 
 type mailboxService struct {
-	client      *Client
+	client      *nylas.Client
 	connections connection.Repository
 	db          postgres.IClient
 	encryption  security.EncryptionService
@@ -61,34 +32,26 @@ type mailboxService struct {
 
 // NewMailboxService takes a nil client when Nylas is not configured.
 func NewMailboxService(
-	client *Client,
+	client *nylas.Client,
 	connections connection.Repository,
 	db postgres.IClient,
 	encryption security.EncryptionService,
 	cfg *config.Configuration,
 	log *logger.Logger,
-) MailboxService {
+) interfaces.MailboxService {
 	return &mailboxService{client: client, connections: connections, db: db, encryption: encryption, config: cfg, logger: log}
-}
-
-func StatusOf(conn *connection.Connection) types.MailboxStatus {
-	return types.MailboxStatus(utils.MapString(conn.Metadata, types.MailboxMetaSenderStatus))
-}
-
-func Sendable(conn *connection.Connection) bool {
-	return StatusOf(conn) == types.MailboxStatusConnected
 }
 
 func usable(conn *connection.Connection) bool {
 	return conn.ProviderType == types.SecretProviderNylas && conn.EncryptedSecretData.Nylas != nil &&
-		conn.Status == types.StatusPublished && Sendable(conn)
+		conn.Status == types.StatusPublished && conn.MailboxSendable()
 }
 
 func connectionNotFound(id string) error {
 	return ierr.NewError("connection not found").WithHintf("Connection with ID %s was not found", id).Mark(ierr.ErrNotFound)
 }
 
-func (s *mailboxService) Client() (*Client, error) {
+func (s *mailboxService) Client() (*nylas.Client, error) {
 	if s.client == nil {
 		return nil, ierr.NewError("nylas is not configured").WithHint("Connected mailboxes are not configured").Mark(ierr.ErrInvalidOperation)
 	}
@@ -102,7 +65,7 @@ func (s *mailboxService) Lock(ctx context.Context, id string, exclusive bool) er
 		lock = s.db.LockWithWait
 	}
 
-	if err := lock(ctx, postgres.LockRequest{Key: "nylas_mailbox:" + id, Timeout: lo.ToPtr(LockWait)}); err != nil {
+	if err := lock(ctx, postgres.LockRequest{Key: "nylas_mailbox:" + id, Timeout: lo.ToPtr(MailboxLockWait)}); err != nil {
 		return ierr.WithError(err).WithHint("The mailbox is being updated; try again").Mark(ierr.ErrServiceUnavailable)
 	}
 
@@ -202,7 +165,7 @@ func (s *mailboxService) DefaultSender(ctx context.Context) (*connection.Connect
 
 	// A new slice, so sorting leaves the cached list as it was.
 	mailboxes := lo.Filter(connections, func(c *connection.Connection, _ int) bool {
-		return c.ProviderType == types.SecretProviderNylas && c.EncryptedSecretData.Nylas != nil && Sendable(c)
+		return c.ProviderType == types.SecretProviderNylas && c.EncryptedSecretData.Nylas != nil && c.MailboxSendable()
 	})
 	sort.SliceStable(mailboxes, func(i, j int) bool {
 		if !mailboxes[i].CreatedAt.Equal(mailboxes[j].CreatedAt) {
@@ -356,21 +319,21 @@ func (s *mailboxService) requireDisconnecting(ctx context.Context, id string) er
 		return err
 	}
 
-	if StatusOf(cur) != types.MailboxStatusDisconnected {
-		return errMailboxChanged()
+	if cur.MailboxStatus() != types.MailboxStatusDisconnected {
+		return mailboxErrMailboxChanged()
 	}
 
 	return nil
 }
 
-func errMailboxChanged() error {
+func mailboxErrMailboxChanged() error {
 	return ierr.NewError("email sender changed").
 		WithHint("The mailbox was reconnected while it was being removed; try removing it again").
 		Mark(ierr.ErrVersionConflict)
 }
 
 func (s *mailboxService) lockGrant(ctx context.Context, grantHash string) error {
-	return s.db.LockWithWait(ctx, postgres.LockRequest{Key: "nylas_grant:" + grantHash, Timeout: lo.ToPtr(LockWait)})
+	return s.db.LockWithWait(ctx, postgres.LockRequest{Key: "nylas_grant:" + grantHash, Timeout: lo.ToPtr(MailboxLockWait)})
 }
 
 // underGrantLock runs fn holding the grant's lock once the mailbox is confirmed to still hold the grant, so two
@@ -387,14 +350,14 @@ func (s *mailboxService) underGrantLock(ctx context.Context, id, grantHash strin
 		}
 
 		if !current {
-			return errMailboxChanged()
+			return mailboxErrMailboxChanged()
 		}
 
 		return fn(txCtx)
 	})
 }
 
-func (s *mailboxService) revokeGrantIfUnshared(ctx context.Context, client *Client, connectionID, grantID, grantHash string) error {
+func (s *mailboxService) revokeGrantIfUnshared(ctx context.Context, client *nylas.Client, connectionID, grantID, grantHash string) error {
 	shared, err := s.grantHeldElsewhere(ctx, connectionID, grantHash)
 	if err != nil || shared {
 		return err

@@ -6,7 +6,6 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
-	"github.com/flexprice/flexprice/internal/nylas"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
 	"github.com/samber/lo"
@@ -137,7 +136,7 @@ func (p *conversationService) readUnmatchedGrantThread(ctx context.Context, gran
 	}
 
 	state := &unmatchedGrantThread{
-		sendActive: lo.SomeBy(queued, func(l *emaillog.EmailLog) bool { return l.Metadata[nylas.EmailMetaKeyFirstUsed] != "" }),
+		sendActive: lo.SomeBy(queued, func(l *emaillog.EmailLog) bool { return l.Metadata[types.EmailMetaKeyFirstUsed] != "" }),
 	}
 
 	marked, err := p.grantEmails(ctx, mailboxes, &types.EmailLogFilter{

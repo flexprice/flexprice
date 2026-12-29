@@ -1,4 +1,4 @@
-package nylas
+package service
 
 import (
 	"context"
@@ -14,6 +14,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/nylas"
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/security"
 	"github.com/flexprice/flexprice/internal/testutil"
@@ -24,6 +25,7 @@ import (
 
 // storesConnections creates connections straight in the repository, encrypting the grant as ConnectionService does.
 type storesConnections struct {
+	ConnectionService
 	repo       connection.Repository
 	encryption security.EncryptionService
 }
@@ -284,7 +286,7 @@ func TestDeleteEmailSender_RevokesTheGrantWhenTheRedirectURLIsNotHTTPS(t *testin
 	s.config.Email.Nylas.APIKey = "api-key"
 	s.config.Email.Nylas.BaseURL = srv.URL
 	s.config.Email.Nylas.RedirectURL = "http://console.test/integrations"
-	s.mailboxes.client = NewClientFromConfig(s.config, logger.NewNoopLogger())
+	s.mailboxes.client = nylas.NewClientFromConfig(s.config, logger.NewNoopLogger())
 	ctx := testutil.SetupContext()
 	mailbox := storedMailbox(ctx, t, s, repo, "ar@flex.test", "grant-1", nil)
 
@@ -496,10 +498,10 @@ func TestConnectEmailSender_ReportsOneClassificationForNylasFailures(t *testing.
 	}
 }
 
-func testNylasClient(t *testing.T, baseURL string) *Client {
+func testNylasClient(t *testing.T, baseURL string) *nylas.Client {
 	t.Helper()
 
-	client, err := New(Config{APIKey: "api-key", BaseURL: baseURL})
+	client, err := nylas.New(nylas.Config{APIKey: "api-key", BaseURL: baseURL})
 	require.NoError(t, err)
 
 	return client
