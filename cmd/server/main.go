@@ -309,7 +309,7 @@ func main() {
 			// Customer email provider (resend or log), chosen by email.provider.
 			email.NewProvider,
 			nylas.NewClientFromConfig,
-			nylas.NewMailboxService,
+			service.NewMailboxService,
 			syncExport.NewExportService,
 			fx.Annotate(service.NewServiceParams, fx.ResultTags(`name:"base"`)),
 			service.NewOAuthService,
@@ -352,8 +352,7 @@ func main() {
 			service.NewARRService,
 			service.NewAccountingEventsConsumer,
 			collections.NewReminderService,
-			nylas.NewEmailSenderService,
-			provideConnectionService,
+			service.NewEmailSenderService,
 			newCollectionsParams,
 			service.NewEntitlementService,
 			service.NewEntitlementGrantService,
@@ -479,7 +478,7 @@ func provideHandlers(
 	activityService service.ActivityService,
 	collectionsService collections.CollectionsService,
 	reminderService collections.ReminderService,
-	emailSenderService nylas.EmailSenderService,
+	emailSenderService service.EmailSenderService,
 	entitlementService service.EntitlementService,
 	paymentService service.PaymentService,
 	paymentProcessorService service.PaymentProcessorService,
@@ -1133,10 +1132,6 @@ func newCollectionsParams(p service.ServiceParams, settings service.SettingsServ
 		FeatureFlags:        settings,
 		ReminderEmail:       emails,
 	}
-}
-
-func provideConnectionService(s service.ConnectionService) interfaces.ConnectionService {
-	return s
 }
 
 func provideBillingEntityScope(s service.BillingEntityService) interfaces.BillingEntityScope {

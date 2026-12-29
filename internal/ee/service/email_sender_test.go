@@ -1,4 +1,4 @@
-package nylas
+package service
 
 import (
 	"context"
@@ -13,6 +13,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/nylas"
 	"github.com/flexprice/flexprice/internal/security"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -20,8 +21,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// storesConnections creates connections straight in the repository, encrypting the grant as ConnectionService does.
+// storesConnections creates connections straight in the repository, encrypting the grant as ConnectionService does;
+// the sender calls no other ConnectionService method.
 type storesConnections struct {
+	ConnectionService
+
 	repo       connection.Repository
 	encryption security.EncryptionService
 }
@@ -412,10 +416,10 @@ func TestDeleteEmailSender_LeavesAMailboxReconnectedMidRemoval(t *testing.T) {
 	require.Equal(t, "connected", kept.Metadata[types.MailboxMetaSenderStatus])
 }
 
-func testNylasClient(t *testing.T, baseURL string) *Client {
+func testNylasClient(t *testing.T, baseURL string) *nylas.Client {
 	t.Helper()
 
-	client, err := New(Config{APIKey: "api-key", BaseURL: baseURL})
+	client, err := nylas.New(nylas.Config{APIKey: "api-key", BaseURL: baseURL})
 	require.NoError(t, err)
 	return client
 }

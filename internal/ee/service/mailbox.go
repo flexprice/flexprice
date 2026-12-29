@@ -1,4 +1,4 @@
-package nylas
+package service
 
 import (
 	"context"
@@ -7,7 +7,9 @@ import (
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/nylas"
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/security"
 	"github.com/flexprice/flexprice/internal/types"
@@ -15,22 +17,8 @@ import (
 	"github.com/samber/lo"
 )
 
-// MailboxService owns the connected Nylas mailboxes: their grants, and removing them.
-type MailboxService interface {
-	// Client is the deployment's Nylas client, or an invalid-operation error when Nylas is not configured.
-	Client() (*Client, error)
-
-	// PatchMetadata writes patch, and secret when not nil, over the stored mailbox read under its row lock, so keys
-	// patch does not name keep their stored values: a concurrent reconnect's grant is never written back stale. conn is
-	// updated to match.
-	PatchMetadata(ctx context.Context, conn *connection.Connection, patch map[string]interface{}, secret *types.ConnectionMetadata) error
-
-	// Delete removes a mailbox and revokes its grant at Nylas unless another mailbox holds it.
-	Delete(ctx context.Context, id string) error
-}
-
 type mailboxService struct {
-	client      *Client
+	client      *nylas.Client
 	connections connection.Repository
 	db          postgres.IClient
 	encryption  security.EncryptionService
@@ -39,12 +27,12 @@ type mailboxService struct {
 
 // NewMailboxService takes a nil client when Nylas is not configured.
 func NewMailboxService(
-	client *Client,
+	client *nylas.Client,
 	connections connection.Repository,
 	db postgres.IClient,
 	encryption security.EncryptionService,
 	log *logger.Logger,
-) MailboxService {
+) interfaces.MailboxService {
 	return &mailboxService{client: client, connections: connections, db: db, encryption: encryption, logger: log}
 }
 
@@ -56,7 +44,7 @@ func mailboxStatus(conn *connection.Connection) types.MailboxStatus {
 	return types.MailboxStatus(utils.MapString(conn.Metadata, types.MailboxMetaSenderStatus))
 }
 
-func (s *mailboxService) Client() (*Client, error) {
+func (s *mailboxService) Client() (*nylas.Client, error) {
 	if s.client == nil {
 		return nil, ierr.NewError("nylas is not configured").WithHint("Connected mailboxes are not configured").Mark(ierr.ErrInvalidOperation)
 	}
@@ -223,7 +211,7 @@ func (s *mailboxService) holdsGrant(ctx context.Context, id, grantHash string) (
 
 // revokeGrantIfUnshared revokes grantID at Nylas unless a published mailbox other than connectionID holds it. The
 // caller holds the grant's lock, so no mailbox can store the grant between the check and the revoke.
-func (s *mailboxService) revokeGrantIfUnshared(ctx context.Context, client *Client, connectionID, grantID, grantHash string) error {
+func (s *mailboxService) revokeGrantIfUnshared(ctx context.Context, client *nylas.Client, connectionID, grantID, grantHash string) error {
 	shared, err := s.grantHeldElsewhere(ctx, connectionID, grantHash)
 	if err != nil || shared {
 		return err

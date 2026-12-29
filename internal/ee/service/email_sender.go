@@ -1,4 +1,4 @@
-package nylas
+package service
 
 import (
 	"context"
@@ -17,6 +17,7 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/nylas"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
 )
@@ -30,13 +31,13 @@ type EmailSenderService interface {
 
 type emailSenderService struct {
 	mailboxes   *mailboxService
-	connections interfaces.ConnectionService
+	connections ConnectionService
 	config      *config.Configuration
 	logger      *logger.Logger
 }
 
 // NewEmailSenderService connects and removes the Nylas mailboxes reminders send from.
-func NewEmailSenderService(mailboxes MailboxService, connections interfaces.ConnectionService, cfg *config.Configuration, log *logger.Logger) EmailSenderService {
+func NewEmailSenderService(mailboxes interfaces.MailboxService, connections ConnectionService, cfg *config.Configuration, log *logger.Logger) EmailSenderService {
 	return &emailSenderService{mailboxes: mailboxes.(*mailboxService), connections: connections, config: cfg, logger: log}
 }
 
@@ -225,7 +226,7 @@ func (s *emailSenderService) revokeUnheldGrant(ctx context.Context, grantID stri
 }
 
 // storeEmailSender stores the mailbox for a newly authorized grant, reconnecting the one already stored for it.
-func (s *emailSenderService) storeEmailSender(ctx context.Context, client *Client, grantID string, state emailOAuthState) (types.MailboxConnectResult, error) {
+func (s *emailSenderService) storeEmailSender(ctx context.Context, client *nylas.Client, grantID string, state emailOAuthState) (types.MailboxConnectResult, error) {
 	mailbox, err := client.GetGrant(ctx, grantID)
 	if err != nil {
 		return "", s.nylasOAuthError(ctx, err, "Could not read the connected mailbox; try connecting it again")
