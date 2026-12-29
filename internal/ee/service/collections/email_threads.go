@@ -13,6 +13,11 @@ func (s *reminderService) ListThreads(ctx context.Context, invoiceID string) (*d
 		return nil, err
 	}
 
+	// An invoice outside the caller's tenant and environment is not found, rather than read as having no threads.
+	if _, err := s.InvoiceRepo.Get(ctx, invoiceID); err != nil {
+		return nil, err
+	}
+
 	threads, err := s.listInvoiceThreads(ctx, invoiceID)
 	if err != nil {
 		return nil, err

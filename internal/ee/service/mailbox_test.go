@@ -140,7 +140,7 @@ func TestMarkGrantDisconnected_TriesEveryMailboxOfTheGrant(t *testing.T) {
 
 	svc := NewMailboxService(nil, &failsFirstGrantLock{Repository: conns}, testutil.NewMockPostgresClient(log), enc, &config.Configuration{}, log)
 
-	require.Error(t, svc.MarkGrantDisconnected(context.Background(), "grant-expired"))
+	require.Error(t, svc.MarkGrantDisconnected(context.Background(), "grant-expired", time.Now()))
 
 	statuses := []string{}
 
@@ -173,12 +173,50 @@ func TestMarkGrantDisconnected_LeavesAMailboxBeingRemoved(t *testing.T) {
 
 	svc := NewMailboxService(nil, conns, testutil.NewMockPostgresClient(log), enc, &config.Configuration{}, log)
 
-	require.NoError(t, svc.MarkGrantDisconnected(context.Background(), "grant-expired"))
+	require.NoError(t, svc.MarkGrantDisconnected(context.Background(), "grant-expired", time.Now()))
 
 	for id, want := range map[string]string{"conn_live": "reauth_required", "conn_removing": string(types.MailboxStatusDisconnected)} {
 		c, err := conns.Get(ctx, id)
 		require.NoError(t, err)
 		require.Equal(t, want, utils.MapString(c.Metadata, types.MailboxMetaSenderStatus), id)
+	}
+}
+
+// An expiry Nylas raised before the mailbox was authorized again, delivered late or redelivered, leaves it connected;
+// one raised after that authorization still marks it.
+func TestMarkGrantDisconnected_KeepsAMailboxAuthorizedAfterTheExpiry(t *testing.T) {
+	log := logger.NewNoopLogger()
+	enc, err := security.NewEncryptionService(&config.Configuration{Secrets: config.SecretsConfig{EncryptionKey: "grant-test-key"}}, log)
+	require.NoError(t, err)
+
+	authorizedAt := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+
+	for name, tc := range map[string]struct {
+		expiredAt time.Time
+		want      types.MailboxStatus
+	}{
+		"expired before the reauthorization": {authorizedAt.Add(-time.Hour), types.MailboxStatusConnected},
+		"expired after the reauthorization":  {authorizedAt.Add(time.Hour), types.MailboxStatusReauthRequired},
+	} {
+		t.Run(name, func(t *testing.T) {
+			conns := testutil.NewInMemoryConnectionStore()
+			ctx := envCtx("tenant_a", "env_a")
+			require.NoError(t, conns.Create(ctx, &connection.Connection{
+				ID: "conn_a", ProviderType: types.SecretProviderNylas, EnvironmentID: "env_a",
+				Metadata: map[string]interface{}{
+					"grant_hash": enc.Hash("grant-expired"), types.MailboxMetaSenderStatus: string(types.MailboxStatusConnected),
+					types.MailboxMetaAuthorizedAt: authorizedAt.Format(time.RFC3339),
+				},
+				BaseModel: types.GetDefaultBaseModel(ctx),
+			}))
+
+			svc := NewMailboxService(nil, conns, testutil.NewMockPostgresClient(log), enc, &config.Configuration{}, log)
+			require.NoError(t, svc.MarkGrantDisconnected(context.Background(), "grant-expired", tc.expiredAt))
+
+			c, err := conns.Get(ctx, "conn_a")
+			require.NoError(t, err)
+			require.Equal(t, tc.want, c.MailboxStatus())
+		})
 	}
 }
 
@@ -194,6 +232,33 @@ func (r *staleConnectionReads) Get(ctx context.Context, id string) (*connection.
 	}
 
 	return r.InMemoryConnectionStore.Get(ctx, id)
+}
+
+// A stale copy showing the mailbox being removed does not stop the locked, connected row being marked.
+func TestMarkGrantDisconnected_ReadsTheLockedRowPastAStaleCopy(t *testing.T) {
+	log := logger.NewNoopLogger()
+	enc, err := security.NewEncryptionService(&config.Configuration{Secrets: config.SecretsConfig{EncryptionKey: "grant-test-key"}}, log)
+	require.NoError(t, err)
+
+	conns := testutil.NewInMemoryConnectionStore()
+	ctx := envCtx("tenant_a", "env_a")
+	live := &connection.Connection{
+		ID: "conn_a", ProviderType: types.SecretProviderNylas, EnvironmentID: "env_a",
+		Metadata:  map[string]interface{}{"grant_hash": enc.Hash("grant-expired"), types.MailboxMetaSenderStatus: string(types.MailboxStatusConnected)},
+		BaseModel: types.GetDefaultBaseModel(ctx),
+	}
+	require.NoError(t, conns.Create(ctx, live))
+
+	stale := *live
+	stale.Metadata = lo.Assign(map[string]interface{}{}, live.Metadata, map[string]interface{}{types.MailboxMetaSenderStatus: string(types.MailboxStatusDisconnected)})
+	reads := &staleConnectionReads{InMemoryConnectionStore: conns, stale: map[string]*connection.Connection{live.ID: &stale}}
+
+	svc := NewMailboxService(nil, reads, testutil.NewMockPostgresClient(log), enc, &config.Configuration{}, log)
+	require.NoError(t, svc.MarkGrantDisconnected(context.Background(), "grant-expired", time.Now()))
+
+	c, err := conns.Get(ctx, live.ID)
+	require.NoError(t, err)
+	require.Equal(t, types.MailboxStatusReauthRequired, c.MailboxStatus())
 }
 
 func TestNylasGrant_ReadsTheReconnectedMailboxPastAStaleCopy(t *testing.T) {

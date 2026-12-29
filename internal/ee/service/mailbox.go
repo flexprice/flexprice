@@ -44,7 +44,9 @@ type MailboxService interface {
 
 	GrantHolders(ctx context.Context, grantHash string) (map[string]*connection.Connection, error)
 
-	MarkGrantDisconnected(ctx context.Context, grantID string) error
+	// MarkGrantDisconnected marks every mailbox holding the grant for reauthorization, except one authorized again
+	// after expiredAt.
+	MarkGrantDisconnected(ctx context.Context, grantID string, expiredAt time.Time) error
 
 	// Delete removes a mailbox and revokes its grant at Nylas unless another mailbox holds it.
 	Delete(ctx context.Context, id string) error
@@ -279,7 +281,7 @@ func (s *mailboxService) GrantHolders(ctx context.Context, grantHash string) (ma
 
 // MarkGrantDisconnected tries every holder and returns the first failure after, so Nylas redelivers and the holders
 // already marked stay marked.
-func (s *mailboxService) MarkGrantDisconnected(ctx context.Context, grantID string) error {
+func (s *mailboxService) MarkGrantDisconnected(ctx context.Context, grantID string, expiredAt time.Time) error {
 	if grantID == "" {
 		return nil
 	}
@@ -297,7 +299,7 @@ func (s *mailboxService) MarkGrantDisconnected(ctx context.Context, grantID stri
 		envCtx := types.SetEnvironmentID(types.SetTenantID(ctx, h.TenantID), h.EnvironmentID)
 
 		err := s.db.WithTx(envCtx, func(txCtx context.Context) error {
-			return s.markReauthRequired(txCtx, h.ID, grantHash)
+			return s.markReauthRequired(txCtx, h.ID, grantHash, expiredAt)
 		})
 		if err == nil {
 			continue
@@ -314,19 +316,26 @@ func (s *mailboxService) MarkGrantDisconnected(ctx context.Context, grantID stri
 }
 
 // markReauthRequired re-checks the grant under the row lock, so a reconnect that installed a new grant meanwhile is
-// left alone. A mailbox being removed stays marked so.
-func (s *mailboxService) markReauthRequired(ctx context.Context, id, grantHash string) error {
+// left alone. A mailbox being removed stays marked so. Nylas keeps the grant ID through a reauthorization, so an
+// expiry delivered late or again must not undo a reauthorization made after it.
+func (s *mailboxService) markReauthRequired(ctx context.Context, id, grantHash string, expiredAt time.Time) error {
 	held, err := s.HoldsGrant(ctx, id, grantHash, true)
 	if err != nil || !held {
 		return err
 	}
 
-	conn, err := s.connections.Get(ctx, id)
+	conn, err := s.connections.GetForUpdate(ctx, id)
 	if err != nil {
 		return err
 	}
 
 	if conn.MailboxStatus() == types.MailboxStatusDisconnected {
+		return nil
+	}
+
+	authorizedAt, err := time.Parse(time.RFC3339, utils.MapString(conn.Metadata, types.MailboxMetaAuthorizedAt))
+	if err == nil && authorizedAt.After(expiredAt) {
+		s.logger.Info(ctx, "mailbox was authorized again after its grant expired, keeping it connected", "connection_id", id)
 		return nil
 	}
 

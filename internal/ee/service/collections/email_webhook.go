@@ -35,7 +35,12 @@ func (s *reminderService) HandleNylasWebhook(ctx context.Context, body []byte, h
 			return err
 		}
 
-		return s.Mailboxes.MarkGrantDisconnected(ctx, grant.Data.Object.GrantID)
+		expiredAt := clock.Now()
+		if grant.Time > 0 {
+			expiredAt = time.Unix(grant.Time, 0).UTC()
+		}
+
+		return s.Mailboxes.MarkGrantDisconnected(ctx, grant.Data.Object.GrantID, expiredAt)
 	}
 
 	return nil

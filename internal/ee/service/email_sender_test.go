@@ -207,6 +207,7 @@ func TestStoreEmailSender_ReplacesTheGrantOfAConnectedMailboxOnlyWhenItDiffers(t
 			require.NoError(t, err)
 			require.Equal(t, tc.authorized, grantID, "the stored grant is the one just authorized")
 			require.Equal(t, s.mailboxes.encryption.Hash(tc.authorized), after.Metadata["grant_hash"])
+			require.NotEmpty(t, after.Metadata[types.MailboxMetaAuthorizedAt], "every authorization is stamped, the same grant's too")
 		})
 	}
 }

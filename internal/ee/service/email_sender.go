@@ -236,6 +236,8 @@ func (s *emailSenderService) storeEmailSender(ctx context.Context, client *nylas
 	}
 
 	grantHash := s.mailboxes.encryption.Hash(grantID)
+	// Stamped on every authorization, the same grant's included, so an expiry Nylas raised before it is ignored.
+	authorizedAt := clock.Now().UTC().Format(time.RFC3339)
 
 	for _, conn := range existing {
 		if conn.ProviderType != types.SecretProviderNylas || !strings.EqualFold(utils.MapString(conn.Metadata, "email_address"), mailbox.Email) {
@@ -252,6 +254,10 @@ func (s *emailSenderService) storeEmailSender(ctx context.Context, client *nylas
 		// Nylas keeps the grant ID when an expired grant is reauthorized and issues a new one after a delete, so a
 		// different grant replaces the stored one even while the mailbox still reads as connected.
 		if conn.MailboxStatus() == types.MailboxStatusConnected && utils.MapString(conn.Metadata, "grant_hash") == grantHash {
+			if err := s.mailboxes.PatchMetadata(ctx, conn, map[string]interface{}{types.MailboxMetaAuthorizedAt: authorizedAt}, nil); err != nil {
+				return "", err
+			}
+
 			return types.MailboxAlreadyConnected, nil
 		}
 
@@ -266,6 +272,7 @@ func (s *emailSenderService) storeEmailSender(ctx context.Context, client *nylas
 		patch := map[string]interface{}{
 			"grant_hash":                  grantHash,
 			types.MailboxMetaSenderStatus: string(types.MailboxStatusConnected),
+			types.MailboxMetaAuthorizedAt: authorizedAt,
 		}
 		if err := s.mailboxes.PatchMetadata(ctx, conn, patch, &secret); err != nil {
 			return "", err
@@ -280,6 +287,7 @@ func (s *emailSenderService) storeEmailSender(ctx context.Context, client *nylas
 		"display_name":                mailbox.Name,
 		types.MailboxMetaSenderStatus: string(types.MailboxStatusConnected),
 		"grant_hash":                  grantHash,
+		types.MailboxMetaAuthorizedAt: authorizedAt,
 	}
 
 	_, err = s.connections.CreateConnection(ctx, dto.CreateConnectionRequest{
