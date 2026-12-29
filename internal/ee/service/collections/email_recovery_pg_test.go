@@ -628,8 +628,8 @@ func TestAnswerHeldForAFailedConsoleReplyApplies(t *testing.T) {
 		from_address, reply_to, to_addresses, subject, provider, delivery_status, email_thread_id, metadata, created_at, updated_at)
 		VALUES ($1, $2, $3, 'invoice', 'inv_recover', 'cust_1', 'dunning_reply', 'manual', 'ar@flex.test', 'ar@flex.test',
 		'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', $4, '{}'::jsonb,
-		clock_timestamp(), clock_timestamp()) RETURNING created_at`,
-		otherID, f.tenantID, recoveryEnv, threadID).Scan(&otherQueuedAt))
+		$5, $5) RETURNING created_at`,
+		otherID, f.tenantID, recoveryEnv, threadID, time.Now()).Scan(&otherQueuedAt))
 	sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
 	require.NoError(t, f.svc.settleAnswerHeldForConsoleReply(sctx, threadID, "ar@flex.test", queuedAt))
 	require.True(t, replied(), "another console reply still sending holds the answer")
@@ -707,7 +707,7 @@ func TestAnswerHeldAcrossASentConsoleReplyApplies(t *testing.T) {
 			from_address, reply_to, to_addresses, subject, provider, delivery_status, email_thread_id, metadata, created_at, updated_at)
 			VALUES ($1, $2, $3, 'invoice', 'inv_recover', 'cust_1', 'dunning_reply', 'manual', 'ar@flex.test', 'ar@flex.test',
 			'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', $4, '{}'::jsonb,
-			clock_timestamp(), clock_timestamp()) RETURNING created_at`, id, f.tenantID, recoveryEnv, threadID).Scan(&at))
+			$5, $5) RETURNING created_at`, id, f.tenantID, recoveryEnv, threadID, time.Now()).Scan(&at))
 
 		return id, at
 	}
@@ -898,8 +898,7 @@ func TestAnswerFiledInSentWhileAConsoleReplyWasQueuedAppliesWhenItFails(t *testi
 	require.NoError(t, f.svc.recordNylasMessage(ctx, answer, false, false)) // not yet in Sent: stored, state unmoved
 	require.True(t, replied())
 
-	var queuedAt time.Time
-	require.NoError(t, f.raw.QueryRow(`SELECT clock_timestamp()`).Scan(&queuedAt))
+	queuedAt := time.Now()
 
 	logID := types.GenerateUUIDWithPrefix("elog")
 	_, err := f.raw.Exec(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,
