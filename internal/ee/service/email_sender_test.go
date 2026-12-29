@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
@@ -20,6 +21,7 @@ import (
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -197,7 +199,7 @@ func TestStoreEmailSender_ReplacesTheGrantOfAConnectedMailboxOnlyWhenItDiffers(t
 			}
 			require.NoError(t, repo.Create(ctx, stored))
 
-			result, err := s.storeEmailSender(ctx, testNylasClient(t, nylasAPI.URL), tc.authorized, emailOAuthState{Provider: types.MailboxProviderGoogle})
+			result, err := s.storeEmailSender(ctx, testNylasClient(t, nylasAPI.URL), tc.authorized, clock.Now().UTC().Format(time.RFC3339), emailOAuthState{Provider: types.MailboxProviderGoogle})
 			require.NoError(t, err)
 			require.Equal(t, tc.wantResult, result)
 
@@ -353,6 +355,49 @@ func TestConnectEmailSender_RevokesAGrantItCouldNotStore(t *testing.T) {
 	}
 }
 
+// A grant Nylas deletes after issuing it, while the mailbox is still being stored, is newer than the authorization, so
+// its deletion asks for the mailbox to be reconnected instead of being ignored.
+func TestConnectEmailSender_AGrantDeletedWhileBeingStoredAsksForReconnection(t *testing.T) {
+	for name, reconnect := range map[string]bool{"new mailbox": false, "same grant reconnected": true} {
+		t.Run(name, func(t *testing.T) {
+			s, repo := emailSenderStoreTestService(t)
+			ctx := testutil.SetupContext()
+
+			var deletedAt time.Time
+			// Nylas deletes the grant while it is read, dating the event in whole seconds as its webhooks do, and the
+			// store goes on in a later second than the deletion.
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPost {
+					_, _ = w.Write([]byte(`{"grant_id":"grant-1"}`))
+					return
+				}
+
+				deletedAt = time.Unix(clock.Now().Unix(), 0).UTC()
+				assert.Eventually(t, func() bool { return clock.Now().Unix() > deletedAt.Unix() }, 2*time.Second, time.Millisecond)
+				_, _ = w.Write([]byte(`{"data":{"email":"ar@flex.test","name":"AR"}}`))
+			}))
+			defer srv.Close()
+
+			s.mailboxes.client = testNylasClient(t, srv.URL)
+
+			if reconnect {
+				storedMailbox(ctx, t, s, repo, "ar@flex.test", "grant-1", map[string]interface{}{
+					types.MailboxMetaAuthorizedAt: clock.Now().Add(-time.Hour).UTC().Format(time.RFC3339),
+				})
+			}
+
+			_, err := s.connectEmailSender(ctx, "code-1", emailOAuthState{Provider: types.MailboxProviderGoogle})
+			require.NoError(t, err)
+			require.NoError(t, s.mailboxes.MarkGrantDisconnected(context.Background(), "grant-1", deletedAt))
+
+			conns, err := repo.List(ctx, types.NewNoLimitConnectionFilter())
+			require.NoError(t, err)
+			require.Len(t, conns, 1)
+			require.Equal(t, types.MailboxStatusReauthRequired, conns[0].MailboxStatus())
+		})
+	}
+}
+
 // archiveFails is a connection store whose archive fails, as a commit lost after Nylas applied the revoke would.
 type archiveFails struct {
 	*testutil.InMemoryConnectionStore
@@ -419,7 +464,7 @@ func TestStoreEmailSender_RefusesAMailboxBeingRemoved(t *testing.T) {
 	ctx := testutil.SetupContext()
 	mailbox := storedMailbox(ctx, t, s, repo, "ar@flex.test", "grant-1", map[string]interface{}{types.MailboxMetaSenderStatus: string(types.MailboxStatusDisconnected)})
 
-	_, err := s.storeEmailSender(ctx, testNylasClient(t, nylasAPI.URL), "grant-1", emailOAuthState{Provider: types.MailboxProviderGoogle})
+	_, err := s.storeEmailSender(ctx, testNylasClient(t, nylasAPI.URL), "grant-1", clock.Now().UTC().Format(time.RFC3339), emailOAuthState{Provider: types.MailboxProviderGoogle})
 	require.True(t, ierr.IsVersionConflict(err), "refused: %v", err)
 	kept, err := repo.Get(ctx, mailbox.ID)
 	require.NoError(t, err)

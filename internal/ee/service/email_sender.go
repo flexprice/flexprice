@@ -172,6 +172,9 @@ func (s *emailSenderService) connectEmailSender(ctx context.Context, code string
 		return "", err
 	}
 
+	// Taken before the exchange, so a grant deleted or expired once it was issued is newer than its authorization.
+	authorizedAt := clock.Now().UTC().Format(time.RFC3339)
+
 	grantID, err := client.ExchangeCode(ctx, s.config.Email.Nylas.ClientID, code, s.config.Email.Nylas.RedirectURL)
 	if err != nil {
 		return "", s.nylasOAuthError(ctx, err, "Could not complete mailbox authorization; try again shortly")
@@ -185,7 +188,7 @@ func (s *emailSenderService) connectEmailSender(ctx context.Context, code string
 			return ierr.WithError(err).WithHint("The mailbox is being updated; try connecting it again").Mark(ierr.ErrServiceUnavailable)
 		}
 
-		result, err = s.storeEmailSender(txCtx, client, grantID, state)
+		result, err = s.storeEmailSender(txCtx, client, grantID, authorizedAt, state)
 
 		return err
 	})
@@ -223,7 +226,9 @@ func (s *emailSenderService) revokeUnheldGrant(ctx context.Context, grantID stri
 	}
 }
 
-func (s *emailSenderService) storeEmailSender(ctx context.Context, client *nylas.Client, grantID string, state emailOAuthState) (types.MailboxConnectResult, error) {
+// storeEmailSender stamps authorizedAt, read before the code exchange, on every authorization, the same grant's
+// included, so an expiry or deletion Nylas raised before it is ignored and any raised after it is not.
+func (s *emailSenderService) storeEmailSender(ctx context.Context, client *nylas.Client, grantID, authorizedAt string, state emailOAuthState) (types.MailboxConnectResult, error) {
 	mailbox, err := client.GetGrant(ctx, grantID)
 	if err != nil {
 		return "", s.nylasOAuthError(ctx, err, "Could not read the connected mailbox; try connecting it again")
@@ -236,8 +241,6 @@ func (s *emailSenderService) storeEmailSender(ctx context.Context, client *nylas
 	}
 
 	grantHash := s.mailboxes.encryption.Hash(grantID)
-	// Stamped on every authorization, the same grant's included, so an expiry Nylas raised before it is ignored.
-	authorizedAt := clock.Now().UTC().Format(time.RFC3339)
 
 	for _, conn := range existing {
 		if conn.ProviderType != types.SecretProviderNylas || !strings.EqualFold(utils.MapString(conn.Metadata, "email_address"), mailbox.Email) {
