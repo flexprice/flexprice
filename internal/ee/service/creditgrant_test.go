@@ -767,6 +767,25 @@ func (s *CreditGrantServiceTestSuite) TestErrorScenarios() {
 		s.Contains(err.Error(), "start_date is required")
 	})
 
+	s.Run("Negative Priority", func() {
+		creditGrantReq := dto.CreateCreditGrantRequest{
+			Name:           "Negative Priority Grant",
+			Scope:          types.CreditGrantScopePlan,
+			Credits:        decimal.NewFromInt(50),
+			Cadence:        types.CreditGrantCadenceOneTime,
+			ExpirationType: types.CreditGrantExpiryTypeNever,
+			Priority:       lo.ToPtr(-1),
+			PlanID:         &s.testData.plan.ID,
+		}
+
+		_, err := s.creditGrantService.CreateCreditGrant(s.GetContext(), creditGrantReq)
+		s.True(ierr.IsValidation(err), "a top-up refuses this priority, so the grant could never be applied")
+
+		creditGrantReq.Priority = lo.ToPtr(0)
+		_, err = s.creditGrantService.CreateCreditGrant(s.GetContext(), creditGrantReq)
+		s.NoError(err, "zero is a valid priority")
+	})
+
 	s.Run("Get Non-existent Credit Grant", func() {
 		_, err := s.creditGrantService.GetCreditGrant(s.GetContext(), "non_existent_id")
 		s.Error(err)
