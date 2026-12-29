@@ -1069,7 +1069,7 @@ func (s *subscriptionService) applyPlanSwap(
 	}
 
 	targetSeq := r.updatedSub.SyncedPriceSequence
-	if err := s.PlanPriceSyncRepo.ReanchorSubSyncedSequence(ctx, r.currentSub.ID, targetSeq); err != nil {
+	if err := s.PlanPriceSyncRepo.ReanchorSubPlanVersion(ctx, r.currentSub.ID, r.updatedSub.PlanVersion, targetSeq); err != nil {
 		return nil, err
 	}
 
@@ -1113,6 +1113,7 @@ func (s *subscriptionService) applyAnchorReset(
 func projectSubscriptionAfterChange(r *planChangeRequest) (*subscription.Subscription, error) {
 	projected := *r.currentSub
 	projected.PlanID = r.toPlan.ID
+	projected.PlanVersion = r.toPlan.Version
 
 	if !r.anchorAtEffect {
 		return &projected, nil

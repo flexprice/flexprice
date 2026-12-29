@@ -44,6 +44,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/payment"
 	"github.com/flexprice/flexprice/internal/domain/plan"
 	"github.com/flexprice/flexprice/internal/domain/planpricesync"
+	"github.com/flexprice/flexprice/internal/domain/planversion"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/priceunit"
 	"github.com/flexprice/flexprice/internal/domain/proration"
@@ -163,6 +164,7 @@ type ServiceParams struct {
 	GroupRepo                    group.Repository
 	ScheduledTaskRepo            scheduledtask.Repository
 	PlanPriceSyncRepo            planpricesync.Repository
+	PlanVersionRepo              planversion.Repository
 	AddonPriceSyncRepo           addonpricesync.Repository
 	WorkflowExecutionRepo        workflowexecution.Repository
 	CheckoutSessionRepo          domainCheckout.Repository
@@ -312,6 +314,7 @@ func NewServiceParams(
 	arrEventsPubSub types.ARREventsPubSub,
 	usageBenchmarkPubSub types.UsageBenchmarkPubSub,
 	planPriceSyncRepo planpricesync.Repository,
+	planVersionRepo planversion.Repository,
 	addonPriceSyncRepo addonpricesync.Repository,
 	workflowExecutionRepo workflowexecution.Repository,
 	checkoutSessionRepo domainCheckout.Repository,
@@ -423,6 +426,7 @@ func NewServiceParams(
 		ARREventsPubSub:              arrEventsPubSub,
 		UsageBenchmarkPubSub:         usageBenchmarkPubSub,
 		PlanPriceSyncRepo:            planPriceSyncRepo,
+		PlanVersionRepo:              planVersionRepo,
 		AddonPriceSyncRepo:           addonPriceSyncRepo,
 		WorkflowExecutionRepo:        workflowExecutionRepo,
 		CheckoutSessionRepo:          checkoutSessionRepo,

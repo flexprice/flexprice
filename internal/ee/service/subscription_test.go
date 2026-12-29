@@ -22,6 +22,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/meter"
 	"github.com/flexprice/flexprice/internal/domain/payment"
 	"github.com/flexprice/flexprice/internal/domain/plan"
+	"github.com/flexprice/flexprice/internal/domain/planversion"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/proration"
 	"github.com/flexprice/flexprice/internal/domain/settings"
@@ -1945,6 +1946,12 @@ func (s *SubscriptionServiceSuite) TestCreateSubscriptionWithInheritanceChildren
 		BaseModel:  types.GetDefaultBaseModel(ctx),
 	}
 	s.NoError(s.GetStores().CustomerRepo.Create(ctx, child))
+	s.NoError(s.GetStores().PlanVersionRepo.Create(ctx, &planversion.PlanVersion{
+		ID: "plan_ver_inheritance", PlanID: s.testData.plan.ID, Version: 2, Audience: types.PlanVersionAudienceEveryone,
+		PublishedAt: s.testData.now, EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+	// The plan has price changes after version 2 that are not published yet.
+	s.NoError(s.GetStores().PlanRepo.SetVersion(ctx, s.testData.plan.ID, 3))
 
 	req := dto.CreateSubscriptionRequest{
 		CustomerID:         s.testData.customer.ID,
@@ -1976,6 +1983,8 @@ func (s *SubscriptionServiceSuite) TestCreateSubscriptionWithInheritanceChildren
 	s.Equal(child.ID, inherited[0].CustomerID)
 	s.NotNil(inherited[0].ParentSubscriptionID)
 	s.Equal(resp.ID, *inherited[0].ParentSubscriptionID)
+	s.Equal(3, resp.PlanVersion, "a new subscription starts on the plan's version, not its latest published one")
+	s.Equal(3, inherited[0].PlanVersion, "an inherited child is on its parent's version")
 }
 
 func (s *SubscriptionServiceSuite) TestCreateSubscription_AutoInvoiceThresholdRejectedWithInheritanceChildren() {

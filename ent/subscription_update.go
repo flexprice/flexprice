@@ -662,6 +662,27 @@ func (_u *SubscriptionUpdate) AddSyncedPriceSequence(v int64) *SubscriptionUpdat
 	return _u
 }
 
+// SetPlanVersion sets the "plan_version" field.
+func (_u *SubscriptionUpdate) SetPlanVersion(v int) *SubscriptionUpdate {
+	_u.mutation.ResetPlanVersion()
+	_u.mutation.SetPlanVersion(v)
+	return _u
+}
+
+// SetNillablePlanVersion sets the "plan_version" field if the given value is not nil.
+func (_u *SubscriptionUpdate) SetNillablePlanVersion(v *int) *SubscriptionUpdate {
+	if v != nil {
+		_u.SetPlanVersion(*v)
+	}
+	return _u
+}
+
+// AddPlanVersion adds value to the "plan_version" field.
+func (_u *SubscriptionUpdate) AddPlanVersion(v int) *SubscriptionUpdate {
+	_u.mutation.AddPlanVersion(v)
+	return _u
+}
+
 // SetSettings sets the "settings" field.
 func (_u *SubscriptionUpdate) SetSettings(v *types.SettingsOverride) *SubscriptionUpdate {
 	_u.mutation.SetSettings(v)
@@ -1215,6 +1236,12 @@ func (_u *SubscriptionUpdate) sqlSave(ctx context.Context) (_node int, err error
 	}
 	if value, ok := _u.mutation.AddedSyncedPriceSequence(); ok {
 		_spec.AddField(subscription.FieldSyncedPriceSequence, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.PlanVersion(); ok {
+		_spec.SetField(subscription.FieldPlanVersion, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedPlanVersion(); ok {
+		_spec.AddField(subscription.FieldPlanVersion, field.TypeInt, value)
 	}
 	if value, ok := _u.mutation.Settings(); ok {
 		_spec.SetField(subscription.FieldSettings, field.TypeJSON, value)
@@ -2210,6 +2237,27 @@ func (_u *SubscriptionUpdateOne) AddSyncedPriceSequence(v int64) *SubscriptionUp
 	return _u
 }
 
+// SetPlanVersion sets the "plan_version" field.
+func (_u *SubscriptionUpdateOne) SetPlanVersion(v int) *SubscriptionUpdateOne {
+	_u.mutation.ResetPlanVersion()
+	_u.mutation.SetPlanVersion(v)
+	return _u
+}
+
+// SetNillablePlanVersion sets the "plan_version" field if the given value is not nil.
+func (_u *SubscriptionUpdateOne) SetNillablePlanVersion(v *int) *SubscriptionUpdateOne {
+	if v != nil {
+		_u.SetPlanVersion(*v)
+	}
+	return _u
+}
+
+// AddPlanVersion adds value to the "plan_version" field.
+func (_u *SubscriptionUpdateOne) AddPlanVersion(v int) *SubscriptionUpdateOne {
+	_u.mutation.AddPlanVersion(v)
+	return _u
+}
+
 // SetSettings sets the "settings" field.
 func (_u *SubscriptionUpdateOne) SetSettings(v *types.SettingsOverride) *SubscriptionUpdateOne {
 	_u.mutation.SetSettings(v)
@@ -2793,6 +2841,12 @@ func (_u *SubscriptionUpdateOne) sqlSave(ctx context.Context) (_node *Subscripti
 	}
 	if value, ok := _u.mutation.AddedSyncedPriceSequence(); ok {
 		_spec.AddField(subscription.FieldSyncedPriceSequence, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.PlanVersion(); ok {
+		_spec.SetField(subscription.FieldPlanVersion, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedPlanVersion(); ok {
+		_spec.AddField(subscription.FieldPlanVersion, field.TypeInt, value)
 	}
 	if value, ok := _u.mutation.Settings(); ok {
 		_spec.SetField(subscription.FieldSettings, field.TypeJSON, value)

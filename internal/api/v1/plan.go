@@ -374,6 +374,10 @@ func (h *PlanHandler) ClonePlan(c *gin.Context) {
 	c.JSON(http.StatusCreated, resp)
 }
 
+// SyncPlanPricesV2 publishes the plan's unpublished price changes to every subscription and starts
+// the publish run. With nothing to publish it still starts the run of the latest version.
+//
+// Deprecated: use PublishPlanVersion with the everyone audience.
 func (h *PlanHandler) SyncPlanPricesV2(c *gin.Context) {
 	id := c.Param("id")
 	if id == "" {
@@ -383,15 +387,15 @@ func (h *PlanHandler) SyncPlanPricesV2(c *gin.Context) {
 		return
 	}
 
-	// Verify that the plan exists
-	_, err := h.service.GetPlan(c.Request.Context(), id)
-	if err != nil {
+	ctx := c.Request.Context()
+	req := dto.PublishPlanVersionRequest{Audience: types.PlanVersionAudienceEveryone}
+	if _, err := h.service.PublishPlanVersion(ctx, id, req); err != nil && !ierr.IsInvalidOperation(err) {
 		c.Error(err)
 		return
 	}
 
 	// The workflow ID is fixed per plan, so Temporal rejects a second sync while one is running.
-	workflowRun, err := h.temporalService.ExecuteWorkflow(c.Request.Context(), types.TemporalPriceSyncV2Workflow, id)
+	workflowRun, err := h.temporalService.ExecuteWorkflow(ctx, types.TemporalPlanVersionPublishWorkflow, id)
 	if err != nil {
 		c.Error(err)
 		return
@@ -402,4 +406,100 @@ func (h *PlanHandler) SyncPlanPricesV2(c *gin.Context) {
 		WorkflowID: workflowRun.GetID(),
 		RunID:      workflowRun.GetRunID(),
 	})
+}
+
+// @Summary List plan versions
+// @ID listPlanVersions
+// @Description Use when showing a plan's version history. Returns the plan's versions newest first by default, with the usage prices each added and ended and how many subscriptions are on it. Supports pagination and filtering by version, audience and publish time.
+// @Tags Plans
+// @Produce json
+// @Security ApiKeyAuth
+// @Param id path string true "Plan ID"
+// @Param filter query types.PlanVersionFilter false "Filter"
+// @Success 200 {object} dto.ListPlanVersionsResponse
+// @Failure 400 {object} ierr.ErrorResponse
+// @Failure 404 {object} ierr.ErrorResponse
+// @Failure 500 {object} ierr.ErrorResponse
+// @Router /plans/{id}/versions [get]
+func (h *PlanHandler) ListPlanVersions(c *gin.Context) {
+	id := c.Param("id")
+	if id == "" {
+		c.Error(ierr.NewError("plan ID is required").
+			WithHint("Plan ID is required").
+			Mark(ierr.ErrValidation))
+		return
+	}
+
+	var filter types.PlanVersionFilter
+	if err := c.ShouldBindQuery(&filter); err != nil {
+		c.Error(ierr.WithError(err).
+			WithHint("Invalid filter parameters").
+			Mark(ierr.ErrValidation))
+		return
+	}
+
+	resp, err := h.service.ListPlanVersions(c.Request.Context(), id, &filter)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+
+	c.JSON(http.StatusOK, resp)
+}
+
+// @Summary Publish plan version
+// @ID publishPlanVersion
+// @Description Use after changing a plan's prices. Publishes the unpublished price changes as the plan's next version to the chosen audience: new contracts only, or every existing subscription too. Returns 400 when there is nothing to publish and 409 while a publish is already running.
+// @Tags Plans
+// @x-scope "write"
+// @Accept json
+// @Produce json
+// @Security ApiKeyAuth
+// @Param id path string true "Plan ID"
+// @Param request body dto.PublishPlanVersionRequest true "Audience"
+// @Success 200 {object} dto.PublishPlanVersionResponse
+// @Failure 400 {object} ierr.ErrorResponse
+// @Failure 404 {object} ierr.ErrorResponse
+// @Failure 409 {object} ierr.ErrorResponse
+// @Failure 500 {object} ierr.ErrorResponse
+// @Router /plans/{id}/versions/publish [post]
+func (h *PlanHandler) PublishPlanVersion(c *gin.Context) {
+	id := c.Param("id")
+	if id == "" {
+		c.Error(ierr.NewError("plan ID is required").
+			WithHint("Plan ID is required").
+			Mark(ierr.ErrValidation))
+		return
+	}
+
+	var req dto.PublishPlanVersionRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(ierr.WithError(err).
+			WithHint("Invalid request format").
+			Mark(ierr.ErrValidation))
+		return
+	}
+
+	ctx := c.Request.Context()
+	resp, err := h.service.PublishPlanVersion(ctx, id, req)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+
+	// The workflow ID is fixed per plan, so Temporal rejects a second publish while one is running.
+	// The version stays committed, and version_status counts the subscriptions it has not reached.
+	workflowRun, err := h.temporalService.ExecuteWorkflow(ctx, types.TemporalPlanVersionPublishWorkflow, id)
+	if err != nil {
+		h.log.Error(ctx, "failed to start plan version publish",
+			"error", err,
+			"plan_id", id,
+			"version", resp.Version)
+		c.Error(err)
+		return
+	}
+	resp.WorkflowID = workflowRun.GetID()
+	resp.RunID = workflowRun.GetRunID()
+
+	c.JSON(http.StatusOK, resp)
 }

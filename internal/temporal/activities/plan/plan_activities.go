@@ -106,3 +106,36 @@ func (a *PlanActivities) SyncPlanPricesV2(ctx context.Context, input SyncPlanPri
 	}
 	return result, nil
 }
+
+// PublishPlanVersion applies the plan's latest version to the subscriptions its audience covers
+// that it has not reached yet.
+func (a *PlanActivities) PublishPlanVersion(ctx context.Context, input SyncPlanPricesInput) (*dto.SyncPlanPricesResponse, error) {
+	if input.PlanID == "" {
+		return nil, ierr.NewError("plan ID is required").
+			WithHint("Plan ID is required").
+			Mark(ierr.ErrValidation)
+	}
+	if input.TenantID == "" || input.EnvironmentID == "" {
+		return nil, ierr.NewError("tenant ID and environment ID are required").
+			WithHint("Tenant ID and environment ID are required").
+			Mark(ierr.ErrValidation)
+	}
+
+	ctx = types.SetTenantID(ctx, input.TenantID)
+	ctx = types.SetEnvironmentID(ctx, input.EnvironmentID)
+	ctx = types.SetUserID(ctx, input.UserID)
+
+	defer heartbeat.Start(ctx, 10*time.Second)()
+
+	result, err := a.planService.ApplyPlanVersion(ctx, input.PlanID)
+	if err != nil {
+		a.logger.Error(ctx, "PublishPlanVersion activity failed",
+			"error", err,
+			"plan_id", input.PlanID,
+			"tenant_id", input.TenantID,
+			"environment_id", input.EnvironmentID,
+		)
+		return nil, err
+	}
+	return result, nil
+}

@@ -315,6 +315,11 @@ func SyncedPriceSequence(v int64) predicate.Subscription {
 	return predicate.Subscription(sql.FieldEQ(FieldSyncedPriceSequence, v))
 }
 
+// PlanVersion applies equality check predicate on the "plan_version" field. It's identical to PlanVersionEQ.
+func PlanVersion(v int) predicate.Subscription {
+	return predicate.Subscription(sql.FieldEQ(FieldPlanVersion, v))
+}
+
 // TenantIDEQ applies the EQ predicate on the "tenant_id" field.
 func TenantIDEQ(v string) predicate.Subscription {
 	return predicate.Subscription(sql.FieldEQ(FieldTenantID, v))
@@ -3255,6 +3260,46 @@ func SyncedPriceSequenceLT(v int64) predicate.Subscription {
 // SyncedPriceSequenceLTE applies the LTE predicate on the "synced_price_sequence" field.
 func SyncedPriceSequenceLTE(v int64) predicate.Subscription {
 	return predicate.Subscription(sql.FieldLTE(FieldSyncedPriceSequence, v))
+}
+
+// PlanVersionEQ applies the EQ predicate on the "plan_version" field.
+func PlanVersionEQ(v int) predicate.Subscription {
+	return predicate.Subscription(sql.FieldEQ(FieldPlanVersion, v))
+}
+
+// PlanVersionNEQ applies the NEQ predicate on the "plan_version" field.
+func PlanVersionNEQ(v int) predicate.Subscription {
+	return predicate.Subscription(sql.FieldNEQ(FieldPlanVersion, v))
+}
+
+// PlanVersionIn applies the In predicate on the "plan_version" field.
+func PlanVersionIn(vs ...int) predicate.Subscription {
+	return predicate.Subscription(sql.FieldIn(FieldPlanVersion, vs...))
+}
+
+// PlanVersionNotIn applies the NotIn predicate on the "plan_version" field.
+func PlanVersionNotIn(vs ...int) predicate.Subscription {
+	return predicate.Subscription(sql.FieldNotIn(FieldPlanVersion, vs...))
+}
+
+// PlanVersionGT applies the GT predicate on the "plan_version" field.
+func PlanVersionGT(v int) predicate.Subscription {
+	return predicate.Subscription(sql.FieldGT(FieldPlanVersion, v))
+}
+
+// PlanVersionGTE applies the GTE predicate on the "plan_version" field.
+func PlanVersionGTE(v int) predicate.Subscription {
+	return predicate.Subscription(sql.FieldGTE(FieldPlanVersion, v))
+}
+
+// PlanVersionLT applies the LT predicate on the "plan_version" field.
+func PlanVersionLT(v int) predicate.Subscription {
+	return predicate.Subscription(sql.FieldLT(FieldPlanVersion, v))
+}
+
+// PlanVersionLTE applies the LTE predicate on the "plan_version" field.
+func PlanVersionLTE(v int) predicate.Subscription {
+	return predicate.Subscription(sql.FieldLTE(FieldPlanVersion, v))
 }
 
 // SettingsIsNil applies the IsNil predicate on the "settings" field.

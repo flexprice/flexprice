@@ -24,6 +24,7 @@ import (
 	"github.com/flexprice/flexprice/ent/payment"
 	"github.com/flexprice/flexprice/ent/paymentmethod"
 	"github.com/flexprice/flexprice/ent/plan"
+	"github.com/flexprice/flexprice/ent/planversion"
 	"github.com/flexprice/flexprice/ent/price"
 	"github.com/flexprice/flexprice/ent/refund"
 	"github.com/flexprice/flexprice/ent/subscription"
@@ -46,6 +47,7 @@ var entColumns = map[types.SystemEntityType][]string{
 	types.SystemEntityTypeAlias:             alias.Columns,
 	types.SystemEntityTypeCheckoutSession:   checkoutsession.Columns,
 	types.SystemEntityTypePlan:              plan.Columns,
+	types.SystemEntityTypePlanVersion:       planversion.Columns,
 	types.SystemEntityTypePrice:             price.Columns,
 	types.SystemEntityTypeFeature:           feature.Columns,
 	types.SystemEntityTypeBillingTerm:       billingterm.Columns,
@@ -60,7 +62,7 @@ func bareRow(t *testing.T, name string) any {
 		"CreditNote": &ent.CreditNote{ID: "x"}, "Wallet": &ent.Wallet{ID: "x"}, "Payment": &ent.Payment{ID: "x"},
 		"PaymentMethod": &ent.PaymentMethod{ID: "x"}, "Refund": &ent.Refund{ID: "x"}, "BankTransaction": &ent.BankTransaction{ID: "x"},
 		"Alias": &ent.Alias{ID: "x"}, "CheckoutSession": &ent.CheckoutSession{ID: "x"},
-		"Plan": &ent.Plan{ID: "x"}, "Price": &ent.Price{ID: "x"}, "Feature": &ent.Feature{ID: "x"},
+		"Plan": &ent.Plan{ID: "x"}, "PlanVersion": &ent.PlanVersion{ID: "x"}, "Price": &ent.Price{ID: "x"}, "Feature": &ent.Feature{ID: "x"},
 		"BillingTerm": &ent.BillingTerm{ID: "x"}, "BillingInstalment": &ent.BillingInstalment{ID: "x"},
 	}
 	row, ok := rows[name]

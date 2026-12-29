@@ -10,6 +10,7 @@ import (
 	"entgo.io/ent"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/planpricesync"
+	"github.com/flexprice/flexprice/internal/domain/planversion"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
@@ -370,6 +371,28 @@ func (p *planPricingFixture) sync(t *testing.T, ctx context.Context) {
 	updated, err := sync.StampSubsAsSynced(ctx, planpricesync.StampSubsAsSyncedParams{SubIDs: []string{p.manual, p.latest}, TargetSeq: 10})
 	require.NoError(t, err)
 	require.Equal(t, 2, updated)
+
+	// The sequence stamp leaves plan_version alone, so both subs are still behind v1 of either audience.
+	v1 := &planversion.PlanVersion{PlanID: p.planID, Version: 1, Audience: types.PlanVersionAudienceEveryone, PriceSequence: 10}
+	behind, err := sync.CountSubscriptionsBehindVersion(ctx, v1)
+	require.NoError(t, err)
+	require.EqualValues(t, 2, behind)
+
+	// Both subs synced through 10, so a first version through 10 has nothing left to add or end.
+	toCreate, behindIDs, err := sync.ListPlanVersionLineItemsToCreate(ctx, planpricesync.ListPlanVersionLineItemsToCreateParams{Version: v1})
+	require.NoError(t, err)
+	require.Empty(t, toCreate)
+	require.ElementsMatch(t, []string{p.manual, p.latest}, behindIDs)
+	versionEnded, err := sync.TerminatePlanVersionLineItems(ctx, planpricesync.TerminatePlanVersionLineItemsParams{Version: v1, SubIDs: behindIDs})
+	require.NoError(t, err)
+	require.Zero(t, versionEnded)
+
+	published, err := sync.StampSubsAsPublished(ctx, planpricesync.StampSubsAsPublishedParams{Version: v1, SubIDs: behindIDs})
+	require.NoError(t, err)
+	require.Equal(t, 2, published)
+	behind, err = sync.CountSubscriptionsBehindVersion(ctx, v1)
+	require.NoError(t, err)
+	require.Zero(t, behind)
 }
 
 func (p *planPricingFixture) signupFee(t *testing.T, ctx context.Context) {

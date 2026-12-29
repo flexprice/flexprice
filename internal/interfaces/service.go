@@ -110,6 +110,14 @@ type PlanService interface {
 	ClonePlan(ctx context.Context, id string, req dto.ClonePlanRequest) (*dto.PlanResponse, error)
 	SyncPlanPrices(ctx context.Context, id string) (*dto.SyncPlanPricesResponse, error)
 	SyncPlanPricesV2(ctx context.Context, id string) (*dto.SyncPlanPricesResponse, error)
+	// ApplyPlanVersion applies the plan's latest version to the subscriptions its audience covers
+	// that it has not reached yet.
+	ApplyPlanVersion(ctx context.Context, id string) (*dto.SyncPlanPricesResponse, error)
+	// PublishPlanVersion publishes the plan's unpublished price changes as its next version, or
+	// returns the latest version while its publish has not reached its audience yet.
+	PublishPlanVersion(ctx context.Context, id string, req dto.PublishPlanVersionRequest) (*dto.PublishPlanVersionResponse, error)
+	// ListPlanVersions returns the plan's versions matching the filter, newest first by default.
+	ListPlanVersions(ctx context.Context, id string, filter *types.PlanVersionFilter) (*dto.ListPlanVersionsResponse, error)
 }
 
 type EntityIntegrationMappingService interface {

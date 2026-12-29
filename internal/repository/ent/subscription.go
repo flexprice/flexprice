@@ -112,7 +112,8 @@ func (r *subscriptionRepository) Create(ctx context.Context, sub *domainSub.Subs
 		SetNillableInvoicingCustomerID(sub.InvoicingCustomerID).
 		SetNillableParentSubscriptionID(sub.ParentSubscriptionID).
 		SetNillablePaymentTerms(paymentTerms).
-		SetSyncedPriceSequence(sub.SyncedPriceSequence)
+		SetSyncedPriceSequence(sub.SyncedPriceSequence).
+		SetPlanVersion(sub.PlanVersion)
 	if sub.PricingMode == types.SubscriptionPricingLatest && !sub.CreatedAt.IsZero() {
 		create.SetCreatedAt(sub.CreatedAt)
 	}

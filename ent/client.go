@@ -72,6 +72,7 @@ import (
 	"github.com/flexprice/flexprice/ent/performanceobligation"
 	"github.com/flexprice/flexprice/ent/performanceobligationassociation"
 	"github.com/flexprice/flexprice/ent/plan"
+	"github.com/flexprice/flexprice/ent/planversion"
 	"github.com/flexprice/flexprice/ent/price"
 	"github.com/flexprice/flexprice/ent/priceunit"
 	"github.com/flexprice/flexprice/ent/product"
@@ -222,6 +223,8 @@ type Client struct {
 	PerformanceObligationAssociation *PerformanceObligationAssociationClient
 	// Plan is the client for interacting with the Plan builders.
 	Plan *PlanClient
+	// PlanVersion is the client for interacting with the PlanVersion builders.
+	PlanVersion *PlanVersionClient
 	// Price is the client for interacting with the Price builders.
 	Price *PriceClient
 	// PriceUnit is the client for interacting with the PriceUnit builders.
@@ -344,6 +347,7 @@ func (c *Client) init() {
 	c.PerformanceObligation = NewPerformanceObligationClient(c.config)
 	c.PerformanceObligationAssociation = NewPerformanceObligationAssociationClient(c.config)
 	c.Plan = NewPlanClient(c.config)
+	c.PlanVersion = NewPlanVersionClient(c.config)
 	c.Price = NewPriceClient(c.config)
 	c.PriceUnit = NewPriceUnitClient(c.config)
 	c.Product = NewProductClient(c.config)
@@ -520,6 +524,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		PerformanceObligation:            NewPerformanceObligationClient(cfg),
 		PerformanceObligationAssociation: NewPerformanceObligationAssociationClient(cfg),
 		Plan:                             NewPlanClient(cfg),
+		PlanVersion:                      NewPlanVersionClient(cfg),
 		Price:                            NewPriceClient(cfg),
 		PriceUnit:                        NewPriceUnitClient(cfg),
 		Product:                          NewProductClient(cfg),
@@ -623,6 +628,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		PerformanceObligation:            NewPerformanceObligationClient(cfg),
 		PerformanceObligationAssociation: NewPerformanceObligationAssociationClient(cfg),
 		Plan:                             NewPlanClient(cfg),
+		PlanVersion:                      NewPlanVersionClient(cfg),
 		Price:                            NewPriceClient(cfg),
 		PriceUnit:                        NewPriceUnitClient(cfg),
 		Product:                          NewProductClient(cfg),
@@ -693,13 +699,13 @@ func (c *Client) Use(hooks ...Hook) {
 		c.JournalLine, c.Meter, c.MeterUsageCheckpoint,
 		c.MeterUsageCheckpointWatermark, c.MeterUsageDailyRollup, c.Payment,
 		c.PaymentAttempt, c.PaymentMethod, c.PerformanceObligation,
-		c.PerformanceObligationAssociation, c.Plan, c.Price, c.PriceUnit, c.Product,
-		c.Refund, c.RevenueFact, c.ScheduledTask, c.Secret, c.Settings, c.Subscription,
-		c.SubscriptionLineItem, c.SubscriptionPause, c.SubscriptionPhase,
-		c.SubscriptionSchedule, c.SystemEvent, c.Task, c.TaxApplied, c.TaxAssociation,
-		c.TaxRate, c.Tenant, c.UsageRecord, c.User, c.Wallet, c.WalletTransaction,
-		c.WorkflowDefinition, c.WorkflowDefinitionVersion, c.WorkflowExecution,
-		c.WorkflowRun,
+		c.PerformanceObligationAssociation, c.Plan, c.PlanVersion, c.Price,
+		c.PriceUnit, c.Product, c.Refund, c.RevenueFact, c.ScheduledTask, c.Secret,
+		c.Settings, c.Subscription, c.SubscriptionLineItem, c.SubscriptionPause,
+		c.SubscriptionPhase, c.SubscriptionSchedule, c.SystemEvent, c.Task,
+		c.TaxApplied, c.TaxAssociation, c.TaxRate, c.Tenant, c.UsageRecord, c.User,
+		c.Wallet, c.WalletTransaction, c.WorkflowDefinition,
+		c.WorkflowDefinitionVersion, c.WorkflowExecution, c.WorkflowRun,
 	} {
 		n.Use(hooks...)
 	}
@@ -723,13 +729,13 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 		c.JournalLine, c.Meter, c.MeterUsageCheckpoint,
 		c.MeterUsageCheckpointWatermark, c.MeterUsageDailyRollup, c.Payment,
 		c.PaymentAttempt, c.PaymentMethod, c.PerformanceObligation,
-		c.PerformanceObligationAssociation, c.Plan, c.Price, c.PriceUnit, c.Product,
-		c.Refund, c.RevenueFact, c.ScheduledTask, c.Secret, c.Settings, c.Subscription,
-		c.SubscriptionLineItem, c.SubscriptionPause, c.SubscriptionPhase,
-		c.SubscriptionSchedule, c.SystemEvent, c.Task, c.TaxApplied, c.TaxAssociation,
-		c.TaxRate, c.Tenant, c.UsageRecord, c.User, c.Wallet, c.WalletTransaction,
-		c.WorkflowDefinition, c.WorkflowDefinitionVersion, c.WorkflowExecution,
-		c.WorkflowRun,
+		c.PerformanceObligationAssociation, c.Plan, c.PlanVersion, c.Price,
+		c.PriceUnit, c.Product, c.Refund, c.RevenueFact, c.ScheduledTask, c.Secret,
+		c.Settings, c.Subscription, c.SubscriptionLineItem, c.SubscriptionPause,
+		c.SubscriptionPhase, c.SubscriptionSchedule, c.SystemEvent, c.Task,
+		c.TaxApplied, c.TaxAssociation, c.TaxRate, c.Tenant, c.UsageRecord, c.User,
+		c.Wallet, c.WalletTransaction, c.WorkflowDefinition,
+		c.WorkflowDefinitionVersion, c.WorkflowExecution, c.WorkflowRun,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -852,6 +858,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.PerformanceObligationAssociation.mutate(ctx, m)
 	case *PlanMutation:
 		return c.Plan.mutate(ctx, m)
+	case *PlanVersionMutation:
+		return c.PlanVersion.mutate(ctx, m)
 	case *PriceMutation:
 		return c.Price.mutate(ctx, m)
 	case *PriceUnitMutation:
@@ -8892,6 +8900,139 @@ func (c *PlanClient) mutate(ctx context.Context, m *PlanMutation) (Value, error)
 	}
 }
 
+// PlanVersionClient is a client for the PlanVersion schema.
+type PlanVersionClient struct {
+	config
+}
+
+// NewPlanVersionClient returns a client for the PlanVersion from the given config.
+func NewPlanVersionClient(c config) *PlanVersionClient {
+	return &PlanVersionClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `planversion.Hooks(f(g(h())))`.
+func (c *PlanVersionClient) Use(hooks ...Hook) {
+	c.hooks.PlanVersion = append(c.hooks.PlanVersion, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `planversion.Intercept(f(g(h())))`.
+func (c *PlanVersionClient) Intercept(interceptors ...Interceptor) {
+	c.inters.PlanVersion = append(c.inters.PlanVersion, interceptors...)
+}
+
+// Create returns a builder for creating a PlanVersion entity.
+func (c *PlanVersionClient) Create() *PlanVersionCreate {
+	mutation := newPlanVersionMutation(c.config, OpCreate)
+	return &PlanVersionCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of PlanVersion entities.
+func (c *PlanVersionClient) CreateBulk(builders ...*PlanVersionCreate) *PlanVersionCreateBulk {
+	return &PlanVersionCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *PlanVersionClient) MapCreateBulk(slice any, setFunc func(*PlanVersionCreate, int)) *PlanVersionCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &PlanVersionCreateBulk{err: fmt.Errorf("calling to PlanVersionClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*PlanVersionCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &PlanVersionCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for PlanVersion.
+func (c *PlanVersionClient) Update() *PlanVersionUpdate {
+	mutation := newPlanVersionMutation(c.config, OpUpdate)
+	return &PlanVersionUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *PlanVersionClient) UpdateOne(_m *PlanVersion) *PlanVersionUpdateOne {
+	mutation := newPlanVersionMutation(c.config, OpUpdateOne, withPlanVersion(_m))
+	return &PlanVersionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *PlanVersionClient) UpdateOneID(id string) *PlanVersionUpdateOne {
+	mutation := newPlanVersionMutation(c.config, OpUpdateOne, withPlanVersionID(id))
+	return &PlanVersionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for PlanVersion.
+func (c *PlanVersionClient) Delete() *PlanVersionDelete {
+	mutation := newPlanVersionMutation(c.config, OpDelete)
+	return &PlanVersionDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *PlanVersionClient) DeleteOne(_m *PlanVersion) *PlanVersionDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *PlanVersionClient) DeleteOneID(id string) *PlanVersionDeleteOne {
+	builder := c.Delete().Where(planversion.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &PlanVersionDeleteOne{builder}
+}
+
+// Query returns a query builder for PlanVersion.
+func (c *PlanVersionClient) Query() *PlanVersionQuery {
+	return &PlanVersionQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypePlanVersion},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a PlanVersion entity by its id.
+func (c *PlanVersionClient) Get(ctx context.Context, id string) (*PlanVersion, error) {
+	return c.Query().Where(planversion.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *PlanVersionClient) GetX(ctx context.Context, id string) *PlanVersion {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *PlanVersionClient) Hooks() []Hook {
+	return c.hooks.PlanVersion
+}
+
+// Interceptors returns the client interceptors.
+func (c *PlanVersionClient) Interceptors() []Interceptor {
+	return c.inters.PlanVersion
+}
+
+func (c *PlanVersionClient) mutate(ctx context.Context, m *PlanVersionMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&PlanVersionCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&PlanVersionUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&PlanVersionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&PlanVersionDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown PlanVersion mutation op: %q", m.Op())
+	}
+}
+
 // PriceClient is a client for the Price schema.
 type PriceClient struct {
 	config
@@ -12754,8 +12895,8 @@ type (
 		InvoiceReminder, InvoiceSequence, JournalEntry, JournalLine, Meter,
 		MeterUsageCheckpoint, MeterUsageCheckpointWatermark, MeterUsageDailyRollup,
 		Payment, PaymentAttempt, PaymentMethod, PerformanceObligation,
-		PerformanceObligationAssociation, Plan, Price, PriceUnit, Product, Refund,
-		RevenueFact, ScheduledTask, Secret, Settings, Subscription,
+		PerformanceObligationAssociation, Plan, PlanVersion, Price, PriceUnit, Product,
+		Refund, RevenueFact, ScheduledTask, Secret, Settings, Subscription,
 		SubscriptionLineItem, SubscriptionPause, SubscriptionPhase,
 		SubscriptionSchedule, SystemEvent, Task, TaxApplied, TaxAssociation, TaxRate,
 		Tenant, UsageRecord, User, Wallet, WalletTransaction, WorkflowDefinition,
@@ -12774,8 +12915,8 @@ type (
 		InvoiceReminder, InvoiceSequence, JournalEntry, JournalLine, Meter,
 		MeterUsageCheckpoint, MeterUsageCheckpointWatermark, MeterUsageDailyRollup,
 		Payment, PaymentAttempt, PaymentMethod, PerformanceObligation,
-		PerformanceObligationAssociation, Plan, Price, PriceUnit, Product, Refund,
-		RevenueFact, ScheduledTask, Secret, Settings, Subscription,
+		PerformanceObligationAssociation, Plan, PlanVersion, Price, PriceUnit, Product,
+		Refund, RevenueFact, ScheduledTask, Secret, Settings, Subscription,
 		SubscriptionLineItem, SubscriptionPause, SubscriptionPhase,
 		SubscriptionSchedule, SystemEvent, Task, TaxApplied, TaxAssociation, TaxRate,
 		Tenant, UsageRecord, User, Wallet, WalletTransaction, WorkflowDefinition,

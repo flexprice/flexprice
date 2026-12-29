@@ -6,7 +6,9 @@ import (
 	"sort"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/planpricesync"
+	"github.com/flexprice/flexprice/internal/domain/planversion"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -667,4 +669,254 @@ func hasPlanLineItemFor(items []*subscription.SubscriptionLineItem, planPriceID 
 		}
 	}
 	return false
+}
+
+// targetSubsForVersion mirrors the target_subs CTE of ListPlanVersionLineItemsToCreate: the plan's
+// candidate subs on an earlier version, or on this version below its price_sequence, ordered by
+// (plan_version, id).
+func (r *InMemoryPlanPriceSyncStore) targetSubsForVersion(ctx context.Context, version *planversion.PlanVersion, limit int) []*subscription.Subscription {
+	var targets []*subscription.Subscription
+	for _, sub := range r.candidateSubsForPlan(ctx, version.PlanID) {
+		onEarlierVersion := sub.PlanVersion < version.Version
+		onVersionBelowSequence := sub.PlanVersion == version.Version && sub.SyncedPriceSequence < version.PriceSequence
+		if onEarlierVersion || onVersionBelowSequence {
+			targets = append(targets, sub)
+		}
+	}
+	sort.Slice(targets, func(i, j int) bool {
+		if targets[i].PlanVersion != targets[j].PlanVersion {
+			return targets[i].PlanVersion < targets[j].PlanVersion
+		}
+		return targets[i].ID < targets[j].ID
+	})
+	if limit > 0 && len(targets) > limit {
+		targets = targets[:limit]
+	}
+	return targets
+}
+
+// ListPlanVersionLineItemsToCreate returns missing (sub, price) pairs and the page of target sub IDs
+// for a plan version publish. Mirrors ListPlanLineItemsToCreateV2 with the version's targets and its
+// price_sequence as the upper bound.
+func (r *InMemoryPlanPriceSyncStore) ListPlanVersionLineItemsToCreate(
+	ctx context.Context,
+	p planpricesync.ListPlanVersionLineItemsToCreateParams,
+) ([]planpricesync.PlanLineItemCreationDelta, []string, error) {
+	if p.Version == nil || p.Version.PlanID == "" {
+		return nil, nil, ierr.NewError("plan version is required").Mark(ierr.ErrValidation)
+	}
+	limit := p.Limit
+	if limit <= 0 {
+		limit = 1000
+	}
+
+	planPrices := r.planPrices(ctx, p.Version.PlanID)
+	subPricesBySub := r.subscriptionPricesBySub(ctx)
+	lineItemsBySub := r.planLineItemsBySub(ctx)
+
+	targetSubs := r.targetSubsForVersion(ctx, p.Version, limit)
+	targetSubIDs := make([]string, 0, len(targetSubs))
+	var items []planpricesync.PlanLineItemCreationDelta
+
+	for _, sub := range targetSubs {
+		targetSubIDs = append(targetSubIDs, sub.ID)
+		for _, pp := range planPrices {
+			if !priceMatchesSub(pp, sub) {
+				continue
+			}
+			if pp.Sequence <= sub.SyncedPriceSequence || pp.Sequence > p.Version.PriceSequence {
+				continue
+			}
+			if pp.EndDate != nil && (!pp.EndDate.After(clock.Now()) || sub.StartDate.After(*pp.EndDate)) {
+				continue
+			}
+			if hasSubscriptionPriceFor(withoutMarkupCopies(subPricesBySub[sub.ID]), pp) {
+				continue
+			}
+			if hasMarkupCopyOf(subPricesBySub[sub.ID], pp.ID) {
+				continue
+			}
+			if hasPlanLineItemFor(lineItemsBySub[sub.ID], pp.ID) {
+				continue
+			}
+			items = append(items, planpricesync.PlanLineItemCreationDelta{
+				SubscriptionID: sub.ID,
+				PriceID:        pp.ID,
+				CustomerID:     sub.CustomerID,
+			})
+		}
+	}
+	return items, targetSubIDs, nil
+}
+
+// TerminatePlanVersionLineItems ends live plan line items of the given subs whose price ended with a
+// sequence above the sub's synced sequence and up to the version's price_sequence. Mirrors
+// terminateEndedLineItems with the upper bound.
+func (r *InMemoryPlanPriceSyncStore) TerminatePlanVersionLineItems(
+	ctx context.Context,
+	p planpricesync.TerminatePlanVersionLineItemsParams,
+) (int, error) {
+	if p.Version == nil || p.Version.PlanID == "" {
+		return 0, ierr.NewError("plan version is required").Mark(ierr.ErrValidation)
+	}
+	if len(p.SubIDs) == 0 || r.lineItemStore == nil {
+		return 0, nil
+	}
+
+	syncedSeqs := make(map[string]int64, len(p.SubIDs))
+	if r.subStore != nil {
+		r.subStore.mu.RLock()
+		for _, id := range p.SubIDs {
+			if sub, ok := r.subStore.items[id]; ok && sub != nil && scopedByCtx(ctx, sub.TenantID, sub.EnvironmentID) {
+				syncedSeqs[id] = sub.SyncedPriceSequence
+			}
+		}
+		r.subStore.mu.RUnlock()
+	}
+
+	priceByID := make(map[string]*price.Price)
+	for _, pp := range r.planPrices(ctx, p.Version.PlanID) {
+		if pp.EndDate != nil && pp.Sequence <= p.Version.PriceSequence {
+			priceByID[pp.ID] = pp
+		}
+	}
+	if len(priceByID) == 0 {
+		return 0, nil
+	}
+	markupCopies := r.markupCopies(ctx)
+
+	r.lineItemStore.mu.Lock()
+	defer r.lineItemStore.mu.Unlock()
+
+	updated := 0
+	for _, li := range r.lineItemStore.items {
+		if li == nil || li.Status != types.StatusPublished || li.EntityType != types.SubscriptionLineItemEntityTypePlan {
+			continue
+		}
+		syncedSeq, ok := syncedSeqs[li.SubscriptionID]
+		if !ok {
+			continue
+		}
+		planPriceID := li.PriceID
+		copied, isCopy := markupCopies[li.PriceID]
+		isCopy = isCopy && copied.EntityID == li.SubscriptionID
+		if isCopy {
+			planPriceID = copied.OverriddenPriceID
+		}
+		pp, ok := priceByID[planPriceID]
+		if !ok || pp.Sequence <= syncedSeq {
+			continue
+		}
+		// Mirrors the SQL: a plain line ends only while open, a marked-up copy's line also when it runs past the price.
+		if !li.EndDate.IsZero() && (!isCopy || !li.EndDate.After(*pp.EndDate)) {
+			continue
+		}
+		if !scopedByCtx(ctx, li.TenantID, li.EnvironmentID) {
+			continue
+		}
+		endDate := *pp.EndDate
+		if !li.StartDate.IsZero() && li.StartDate.After(endDate) {
+			endDate = li.StartDate
+		}
+		li.EndDate = endDate
+		li.UpdatedAt = time.Now().UTC()
+		if uid := types.GetUserID(ctx); uid != "" {
+			li.UpdatedBy = uid
+		}
+		updated++
+	}
+	return updated, nil
+}
+
+// StampSubsAsPublished moves the given subs of the plan below the version, or on it below its
+// price_sequence, to it and raises their synced_price_sequence. Forward-only.
+func (r *InMemoryPlanPriceSyncStore) StampSubsAsPublished(
+	ctx context.Context,
+	p planpricesync.StampSubsAsPublishedParams,
+) (int, error) {
+	if p.Version == nil || p.Version.PlanID == "" {
+		return 0, ierr.NewError("plan version is required").Mark(ierr.ErrValidation)
+	}
+	if len(p.SubIDs) == 0 || r.subStore == nil {
+		return 0, nil
+	}
+
+	r.subStore.mu.Lock()
+	defer r.subStore.mu.Unlock()
+
+	updated := 0
+	for _, id := range p.SubIDs {
+		sub, ok := r.subStore.items[id]
+		if !ok || sub == nil || !scopedByCtx(ctx, sub.TenantID, sub.EnvironmentID) || sub.PlanID != p.Version.PlanID {
+			continue
+		}
+		onEarlierVersion := sub.PlanVersion < p.Version.Version
+		onVersionBelowSequence := sub.PlanVersion == p.Version.Version && sub.SyncedPriceSequence < p.Version.PriceSequence
+		if !onEarlierVersion && !onVersionBelowSequence {
+			continue
+		}
+		sub.PlanVersion = p.Version.Version
+		sub.SyncedPriceSequence = max(sub.SyncedPriceSequence, p.Version.PriceSequence)
+		sub.UpdatedAt = time.Now().UTC()
+		if uid := types.GetUserID(ctx); uid != "" {
+			sub.UpdatedBy = uid
+		}
+		updated++
+	}
+	return updated, nil
+}
+
+// CountSubscriptionsBehindVersion mirrors targetSubsForVersion without a limit.
+func (r *InMemoryPlanPriceSyncStore) CountSubscriptionsBehindVersion(
+	ctx context.Context,
+	version *planversion.PlanVersion,
+) (int64, error) {
+	if version == nil || version.PlanID == "" {
+		return 0, ierr.NewError("plan version is required").Mark(ierr.ErrValidation)
+	}
+	return int64(len(r.targetSubsForVersion(ctx, version, 0))), nil
+}
+
+// CountSubscriptionsByVersion counts the plan's candidate subs per plan version.
+func (r *InMemoryPlanPriceSyncStore) CountSubscriptionsByVersion(
+	ctx context.Context,
+	planID string,
+) (map[int]int64, error) {
+	if planID == "" {
+		return nil, ierr.NewError("plan_id is required").Mark(ierr.ErrValidation)
+	}
+
+	countByVersion := make(map[int]int64)
+	for _, sub := range r.candidateSubsForPlan(ctx, planID) {
+		countByVersion[sub.PlanVersion]++
+	}
+	return countByVersion, nil
+}
+
+// ReanchorSubPlanVersion sets plan_version and synced_price_sequence in either direction.
+func (r *InMemoryPlanPriceSyncStore) ReanchorSubPlanVersion(
+	ctx context.Context,
+	subscriptionID string,
+	planVersion int,
+	seq int64,
+) error {
+	if r.subStore == nil {
+		return nil
+	}
+
+	r.subStore.mu.Lock()
+	defer r.subStore.mu.Unlock()
+
+	sub, ok := r.subStore.items[subscriptionID]
+	if !ok || sub == nil || !scopedByCtx(ctx, sub.TenantID, sub.EnvironmentID) {
+		return nil
+	}
+
+	sub.PlanVersion = planVersion
+	sub.SyncedPriceSequence = seq
+	sub.UpdatedAt = time.Now().UTC()
+	if uid := types.GetUserID(ctx); uid != "" {
+		sub.UpdatedBy = uid
+	}
+	return nil
 }

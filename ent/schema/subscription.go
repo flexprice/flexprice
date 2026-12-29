@@ -233,6 +233,12 @@ func (Subscription) Fields() []ent.Field {
 		field.Int64("synced_price_sequence").
 			Default(0).
 			Annotations(entsql.Default("0")),
+
+		// Plan version this subscription is on. 0 until the plan's first version reaches it.
+		field.Int("plan_version").
+			Default(0).
+			Annotations(entsql.Default("0")),
+
 		field.JSON("settings", &types.SettingsOverride{}).
 			Optional(),
 	}
@@ -277,6 +283,11 @@ func (Subscription) Indexes() []ent.Index {
 		index.Fields("tenant_id", "environment_id", "plan_id", "synced_price_sequence", "id").
 			Annotations(entsql.IndexWhere(
 				"(((status)::text = 'published'::text) AND ((subscription_type)::text = ANY (ARRAY[('standalone'::character varying)::text, ('delegated_invoicing'::character varying)::text, ('parent'::character varying)::text, ('grouped_invoicing'::character varying)::text])))")),
+		// Drives the plan version publish: "which subscriptions are behind this version?" and the
+		// per-version contract counts. Every subscription type is included, inherited ones too.
+		index.Fields("tenant_id", "environment_id", "plan_id", "plan_version", "id").
+			StorageKey("idx_subscriptions_plan_version").
+			Annotations(entsql.IndexWhere("((status)::text = 'published'::text)")),
 		// Holds only active payment-gated subscriptions, so the overdue sweep skips everything else.
 		index.Fields("tenant_id", "environment_id").
 			StorageKey("idx_subscriptions_gated_active").

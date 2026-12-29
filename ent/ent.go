@@ -69,6 +69,7 @@ import (
 	"github.com/flexprice/flexprice/ent/performanceobligation"
 	"github.com/flexprice/flexprice/ent/performanceobligationassociation"
 	"github.com/flexprice/flexprice/ent/plan"
+	"github.com/flexprice/flexprice/ent/planversion"
 	"github.com/flexprice/flexprice/ent/price"
 	"github.com/flexprice/flexprice/ent/priceunit"
 	"github.com/flexprice/flexprice/ent/product"
@@ -213,6 +214,7 @@ func checkColumn(t, c string) error {
 			performanceobligation.Table:            performanceobligation.ValidColumn,
 			performanceobligationassociation.Table: performanceobligationassociation.ValidColumn,
 			plan.Table:                             plan.ValidColumn,
+			planversion.Table:                      planversion.ValidColumn,
 			price.Table:                            price.ValidColumn,
 			priceunit.Table:                        priceunit.ValidColumn,
 			product.Table:                          product.ValidColumn,

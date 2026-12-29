@@ -180,6 +180,7 @@ func main() {
 			repository.NewCustomerRepository,
 			repository.NewPlanRepository,
 			repository.NewPlanPriceSyncRepository,
+			repository.NewPlanVersionRepository,
 			repository.NewAddonPriceSyncRepository,
 			repository.NewSubscriptionRepository,
 			repository.NewWalletRepository,

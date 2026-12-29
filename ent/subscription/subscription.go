@@ -112,6 +112,8 @@ const (
 	FieldMarkupPercent = "markup_percent"
 	// FieldSyncedPriceSequence holds the string denoting the synced_price_sequence field in the database.
 	FieldSyncedPriceSequence = "synced_price_sequence"
+	// FieldPlanVersion holds the string denoting the plan_version field in the database.
+	FieldPlanVersion = "plan_version"
 	// FieldSettings holds the string denoting the settings field in the database.
 	FieldSettings = "settings"
 	// EdgeLineItems holds the string denoting the line_items edge name in mutations.
@@ -241,6 +243,7 @@ var Columns = []string{
 	FieldAutoInvoiceThreshold,
 	FieldMarkupPercent,
 	FieldSyncedPriceSequence,
+	FieldPlanVersion,
 	FieldSettings,
 }
 
@@ -321,6 +324,8 @@ var (
 	DefaultSubscriptionType types.SubscriptionType
 	// DefaultSyncedPriceSequence holds the default value on creation for the "synced_price_sequence" field.
 	DefaultSyncedPriceSequence int64
+	// DefaultPlanVersion holds the default value on creation for the "plan_version" field.
+	DefaultPlanVersion int
 )
 
 // OrderOption defines the ordering options for the Subscription queries.
@@ -564,6 +569,11 @@ func ByMarkupPercent(opts ...sql.OrderTermOption) OrderOption {
 // BySyncedPriceSequence orders the results by the synced_price_sequence field.
 func BySyncedPriceSequence(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldSyncedPriceSequence, opts...).ToFunc()
+}
+
+// ByPlanVersion orders the results by the plan_version field.
+func ByPlanVersion(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldPlanVersion, opts...).ToFunc()
 }
 
 // ByLineItemsCount orders the results by line_items count.

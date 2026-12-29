@@ -62,6 +62,7 @@ import (
 	"github.com/flexprice/flexprice/ent/performanceobligation"
 	"github.com/flexprice/flexprice/ent/performanceobligationassociation"
 	"github.com/flexprice/flexprice/ent/plan"
+	"github.com/flexprice/flexprice/ent/planversion"
 	"github.com/flexprice/flexprice/ent/price"
 	"github.com/flexprice/flexprice/ent/priceunit"
 	"github.com/flexprice/flexprice/ent/product"
@@ -2777,6 +2778,51 @@ func init() {
 	planDescDisplayOrder := planFields[4].Descriptor()
 	// plan.DefaultDisplayOrder holds the default value on creation for the display_order field.
 	plan.DefaultDisplayOrder = planDescDisplayOrder.Default.(int)
+	// planDescVersion is the schema descriptor for version field.
+	planDescVersion := planFields[5].Descriptor()
+	// plan.DefaultVersion holds the default value on creation for the version field.
+	plan.DefaultVersion = planDescVersion.Default.(int)
+	planversionMixin := schema.PlanVersion{}.Mixin()
+	planversionMixinFields0 := planversionMixin[0].Fields()
+	_ = planversionMixinFields0
+	planversionMixinFields1 := planversionMixin[1].Fields()
+	_ = planversionMixinFields1
+	planversionFields := schema.PlanVersion{}.Fields()
+	_ = planversionFields
+	// planversionDescTenantID is the schema descriptor for tenant_id field.
+	planversionDescTenantID := planversionMixinFields0[0].Descriptor()
+	// planversion.TenantIDValidator is a validator for the "tenant_id" field. It is called by the builders before save.
+	planversion.TenantIDValidator = planversionDescTenantID.Validators[0].(func(string) error)
+	// planversionDescStatus is the schema descriptor for status field.
+	planversionDescStatus := planversionMixinFields0[1].Descriptor()
+	// planversion.DefaultStatus holds the default value on creation for the status field.
+	planversion.DefaultStatus = planversionDescStatus.Default.(string)
+	// planversionDescCreatedAt is the schema descriptor for created_at field.
+	planversionDescCreatedAt := planversionMixinFields0[2].Descriptor()
+	// planversion.DefaultCreatedAt holds the default value on creation for the created_at field.
+	planversion.DefaultCreatedAt = planversionDescCreatedAt.Default.(func() time.Time)
+	// planversionDescUpdatedAt is the schema descriptor for updated_at field.
+	planversionDescUpdatedAt := planversionMixinFields0[3].Descriptor()
+	// planversion.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	planversion.DefaultUpdatedAt = planversionDescUpdatedAt.Default.(func() time.Time)
+	// planversion.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	planversion.UpdateDefaultUpdatedAt = planversionDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// planversionDescEnvironmentID is the schema descriptor for environment_id field.
+	planversionDescEnvironmentID := planversionMixinFields1[0].Descriptor()
+	// planversion.DefaultEnvironmentID holds the default value on creation for the environment_id field.
+	planversion.DefaultEnvironmentID = planversionDescEnvironmentID.Default.(string)
+	// planversionDescPlanID is the schema descriptor for plan_id field.
+	planversionDescPlanID := planversionFields[1].Descriptor()
+	// planversion.PlanIDValidator is a validator for the "plan_id" field. It is called by the builders before save.
+	planversion.PlanIDValidator = planversionDescPlanID.Validators[0].(func(string) error)
+	// planversionDescVersion is the schema descriptor for version field.
+	planversionDescVersion := planversionFields[2].Descriptor()
+	// planversion.VersionValidator is a validator for the "version" field. It is called by the builders before save.
+	planversion.VersionValidator = planversionDescVersion.Validators[0].(func(int) error)
+	// planversionDescAudience is the schema descriptor for audience field.
+	planversionDescAudience := planversionFields[3].Descriptor()
+	// planversion.AudienceValidator is a validator for the "audience" field. It is called by the builders before save.
+	planversion.AudienceValidator = planversionDescAudience.Validators[0].(func(string) error)
 	priceMixin := schema.Price{}.Mixin()
 	priceMixinFields0 := priceMixin[0].Fields()
 	_ = priceMixinFields0
@@ -3339,6 +3385,10 @@ func init() {
 	subscriptionDescSyncedPriceSequence := subscriptionFields[41].Descriptor()
 	// subscription.DefaultSyncedPriceSequence holds the default value on creation for the synced_price_sequence field.
 	subscription.DefaultSyncedPriceSequence = subscriptionDescSyncedPriceSequence.Default.(int64)
+	// subscriptionDescPlanVersion is the schema descriptor for plan_version field.
+	subscriptionDescPlanVersion := subscriptionFields[42].Descriptor()
+	// subscription.DefaultPlanVersion holds the default value on creation for the plan_version field.
+	subscription.DefaultPlanVersion = subscriptionDescPlanVersion.Default.(int)
 	subscriptionlineitemMixin := schema.SubscriptionLineItem{}.Mixin()
 	subscriptionlineitemMixinFields0 := subscriptionlineitemMixin[0].Fields()
 	_ = subscriptionlineitemMixinFields0

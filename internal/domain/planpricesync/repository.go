@@ -3,6 +3,8 @@ package planpricesync
 import (
 	"context"
 	"time"
+
+	"github.com/flexprice/flexprice/internal/domain/planversion"
 )
 
 // PlanLineItemTerminationDelta is a plan-sync delta row for setting a line item's end_date.
@@ -121,6 +123,42 @@ type Repository interface {
 	// Mirrors the `stale_subs` eligibility filter used by
 	// ListPlanLineItemsToCreateV2, without paging.
 	CountUnsyncedSubscriptions(ctx context.Context, planID string, targetSeq int64) (int64, error)
+
+	// ListPlanVersionLineItemsToCreate is ListPlanLineItemsToCreateV2 for a plan version publish.
+	// The page is the subscriptions the version targets: on an earlier version, or on this version
+	// below its price_sequence. A pair's price is active at the publish and has a
+	// sequence in (sub's synced_price_sequence, version's price_sequence]. Stamping is the cursor.
+	ListPlanVersionLineItemsToCreate(
+		ctx context.Context,
+		p ListPlanVersionLineItemsToCreateParams,
+	) (items []PlanLineItemCreationDelta, targetSubIDs []string, err error)
+
+	// TerminatePlanVersionLineItems is TerminatePlanPricesLineItemsV2 for a plan version publish:
+	// only prices with a sequence up to the version's price_sequence. Call before stamping; returns
+	// the number of updated rows.
+	TerminatePlanVersionLineItems(
+		ctx context.Context,
+		p TerminatePlanVersionLineItemsParams,
+	) (int, error)
+
+	// StampSubsAsPublished is StampSubsAsSynced for a plan version publish: it also moves the subs
+	// to the version. Forward-only, so a retry is a no-op.
+	StampSubsAsPublished(
+		ctx context.Context,
+		p StampSubsAsPublishedParams,
+	) (int, error)
+
+	// CountSubscriptionsBehindVersion returns how many subscriptions a publish of version still
+	// targets. Same filter as the ListPlanVersionLineItemsToCreate page, without paging.
+	CountSubscriptionsBehindVersion(ctx context.Context, version *planversion.PlanVersion) (int64, error)
+
+	// CountSubscriptionsByVersion returns, per plan version, how many of the plan's subscriptions a
+	// publish follows are on it.
+	CountSubscriptionsByVersion(ctx context.Context, planID string) (map[int]int64, error)
+
+	// ReanchorSubPlanVersion sets plan_version and synced_price_sequence forward or backward, for a
+	// subscription moved to another plan.
+	ReanchorSubPlanVersion(ctx context.Context, subscriptionID string, planVersion int, seq int64) error
 }
 
 // ListPlanLineItemsToCreateV2Params drives the V2 discovery query.
@@ -140,4 +178,23 @@ type TerminatePlanPricesLineItemsV2Params struct {
 type StampSubsAsSyncedParams struct {
 	TargetSeq int64
 	SubIDs    []string
+}
+
+// ListPlanVersionLineItemsToCreateParams drives the plan version publish page.
+type ListPlanVersionLineItemsToCreateParams struct {
+	Version *planversion.PlanVersion
+	Limit   int // page size (defaults to implementation-defined)
+}
+
+// TerminatePlanVersionLineItemsParams drives the plan version publish termination UPDATE.
+type TerminatePlanVersionLineItemsParams struct {
+	Version *planversion.PlanVersion
+	SubIDs  []string
+}
+
+// StampSubsAsPublishedParams moves a set of the plan's subs to a plan version. A sub that has
+// moved to another plan meanwhile is left alone.
+type StampSubsAsPublishedParams struct {
+	Version *planversion.PlanVersion
+	SubIDs  []string
 }

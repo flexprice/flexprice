@@ -12,6 +12,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/payment"
 	"github.com/flexprice/flexprice/internal/domain/paymentmethod"
 	"github.com/flexprice/flexprice/internal/domain/plan"
+	"github.com/flexprice/flexprice/internal/domain/planversion"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/refund"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
@@ -86,6 +87,11 @@ func Registrations() *Registry {
 			Snapshot: snapshotOf(plan.FromEnt),
 			Label:    []string{"name"},
 			Actions:  []Action{PlanArchived},
+		},
+		Registration{
+			EntityType: types.SystemEntityTypePlanVersion, EntName: "PlanVersion",
+			Snapshot: snapshotOf(planversion.FromEnt),
+			Actions:  []Action{PlanVersionPublished},
 		},
 		Registration{
 			EntityType: types.SystemEntityTypePrice, EntName: "Price",

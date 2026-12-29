@@ -47,6 +47,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/paymentmethod"
 	"github.com/flexprice/flexprice/internal/domain/plan"
 	"github.com/flexprice/flexprice/internal/domain/planpricesync"
+	"github.com/flexprice/flexprice/internal/domain/planversion"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/priceunit"
 	"github.com/flexprice/flexprice/internal/domain/refund"
@@ -142,6 +143,10 @@ func NewPlanRepository(p RepositoryParams) plan.Repository {
 
 func NewPlanPriceSyncRepository(p RepositoryParams) planpricesync.Repository {
 	return entRepo.NewPlanPriceSyncRepository(p.EntClient, p.Logger)
+}
+
+func NewPlanVersionRepository(p RepositoryParams) planversion.Repository {
+	return entRepo.NewPlanVersionRepository(p.EntClient, p.Logger)
 }
 
 func NewAddonPriceSyncRepository(p RepositoryParams) addonpricesync.Repository {

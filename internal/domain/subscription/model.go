@@ -164,6 +164,9 @@ type Subscription struct {
 	// plan-price sync after a successful pass.
 	SyncedPriceSequence int64 `db:"synced_price_sequence" json:"synced_price_sequence,omitempty" activity:"drop"`
 
+	// PlanVersion is the version of the plan this subscription is on. 0 until the plan's first version reaches it.
+	PlanVersion int `db:"plan_version" json:"plan_version"`
+
 	types.BaseModel
 }
 
@@ -303,6 +306,7 @@ func GetSubscriptionFromEnt(sub *ent.Subscription) *Subscription {
 		AutoInvoiceThreshold: sub.AutoInvoiceThreshold,
 		MarkupPercent:        sub.MarkupPercent,
 		SyncedPriceSequence:  sub.SyncedPriceSequence,
+		PlanVersion:          sub.PlanVersion,
 		BaseModel: types.BaseModel{
 			TenantID:  sub.TenantID,
 			Status:    types.Status(sub.Status),

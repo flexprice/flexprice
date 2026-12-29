@@ -1378,6 +1378,7 @@ func fullServiceParams(s *testutil.BaseServiceTestSuite) ServiceParams {
 		SubScheduleRepo:              st.SubscriptionScheduleRepo,
 		PlanRepo:                     st.PlanRepo,
 		PlanPriceSyncRepo:            st.PlanPriceSyncRepo,
+		PlanVersionRepo:              st.PlanVersionRepo,
 		PriceRepo:                    st.PriceRepo,
 		PriceUnitRepo:                st.PriceUnitRepo,
 		MeterRepo:                    st.MeterRepo,

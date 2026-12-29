@@ -109,6 +109,30 @@ func (s *InMemoryPlanStore) Update(ctx context.Context, p *plan.Plan) error {
 	return s.InMemoryStore.Update(ctx, p.ID, p)
 }
 
+func (s *InMemoryPlanStore) GetVersion(ctx context.Context, id string) (int, error) {
+	p, err := s.InMemoryStore.Get(ctx, id)
+	if err != nil {
+		return 0, err
+	}
+	return p.Version, nil
+}
+
+func (s *InMemoryPlanStore) SetVersion(ctx context.Context, id string, version int) error {
+	p, err := s.InMemoryStore.Get(ctx, id)
+	if ierr.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if p.Version == version {
+		return nil
+	}
+	updated := *p
+	updated.Version = version
+	return s.InMemoryStore.Update(ctx, id, &updated)
+}
+
 func (s *InMemoryPlanStore) Delete(ctx context.Context, p *plan.Plan) error {
 	return s.InMemoryStore.Delete(ctx, p.ID)
 }

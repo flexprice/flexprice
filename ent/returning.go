@@ -66,6 +66,7 @@ import (
 	"github.com/flexprice/flexprice/ent/performanceobligation"
 	"github.com/flexprice/flexprice/ent/performanceobligationassociation"
 	"github.com/flexprice/flexprice/ent/plan"
+	"github.com/flexprice/flexprice/ent/planversion"
 	"github.com/flexprice/flexprice/ent/price"
 	"github.com/flexprice/flexprice/ent/priceunit"
 	"github.com/flexprice/flexprice/ent/product"
@@ -3703,6 +3704,68 @@ func scanReturningPlan(rows *sql.Rows) ([]*Plan, error) {
 	var out []*Plan
 	for rows.Next() {
 		node := &Plan{}
+		values, err := node.scanValues(cols)
+		if err != nil {
+			return nil, err
+		}
+		if err := rows.Scan(values...); err != nil {
+			return nil, err
+		}
+		if err := node.assignValues(cols, values); err != nil {
+			return nil, err
+		}
+		out = append(out, node)
+	}
+	return out, rows.Err()
+}
+
+// SaveReturning is like Save but returns the updated rows. Hooks receive []*PlanVersion.
+func (_u *PlanVersionUpdate) SaveReturning(ctx context.Context) ([]*PlanVersion, error) {
+	_u.defaults()
+	return withHooks(ctx, _u.sqlSaveReturning, _u.mutation, _u.hooks)
+}
+
+func (_u *PlanVersionUpdate) sqlSaveReturning(ctx context.Context) ([]*PlanVersion, error) {
+	var out []*PlanVersion
+	c := *_u
+	c.driver = newReturning(_u.driver, "UPDATE", planversion.Table, planversion.Columns, func(rows *sql.Rows) (int, error) {
+		var err error
+		out, err = scanReturningPlanVersion(rows)
+		return len(out), err
+	})
+	if _, err := c.sqlSave(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ExecReturning is like Exec but returns the deleted rows. Hooks receive []*PlanVersion.
+func (_d *PlanVersionDelete) ExecReturning(ctx context.Context) ([]*PlanVersion, error) {
+	return withHooks(ctx, _d.sqlExecReturning, _d.mutation, _d.hooks)
+}
+
+func (_d *PlanVersionDelete) sqlExecReturning(ctx context.Context) ([]*PlanVersion, error) {
+	var out []*PlanVersion
+	c := *_d
+	c.driver = newReturning(_d.driver, "DELETE FROM", planversion.Table, planversion.Columns, func(rows *sql.Rows) (int, error) {
+		var err error
+		out, err = scanReturningPlanVersion(rows)
+		return len(out), err
+	})
+	if _, err := c.sqlExec(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func scanReturningPlanVersion(rows *sql.Rows) ([]*PlanVersion, error) {
+	cols, err := rows.Columns()
+	if err != nil {
+		return nil, err
+	}
+	var out []*PlanVersion
+	for rows.Next() {
+		node := &PlanVersion{}
 		values, err := node.scanValues(cols)
 		if err != nil {
 			return nil, err

@@ -128,6 +128,8 @@ type Tx struct {
 	PerformanceObligationAssociation *PerformanceObligationAssociationClient
 	// Plan is the client for interacting with the Plan builders.
 	Plan *PlanClient
+	// PlanVersion is the client for interacting with the PlanVersion builders.
+	PlanVersion *PlanVersionClient
 	// Price is the client for interacting with the Price builders.
 	Price *PriceClient
 	// PriceUnit is the client for interacting with the PriceUnit builders.
@@ -370,6 +372,7 @@ func (tx *Tx) init() {
 	tx.PerformanceObligation = NewPerformanceObligationClient(tx.config)
 	tx.PerformanceObligationAssociation = NewPerformanceObligationAssociationClient(tx.config)
 	tx.Plan = NewPlanClient(tx.config)
+	tx.PlanVersion = NewPlanVersionClient(tx.config)
 	tx.Price = NewPriceClient(tx.config)
 	tx.PriceUnit = NewPriceUnitClient(tx.config)
 	tx.Product = NewProductClient(tx.config)

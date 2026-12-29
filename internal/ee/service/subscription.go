@@ -179,12 +179,20 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 		return nil, err
 	}
 
+	// Plan price writes and plan version publishes hold this lock exclusively, so the subscription
+	// lands wholly before a price change (and the publish of its version reaches it) or wholly
+	// after it, on the plan's version with that price.
+	if err := s.DB.LockSharedWithWait(ctx, planPricingLock(ctx, plan.ID)); err != nil {
+		return nil, err
+	}
+	planVersion, err := s.PlanRepo.GetVersion(ctx, plan.ID)
+	if err != nil {
+		return nil, err
+	}
+
 	var currentPlanSeq int64
 	var validPrices []*dto.PriceResponse
 	if sub.PricingMode == types.SubscriptionPricingLatest {
-		if err := s.DB.LockSharedWithWait(ctx, planPricingLock(ctx, plan.ID)); err != nil {
-			return nil, err
-		}
 		sub = subscription.NewSubscriptionBuilder(sub).WithCreatedAt(clock.Now()).Build()
 	} else {
 		// Read the sequence first so a change landing during the price read cannot be marked synced.
@@ -396,6 +404,7 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 
 	// New subscriptions start already synced up to the sequence read before their prices.
 	sub.SyncedPriceSequence = currentPlanSeq
+	sub.PlanVersion = planVersion
 
 	s.Logger.Info(ctx, "creating subscription",
 		"customer_id", sub.CustomerID, "plan_id", sub.PlanID, "start_date", sub.StartDate,
@@ -8643,6 +8652,7 @@ func (s *subscriptionService) createInheritedSubscriptions(ctx context.Context, 
 		PaymentTermsDays:       parent.PaymentTermsDays,
 		EnableTrueUp:           parent.EnableTrueUp,
 		SyncedPriceSequence:    parent.SyncedPriceSequence,
+		PlanVersion:            parent.PlanVersion,
 		BaseModel:              types.GetDefaultBaseModel(ctx),
 	}
 

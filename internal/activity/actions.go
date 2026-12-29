@@ -78,6 +78,11 @@ const (
 	PlanArchived Action = "plan.archived"
 )
 
+// Plan version
+const (
+	PlanVersionPublished Action = "plan_version.published"
+)
+
 // Price
 const (
 	PriceTerminated Action = "price.terminated"

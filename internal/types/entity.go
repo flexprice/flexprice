@@ -12,6 +12,7 @@ const (
 	SystemEntityTypeFeature         SystemEntityType = "feature"
 	SystemEntityTypeCustomer        SystemEntityType = "customer"
 	SystemEntityTypePlan            SystemEntityType = "plan"
+	SystemEntityTypePlanVersion     SystemEntityType = "plan_version"
 	SystemEntityTypeAddon           SystemEntityType = "addon"
 	SystemEntityTypeSubscription    SystemEntityType = "subscription"
 	SystemEntityTypeInvoice         SystemEntityType = "invoice"

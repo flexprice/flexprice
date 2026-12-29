@@ -16,6 +16,9 @@ type Plan struct {
 	EnvironmentID string         `db:"environment_id" json:"environment_id"`
 	Metadata      types.Metadata `db:"metadata" json:"metadata" activity:"drop"`
 	DisplayOrder  *int           `db:"display_order" json:"display_order,omitempty"`
+	// Version is the version new subscriptions are created on. It is one above the latest published
+	// version while the plan has unpublished price changes.
+	Version int `db:"version" json:"version"`
 	types.BaseModel
 }
 
@@ -86,6 +89,7 @@ func FromEnt(e *ent.Plan) *Plan {
 		EnvironmentID: e.EnvironmentID,
 		Metadata:      types.Metadata(e.Metadata),
 		DisplayOrder:  &e.DisplayOrder,
+		Version:       e.Version,
 		BaseModel: types.BaseModel{
 			TenantID:  e.TenantID,
 			Status:    types.Status(e.Status),

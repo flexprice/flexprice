@@ -111,3 +111,121 @@ func (f *PlanFilter) IsUnlimited() bool {
 	}
 	return f.QueryFilter.IsUnlimited()
 }
+
+// PlanVersionAudience is who a plan version's price changes apply to when it is published.
+type PlanVersionAudience string
+
+const (
+	// PlanVersionAudienceNewContracts leaves existing subscriptions on their line items.
+	PlanVersionAudienceNewContracts PlanVersionAudience = "new_contracts"
+	// PlanVersionAudienceEveryone applies the version's price changes to existing subscriptions too.
+	PlanVersionAudienceEveryone PlanVersionAudience = "everyone"
+)
+
+func (a PlanVersionAudience) Validate() error {
+	switch a {
+	case PlanVersionAudienceNewContracts, PlanVersionAudienceEveryone:
+		return nil
+	default:
+		return ierr.NewError("invalid plan version audience").
+			WithHint("Audience must be new_contracts or everyone").
+			WithReportableDetails(map[string]any{"audience": a}).
+			Mark(ierr.ErrValidation)
+	}
+}
+
+// PlanVersionFilter filters a plan's versions.
+type PlanVersionFilter struct {
+	*QueryFilter
+	*TimeRangeFilter
+
+	// PlanIDs is set from the request path, not from the query.
+	PlanIDs   []string              `json:"plan_ids,omitempty" form:"-"`
+	Versions  []int                 `json:"versions,omitempty" form:"versions"`
+	Audiences []PlanVersionAudience `json:"audiences,omitempty" form:"audiences"`
+}
+
+// NewPlanVersionFilter returns a plan version filter with the default pagination.
+func NewPlanVersionFilter() *PlanVersionFilter {
+	return &PlanVersionFilter{
+		QueryFilter: NewDefaultQueryFilter(),
+	}
+}
+
+// NewNoLimitPlanVersionFilter returns a plan version filter without pagination.
+func NewNoLimitPlanVersionFilter() *PlanVersionFilter {
+	return &PlanVersionFilter{
+		QueryFilter: NewNoLimitQueryFilter(),
+	}
+}
+
+func (f *PlanVersionFilter) Validate() error {
+	if f.QueryFilter != nil {
+		if err := f.QueryFilter.Validate(); err != nil {
+			return err
+		}
+	}
+
+	if f.TimeRangeFilter != nil {
+		if err := f.TimeRangeFilter.Validate(); err != nil {
+			return err
+		}
+	}
+
+	for _, audience := range f.Audiences {
+		if err := audience.Validate(); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (f *PlanVersionFilter) GetLimit() int {
+	if f.QueryFilter == nil {
+		return NewDefaultQueryFilter().GetLimit()
+	}
+	return f.QueryFilter.GetLimit()
+}
+
+func (f *PlanVersionFilter) GetOffset() int {
+	if f.QueryFilter == nil {
+		return NewDefaultQueryFilter().GetOffset()
+	}
+	return f.QueryFilter.GetOffset()
+}
+
+func (f *PlanVersionFilter) GetSort() string {
+	if f.QueryFilter == nil {
+		return NewDefaultQueryFilter().GetSort()
+	}
+	return f.QueryFilter.GetSort()
+}
+
+func (f *PlanVersionFilter) GetOrder() string {
+	if f.QueryFilter == nil {
+		return NewDefaultQueryFilter().GetOrder()
+	}
+	return f.QueryFilter.GetOrder()
+}
+
+func (f *PlanVersionFilter) GetStatus() string {
+	if f.QueryFilter == nil {
+		return NewDefaultQueryFilter().GetStatus()
+	}
+	return f.QueryFilter.GetStatus()
+}
+
+func (f *PlanVersionFilter) GetExpand() Expand {
+	if f.QueryFilter == nil {
+		return NewDefaultQueryFilter().GetExpand()
+	}
+	return f.QueryFilter.GetExpand()
+}
+
+func (f *PlanVersionFilter) IsUnlimited() bool {
+	if f.QueryFilter == nil {
+		return false
+	}
+	return f.QueryFilter.IsUnlimited()
+}

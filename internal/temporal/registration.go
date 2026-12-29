@@ -609,12 +609,14 @@ func buildWorkerConfig(
 		workflowsList = append(workflowsList,
 			workflows.PriceSyncWorkflow,
 			workflows.PriceSyncV2Workflow,
+			workflows.PlanVersionPublishWorkflow,
 			workflows.AddonPriceSyncWorkflow,
 			workflows.QuickBooksPriceSyncWorkflow,
 		)
 		activitiesList = append(activitiesList,
 			planActivities.SyncPlanPrices,
 			planActivities.SyncPlanPricesV2,
+			planActivities.PublishPlanVersion,
 			addonActivities.SyncAddonPrices,
 			qbPriceSyncActivities.SyncPriceToQuickBooks,
 		)

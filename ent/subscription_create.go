@@ -649,6 +649,20 @@ func (_c *SubscriptionCreate) SetNillableSyncedPriceSequence(v *int64) *Subscrip
 	return _c
 }
 
+// SetPlanVersion sets the "plan_version" field.
+func (_c *SubscriptionCreate) SetPlanVersion(v int) *SubscriptionCreate {
+	_c.mutation.SetPlanVersion(v)
+	return _c
+}
+
+// SetNillablePlanVersion sets the "plan_version" field if the given value is not nil.
+func (_c *SubscriptionCreate) SetNillablePlanVersion(v *int) *SubscriptionCreate {
+	if v != nil {
+		_c.SetPlanVersion(*v)
+	}
+	return _c
+}
+
 // SetSettings sets the "settings" field.
 func (_c *SubscriptionCreate) SetSettings(v *types.SettingsOverride) *SubscriptionCreate {
 	_c.mutation.SetSettings(v)
@@ -902,6 +916,10 @@ func (_c *SubscriptionCreate) defaults() {
 		v := subscription.DefaultSyncedPriceSequence
 		_c.mutation.SetSyncedPriceSequence(v)
 	}
+	if _, ok := _c.mutation.PlanVersion(); !ok {
+		v := subscription.DefaultPlanVersion
+		_c.mutation.SetPlanVersion(v)
+	}
 }
 
 // check runs all checks and user-defined validators on the builder.
@@ -1074,6 +1092,9 @@ func (_c *SubscriptionCreate) check() error {
 	}
 	if _, ok := _c.mutation.SyncedPriceSequence(); !ok {
 		return &ValidationError{Name: "synced_price_sequence", err: errors.New(`ent: missing required field "Subscription.synced_price_sequence"`)}
+	}
+	if _, ok := _c.mutation.PlanVersion(); !ok {
+		return &ValidationError{Name: "plan_version", err: errors.New(`ent: missing required field "Subscription.plan_version"`)}
 	}
 	return nil
 }
@@ -1298,6 +1319,10 @@ func (_c *SubscriptionCreate) createSpec() (*Subscription, *sqlgraph.CreateSpec)
 	if value, ok := _c.mutation.SyncedPriceSequence(); ok {
 		_spec.SetField(subscription.FieldSyncedPriceSequence, field.TypeInt64, value)
 		_node.SyncedPriceSequence = value
+	}
+	if value, ok := _c.mutation.PlanVersion(); ok {
+		_spec.SetField(subscription.FieldPlanVersion, field.TypeInt, value)
+		_node.PlanVersion = value
 	}
 	if value, ok := _c.mutation.Settings(); ok {
 		_spec.SetField(subscription.FieldSettings, field.TypeJSON, value)
@@ -2045,6 +2070,24 @@ func (u *SubscriptionUpsert) UpdateSyncedPriceSequence() *SubscriptionUpsert {
 // AddSyncedPriceSequence adds v to the "synced_price_sequence" field.
 func (u *SubscriptionUpsert) AddSyncedPriceSequence(v int64) *SubscriptionUpsert {
 	u.Add(subscription.FieldSyncedPriceSequence, v)
+	return u
+}
+
+// SetPlanVersion sets the "plan_version" field.
+func (u *SubscriptionUpsert) SetPlanVersion(v int) *SubscriptionUpsert {
+	u.Set(subscription.FieldPlanVersion, v)
+	return u
+}
+
+// UpdatePlanVersion sets the "plan_version" field to the value that was provided on create.
+func (u *SubscriptionUpsert) UpdatePlanVersion() *SubscriptionUpsert {
+	u.SetExcluded(subscription.FieldPlanVersion)
+	return u
+}
+
+// AddPlanVersion adds v to the "plan_version" field.
+func (u *SubscriptionUpsert) AddPlanVersion(v int) *SubscriptionUpsert {
+	u.Add(subscription.FieldPlanVersion, v)
 	return u
 }
 
@@ -2802,6 +2845,27 @@ func (u *SubscriptionUpsertOne) AddSyncedPriceSequence(v int64) *SubscriptionUps
 func (u *SubscriptionUpsertOne) UpdateSyncedPriceSequence() *SubscriptionUpsertOne {
 	return u.Update(func(s *SubscriptionUpsert) {
 		s.UpdateSyncedPriceSequence()
+	})
+}
+
+// SetPlanVersion sets the "plan_version" field.
+func (u *SubscriptionUpsertOne) SetPlanVersion(v int) *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.SetPlanVersion(v)
+	})
+}
+
+// AddPlanVersion adds v to the "plan_version" field.
+func (u *SubscriptionUpsertOne) AddPlanVersion(v int) *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.AddPlanVersion(v)
+	})
+}
+
+// UpdatePlanVersion sets the "plan_version" field to the value that was provided on create.
+func (u *SubscriptionUpsertOne) UpdatePlanVersion() *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.UpdatePlanVersion()
 	})
 }
 
@@ -3729,6 +3793,27 @@ func (u *SubscriptionUpsertBulk) AddSyncedPriceSequence(v int64) *SubscriptionUp
 func (u *SubscriptionUpsertBulk) UpdateSyncedPriceSequence() *SubscriptionUpsertBulk {
 	return u.Update(func(s *SubscriptionUpsert) {
 		s.UpdateSyncedPriceSequence()
+	})
+}
+
+// SetPlanVersion sets the "plan_version" field.
+func (u *SubscriptionUpsertBulk) SetPlanVersion(v int) *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.SetPlanVersion(v)
+	})
+}
+
+// AddPlanVersion adds v to the "plan_version" field.
+func (u *SubscriptionUpsertBulk) AddPlanVersion(v int) *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.AddPlanVersion(v)
+	})
+}
+
+// UpdatePlanVersion sets the "plan_version" field to the value that was provided on create.
+func (u *SubscriptionUpsertBulk) UpdatePlanVersion() *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.UpdatePlanVersion()
 	})
 }
 

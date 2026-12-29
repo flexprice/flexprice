@@ -135,6 +135,10 @@ type PlanResponse struct {
 	// endpoint (GetPlans) when `expand=price_sync_status` is requested,
 	// since computing it is extra per-plan work most callers don't need.
 	PriceSyncStatus *PlanPriceSyncStatusResponse `json:"price_sync_status,omitempty"`
+	// VersionStatus reports the plan's version, its latest published version, whether it has
+	// unpublished price changes, and how many subscriptions the latest version's publish has not
+	// reached yet. Populated by GetPlans when `expand=version_status` is requested.
+	VersionStatus *PlanVersionStatusResponse `json:"version_status,omitempty"`
 }
 
 type UpdatePlanRequest struct {

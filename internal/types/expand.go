@@ -40,6 +40,7 @@ const (
 	ExpandSubscriptionLineItems     ExpandableField = "subscription_line_items"
 	ExpandIntegrations              ExpandableField = "integrations"
 	ExpandPriceSyncStatus           ExpandableField = "price_sync_status"
+	ExpandVersionStatus             ExpandableField = "version_status"
 	ExpandCommitments               ExpandableField = "commitments"
 	ExpandInstalments               ExpandableField = "instalments"
 	ExpandPayment                   ExpandableField = "payment"
@@ -59,13 +60,14 @@ type ExpandConfig struct {
 var (
 	// PlanExpandConfig defines what can be expanded on a plan
 	PlanExpandConfig = ExpandConfig{
-		AllowedFields: []ExpandableField{ExpandPrices, ExpandMeters, ExpandEntitlements, ExpandCreditGrant, ExpandPriceUnit, ExpandPriceSyncStatus},
+		AllowedFields: []ExpandableField{ExpandPrices, ExpandMeters, ExpandEntitlements, ExpandCreditGrant, ExpandPriceUnit, ExpandPriceSyncStatus, ExpandVersionStatus},
 		NestedExpands: map[ExpandableField][]ExpandableField{
 			ExpandPrices:          {ExpandMeters, ExpandPriceUnit, ExpandFeatures},
 			ExpandEntitlements:    {ExpandFeatures},
 			ExpandCreditGrant:     {ExpandFeatures},
 			ExpandPriceUnit:       {},
 			ExpandPriceSyncStatus: {},
+			ExpandVersionStatus:   {},
 		},
 	}
 

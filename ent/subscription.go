@@ -117,6 +117,8 @@ type Subscription struct {
 	MarkupPercent *decimal.Decimal `json:"markup_percent,omitempty"`
 	// SyncedPriceSequence holds the value of the "synced_price_sequence" field.
 	SyncedPriceSequence int64 `json:"synced_price_sequence,omitempty"`
+	// PlanVersion holds the value of the "plan_version" field.
+	PlanVersion int `json:"plan_version,omitempty"`
 	// Settings holds the value of the "settings" field.
 	Settings *types.SettingsOverride `json:"settings,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
@@ -233,7 +235,7 @@ func (*Subscription) scanValues(columns []string) ([]any, error) {
 			values[i] = new([]byte)
 		case subscription.FieldCancelAtPeriodEnd, subscription.FieldEnableTrueUp:
 			values[i] = new(sql.NullBool)
-		case subscription.FieldBillingPeriodCount, subscription.FieldVersion, subscription.FieldSyncedPriceSequence:
+		case subscription.FieldBillingPeriodCount, subscription.FieldVersion, subscription.FieldSyncedPriceSequence, subscription.FieldPlanVersion:
 			values[i] = new(sql.NullInt64)
 		case subscription.FieldID, subscription.FieldTenantID, subscription.FieldStatus, subscription.FieldCreatedBy, subscription.FieldUpdatedBy, subscription.FieldEnvironmentID, subscription.FieldLookupKey, subscription.FieldCustomerID, subscription.FieldPlanID, subscription.FieldSubscriptionStatus, subscription.FieldCurrency, subscription.FieldBillingCadence, subscription.FieldBillingPeriod, subscription.FieldPauseStatus, subscription.FieldActivePauseID, subscription.FieldBillingCycle, subscription.FieldCommitmentDuration, subscription.FieldPaymentBehavior, subscription.FieldCollectionMethod, subscription.FieldGatewayPaymentMethodID, subscription.FieldTimezone, subscription.FieldProrationBehavior, subscription.FieldPricingMode, subscription.FieldLineItemGrouping, subscription.FieldInvoicingCustomerID, subscription.FieldParentSubscriptionID, subscription.FieldPaymentTerms, subscription.FieldSubscriptionType:
 			values[i] = new(sql.NullString)
@@ -564,6 +566,12 @@ func (_m *Subscription) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.SyncedPriceSequence = value.Int64
 			}
+		case subscription.FieldPlanVersion:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field plan_version", values[i])
+			} else if value.Valid {
+				_m.PlanVersion = int(value.Int64)
+			}
 		case subscription.FieldSettings:
 			if value, ok := values[i].(*[]byte); !ok {
 				return fmt.Errorf("unexpected type %T for field settings", values[i])
@@ -819,6 +827,9 @@ func (_m *Subscription) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("synced_price_sequence=")
 	builder.WriteString(fmt.Sprintf("%v", _m.SyncedPriceSequence))
+	builder.WriteString(", ")
+	builder.WriteString("plan_version=")
+	builder.WriteString(fmt.Sprintf("%v", _m.PlanVersion))
 	builder.WriteString(", ")
 	builder.WriteString("settings=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Settings))

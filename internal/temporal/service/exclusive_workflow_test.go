@@ -38,6 +38,7 @@ func TestExecuteWorkflowExclusiveID(t *testing.T) {
 		wantErrOnOpen bool
 	}{
 		{"plan price sync", types.TemporalPriceSyncV2Workflow, "plan_1", "wf_price_sync_plan_plan_1", true},
+		{"plan version publish shares the plan price sync ID", types.TemporalPlanVersionPublishWorkflow, "plan_1", "wf_price_sync_plan_plan_1", true},
 		{"addon price sync", types.TemporalAddonPriceSyncWorkflow, "addon_1", "wf_price_sync_addon_addon_1", true},
 		{"billing entity enable", types.TemporalBillingEntityEnableWorkflow, models.BillingEntityEnableWorkflowInput{}, "wf_billing_entity_enable_tenant_1-env_1", true},
 		{

@@ -43,6 +43,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/payment"
 	"github.com/flexprice/flexprice/internal/domain/plan"
 	"github.com/flexprice/flexprice/internal/domain/planpricesync"
+	"github.com/flexprice/flexprice/internal/domain/planversion"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/priceunit"
 	"github.com/flexprice/flexprice/internal/domain/proration"
@@ -127,6 +128,7 @@ type Stores struct {
 	MeterUsageRepo               events.MeterUsageRepository
 	MeterUsageCheckpointRepo     meterusagecheckpoint.Repository
 	PlanPriceSyncRepo            planpricesync.Repository
+	PlanVersionRepo              planversion.Repository
 	AddonPriceSyncRepo           addonpricesync.Repository
 	CheckoutSessionRepo          domainCheckout.Repository
 	UsageRecordRepo              usagerecord.Repository
@@ -321,6 +323,7 @@ func (s *BaseServiceTestSuite) setupStores() {
 		MeterUsageRepo:               NewInMemoryMeterUsageStore(),
 		MeterUsageCheckpointRepo:     NewInMemoryMeterUsageCheckpointStore(),
 		PlanPriceSyncRepo:            planPriceSyncStore,
+		PlanVersionRepo:              NewInMemoryPlanVersionStore(),
 		AddonPriceSyncRepo:           addonPriceSyncStore,
 		CheckoutSessionRepo:          NewInMemoryCheckoutSessionStore(),
 		UsageRecordRepo:              NewInMemoryUsageRecordStore(),
@@ -403,6 +406,7 @@ func (s *BaseServiceTestSuite) clearStores() {
 	s.stores.MeterUsageRepo.(*InMemoryMeterUsageStore).Clear()
 	s.stores.MeterUsageCheckpointRepo.(*InMemoryMeterUsageCheckpointStore).Clear()
 	s.stores.PlanPriceSyncRepo.(*InMemoryPlanPriceSyncStore).Clear()
+	s.stores.PlanVersionRepo.(*InMemoryPlanVersionStore).Clear()
 	s.stores.AddonPriceSyncRepo.(*InMemoryAddonPriceSyncStore).Clear()
 	s.stores.CheckoutSessionRepo.(*InMemoryCheckoutSessionStore).Clear()
 	s.stores.UsageRecordRepo.(*InMemoryUsageRecordStore).Clear()

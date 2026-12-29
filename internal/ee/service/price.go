@@ -117,6 +117,9 @@ func (s *priceService) preparePlanPublication(ctx context.Context, items []dto.C
 		if err := s.DB.LockWithWait(ctx, planPricingLock(ctx, id)); err != nil {
 			return err
 		}
+		if err := movePlanToNextVersion(ctx, s.ServiceParams, id); err != nil {
+			return err
+		}
 	}
 
 	type scope struct {
@@ -131,6 +134,12 @@ func (s *priceService) preparePlanPublication(ctx context.Context, items []dto.C
 		if item.EntityType != types.PRICE_ENTITY_TYPE_PLAN {
 			continue
 		}
+
+		// ListPlanVersions counts a price as added by the first version published after its
+		// created_at, so the time is taken after the lock the publish also holds.
+		lockedAt := clock.Now()
+		prices[i].CreatedAt = lockedAt
+		prices[i].UpdatedAt = lockedAt
 
 		key := scope{item.EntityID, item.Currency, item.BillingPeriod, item.BillingPeriodCount}
 		if _, ok := matches[key]; !ok {
@@ -190,6 +199,10 @@ func (s *priceService) checkPlanTermination(ctx context.Context, rate *price.Pri
 	}
 	if latest && effective != nil && effective.Before(clock.Now()) {
 		return false, types.SubscriptionPricingLatest.RequireManual(types.ManualBackdatedPrice)
+	}
+
+	if err := movePlanToNextVersion(ctx, s.ServiceParams, fresh.EntityID); err != nil {
+		return false, err
 	}
 
 	return latest, nil

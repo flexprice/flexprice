@@ -14,6 +14,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/meter"
 	"github.com/flexprice/flexprice/internal/domain/plan"
+	"github.com/flexprice/flexprice/internal/domain/planversion"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/interfaces"
@@ -413,6 +414,12 @@ func (s *SubscriptionChangeV2Suite) TestPreviewMatchesExecute_OnTheTargetPriceSe
 
 	s.createUsagePriceWithSequence(s.td.pro.ID, 7)
 	s.Require().EqualValues(0, s.currentSub().SyncedPriceSequence)
+	s.Require().NoError(s.GetStores().PlanVersionRepo.Create(ctx, &planversion.PlanVersion{
+		ID: "plan_ver_pro", PlanID: s.td.pro.ID, Version: 2, Audience: types.PlanVersionAudienceEveryone, PriceSequence: 6,
+		PublishedAt: time.Now().UTC(), EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+	// The price at sequence 7 is not published yet, so the plan is on version 3.
+	s.Require().NoError(s.GetStores().PlanRepo.SetVersion(ctx, s.td.pro.ID, 3))
 
 	req := s.changeRequest(s.td.pro.ID, types.ProrationBehaviorNone)
 
@@ -424,6 +431,8 @@ func (s *SubscriptionChangeV2Suite) TestPreviewMatchesExecute_OnTheTargetPriceSe
 	s.Require().NoError(err)
 	s.Equal(preview.Subscription.SyncedPriceSequence, executed.Subscription.SyncedPriceSequence)
 	s.EqualValues(7, s.currentSub().SyncedPriceSequence, "and the stored row agrees")
+	s.Equal(3, preview.Subscription.PlanVersion, "the swap moves the subscription onto the target plan's version")
+	s.Equal(3, s.currentSub().PlanVersion)
 }
 
 // A subscription with a markup opens the target plan's usage charge on a marked-up price.
