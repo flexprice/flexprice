@@ -2,6 +2,7 @@ package revrec
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"time"
 
@@ -70,11 +71,11 @@ func (r *invoiceRecognizer) Units(ctx context.Context, filter UnitFilter) ([]str
 	if len(filter.InvoiceIDs) > 0 {
 		return filter.InvoiceIDs, nil
 	}
-	unearnedIDs, err := r.unearnedInvoiceIDs(ctx, filter)
+	unearnedIDs, earningIDs, err := r.unearnedInvoiceIDs(ctx, filter)
 	if err != nil || len(unearnedIDs) == 0 {
 		return nil, err
 	}
-	list := func(f *types.InvoiceFilter) ([]*invoice.Invoice, error) {
+	list := func(f *types.InvoiceFilter, invoiceIDs []string) ([]*invoice.Invoice, error) {
 		f.InvoiceStatus = []types.InvoiceStatus{types.InvoiceStatusFinalized, types.InvoiceStatusVoided}
 		f.Currency = filter.Currency
 		f.SkipLineItems = true
@@ -85,7 +86,7 @@ func (r *invoiceRecognizer) Units(ctx context.Context, filter UnitFilter) ([]str
 			f.SubscriptionID = filter.SubscriptionIDs[0]
 		}
 		var invoices []*invoice.Invoice
-		for _, ids := range lo.Chunk(unearnedIDs, idsPerQuery) {
+		for _, ids := range lo.Chunk(invoiceIDs, idsPerQuery) {
 			f.InvoiceIDs = ids
 			page, err := r.invoiceRepo.List(ctx, f)
 			if err != nil {
@@ -98,7 +99,7 @@ func (r *invoiceRecognizer) Units(ctx context.Context, filter UnitFilter) ([]str
 
 	var candidates []*invoice.Invoice
 	if filter.Since.IsZero() || len(filter.CustomerIDs) > 0 || len(filter.SubscriptionIDs) > 0 {
-		all, err := list(types.NewNoLimitInvoiceFilter())
+		all, err := list(types.NewNoLimitInvoiceFilter(), unearnedIDs)
 		if err != nil {
 			return nil, err
 		}
@@ -107,17 +108,22 @@ func (r *invoiceRecognizer) Units(ctx context.Context, filter UnitFilter) ([]str
 		changed := types.NewNoLimitInvoiceFilter()
 		// A day before the previous month's start, so no timezone shifts an invoice out of it.
 		changed.UpdatedAtGTE = lo.ToPtr(lo.Earliest(filter.Since, filter.AsOf.AddDate(0, -1, -filter.AsOf.Day())))
-		changedInvoices, err := list(changed)
+		changedInvoices, err := list(changed, unearnedIDs)
 		if err != nil {
 			return nil, err
 		}
 		recent := types.NewNoLimitInvoiceFilter()
 		recent.PeriodEndGTE = lo.ToPtr(filter.AsOf.AddDate(0, -2, 0))
-		recentInvoices, err := list(recent)
+		recentInvoices, err := list(recent, unearnedIDs)
 		if err != nil {
 			return nil, err
 		}
-		candidates = lo.UniqBy(append(changedInvoices, recentInvoices...), func(inv *invoice.Invoice) string { return inv.ID })
+		// A yearly line on a monthly invoice earns long after the invoice's own period.
+		earningInvoices, err := list(types.NewNoLimitInvoiceFilter(), earningIDs)
+		if err != nil {
+			return nil, err
+		}
+		candidates = lo.UniqBy(slices.Concat(changedInvoices, recentInvoices, earningInvoices), func(inv *invoice.Invoice) string { return inv.ID })
 	}
 
 	var matched []*invoice.Invoice
@@ -154,8 +160,9 @@ func (r *invoiceRecognizer) Units(ctx context.Context, filter UnitFilter) ([]str
 	return ids, nil
 }
 
+// unearnedInvoiceIDs is every invoice with revenue left to post, and those of them with deferred left outside a contract.
 // e.g. billed 1,200 with 300 earned → kept; with 1,200 earned → not.
-func (r *invoiceRecognizer) unearnedInvoiceIDs(ctx context.Context, filter UnitFilter) ([]string, error) {
+func (r *invoiceRecognizer) unearnedInvoiceIDs(ctx context.Context, filter UnitFilter) (unearned, earning []string, err error) {
 	sums, err := r.journals.SumEntryLines(ctx, &journalRepo.EntrySumFilter{
 		Accounts:         []types.LedgerAccountKey{types.LedgerAccountDeferredRevenue},
 		EntryStatuses:    []types.JournalEntryStatus{types.JournalEntryStatusPreview, types.JournalEntryStatusDraft},
@@ -165,11 +172,11 @@ func (r *invoiceRecognizer) unearnedInvoiceIDs(ctx context.Context, filter UnitF
 		SubscriptionIDs:  filter.SubscriptionIDs,
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	type ledger struct {
-		balance                       decimal.Decimal
+		balance, outsideContract      decimal.Decimal
 		billedOn, voidedOn            time.Time
 		offsetting, earned, previewed bool
 	}
@@ -185,6 +192,9 @@ func (r *invoiceRecognizer) unearnedInvoiceIDs(ctx context.Context, filter UnitF
 			continue
 		}
 		l.balance = l.balance.Add(sum.Net)
+		if sum.POBID == "" {
+			l.outsideContract = l.outsideContract.Add(sum.Net)
+		}
 		switch sum.EventType {
 		case types.JournalEventInvoiceFinalized:
 			// A negative line bills a debit to deferred: its months earn against the others', so the balance can pass
@@ -197,16 +207,18 @@ func (r *invoiceRecognizer) unearnedInvoiceIDs(ctx context.Context, filter UnitF
 		}
 	}
 
-	var ids []string
 	for id, l := range ledgers {
 		voidMonth := time.Date(l.voidedOn.Year(), l.voidedOn.Month(), 1, 0, 0, 0, 0, time.UTC)
 		voidedLater := !l.voidedOn.IsZero() && voidMonth.After(l.billedOn)
 		if !l.balance.IsZero() || l.offsetting || (voidedLater && !l.earned) || l.previewed || (filter.ReplacesDrafts && l.earned) {
-			ids = append(ids, id)
+			unearned = append(unearned, id)
+		}
+		if !l.outsideContract.IsZero() {
+			earning = append(earning, id)
 		}
 	}
-	sort.Strings(ids)
-	return ids, nil
+	sort.Strings(unearned)
+	return unearned, earning, nil
 }
 
 // standaloneSubscriptions is which of the subscriptions have no contract. An archived subscription is not, since its

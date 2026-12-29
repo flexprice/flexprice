@@ -601,7 +601,6 @@ func (s *billingAccountingService) EventsSince(ctx context.Context, since time.T
 	for _, invoiceIDs := range invoiceIDPages {
 		ofCreditNotes, err := eventsOfChanged(func(page *types.QueryFilter) ([]*creditnote.CreditNote, error) {
 			f := types.NewNoLimitCreditNoteFilter()
-			page.Sort, page.Order = lo.ToPtr("finalized_at"), lo.ToPtr("asc")
 			f.QueryFilter, f.UpdatedAtGTE, f.InvoiceIDs = page, &since, invoiceIDs
 			return s.creditNoteRepo.List(ctx, f)
 		}, CreditNoteEvents)
@@ -640,6 +639,7 @@ func eventsOfChanged[T any](list func(page *types.QueryFilter) ([]T, error), eve
 		for offset := 0; ; offset += pageSize {
 			page := types.NewDefaultQueryFilter()
 			page.Limit, page.Offset, page.Status = lo.ToPtr(pageSize), lo.ToPtr(offset), lo.ToPtr(status)
+			page.Sort, page.Order = lo.ToPtr("id"), lo.ToPtr("asc")
 			documents, err := list(page)
 			if err != nil {
 				return nil, err

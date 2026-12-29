@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/samber/lo"
+	"github.com/sourcegraph/conc/pool"
 	"go.temporal.io/api/enums/v1"
 	"go.temporal.io/api/serviceerror"
 	"go.temporal.io/api/workflowservice/v1"
@@ -185,6 +187,9 @@ func NewRevenueRecognitionService(
 	}
 }
 
+// unitsAtOnce leaves half of the default pool of 10 connections to other work.
+const unitsAtOnce = 5
+
 func (s *revenueRecognitionService) Forecast(ctx context.Context, req ForecastRequest) ([]*domainJournal.Entry, error) {
 	cfg, err := settings.GetRevenueRecognitionConfig(ctx, s.settingsRepo)
 	if err != nil {
@@ -197,19 +202,24 @@ func (s *revenueRecognitionService) Forecast(ctx context.Context, req ForecastRe
 		if err != nil {
 			return nil, err
 		}
+		p := pool.NewWithResults[[]*domainJournal.Entry]().WithContext(ctx).WithMaxGoroutines(unitsAtOnce).WithCancelOnError().WithFirstError()
 		for _, id := range ids {
-			entries, err := rec.Recognize(ctx, id, req.AsOf, RecognizeOptions{
-				ExcludeStatuses: []types.JournalEntryStatus{types.JournalEntryStatusPreview},
-				Amortization:    cfg.EffectiveAmortizationMethod(),
+			p.Go(func(ctx context.Context) ([]*domainJournal.Entry, error) {
+				entries, err := rec.Recognize(ctx, id, req.AsOf, RecognizeOptions{
+					ExcludeStatuses: []types.JournalEntryStatus{types.JournalEntryStatusPreview},
+					Amortization:    cfg.EffectiveAmortizationMethod(),
+				})
+				if errors.Is(err, errBillingPending) {
+					return nil, nil
+				}
+				return entries, err
 			})
-			if errors.Is(err, errBillingPending) {
-				continue
-			}
-			if err != nil {
-				return nil, err
-			}
-			all = append(all, entries...)
 		}
+		ofUnits, err := p.Wait()
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, slices.Concat(ofUnits...)...)
 	}
 	return all, nil
 }
@@ -236,10 +246,14 @@ func (s *revenueRecognitionService) RunRecognition(ctx context.Context, req Reco
 			errs = append(errs, fmt.Errorf("%s units: %w", rec.Kind(), err))
 			continue
 		}
+		p := pool.New().WithErrors().WithMaxGoroutines(unitsAtOnce)
 		for _, id := range ids {
-			err := s.recognize(ctx, rec, id, asOf, cfg.EffectiveAmortizationMethod())
-			errs = append(errs, unitError(string(rec.Kind()), id, err))
+			p.Go(func() error {
+				err := s.recognize(ctx, rec, id, asOf, cfg.EffectiveAmortizationMethod())
+				return unitError(string(rec.Kind()), id, err)
+			})
 		}
+		errs = append(errs, p.Wait())
 	}
 
 	return errors.Join(errs...)
@@ -307,6 +321,7 @@ func forEachPage[T any](list func(page *types.QueryFilter) ([]T, error), fn func
 	for offset := 0; ; offset += pageSize {
 		page := types.NewDefaultQueryFilter()
 		page.Limit, page.Offset = lo.ToPtr(pageSize), lo.ToPtr(offset)
+		page.Sort, page.Order = lo.ToPtr("id"), lo.ToPtr("asc")
 		items, err := list(page)
 		if err != nil {
 			return errors.Join(append(errs, err)...)
