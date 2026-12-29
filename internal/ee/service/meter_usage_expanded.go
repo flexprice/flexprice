@@ -21,29 +21,14 @@ func (s *meterUsageTrackingService) recordExpandedUsage(ctx context.Context, rec
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	needsRepair := false
-	defer func() {
-		if !needsRepair {
-			return
-		}
-		repairCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-		defer stop()
-		if err := requireRollupRepair(repairCtx, s.RollupConfigs); err != nil {
-			s.Logger.Error(ctx, "failed to suspend analytics rollups after an ingestion failure", "error", err)
-		}
-	}()
+	// TODO(FLE-3113): Reconcile missing expanded rows from meter_usage and rebuild affected
+	// daily rollups for missed, duplicate, or reprocessed events.
 	cfg, err := s.RollupConfigs.LookupForIngestion(ctx)
 	if err != nil {
-		needsRepair = true
 		s.Logger.Error(ctx, "expanded usage configuration lookup failed", "error", err, "record_count", len(records))
 		return
 	}
 	if cfg == nil || cfg.Status != types.StatusPublished {
-		return
-	}
-	if err := validateRollupSlots(cfg.PropertySlots); err != nil {
-		needsRepair = true
-		s.Logger.Error(ctx, "invalid stored rollup configuration", "error", err)
 		return
 	}
 
@@ -65,13 +50,11 @@ func (s *meterUsageTrackingService) recordExpandedUsage(ctx context.Context, rec
 	for _, m := range records {
 		zone := zones[m.ExternalCustomerID]
 		if zone == "" {
-			needsRepair = true
-			s.Logger.Error(ctx, "expanded usage requires repair", "event_id", m.ID, "error", errors.New("customer timezone unavailable"))
+			s.Logger.Error(ctx, "skipping expanded usage row", "event_id", m.ID, "error", errors.New("customer timezone unavailable"))
 			continue
 		}
 		row, err := expandUsage(m, cfg, zone)
 		if err != nil {
-			needsRepair = true
 			s.Logger.Error(ctx, "expanded usage invalid properties", "event_id", m.ID, "error", err)
 			continue
 		}
@@ -79,7 +62,6 @@ func (s *meterUsageTrackingService) recordExpandedUsage(ctx context.Context, rec
 		// Keep its latest version in expanded usage for the next rebuild.
 		if m.ForceReprocess {
 			row.IsBackfill = true
-			needsRepair = true
 		}
 		rows = append(rows, row)
 	}
@@ -87,8 +69,7 @@ func (s *meterUsageTrackingService) recordExpandedUsage(ctx context.Context, rec
 		return
 	}
 	if err := s.MeterUsageExpandedRepo.BulkInsert(ctx, rows); err != nil {
-		needsRepair = true
-		s.Logger.Error(ctx, "expanded usage insert requires repair", "error", err, "record_count", len(rows), "first_event_id", rows[0].Record.ID)
+		s.Logger.Error(ctx, "expanded usage insert failed", "error", err, "record_count", len(rows), "first_event_id", rows[0].Record.ID)
 	}
 }
 
@@ -152,6 +133,10 @@ func flattenUsage(m *events.MeterUsage, cfg *usageanalytics.RollupConfig) ([8]st
 		if !present {
 			continue
 		}
+		number := rollupSlotNumber(slot)
+		if number == 0 {
+			continue
+		}
 		value, ok := v.(string)
 		if !ok {
 			raw, err := json.Marshal(v)
@@ -160,7 +145,7 @@ func flattenUsage(m *events.MeterUsage, cfg *usageanalytics.RollupConfig) ([8]st
 			}
 			value = string(raw)
 		}
-		slots[rollupSlotNumber(slot)-1] = value
+		slots[number-1] = value
 	}
 	return slots, nil
 }

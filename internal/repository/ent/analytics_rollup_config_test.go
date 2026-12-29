@@ -44,7 +44,8 @@ func TestRollupConfigIngestionCache(t *testing.T) {
 	// Lifecycle writes must not mutate or evict the cached row until commit.
 	require.NoError(t, client.WithTx(ctx, func(tx context.Context) error {
 		created.Status = types.StatusArchived
-		if _, err := repo.SetLifecycle(tx, created); err != nil {
+		created.LiveIngestionFrom = nil
+		if _, err := repo.UpdateRollupState(tx, created); err != nil {
 			return err
 		}
 		archived, err := repo.LookupForIngestion(tx)
@@ -89,12 +90,18 @@ func TestRollupConfigSharedCache(t *testing.T) {
 		require.True(t, cut.Equal(*active.LiveIngestionFrom))
 		require.False(t, active.BackfillComplete)
 	}
+	created.LiveIngestionFrom = nil
+	created, err = api.UpdateRollupState(ctx, created)
+	require.NoError(t, err)
+	require.NotNil(t, created.LiveIngestionFrom)
+	require.True(t, cut.Equal(*created.LiveIngestionFrom))
 	require.NoError(t, api.MarkBackfilled(ctx, created.ID, created.Version))
 	ready, err := consumer.LookupForIngestion(ctx)
 	require.NoError(t, err)
 	require.True(t, ready.BackfillComplete)
 	created.Status = types.StatusArchived
-	_, err = api.SetLifecycle(ctx, created)
+	created.UpdatedAt = time.Time{}
+	_, err = api.UpdateRollupState(types.SetUserID(ctx, "archiver"), created)
 	require.NoError(t, err)
 	require.Error(t, api.MarkBackfilled(ctx, created.ID, created.Version))
 	for _, r := range []usageanalytics.RollupConfigRepository{consumer, NewRollupConfigRepository(client, noopRedisCache{}), NewRollupConfigRepository(client, nil)} {
@@ -102,5 +109,8 @@ func TestRollupConfigSharedCache(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, types.StatusArchived, archived.Status)
 		require.False(t, archived.BackfillComplete)
+		require.Nil(t, archived.LiveIngestionFrom)
+		require.Equal(t, "archiver", archived.UpdatedBy)
+		require.False(t, archived.UpdatedAt.IsZero())
 	}
 }

@@ -89,12 +89,8 @@ func (s *analyticsRollupConfigService) Create(ctx context.Context, slots map[str
 	}
 	cutover := nextRollupCutover()
 	if prev != nil {
-		// A config created before cutovers existed needs its first activation.
+		// Retrying creation while backfill is pending preserves the original cutover.
 		if prev.Status == types.StatusPublished && !prev.BackfillComplete && maps.Equal(prev.PropertySlots, slots) {
-			if prev.LiveIngestionFrom == nil || prev.LiveIngestionFrom.IsZero() {
-				prev.LiveIngestionFrom = &cutover
-				return s.saveLifecycle(ctx, prev)
-			}
 			return prev, nil
 		}
 		if prev.Status != types.StatusArchived {
@@ -105,7 +101,7 @@ func (s *analyticsRollupConfigService) Create(ctx context.Context, slots map[str
 		}
 		prev.Status = types.StatusPublished
 		prev.LiveIngestionFrom = &cutover
-		return s.saveLifecycle(ctx, prev)
+		return s.repo.UpdateRollupState(ctx, prev)
 	}
 	return s.repo.Create(ctx, &usageanalytics.RollupConfig{
 		ID: types.GenerateUUIDWithPrefix(types.UUIDPrefixAnalyticsRollupConfig), EnvironmentID: types.GetEnvironmentID(ctx),
@@ -118,34 +114,13 @@ func nextRollupCutover() time.Time {
 	return clock.Now().Add(15 * time.Minute).Truncate(time.Second)
 }
 
-// A new version keeps an in-flight backfill from publishing after a repair
-// becomes necessary. Canonical reads continue until the manual rebuild finishes.
-func requireRollupRepair(ctx context.Context, repo usageanalytics.RollupConfigRepository) error {
-	cfg, err := repo.Lookup(ctx)
-	if err != nil || cfg == nil || cfg.Status != types.StatusPublished {
-		return err
-	}
-	if !cfg.BackfillComplete && cfg.LiveIngestionFrom != nil && cfg.LiveIngestionFrom.After(clock.Now()) {
-		return nil
-	}
-	cutover := nextRollupCutover()
-	cfg.LiveIngestionFrom = &cutover
-	_, err = (&analyticsRollupConfigService{repo: repo}).saveLifecycle(ctx, cfg)
-	return err
-}
-
-func (s *analyticsRollupConfigService) saveLifecycle(ctx context.Context, c *usageanalytics.RollupConfig) (*usageanalytics.RollupConfig, error) {
-	c.UpdatedBy = types.GetUserID(ctx)
-	c.UpdatedAt = clock.Now()
-	return s.repo.SetLifecycle(ctx, c)
-}
-
 func (s *analyticsRollupConfigService) Delete(ctx context.Context) error {
 	c, err := s.Get(ctx)
 	if err != nil {
 		return err
 	}
 	c.Status = types.StatusArchived
-	_, err = s.saveLifecycle(ctx, c)
+	c.LiveIngestionFrom = nil
+	_, err = s.repo.UpdateRollupState(ctx, c)
 	return err
 }

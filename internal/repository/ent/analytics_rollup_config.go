@@ -7,6 +7,7 @@ import (
 	"github.com/flexprice/flexprice/ent"
 	cfg "github.com/flexprice/flexprice/ent/analyticsrollupconfig"
 	"github.com/flexprice/flexprice/internal/cache"
+	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/usageanalytics"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/postgres"
@@ -98,13 +99,19 @@ func (r *rollupConfigRepository) Create(ctx context.Context, c *usageanalytics.R
 	return usageanalytics.RollupConfigFromEnt(row), nil
 }
 
-func (r *rollupConfigRepository) SetLifecycle(ctx context.Context, c *usageanalytics.RollupConfig) (*usageanalytics.RollupConfig, error) {
-	span := StartRepositorySpan(ctx, "analytics_rollup_config", "set_lifecycle", map[string]any{"id": c.ID})
+func (r *rollupConfigRepository) UpdateRollupState(ctx context.Context, c *usageanalytics.RollupConfig) (*usageanalytics.RollupConfig, error) {
+	span := StartRepositorySpan(ctx, "analytics_rollup_config", "update_rollup_state", map[string]any{"id": c.ID})
 	defer FinishSpan(span)
-	row, err := r.client.Writer(ctx).AnalyticsRollupConfig.UpdateOneID(c.ID).
+	update := r.client.Writer(ctx).AnalyticsRollupConfig.UpdateOneID(c.ID).
 		Where(cfg.TenantID(types.GetTenantID(ctx)), cfg.EnvironmentID(types.GetEnvironmentID(ctx)), cfg.Version(c.Version)).
-		SetNillableLiveIngestionFrom(c.LiveIngestionFrom).SetBackfillComplete(false).
-		SetUpdatedBy(c.UpdatedBy).SetUpdatedAt(c.UpdatedAt).SetStatus(string(c.Status)).AddVersion(1).Save(ctx)
+		SetBackfillComplete(false).
+		SetUpdatedBy(types.GetUserID(ctx)).SetUpdatedAt(clock.Now()).SetStatus(string(c.Status)).AddVersion(1)
+	if c.Status == types.StatusArchived {
+		update.ClearLiveIngestionFrom()
+	} else {
+		update.SetNillableLiveIngestionFrom(c.LiveIngestionFrom)
+	}
+	row, err := update.Save(ctx)
 	if err != nil {
 		SetSpanError(span, err)
 		if ent.IsNotFound(err) {
