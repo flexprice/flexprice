@@ -1168,12 +1168,15 @@ func (s *WalletServiceSuite) TestDebitWallet_InTransaction_AutoTopupTakesTurns()
 	tests := []struct {
 		name    string
 		lockErr error
-		topups  int
-		checks  int32
+		// noLocker is a server whose Redis settings are invalid.
+		noLocker bool
+		topups   int
+		checks   int32
 	}{
 		// The third check is the one that follows the top-up itself.
 		{name: "overlapping checks both run and top up once", topups: 1, checks: 3},
 		{name: "no lock, no top-up", lockErr: errors.New("redis is down"), topups: 0, checks: 0},
+		{name: "no locker, no top-up", noLocker: true, topups: 0, checks: 0},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
@@ -1192,6 +1195,9 @@ func (s *WalletServiceSuite) TestDebitWallet_InTransaction_AutoTopupTakesTurns()
 			s.service.(*walletService).WalletRepo = &boundedTopupRepo{Repository: s.GetStores().WalletRepo, s: s}
 			locker := &refusingLocker{Locker: s.GetLocker(), refused: make(chan struct{}, 1), err: tt.lockErr}
 			s.service.(*walletService).Locker = locker
+			if tt.noLocker {
+				s.service.(*walletService).Locker = nil
+			}
 
 			debit := func() context.Context {
 				txCtx := types.WithPostCommitHooks(context.WithValue(ctx, types.CtxDBTransaction, "tx"))
