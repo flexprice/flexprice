@@ -92,7 +92,7 @@ func (s *usageAnalyticsService) GetBreakdown(ctx context.Context, req *dto.Usage
 		return nil, err
 	}
 
-	subs, err := s.subscriptionsInRange(ctx, cust, q.Start, q.End)
+	subs, err := s.subscriptionsInRange(ctx, cust, q.Start, q.End, rollup)
 	if err != nil {
 		return nil, err
 	}
@@ -142,11 +142,6 @@ func (s *usageAnalyticsService) GetBreakdown(ctx context.Context, req *dto.Usage
 			Mark(ierr.ErrValidation)
 	}
 
-	if rollup != nil {
-		if err := s.resolveRollupZones(ctx, rollup, cust, in.windows); err != nil {
-			return nil, err
-		}
-	}
 	result, err := s.UsageAnalyticsRepo.GetBreakdown(ctx, &usageanalytics.QueryParams{
 		TenantID:      types.GetTenantID(ctx),
 		EnvironmentID: types.GetEnvironmentID(ctx),
@@ -206,14 +201,15 @@ func (s *usageAnalyticsService) requestedMeters(ctx context.Context, q *usageana
 
 // subscriptionsInRange returns the customer's subscriptions active in [start, end), each with the
 // subscription that prices it and the customers whose events it covers.
-func (s *usageAnalyticsService) subscriptionsInRange(ctx context.Context, cust *customer.Customer, start, end time.Time) ([]billedSubscription, error) {
+func (s *usageAnalyticsService) subscriptionsInRange(ctx context.Context, cust *customer.Customer, start, end time.Time, rollup *usageanalytics.RollupRead) ([]billedSubscription, error) {
 	subs, err := customerSubscriptionsWithParents(ctx, s.SubRepo, cust.ID, false)
 	if err != nil {
 		return nil, err
 	}
 	byID := lo.KeyBy(subs, func(sub *subscription.Subscription) string { return sub.ID })
 
-	subService := NewSubscriptionService(s.ServiceParams)
+	recordRollupZones(rollup, cust)
+	subService := &subscriptionService{ServiceParams: s.ServiceParams}
 	out := make([]billedSubscription, 0, len(subs))
 	for _, sub := range subs {
 		if sub.CustomerID != cust.ID {
@@ -253,12 +249,14 @@ func (s *usageAnalyticsService) subscriptionsInRange(ctx context.Context, cust *
 			cs.customerIDs = []string{cust.ExternalID}
 		} else {
 			// A parent covers its own and every inherited child's events, as its invoice does.
-			cs.customerIDs, err = subService.ExternalCustomerIDsForSubscription(ctx, sub)
+			customers, err := subService.usageCustomersForSubscription(ctx, sub)
 			if err != nil {
 				return nil, err
 			}
+			cs.customerIDs = externalCustomerIDs(customers)
+			recordRollupZones(rollup, customers...)
 			if sub.SubscriptionType == types.SubscriptionTypeParent {
-				cancelled, err := s.cancelledChildren(ctx, cs)
+				cancelled, err := s.cancelledChildren(ctx, cs, rollup)
 				if err != nil {
 					return nil, err
 				}
@@ -292,7 +290,7 @@ func childCoverageEnd(parent, child *subscription.Subscription) (time.Time, bool
 
 // cancelledChildren prices a parent's cancelled inherited children for the periods its invoices still
 // covered them; ExternalCustomerIDsForSubscription lists only the children covered today.
-func (s *usageAnalyticsService) cancelledChildren(ctx context.Context, cs billedSubscription) ([]billedSubscription, error) {
+func (s *usageAnalyticsService) cancelledChildren(ctx context.Context, cs billedSubscription, rollup *usageanalytics.RollupRead) ([]billedSubscription, error) {
 	filter := types.NewNoLimitSubscriptionFilter()
 	filter.ParentSubscriptionIDs = []string{cs.sub.ID}
 	filter.SubscriptionTypes = []types.SubscriptionType{types.SubscriptionTypeInherited}
@@ -308,6 +306,7 @@ func (s *usageAnalyticsService) cancelledChildren(ctx context.Context, cs billed
 	if err != nil {
 		return nil, err
 	}
+	recordRollupZones(rollup, customers...)
 	externalID := lo.SliceToMap(customers, func(c *customer.Customer) (string, string) { return c.ID, c.ExternalID })
 
 	var out []billedSubscription

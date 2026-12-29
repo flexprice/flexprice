@@ -18,6 +18,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/plan"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
+	"github.com/flexprice/flexprice/internal/domain/usageanalytics"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -739,6 +740,60 @@ func TestSplitByBillingPeriod(t *testing.T) {
 	if _, err := splitByBillingPeriod(billedSubscription{sub: &broken, owner: &broken, start: cs.start, end: cs.end}); err == nil {
 		t.Fatal("want an error for an invalid billing period")
 	}
+}
+
+type analyticsCustomerSpy struct {
+	customer.Repository
+	listAllCalls int
+}
+
+func (r *analyticsCustomerSpy) ListAll(ctx context.Context, filter *types.CustomerFilter) ([]*customer.Customer, error) {
+	r.listAllCalls++
+	return r.Repository.ListAll(ctx, filter)
+}
+
+type rollupQuerySpy struct {
+	usageanalytics.Repository
+	rollup *usageanalytics.RollupRead
+}
+
+func (r *rollupQuerySpy) GetBreakdown(ctx context.Context, params *usageanalytics.QueryParams) (*usageanalytics.Result, error) {
+	r.rollup = params.Rollup
+	return r.Repository.GetBreakdown(ctx, params)
+}
+
+func (s *UsageAnalyticsSuite) TestRollupReusesSubscriptionCustomerZones() {
+	ctx := s.GetContext()
+	params := s.params
+	child, err := params.CustomerRepo.Get(ctx, "cust_child")
+	s.Require().NoError(err)
+	child.Timezone = "Asia/Kolkata"
+	s.Require().NoError(params.CustomerRepo.Update(ctx, child))
+
+	customers := &analyticsCustomerSpy{Repository: params.CustomerRepo}
+	queries := &rollupQuerySpy{Repository: params.UsageAnalyticsRepo}
+	params.CustomerRepo, params.UsageAnalyticsRepo = customers, queries
+	configs := &testutil.InMemoryRollupConfigStore{}
+	cfg, err := NewAnalyticsRollupConfigService(configs).Create(ctx, map[string]string{"property_3": "user"})
+	s.Require().NoError(err)
+	s.Require().NoError(configs.MarkBackfilled(ctx, cfg.ID, cfg.Version))
+	s.svc = NewUsageAnalyticsService(params, configs)
+
+	checkZones := func() {
+		queries.rollup = nil
+		_, err := s.query(nil)
+		s.Require().NoError(err)
+		s.Require().NotNil(queries.rollup)
+		s.Equal(time.UTC, queries.rollup.Zones["acme"])
+		s.Equal("Asia/Kolkata", queries.rollup.Zones["acme_child"].String())
+		s.Zero(customers.listAllCalls)
+	}
+	checkZones()
+	cancelled := *s.child
+	cancelled.SubscriptionStatus = types.SubscriptionStatusCancelled
+	cancelled.CancelledAt = lo.ToPtr(queryNov1.AddDate(0, 0, 4))
+	s.Require().NoError(params.SubRepo.Update(ctx, &cancelled))
+	checkZones()
 }
 
 func (s *UsageAnalyticsSuite) TestRollupConfiguration() {
