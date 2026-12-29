@@ -306,10 +306,7 @@ func (r *InMemoryPlanPriceSyncStore) terminateEndedLineItems(ctx context.Context
 
 	updated := 0
 	for _, li := range r.lineItemStore.items {
-		if li == nil || li.Status != types.StatusPublished {
-			continue
-		}
-		if li.EntityType != types.SubscriptionLineItemEntityTypePlan {
+		if li == nil || li.Status != types.StatusPublished || li.EntityType != types.SubscriptionLineItemEntityTypePlan {
 			continue
 		}
 		syncedSeq, ok := syncedSeqs[li.SubscriptionID]

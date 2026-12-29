@@ -84,7 +84,7 @@ const (
 	UUID_PREFIX_METER_USAGE_CHECKPOINT_WATERMARK = "mucw"
 	UUID_PREFIX_METER_USAGE_DAILY_ROLLUP         = "mudr"
 	UUID_PREFIX_PLAN                             = "plan"
-	UUID_PREFIX_PLAN_VERSION                     = "plan_ver"
+	UUID_PREFIX_PLAN_VERSION                     = "plan_ver" //nolint:revive // matches the UUID_PREFIX_* convention
 	UUID_PREFIX_PRICE                            = "price"
 	UUID_PREFIX_INVOICE                          = "inv"
 	UUID_PREFIX_INVOICE_LINE_ITEM                = "inv_line"
