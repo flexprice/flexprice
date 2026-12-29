@@ -2694,7 +2694,15 @@ func (s *walletService) evaluateAlertsInTurn(ctx context.Context, w *wallet.Wall
 		}()
 	}
 
-	s.evaluateAlerts(ctx, w)
+	// Another operation may have topped the wallet up during the wait, or its settings may have changed. The cache and
+	// the replica can both still hold the old wallet, so read from the writer.
+	ctx = types.WithForceWriter(ctx)
+	current, err := s.WalletRepo.GetWalletByID(ctx, w.ID)
+	if err != nil {
+		s.Logger.Error(ctx, "failed to reload wallet, skipping wallet alerts", "error", err, "wallet_id", w.ID)
+		return
+	}
+	s.evaluateAlerts(ctx, current)
 }
 
 func (s *walletService) evaluateAlerts(ctx context.Context, w *wallet.Wallet) {
@@ -3800,14 +3808,13 @@ func (s *walletService) EvaluateAlertsForWallet(ctx context.Context, w *wallet.W
 		}
 	}
 
-	// w may have been closed or changed since it was read, so go by the wallet read with the balance. A closed wallet
-	// always reads as empty, so it would top up forever.
+	// w may have been closed since it was read. A closed wallet always reads as empty, so it would top up forever.
 	if autoTopupEnabled && balance.WalletStatus == types.WalletStatusActive {
 		autoTopupKey := ""
 		if autoTopupIdempotencySeed != "" {
 			autoTopupKey = autoTopupIdempotencySeed + "-topup-" + w.ID
 		}
-		if err := s.triggerAutoTopup(ctx, balance.Wallet, ongoingBalance, autoTopupKey); err != nil {
+		if err := s.triggerAutoTopup(ctx, w, ongoingBalance, autoTopupKey); err != nil {
 			s.Logger.Error(ctx, "failed to trigger auto top-up", "error", err, "wallet_id", w.ID)
 		}
 	}

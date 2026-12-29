@@ -114,9 +114,9 @@ func (r *walletRepository) GetWalletByID(ctx context.Context, id string) (*walle
 	})
 	defer FinishSpan(span)
 
-	// Skip cache inside transactions.
-	inTx := r.client.TxFromContext(ctx) != nil
-	if !inTx {
+	// Skip cache inside transactions, and for a caller that needs the writer's copy.
+	skipCache := r.client.TxFromContext(ctx) != nil || types.ShouldForceWriter(ctx)
+	if !skipCache {
 		if cachedWallet := r.GetCache(ctx, id); cachedWallet != nil {
 			return cachedWallet, nil
 		}
@@ -152,7 +152,7 @@ func (r *walletRepository) GetWalletByID(ctx context.Context, id string) (*walle
 	}
 
 	walletData := walletdomain.FromEnt(w)
-	if !inTx {
+	if !skipCache {
 		r.SetCache(ctx, walletData)
 	}
 	return walletData, nil
