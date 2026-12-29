@@ -18,9 +18,11 @@ import (
 	"github.com/samber/lo"
 )
 
+// MailboxLockWait bounds the wait for a mailbox's or a grant's lock, held only while a mailbox is stored, sent from or
+// its grant revoked.
 var MailboxLockWait = 10 * time.Second
 
-// MailboxService owns the connected Nylas mailboxes: their status, locks and grants, and removing them.
+// MailboxService owns the connected Nylas mailboxes: their grants, locks and status, and removing them.
 type MailboxService interface {
 	// Client is the deployment's Nylas client, or an invalid-operation error when Nylas is not configured.
 	Client() (*nylas.Client, error)
@@ -30,7 +32,8 @@ type MailboxService interface {
 
 	Current(ctx context.Context, id string) (*connection.Connection, error)
 
-	// HoldsGrant locks the mailbox, and its row when forUpdate.
+	// HoldsGrant locks the mailbox, and its row when forUpdate, until the transaction ends, and reports whether it is
+	// still published with the grant whose hash is grantHash. A missing mailbox does not hold it.
 	HoldsGrant(ctx context.Context, id, grantHash string, forUpdate bool) (bool, error)
 
 	// PatchMetadata writes patch, and secret when not nil, over the stored mailbox read under its row lock, so keys
@@ -44,7 +47,9 @@ type MailboxService interface {
 
 	GrantHolders(ctx context.Context, grantHash string) (map[string]*connection.Connection, error)
 
-	MarkGrantDisconnected(ctx context.Context, grantID string) error
+	// MarkGrantDisconnected marks every mailbox holding the grant for reauthorization, except one authorized again
+	// after expiredAt.
+	MarkGrantDisconnected(ctx context.Context, grantID string, expiredAt time.Time) error
 
 	// Delete removes a mailbox and revokes its grant at Nylas unless another mailbox holds it.
 	Delete(ctx context.Context, id string) error
@@ -180,14 +185,16 @@ func (s *mailboxService) PatchMetadata(ctx context.Context, conn *connection.Con
 	})
 }
 
-// DefaultSender picks the oldest sendable mailbox the billing entity owns, else the oldest unowned one. Without a
-// webhook secret replies could not be received, so reminders stay on the shared sender.
+// DefaultSender picks the oldest sendable mailbox in the billing entity's scope. Reminders stay on the shared sender
+// while replies cannot be received (no webhook secret), without a Nylas client, and in local mode, which writes emails
+// to disk instead of sending them.
 func (s *mailboxService) DefaultSender(ctx context.Context) (*connection.Connection, error) {
-	if s.config.Email.Nylas.APIKey == "" || s.config.Email.Nylas.WebhookSecret == "" {
+	if s.client == nil || s.config.Email.Nylas.WebhookSecret == "" ||
+		s.config.Email.Provider == string(types.EmailProviderLocal) {
 		return nil, nil
 	}
 
-	connections, err := s.connections.ListAllPublished(ctx)
+	connections, err := s.connections.ListPublishedInScope(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -204,32 +211,16 @@ func (s *mailboxService) DefaultSender(ctx context.Context) (*connection.Connect
 		return mailboxes[i].ID < mailboxes[j].ID
 	})
 
-	entityID := types.GetBillingEntityID(ctx)
-
-	var shared *connection.Connection
-
-	for _, conn := range mailboxes {
-		switch owner := lo.FromPtr(conn.BillingEntityID); {
-		case owner == "":
-			if shared == nil {
-				shared = conn
-			}
-		case owner == entityID:
-			return conn, nil
-		}
+	if len(mailboxes) == 0 {
+		return nil, nil
 	}
 
-	return shared, nil
+	return mailboxes[0], nil
 }
 
-// Grant reads a mailbox that looks lost again from the primary before reporting it: a lagging replica can still show
-// a reconnected one as expired.
+// Grant reads the primary: a cached or replica copy can still show a removed or reconnected mailbox as it was.
 func (s *mailboxService) Grant(ctx context.Context, connectionID string) (*connection.Connection, string, error) {
-	conn, err := s.connections.Get(ctx, connectionID)
-	if ierr.IsNotFound(err) || (err == nil && !usable(conn)) {
-		conn, err = s.primaryConnection(ctx, connectionID)
-	}
-
+	conn, err := s.primaryConnection(ctx, connectionID)
 	if err != nil {
 		return nil, "", err
 	}
@@ -279,7 +270,7 @@ func (s *mailboxService) GrantHolders(ctx context.Context, grantHash string) (ma
 
 // MarkGrantDisconnected tries every holder and returns the first failure after, so Nylas redelivers and the holders
 // already marked stay marked.
-func (s *mailboxService) MarkGrantDisconnected(ctx context.Context, grantID string) error {
+func (s *mailboxService) MarkGrantDisconnected(ctx context.Context, grantID string, expiredAt time.Time) error {
 	if grantID == "" {
 		return nil
 	}
@@ -297,7 +288,7 @@ func (s *mailboxService) MarkGrantDisconnected(ctx context.Context, grantID stri
 		envCtx := types.SetEnvironmentID(types.SetTenantID(ctx, h.TenantID), h.EnvironmentID)
 
 		err := s.db.WithTx(envCtx, func(txCtx context.Context) error {
-			return s.markReauthRequired(txCtx, h.ID, grantHash)
+			return s.markReauthRequired(txCtx, h.ID, grantHash, expiredAt)
 		})
 		if err == nil {
 			continue
@@ -314,19 +305,26 @@ func (s *mailboxService) MarkGrantDisconnected(ctx context.Context, grantID stri
 }
 
 // markReauthRequired re-checks the grant under the row lock, so a reconnect that installed a new grant meanwhile is
-// left alone. A mailbox being removed stays marked so.
-func (s *mailboxService) markReauthRequired(ctx context.Context, id, grantHash string) error {
+// left alone. A mailbox being removed stays marked so. Nylas keeps the grant ID through a reauthorization, so an
+// expiry delivered late or again must not undo a reauthorization made after it.
+func (s *mailboxService) markReauthRequired(ctx context.Context, id, grantHash string, expiredAt time.Time) error {
 	held, err := s.HoldsGrant(ctx, id, grantHash, true)
 	if err != nil || !held {
 		return err
 	}
 
-	conn, err := s.connections.Get(ctx, id)
+	conn, err := s.connections.GetForUpdate(ctx, id)
 	if err != nil {
 		return err
 	}
 
 	if conn.MailboxStatus() == types.MailboxStatusDisconnected {
+		return nil
+	}
+
+	authorizedAt, err := time.Parse(time.RFC3339, utils.MapString(conn.Metadata, types.MailboxMetaAuthorizedAt))
+	if err == nil && authorizedAt.After(expiredAt) {
+		s.logger.Info(ctx, "mailbox was authorized again after its grant expired, keeping it connected", "connection_id", id)
 		return nil
 	}
 
@@ -352,15 +350,10 @@ func (s *mailboxService) Delete(ctx context.Context, id string) error {
 		return ierr.NewError("email sender not found").WithHint("Email sender was not found").Mark(ierr.ErrNotFound)
 	}
 
-	// Read even while the mailbox awaits reauthorization, so removing it still revokes the grant.
-	var grantID string
+	// The grant is read from the row, even while the mailbox awaits reauthorization, so removing it revokes the grant.
+	grantID, grantErr := s.storedGrantID(conn)
 
-	grantErr := ierr.NewError("mailbox has no grant").Mark(ierr.ErrNotFound)
-	if stored := conn.EncryptedSecretData.Nylas; stored != nil && stored.GrantID != "" {
-		grantID, grantErr = s.encryption.Decrypt(stored.GrantID)
-	}
-
-	readHash := utils.MapString(conn.Metadata, "grant_hash")
+	readHash := utils.MapString(conn.Metadata, "grant_hash") // still fenced when the grant cannot be read
 	if grantErr == nil {
 		readHash = s.encryption.Hash(grantID)
 	}
@@ -378,6 +371,9 @@ func (s *mailboxService) Delete(ctx context.Context, id string) error {
 		return s.connections.Delete(ctx, conn)
 	}
 
+	// A revoke cannot roll back with the database, so the mailbox is first marked disconnected, which nothing sends
+	// from and a reconnect refuses: a removal that stops after the revoke leaves it reading as such, and removing it
+	// again finishes. Each step rechecks, under the grant's lock, that the mailbox still holds the grant it read.
 	disconnecting := map[string]interface{}{types.MailboxMetaSenderStatus: string(types.MailboxStatusDisconnected)}
 
 	if err := s.underGrantLock(ctx, id, readHash, func(txCtx context.Context) error {
@@ -404,6 +400,7 @@ func (s *mailboxService) Delete(ctx context.Context, id string) error {
 	})
 }
 
+// requireDisconnecting confirms, under the row lock underGrantLock took, that the mailbox is still marked for removal.
 func (s *mailboxService) requireDisconnecting(ctx context.Context, id string) error {
 	cur, err := s.connections.GetForUpdate(ctx, id)
 	if err != nil {
@@ -417,18 +414,28 @@ func (s *mailboxService) requireDisconnecting(ctx context.Context, id string) er
 	return nil
 }
 
+// storedGrantID decrypts the grant stored on a mailbox, whatever its sender status.
+func (s *mailboxService) storedGrantID(conn *connection.Connection) (string, error) {
+	if conn.EncryptedSecretData.Nylas == nil || conn.EncryptedSecretData.Nylas.GrantID == "" {
+		return "", ierr.NewError("mailbox has no grant").Mark(ierr.ErrNotFound)
+	}
+
+	return s.encryption.Decrypt(conn.EncryptedSecretData.Nylas.GrantID)
+}
+
 func mailboxErrMailboxChanged() error {
 	return ierr.NewError("email sender changed").
 		WithHint("The mailbox was reconnected while it was being removed; try removing it again").
 		Mark(ierr.ErrVersionConflict)
 }
 
+// lockGrant takes the advisory lock held while a Nylas grant is stored on a mailbox or revoked.
 func (s *mailboxService) lockGrant(ctx context.Context, grantHash string) error {
 	return s.db.LockWithWait(ctx, postgres.LockRequest{Key: "nylas_grant:" + grantHash, Timeout: lo.ToPtr(MailboxLockWait)})
 }
 
-// underGrantLock runs fn holding the grant's lock once the mailbox is confirmed to still hold the grant, so two
-// removals cannot each see the other as its holder.
+// underGrantLock runs fn in a transaction holding the grant's lock, once the mailbox is confirmed to still hold the
+// grant. Removals and connections of a grant take its lock, so two removals cannot each see the other as its holder.
 func (s *mailboxService) underGrantLock(ctx context.Context, id, grantHash string, fn func(context.Context) error) error {
 	return s.db.WithTx(ctx, func(txCtx context.Context) error {
 		if err := s.lockGrant(txCtx, grantHash); err != nil {
@@ -448,6 +455,8 @@ func (s *mailboxService) underGrantLock(ctx context.Context, id, grantHash strin
 	})
 }
 
+// revokeGrantIfUnshared revokes grantID at Nylas unless a published mailbox other than connectionID holds it. The
+// caller holds the grant's lock, so no mailbox can store the grant between the check and the revoke.
 func (s *mailboxService) revokeGrantIfUnshared(ctx context.Context, client *nylas.Client, connectionID, grantID, grantHash string) error {
 	shared, err := s.grantHeldElsewhere(ctx, connectionID, grantHash)
 	if err != nil || shared {
@@ -457,7 +466,8 @@ func (s *mailboxService) revokeGrantIfUnshared(ctx context.Context, client *nyla
 	return client.RevokeGrant(ctx, grantID)
 }
 
-// grantHeldElsewhere counts, so no other tenant's row data is read.
+// grantHeldElsewhere reports whether a published Nylas connection other than connectionID, in any tenant or
+// environment, holds the grant whose hash is grantHash. It counts, so no other tenant's row data is read.
 func (s *mailboxService) grantHeldElsewhere(ctx context.Context, connectionID, grantHash string) (bool, error) {
 	n, err := s.connections.Count(ctx, &types.ConnectionFilter{
 		ProviderType:  types.SecretProviderNylas,

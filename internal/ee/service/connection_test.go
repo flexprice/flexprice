@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
@@ -11,6 +13,7 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/integration"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/nylas"
 	"github.com/flexprice/flexprice/internal/security"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -887,34 +890,51 @@ func TestMailboxConnectionIsNotChangedThroughTheGenericRoutes(t *testing.T) {
 	require.Equal(t, "ar@flex.test", stored.Metadata["email_address"], "address unchanged")
 }
 
-// deletedMailboxes records the mailboxes handed to the mailbox service for removal.
-type deletedMailboxes struct {
-	MailboxService
-	ids []string
-}
+// DELETE /connections/:id removes a mailbox the way its own removal does, revoking the grant, for a super_admin.
+func TestDeleteConnection_RemovesAMailboxAndRevokesItsGrant(t *testing.T) {
+	revokes := 0
 
-func (d *deletedMailboxes) Delete(_ context.Context, id string) error {
-	d.ids = append(d.ids, id)
-	return nil
-}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			revokes++
+			return
+		}
 
-func TestDeleteConnection_HandsAMailboxToTheMailboxService(t *testing.T) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+
 	log := logger.NewNoopLogger()
 	cfg := &config.Configuration{Secrets: config.SecretsConfig{EncryptionKey: "test-encryption-key-for-unit-tests-only"}}
 	enc, err := security.NewEncryptionService(cfg, log)
 	require.NoError(t, err)
+	client, err := nylas.New(nylas.Config{APIKey: "api-key", BaseURL: srv.URL})
+	require.NoError(t, err)
 
-	conns, mailboxes := testutil.NewInMemoryConnectionStore(), &deletedMailboxes{}
+	repo, db := testutil.NewInMemoryConnectionStore(), testutil.NewMockPostgresClient(log)
 	svc := NewConnectionService(ServiceParams{
-		Logger: log, Config: cfg, ConnectionRepo: conns, DB: testutil.NewMockPostgresClient(log), Mailboxes: mailboxes,
+		Logger: log, Config: cfg, ConnectionRepo: repo, DB: db, Mailboxes: NewMailboxService(client, repo, db, enc, cfg, log),
 	}, enc)
 
 	ctx := context.WithValue(testutil.SetupContext(), types.CtxRoles, []string{types.RoleSuperAdmin.String()})
-	require.NoError(t, conns.Create(ctx, &connection.Connection{
-		ID: "conn_mbx", Name: "AR mailbox", ProviderType: types.SecretProviderNylas, EnvironmentID: types.GetEnvironmentID(ctx),
-		BaseModel: types.GetDefaultBaseModel(ctx),
-	}))
+	encrypted, err := enc.Encrypt("grant-1")
+	require.NoError(t, err)
 
-	require.NoError(t, svc.DeleteConnection(ctx, "conn_mbx"))
-	require.Equal(t, []string{"conn_mbx"}, mailboxes.ids, "the grant is revoked by the mailbox service, not the generic delete")
+	mailbox := &connection.Connection{
+		ID: types.GenerateUUIDWithPrefix("conn"), Name: "ar@flex.test", ProviderType: types.SecretProviderNylas,
+		EnvironmentID:       types.GetEnvironmentID(ctx),
+		EncryptedSecretData: types.ConnectionMetadata{Nylas: &types.NylasConnectionMetadata{GrantID: encrypted}},
+		Metadata: map[string]interface{}{
+			"email_address": "ar@flex.test", types.MailboxMetaSenderStatus: string(types.MailboxStatusConnected),
+			"grant_hash": enc.Hash("grant-1"),
+		},
+		BaseModel: types.GetDefaultBaseModel(ctx),
+	}
+	require.NoError(t, repo.Create(ctx, mailbox))
+
+	require.NoError(t, svc.DeleteConnection(ctx, mailbox.ID))
+	require.Equal(t, 1, revokes)
+
+	_, err = repo.Get(ctx, mailbox.ID)
+	require.True(t, ierr.IsNotFound(err))
 }

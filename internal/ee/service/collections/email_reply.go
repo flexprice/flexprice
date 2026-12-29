@@ -123,10 +123,6 @@ func (s *reminderService) recordSentReply(ctx context.Context, log *emaillog.Ema
 		if err := s.EmailLogRepo.Update(txCtx, sent); err != nil {
 			return err
 		}
-
-		if err := s.touchThread(txCtx, threadID, sentAt); err != nil {
-			return err
-		}
 		// A mailbox answer held while this was sending is the merchant's now that its own copy is superseded.
 		return s.settleAnswerHeldForConsoleReply(txCtx, threadID, log.FromAddress, log.CreatedAt)
 	})

@@ -181,7 +181,7 @@ func (s *reminderService) recordSentThread(ctx context.Context, logID, grantID s
 			Provider:         types.EmailProviderNylas,
 			ProviderThreadID: providerThreadID,
 			Subject:          lo.ToPtr(cur.Subject),
-			LastMessageAt:    &sentAt,
+			BaseModel:        types.BaseModel{CreatedAt: sentAt},
 		})
 		if err != nil {
 			return err

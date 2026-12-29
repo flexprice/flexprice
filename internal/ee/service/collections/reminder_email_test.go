@@ -28,6 +28,7 @@ import (
 	"github.com/flexprice/flexprice/internal/security"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
 )
 
@@ -71,7 +72,7 @@ func (f *reminderFixture) customerReplied(ctx context.Context, t *testing.T, inv
 	threadID := types.GenerateUUIDWithPrefix(types.UUIDPrefixEmailThread)
 	require.NoError(t, f.threads.Create(ctx, &emailthread.EmailThread{
 		ID: threadID, EntityType: types.SystemEntityTypeInvoice, EntityID: invoiceID, Provider: types.EmailProviderNylas,
-		ProviderThreadID: "pthread-" + threadID, AwaitingReply: true, LastExchangeAt: &at, BaseModel: types.GetDefaultBaseModel(ctx),
+		ProviderThreadID: "pthread-" + threadID, AwaitingReply: true, ReplyCount: 1, LastReplyAt: &at, BaseModel: types.GetDefaultBaseModel(ctx),
 	}))
 	reply := customerMessage(ctx, threadID, invoiceID, "msg-"+threadID, at)
 	reply.CreatedAt, reply.UpdatedAt = at, at
@@ -792,4 +793,67 @@ func TestEmailIdempotencyKeysAreNotSharedAcrossEmailKinds(t *testing.T) {
 	got, err := f.logs.Get(ctx, "elog_claimed")
 	require.NoError(t, err)
 	require.Equal(t, types.EmailDeliveryStatusQueued, got.DeliveryStatus, "the queued invoice email is not cancelled")
+}
+
+// stampedMailboxReminder queues a1 for a connected mailbox served by a fake Nylas that accepts every send, with its
+// key stamped by an earlier attempt that may be out.
+func stampedMailboxReminder(ctx context.Context, t *testing.T, f *reminderFixture) (service.ServiceParams, *emaillog.EmailLog) {
+	t.Helper()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"data":{"id":"msg-out","thread_id":"pthread-1"}}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	params := wire(f.params(f.reminders), testNylasClient(t, srv.URL))
+	params.Config.Email.Nylas.WebhookSecret = "secret"
+	enc := params.EncryptionService
+
+	encGrant, err := enc.Encrypt("grant")
+	require.NoError(t, err)
+	require.NoError(t, f.conns.Create(ctx, &connection.Connection{
+		ID: "conn_gone", Name: "AR mailbox", ProviderType: types.SecretProviderNylas, EnvironmentID: types.GetEnvironmentID(ctx),
+		EncryptedSecretData: types.ConnectionMetadata{Nylas: &types.NylasConnectionMetadata{GrantID: encGrant}},
+		Metadata: map[string]interface{}{
+			types.MailboxMetaSenderStatus: string(types.MailboxStatusConnected), "grant_hash": enc.Hash("grant"), "email_address": "ar@flex.test",
+		},
+		BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+
+	e := queueForMailbox(ctx, t, f)
+	e.Metadata[types.EmailMetaKeyFirstUsed] = time.Now().UTC().Format(time.RFC3339)
+	e.Metadata[types.EmailMetaKeyGrant] = enc.Hash("grant")
+	require.NoError(t, f.logs.Update(ctx, e))
+
+	return params, e
+}
+
+// A mailbox reminder whose earlier attempt may be out is finished under its key even after the invoice is paid:
+// Nylas answers the same key with the email it accepted, so it is recorded as sent rather than failed.
+func TestReminderEmail_PaidAfterAMailboxSendThatMayBeOutIsRecordedAsSent(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	params, e := stampedMailboxReminder(ctx, t, f)
+
+	inv, err := f.invoices.Get(ctx, "a1")
+	require.NoError(t, err)
+	inv.PaymentStatus, inv.AmountRemaining = types.PaymentStatusSucceeded, decimal.Zero
+	require.NoError(t, f.invoices.Update(ctx, inv))
+
+	require.NoError(t, service.NewEmailNotificationService(params).DeliverEmail(ctx, e.ID, true))
+	got, err := f.logs.Get(ctx, e.ID)
+	require.NoError(t, err)
+	require.Equal(t, types.EmailDeliveryStatusSent, got.DeliveryStatus, "status reason: %s", lo.FromPtr(got.StatusReason))
+	require.Equal(t, "msg-out", lo.FromPtr(got.ProviderMessageID))
+}
+
+// Reopening a reminder whose mailbox attempt may be out is refused: the email may already be with the customer.
+func TestReminderEmail_ReopenWhileAMailboxSendMayBeOutIsRefused(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	_, e := stampedMailboxReminder(ctx, t, f)
+
+	_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusPending, ""))
+	requireKind(t, err, ierr.ErrVersionConflict)
+	got, err := f.logs.Get(ctx, e.ID)
+	require.NoError(t, err)
+	require.Equal(t, types.EmailDeliveryStatusQueued, got.DeliveryStatus, "left for the send to finish under its key")
 }

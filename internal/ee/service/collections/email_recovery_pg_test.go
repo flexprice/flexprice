@@ -317,7 +317,7 @@ func (f *recoveryFixture) recordedSend(ctx context.Context, t *testing.T, logID 
 		threadID, err := p.Collections.OpenMailboxThread(txCtx, &emailthread.EmailThread{
 			ID: types.GenerateUUIDWithPrefix(types.UUIDPrefixEmailThread), EntityType: types.SystemEntityTypeInvoice, EntityID: cur.EntityID,
 			ConnectionID: lo.ToPtr(f.connID), Provider: types.EmailProviderNylas, ProviderThreadID: res.ProviderThreadID,
-			Subject: lo.ToPtr(cur.Subject), LastMessageAt: &now,
+			Subject: lo.ToPtr(cur.Subject), BaseModel: types.BaseModel{CreatedAt: now},
 		})
 		if err != nil {
 			return err
@@ -408,6 +408,9 @@ func TestMailboxReminderShowsInItsThreadAsWritten(t *testing.T) {
 		ID: types.GenerateUUIDWithPrefix("setting"), Key: types.SettingKeyCollectionsConfig, Value: map[string]interface{}{"enabled": true},
 		EnvironmentID: recoveryEnv, BaseModel: types.GetDefaultBaseModel(ctx),
 	}))
+	_, err := f.svc.ListThreads(ctx, "inv_not_in_scope")
+	require.True(t, ierr.IsNotFound(err), "an invoice the caller cannot see is not found, got %v", err)
+
 	threads, err := f.svc.ListThreads(ctx, "inv_recover")
 	require.NoError(t, err)
 	require.Len(t, threads.Threads, 1)
@@ -732,7 +735,7 @@ func (f *recoveryFixture) consoleAnswered(t *testing.T, threadID, answeredProvid
 		FROM email_threads t WHERE t.id = $4`,
 		types.GenerateUUIDWithPrefix("elog"), f.tenantID, recoveryEnv, threadID, answeredProviderID, sentAt)
 	require.NoError(t, err)
-	_, err = f.raw.Exec(`UPDATE email_threads SET awaiting_reply = false, last_exchange_at = $2 WHERE id = $1`, threadID, sentAt)
+	_, err = f.raw.Exec(`UPDATE email_threads SET awaiting_reply = false WHERE id = $1`, threadID)
 	require.NoError(t, err)
 
 	return sentAt
@@ -1050,7 +1053,7 @@ func TestGrantHoldersAreFoundAcrossTenantsAndLockedWhileHeld(t *testing.T) {
 	require.False(t, locked(ctx, f.svc.EncryptionService.Hash("another-grant")), "reconnected with another grant")
 	require.False(t, locked(types.SetEnvironmentID(ctx, "env_other"), hash), "another environment cannot lock it")
 
-	require.NoError(t, f.svc.Mailboxes.MarkGrantDisconnected(context.Background(), recoveryGrant))
+	require.NoError(t, f.svc.Mailboxes.MarkGrantDisconnected(context.Background(), recoveryGrant, time.Now()))
 	conn, err := f.svc.ConnectionRepo.Get(ctx, f.connID)
 	require.NoError(t, err)
 	require.Equal(t, "reauth_required", conn.Metadata[types.MailboxMetaSenderStatus])

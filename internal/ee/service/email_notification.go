@@ -429,7 +429,7 @@ func (s *emailNotificationService) DeliverEmail(ctx context.Context, emailLogID 
 	var sendErr, stopped error
 	sent := false
 	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		cur, err := s.lockForSend(txCtx, e.ID, &stopped)
+		cur, err := s.lockForSend(txCtx, e.ID, false, &stopped)
 		if err != nil || cur == nil {
 			return err
 		}

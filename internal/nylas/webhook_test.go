@@ -50,9 +50,10 @@ func TestDecodeWebhook_ReadsTheBodyIntoItsTypesStruct(t *testing.T) {
 	require.Equal(t, "g1", msg.Data.Object.GrantID)
 	require.Equal(t, "t1", msg.Data.Object.ThreadID)
 
-	grant, err := DecodeWebhook[GrantWebhook]([]byte(`{"type":"grant.deleted","data":{"object":{"grant_id":"g1"}}}`))
+	grant, err := DecodeWebhook[GrantWebhook]([]byte(`{"type":"grant.deleted","time":1733000000,"data":{"object":{"grant_id":"g1"}}}`))
 	require.NoError(t, err)
 	require.Equal(t, "g1", grant.Data.Object.GrantID)
+	require.Equal(t, int64(1733000000), grant.Time)
 
 	_, err = DecodeWebhook[GrantWebhook]([]byte(`{"data":`))
 	require.True(t, ierr.IsValidation(err), "got %v", err)

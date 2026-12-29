@@ -101,10 +101,6 @@ func TestCustomerReplyRecordedAfterTheApprovalStopsTheReminder(t *testing.T) {
 			return err
 		}
 
-		if err := p.touchThread(txCtx, threadID, approvedAt); err != nil {
-			return err
-		}
-
 		return p.recomputeReplyState(txCtx, threadID, "ar@flex.test")
 	}))
 

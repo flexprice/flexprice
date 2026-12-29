@@ -965,15 +965,13 @@ func TestCollectionsRepository_ApprovalsAfterAsOfStayOutOfAPagedSession(t *testi
 	require.Equal(t, pending, rowIDs(fresh)[0], "a fresh read starts with the newest approval")
 }
 
-// threadSpec is one email thread of an invoice. Archived threads and threads without an exchange never decide the reply
-// state; closed ones (thread_status) still do.
+// threadSpec is one email thread of an invoice. An invoice awaits a reply when any of its live threads does; archived
+// threads never count, closed ones (thread_status) still do.
 type threadSpec struct {
 	id, invoice        string
 	awaiting, archived bool
 	closed             bool
-	exchangeAt         *time.Time
-	// replies are the sent_at of the customer's published messages; the thread also gets an archived one, one of ours,
-	// and a later unconfirmed copy from its own mailbox, stored inbound, which is not the customer's.
+	// replies are the sent_at of the customer's messages, stored as the thread's reply_count and last_reply_at.
 	replies []time.Time
 }
 
@@ -982,12 +980,6 @@ type replyState struct {
 	awaiting  bool
 	count     int
 	lastReply *time.Time
-}
-
-// threadLog is one email log of a fixture thread.
-type threadLog struct {
-	direction, status, from string
-	at                      time.Time
 }
 
 // mailbox records the thread mailbox of the scope in ctx, ar@flex.test in every scope, and returns its connection id.
@@ -1011,38 +1003,25 @@ func (f *reminderFixture) insertThread(ctx context.Context, t *testing.T, th thr
 	if th.closed {
 		threadStatus = "closed"
 	}
-	db := f.client.Writer(ctx)
-	_, err := db.ExecContext(ctx, `INSERT INTO email_threads (id, tenant_id, environment_id, status, created_at, updated_at, provider,
-		provider_thread_id, thread_status, awaiting_reply, last_exchange_at, entity_type, entity_id, connection_id)
-		VALUES ($1, $2, $3, $4, now(), now(), 'nylas', $1, $5, $6, $7, 'invoice', $8, $9)`,
-		th.id, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), status, threadStatus, th.awaiting, th.exchangeAt, th.invoice,
-		f.mailbox(ctx, t))
-	require.NoError(t, err)
-	logs := []threadLog{
-		{"outbound", "published", "ar@flex.test", f.asOf.Add(-time.Minute)},
-		{"inbound", "archived", "ap@acme.test", f.asOf.Add(-time.Second)},
-		{"inbound", "published", "AR@Flex.test", f.asOf.Add(time.Minute)},
-	}
+	var lastReply *time.Time
 	for _, at := range th.replies {
-		logs = append(logs, threadLog{"inbound", "published", "ap@acme.test", at})
+		if lastReply == nil || at.After(*lastReply) {
+			lastReply = lo.ToPtr(at)
+		}
 	}
-	for k, l := range logs {
-		_, err := db.ExecContext(ctx, `INSERT INTO email_logs (id, tenant_id, environment_id, status, entity_type, entity_id, customer_id,
-			template_key, trigger, from_address, reply_to, to_addresses, subject, provider, delivery_status, direction, email_thread_id,
-			sent_at, metadata, created_at, updated_at)
-			VALUES ($1, $2, $3, $4, 'invoice', $5, 'cust_a', 'customer_reply', 'inbound', $9, '', '["ar@flex.test"]', 's',
-			        'nylas', 'received', $6, $7, $8, '{}'::jsonb, now(), now())`,
-			fmt.Sprintf("%s_m%d", th.id, k), types.GetTenantID(ctx), types.GetEnvironmentID(ctx), l.status, th.invoice, l.direction, th.id, l.at, l.from)
-		require.NoError(t, err)
-	}
+	_, err := f.client.Writer(ctx).ExecContext(ctx, `INSERT INTO email_threads (id, tenant_id, environment_id, status, created_at, updated_at, provider,
+		provider_thread_id, thread_status, awaiting_reply, entity_type, entity_id, connection_id, reply_count, last_reply_at)
+		VALUES ($1, $2, $3, $4, now(), now(), 'nylas', $1, $5, $6, 'invoice', $7, $8, $9, $10)`,
+		th.id, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), status, threadStatus, th.awaiting, th.invoice,
+		f.mailbox(ctx, t), len(th.replies), lastReply)
+	require.NoError(t, err)
 }
 
-// seedThreads gives the overdue invoices a mix of threads: awaiting, answered, closed, several per invoice (with ties on
-// the newest exchange), archived ones and ones without an exchange; and look-alike threads of the other tenant and
-// environment on the same invoice ids, which must not leak. It returns the reply state each invoice should read as.
+// seedThreads gives the overdue invoices a mix of threads: awaiting, answered, closed, several per invoice, archived
+// ones and ones without a customer reply; and look-alike threads of the other tenant and environment on the same
+// invoice ids, which must not leak. It returns the reply state each invoice should read as.
 func (f *reminderFixture) seedThreads(t *testing.T) map[string]replyState {
 	t.Helper()
-	hours := func(n int) *time.Time { return f.at(-time.Duration(n) * time.Hour) }
 	var threads []threadSpec
 	for i, s := range f.invoices {
 		if !strings.Contains(s.id, "_od") || i%10 == 9 {
@@ -1052,33 +1031,32 @@ func (f *reminderFixture) seedThreads(t *testing.T) map[string]replyState {
 		reply := f.asOf.Add(-time.Duration(i%7) * time.Hour)
 		switch i % 5 {
 		case 0: // one thread, awaiting
-			threads = append(threads, threadSpec{id: id("a"), invoice: s.id, awaiting: true, exchangeAt: hours(i + 1), replies: []time.Time{reply, reply.Add(-time.Hour)}})
-		case 1: // an older awaiting thread was overtaken by a newer answered one
+			threads = append(threads, threadSpec{id: id("a"), invoice: s.id, awaiting: true, replies: []time.Time{reply, reply.Add(-time.Hour)}})
+		case 1: // an awaiting thread beside an answered one still awaits
 			threads = append(threads,
-				threadSpec{id: id("a"), invoice: s.id, awaiting: true, exchangeAt: hours(10), replies: []time.Time{reply}},
-				threadSpec{id: id("b"), invoice: s.id, exchangeAt: hours(1), replies: []time.Time{reply.Add(-time.Hour)}})
-		case 2: // the newest live thread is closed and awaiting; a newer archived one does not count
+				threadSpec{id: id("a"), invoice: s.id, awaiting: true, replies: []time.Time{reply}},
+				threadSpec{id: id("b"), invoice: s.id, replies: []time.Time{reply.Add(-time.Hour)}})
+		case 2: // a closed thread still awaiting counts
 			threads = append(threads,
-				threadSpec{id: id("a"), invoice: s.id, exchangeAt: hours(10)},
-				threadSpec{id: id("b"), invoice: s.id, awaiting: true, closed: true, exchangeAt: hours(2), replies: []time.Time{reply}},
-				threadSpec{id: id("c"), invoice: s.id, archived: i%2 == 0, exchangeAt: hours(1), replies: []time.Time{f.asOf}})
-		case 3: // two threads tie on the newest exchange; the larger id decides
+				threadSpec{id: id("a"), invoice: s.id, replies: []time.Time{reply.Add(-2 * time.Hour)}},
+				threadSpec{id: id("b"), invoice: s.id, awaiting: true, closed: true, replies: []time.Time{reply}})
+		case 3: // an archived awaiting thread does not count
 			threads = append(threads,
-				threadSpec{id: id("a"), invoice: s.id, awaiting: i%2 == 0, exchangeAt: hours(3)},
-				threadSpec{id: id("b"), invoice: s.id, awaiting: i%2 == 1, exchangeAt: hours(3)})
-		case 4: // a thread with no exchange yet never decides
-			threads = append(threads, threadSpec{id: id("a"), invoice: s.id, awaiting: true, replies: []time.Time{reply}})
+				threadSpec{id: id("a"), invoice: s.id, replies: []time.Time{reply}},
+				threadSpec{id: id("b"), invoice: s.id, awaiting: true, archived: true, replies: []time.Time{f.asOf}})
+		case 4: // a thread the customer never wrote in
+			threads = append(threads, threadSpec{id: id("a"), invoice: s.id})
 		}
 	}
 
 	want := map[string]replyState{}
-	newest := map[string]threadSpec{}
 	for _, th := range threads {
 		f.insertThread(f.ctx, t, th)
 		if th.archived {
 			continue
 		}
 		st := want[th.invoice]
+		st.awaiting = st.awaiting || th.awaiting
 		for _, at := range th.replies {
 			st.count++
 			if st.lastReply == nil || at.After(*st.lastReply) {
@@ -1086,21 +1064,12 @@ func (f *reminderFixture) seedThreads(t *testing.T) map[string]replyState {
 			}
 		}
 		want[th.invoice] = st
-		if n, ok := newest[th.invoice]; th.exchangeAt != nil &&
-			(!ok || th.exchangeAt.After(*n.exchangeAt) || (th.exchangeAt.Equal(*n.exchangeAt) && th.id > n.id)) {
-			newest[th.invoice] = th
-		}
-	}
-	for invoice, th := range newest {
-		st := want[invoice]
-		st.awaiting = th.awaiting
-		want[invoice] = st
 	}
 
 	for k, ctx := range []context.Context{f.other, f.otherEnv} {
 		for _, s := range f.invoices {
 			if strings.Contains(s.id, "_od") {
-				f.insertThread(ctx, t, threadSpec{id: fmt.Sprintf("%s_iso%d", s.id, k), invoice: s.id, awaiting: true, exchangeAt: &f.asOf,
+				f.insertThread(ctx, t, threadSpec{id: fmt.Sprintf("%s_iso%d", s.id, k), invoice: s.id, awaiting: true,
 					replies: []time.Time{f.asOf, f.asOf}})
 			}
 		}

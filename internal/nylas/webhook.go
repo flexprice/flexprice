@@ -55,6 +55,8 @@ type MessageWebhook struct {
 
 type GrantWebhook struct {
 	Type WebhookType `json:"type"`
+	// Time is when Nylas raised the notification, in Unix seconds; a redelivery keeps it.
+	Time int64 `json:"time"`
 	Data struct {
 		Object struct {
 			GrantID string `json:"grant_id"`

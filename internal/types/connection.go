@@ -832,6 +832,10 @@ func (c *ConnectionMetadata) Validate(providerType SecretProvider) error {
 // MailboxMetaSenderStatus is the Nylas connection metadata key holding its MailboxStatus.
 const MailboxMetaSenderStatus = "sender_status"
 
+// MailboxMetaAuthorizedAt is the Nylas connection metadata key holding, as RFC 3339 whole seconds, when the merchant
+// last authorized its grant.
+const MailboxMetaAuthorizedAt = "authorized_at"
+
 // MailboxStatus says whether a Nylas mailbox can send.
 type MailboxStatus string
 
@@ -905,9 +909,12 @@ func ConnectionStatusIn(statuses ...Status) *FilterCondition {
 	}
 }
 
-// FiltersStatus reports whether the filter has a status condition.
+// FiltersStatus reports whether the filter has a complete status condition. The query skips an incomplete one, so it
+// keeps the published-only default.
 func (f *ConnectionFilter) FiltersStatus() bool {
-	return f != nil && lo.SomeBy(f.Filters, func(c *FilterCondition) bool { return c != nil && lo.FromPtr(c.Field) == "status" })
+	return f != nil && lo.SomeBy(f.Filters, func(c *FilterCondition) bool {
+		return c != nil && lo.FromPtr(c.Field) == "status" && c.Validate() == nil
+	})
 }
 
 // NewConnectionFilter creates a new ConnectionFilter with default values

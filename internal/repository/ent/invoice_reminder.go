@@ -28,19 +28,20 @@ import (
 
 // An empty currency, search text or customer and an empty status list mean "no filter".
 
-// replyStateJoinSQL joins each invoice to the reply state of its thread with the newest exchange as rp, reading the
-// scope's threads in one pass ($1 tenant, $2 environment, $3 live record status).
+// replyStateJoinSQL joins each invoice to its reply state as rp, reading the scope's threads in one pass ($1 tenant,
+// $2 environment, $3 live record status). An invoice awaits a reply when any of its threads does; it was answered
+// when the customer wrote in some thread and none awaits. Without a customer reply there is no row.
 const replyStateJoinSQL = `
 LEFT JOIN (
-  SELECT DISTINCT ON (t.entity_id) t.entity_id, t.awaiting_reply
+  SELECT t.entity_id, bool_or(t.awaiting_reply) AS awaiting_reply
   FROM email_threads t
   WHERE t.tenant_id = $1 AND t.environment_id = $2 AND t.entity_type = 'invoice' AND t.status = $3
-    AND t.last_exchange_at IS NOT NULL
-  ORDER BY t.entity_id, t.last_exchange_at DESC, t.id DESC
+    AND t.reply_count > 0
+  GROUP BY t.entity_id
 ) rp ON rp.entity_id = i.id`
 
 // conversationLateralSQL joins each invoice to its customer replies and reply state as cs, looked up per invoice.
-// Awaiting a reply when the newest exchange across the threads is the customer's, still unanswered.
+// Awaiting a reply when any thread still awaits an answer to the customer.
 const conversationLateralSQL = `
 LEFT JOIN LATERAL (
   SELECT ` + conversationColumnsSQL + `
@@ -59,8 +60,7 @@ LEFT JOIN (
 // reply count and latest reply time, so no email log is read.
 const conversationColumnsSQL = `sum(t.reply_count) AS reply_count,
          max(t.last_reply_at) AS last_reply_at,
-         (array_agg(t.awaiting_reply ORDER BY t.last_exchange_at DESC, t.id DESC)
-            FILTER (WHERE t.last_exchange_at IS NOT NULL))[1] AS awaiting_reply
+         bool_or(t.awaiting_reply) AS awaiting_reply
   FROM email_threads t`
 
 // boardSummarySQL totals every board column in one pass.
@@ -226,7 +226,7 @@ SELECT grouping(coalesce(r.reminder_status, 'pending'), lower(i.currency)),
        coalesce(r.reminder_status, 'pending'), lower(i.currency),
        count(*), sum(i.amount_remaining), count(DISTINCT i.customer_id),
        count(*) FILTER (WHERE rp.awaiting_reply),
-       -- A conversation's newest exchange answered: the customer replied and was answered since.
+       -- Answered: the customer replied and no thread awaits an answer.
        count(*) FILTER (WHERE NOT rp.awaiting_reply),
        -- The status tabs leave out invoices awaiting an answer: those are in Replies only.
        count(*) FILTER (WHERE NOT coalesce(rp.awaiting_reply, false))
