@@ -268,8 +268,9 @@ func (s *mailboxService) GrantHolders(ctx context.Context, grantHash string) (ma
 	return lo.KeyBy(conns, func(c *connection.Connection) string { return c.ID }), nil
 }
 
-// MarkGrantDisconnected tries every holder and returns the first failure after, so Nylas redelivers and the holders
-// already marked stay marked.
+// MarkGrantDisconnected reads the holders under the grant's lock, so a mailbox being stored with the grant commits
+// first and is marked too. It tries every holder and returns the first failure after, so Nylas redelivers and the
+// holders already marked stay marked.
 func (s *mailboxService) MarkGrantDisconnected(ctx context.Context, grantID string, expiredAt time.Time) error {
 	if grantID == "" {
 		return nil
@@ -277,7 +278,18 @@ func (s *mailboxService) MarkGrantDisconnected(ctx context.Context, grantID stri
 
 	grantHash := s.encryption.Hash(grantID)
 
-	holders, err := s.GrantHolders(ctx, grantHash)
+	var holders map[string]*connection.Connection
+
+	err := s.db.WithTx(ctx, func(txCtx context.Context) error {
+		if err := s.lockGrant(txCtx, grantHash); err != nil {
+			return err
+		}
+
+		var err error
+		holders, err = s.GrantHolders(txCtx, grantHash)
+
+		return err
+	})
 	if err != nil {
 		return err
 	}
