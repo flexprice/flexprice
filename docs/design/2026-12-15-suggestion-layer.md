@@ -10,6 +10,11 @@ signals and a reason, which is the "Why this matches" text.
 `customer.CustomerSuggestionService.Suggest`. It returns one suggestion per item, in item order. Each step fills only
 the items that are still empty.
 
+On a bank payment, leading whole-word rail prefixes are dropped from the payer name: NEFT, IMPS, UPI, RTGS, NACH, ACH,
+WIRE, ZELLE, SEPA, SWIFT, BACS, CHAPS, FPS, CARD, POS, and the two-word wallets APPLE PAY and GOOGLE PAY ("CARD
+OPTIMALITY" is "optimality"; "CARDINAL HEALTH" and "Apple Bees" keep their names; a lone rail is kept). The exact-name rule drops them from customer names too, so a customer named "Card
+Factory" still matches the payer "CARD FACTORY".
+
 ```mermaid
 flowchart TD
     A["Suggest(req)"] --> B{"validateRequest"}

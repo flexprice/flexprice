@@ -57,10 +57,17 @@ func NormalizeName(name string) string {
 }
 
 // AliasKey is the one key a name is matched under: as an alias, by exact name, and against customer names. It is the
-// normalized name, less leading payment-rail prefixes on a bank payment; a lone rail word is kept.
+// normalized name, less leading payment-rail prefixes of one or two whole words on a bank payment; a lone rail is kept.
 func AliasKey(name string, subject types.SuggestionSubject) string {
 	words := strings.Fields(NormalizeName(name))
-	for subject == types.SuggestionSubjectBankPayment && len(words) > 1 && lo.Contains(bankPrefixes, strings.ToUpper(words[0])) {
+	for subject == types.SuggestionSubjectBankPayment && len(words) > 1 {
+		if len(words) > 2 && lo.Contains(bankPrefixes, strings.ToUpper(words[0]+" "+words[1])) {
+			words = words[2:]
+			continue
+		}
+		if !lo.Contains(bankPrefixes, strings.ToUpper(words[0])) {
+			break
+		}
 		words = words[1:]
 	}
 	return strings.Join(words, " ")

@@ -68,7 +68,8 @@ func (s *CustomerSuggestionService) getCustomer(ctx context.Context, id string) 
 
 // resolve keeps the names exactly one customer has once normalized. The lookup searches the name's longest word, so
 // customers whose stored names differ only in punctuation ("Quill & Ink", "Quill Ink") are all counted; a full page
-// may hide another, so it resolves nothing.
+// may hide another, so it resolves nothing. Customer names lose a leading rail word as payer names do, so a customer
+// named "Card Factory" still matches the payer "CARD FACTORY".
 func (s *CustomerSuggestionService) resolve(ctx context.Context, names []string) (map[string]*CustomerRecord, error) {
 	out := map[string]*CustomerRecord{}
 	for _, name := range names {
@@ -81,7 +82,9 @@ func (s *CustomerSuggestionService) resolve(ctx context.Context, names []string)
 		if err != nil {
 			return nil, err
 		}
-		same := lo.Filter(rows, func(c *domainCustomer.Customer, _ int) bool { return NormalizeName(c.Name) == want })
+		same := lo.Filter(rows, func(c *domainCustomer.Customer, _ int) bool {
+			return AliasKey(c.Name, types.SuggestionSubjectBankPayment) == want
+		})
 		if len(rows) < resolveLimit && len(same) == 1 {
 			out[name] = NewCustomerRecord(same[0])
 		}

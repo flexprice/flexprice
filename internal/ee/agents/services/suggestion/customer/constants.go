@@ -39,8 +39,13 @@ const (
 	SignalAlias = "alias"
 )
 
-// bankPrefixes are payment rails banks put before the payer's name in a narration.
-var bankPrefixes = []string{"NEFT", "IMPS", "UPI", "RTGS"}
+// bankPrefixes are payment rails banks put before the payer's name in a narration: Indian (NEFT, IMPS, UPI, RTGS,
+// NACH), US (ACH, WIRE, ZELLE), European and UK (SEPA, SWIFT, BACS, CHAPS, FPS) transfers, card payments and card
+// wallets.
+var bankPrefixes = []string{
+	"NEFT", "IMPS", "UPI", "RTGS", "NACH", "ACH", "WIRE", "ZELLE", "SEPA", "SWIFT", "BACS", "CHAPS", "FPS", "CARD", "POS",
+	"APPLE PAY", "GOOGLE PAY",
+}
 
 var customerSignals = []string{
 	SignalExactName, SignalNameVariant, SignalEmailExact, SignalEmailDomain,

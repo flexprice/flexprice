@@ -86,6 +86,7 @@ func customers(t *testing.T) *fakeCustomers {
 		{ID: "cust_supp", Name: "Suppmayer GmbH", Email: "billing@suppmayer.de", AddressCountry: "DE"},
 		{ID: "cust_supp_us", Name: "Suppmayer USA Inc", Email: "ap@suppmayer.com", AddressCountry: "US"},
 		{ID: "cust_other", Name: "Northwind Traders"},
+		{ID: "cust_card", Name: "Card Factory Ltd"},
 		{ID: "cust_old", Name: "Oldco", BaseModel: types.BaseModel{Status: types.StatusArchived}},
 	} {
 		c.TenantID, c.EnvironmentID, c.Status = types.GetTenantID(ctx), types.GetEnvironmentID(ctx), lo.CoalesceOrEmpty(c.Status, types.StatusPublished)
@@ -290,23 +291,41 @@ func TestSuggest_WithoutTheAgentOnlyRulesPick(t *testing.T) {
 }
 
 func TestSuggest_ResolvedItemsNeedNoAgent(t *testing.T) {
-	llm := &fakeLLM{}
-	req := &CustomerRequest{Subject: types.SuggestionSubjectBankPayment, Items: []*CustomerQuery{{Name: "UPI-Northwind Traders"}}}
+	for payer, want := range map[string]string{
+		"UPI-Northwind Traders":  "cust_other",
+		"CARD NORTHWIND TRADERS": "cust_other",
+		// The customer's own name starts with a rail word; it still matches the payer, whose rail word is dropped.
+		"CARD FACTORY LTD": "cust_card",
+		"Card Factory":     "cust_card",
+	} {
+		llm := &fakeLLM{}
+		req := &CustomerRequest{Subject: types.SuggestionSubjectBankPayment, Items: []*CustomerQuery{{Name: payer}}}
 
-	got, err := newService(llm, customers(t), config.CustomerMatchConfig{Model: "m"}).Suggest(testutil.SetupContext(), req)
-	require.NoError(t, err)
-	require.Equal(t, "cust_other", got[0].GetCustomer().GetBestCustomerID())
-	require.Empty(t, llm.requests)
+		got, err := newService(llm, customers(t), config.CustomerMatchConfig{Model: "m"}).Suggest(testutil.SetupContext(), req)
+		require.NoError(t, err)
+		require.Equal(t, want, got[0].GetCustomer().GetBestCustomerID(), payer)
+		require.Empty(t, llm.requests, payer)
+	}
 }
 
 func TestAliasKey_BankPrefixes(t *testing.T) {
 	for in, want := range map[string]string{
-		"NEFT/ACME-Corp.":       "acme",
-		"upi  imps Acme":        "acme",
-		"Müller & Söhne":        "müller söhne",
-		"RTGS":                  "rtgs",
-		"A.B. Corp":             "ab",
-		"Acme UPI Payments Ltd": "acme upi payments",
+		"NEFT/ACME-Corp.":           "acme",
+		"upi  imps Acme":            "acme",
+		"Müller & Söhne":            "müller söhne",
+		"RTGS":                      "rtgs",
+		"A.B. Corp":                 "ab",
+		"Acme UPI Payments Ltd":     "acme upi payments",
+		"CARD OPTIMALITY":           "optimality",
+		"POS/ACH Optimality":        "optimality",
+		"WIRE-SEPA Optimality":      "optimality",
+		"CARDINAL HEALTH":           "cardinal health",
+		"Optimality Card":           "optimality card",
+		"CARD":                      "card",
+		"APPLE PAY YASER I. TAWASH": "yaser i tawash",
+		"GOOGLE PAY CARD Acme":      "acme",
+		"APPLE PAY":                 "apple pay",
+		"Apple Bees":                "apple bees",
 	} {
 		require.Equal(t, want, AliasKey(in, types.SuggestionSubjectBankPayment), in)
 	}
