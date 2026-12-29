@@ -26,7 +26,6 @@ import (
 // storesConnections creates connections straight in the repository, encrypting the grant as ConnectionService does.
 type storesConnections struct {
 	ConnectionService
-
 	repo       connection.Repository
 	encryption security.EncryptionService
 }
