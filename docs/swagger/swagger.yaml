@@ -20108,20 +20108,22 @@ definitions:
         additionalProperties:
           $ref: '#/definitions/types.EntityChangeBehaviour'
         type: object
+      closing_line_item_ids:
+        items:
+          type: string
+        type: array
       effective_at:
         type: string
       from_plan_id:
         type: string
-      idempotency_key:
-        type: string
+      line_item_ids_by_price_id:
+        additionalProperties:
+          type: string
+        type: object
       on_pending_schedule:
         $ref: '#/definitions/types.OnPendingSchedulePolicy'
       proration_behavior:
         $ref: '#/definitions/types.ProrationBehavior'
-      quoted_price_ids:
-        items:
-          type: string
-        type: array
       subscription_id:
         type: string
       target_plan_id:
@@ -20130,9 +20132,9 @@ definitions:
     - addon_behaviour
     - effective_at
     - from_plan_id
+    - line_item_ids_by_price_id
     - on_pending_schedule
     - proration_behavior
-    - quoted_price_ids
     - subscription_id
     - target_plan_id
     type: object

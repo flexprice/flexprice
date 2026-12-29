@@ -50258,9 +50258,9 @@ const docTemplate = `{
                 "addon_behaviour",
                 "effective_at",
                 "from_plan_id",
+                "line_item_ids_by_price_id",
                 "on_pending_schedule",
                 "proration_behavior",
-                "quoted_price_ids",
                 "subscription_id",
                 "target_plan_id"
             ],
@@ -50274,26 +50274,29 @@ const docTemplate = `{
                         "$ref": "#/definitions/types.EntityChangeBehaviour"
                     }
                 },
+                "closing_line_item_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "effective_at": {
                     "type": "string"
                 },
                 "from_plan_id": {
                     "type": "string"
                 },
-                "idempotency_key": {
-                    "type": "string"
+                "line_item_ids_by_price_id": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
                 },
                 "on_pending_schedule": {
                     "$ref": "#/definitions/types.OnPendingSchedulePolicy"
                 },
                 "proration_behavior": {
                     "$ref": "#/definitions/types.ProrationBehavior"
-                },
-                "quoted_price_ids": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
                 },
                 "subscription_id": {
                     "type": "string"
