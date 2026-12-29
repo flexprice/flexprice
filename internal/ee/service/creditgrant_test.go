@@ -2599,6 +2599,52 @@ func (s *CreditGrantServiceTestSuite) TestCreateAddonScopedCreditGrant_Validatio
 	})
 }
 
+// A plan or addon stored before negative priorities were rejected must not block a subscription that takes its grants,
+// as a paid plan change would fail after the payment. The same grant sent by the caller is still refused.
+func (s *CreditGrantServiceTestSuite) TestCreateSubscriptionCreditGrants_NegativePriority() {
+	a := s.createTestAddon("addon_cg_legacy", "addon_cg_legacy", "Credit Booster")
+	stored := &dto.CreditGrantResponse{CreditGrant: &creditgrant.CreditGrant{
+		Name:           "Stored before the check",
+		Credits:        decimal.NewFromInt(100),
+		Cadence:        types.CreditGrantCadenceOneTime,
+		ExpirationType: types.CreditGrantExpiryTypeNever,
+		Priority:       lo.ToPtr(-1),
+	}}
+	sub := s.testData.subscription
+	fromCaller := dto.CreateCreditGrantRequest{
+		Name:           stored.Name,
+		Scope:          types.CreditGrantScopeSubscription,
+		Credits:        stored.Credits,
+		Cadence:        stored.Cadence,
+		ExpirationType: stored.ExpirationType,
+		Priority:       stored.Priority,
+	}
+
+	tests := []struct {
+		name    string
+		grant   dto.CreateCreditGrantRequest
+		wantErr bool
+	}{
+		{name: "copied from a plan", grant: dto.NewSubscriptionScopedCreditGrantRequest(stored, sub.ID, s.testData.plan.ID)},
+		{name: "copied from an addon", grant: creditGrantRequestsFromAddon(sub, a.ID, []*dto.CreditGrantResponse{stored})[0]},
+		{name: "sent by the caller", grant: fromCaller, wantErr: true},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			err := s.creditGrantService.CreateSubscriptionCreditGrants(s.GetContext(), dto.CreateSubscriptionCreditGrantsRequest{
+				Subscription: sub,
+				Grants:       []dto.CreateCreditGrantRequest{tt.grant},
+				StartDate:    s.testData.now,
+			})
+			if tt.wantErr {
+				s.True(ierr.IsValidation(err), "got %v", err)
+				return
+			}
+			s.NoError(err)
+		})
+	}
+}
+
 // All of an addon's grants must share the same conversion rates (same rule plans have).
 func (s *CreditGrantServiceTestSuite) TestAddonGrants_UniformConversionRate() {
 	a := s.createTestAddon("addon_cg_cr", "addon_cg_cr", "Credit Booster")
