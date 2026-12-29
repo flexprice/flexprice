@@ -181,7 +181,22 @@ func (s *reminderService) storeNylasMessage(ctx context.Context, messageLog *ema
 }
 
 func (s *reminderService) applyMessageReplyState(ctx context.Context, messageLog *emaillog.EmailLog, id, mailbox string) error {
-	return s.recomputeReplyState(ctx, lo.FromPtr(messageLog.EmailThreadID), mailbox)
+	threadID := lo.FromPtr(messageLog.EmailThreadID)
+	if messageLog.Direction == types.EmailDirectionOutbound {
+		// A console reply's echo cannot say which message it answered, so it is held until the console records it.
+		held, err := s.consoleAnswerHeld(ctx, threadID, mailbox)
+		if err != nil {
+			return err
+		}
+
+		if held {
+			if err := s.setAnswerHeld(ctx, threadID, id, true); err != nil {
+				return err
+			}
+		}
+	}
+
+	return s.recomputeReplyState(ctx, threadID, mailbox)
 }
 
 func newMessageLog(match *grantThreadMatch, customerID string, msg *nylas.Message) *emaillog.EmailLog {
@@ -292,4 +307,60 @@ func (s *reminderService) findNylasThread(ctx context.Context, grantID, provider
 	}
 
 	return matches[0], nil
+}
+
+const consoleReplyWindow = 10 * time.Minute
+
+func (p *conversationService) consoleAnswerHeld(ctx context.Context, threadID, mailbox string) (bool, error) {
+	inFlight, err := p.recentConsoleReplies(ctx, threadID, consoleReplyWindow, types.EmailDeliveryStatusQueued)
+	if err != nil || len(inFlight) > 0 {
+		return len(inFlight) > 0, err
+	}
+
+	// A failed one that may have been sent is not in flight: its echo is the only confirmation it will get.
+	failed, err := p.recentConsoleReplies(ctx, threadID, consoleReplyWindow, types.EmailDeliveryStatusFailed)
+	if err != nil {
+		return false, err
+	}
+
+	unconfirmed, ok := lo.Find(failed, replyMayHaveSent)
+	if !ok {
+		return false, nil
+	}
+
+	return p.inboundSince(ctx, threadID, lo.FromPtr(unconfirmed.AnsweredEmailLogID), mailbox)
+}
+
+func (p *conversationService) settleAnswerHeldForConsoleReply(ctx context.Context, threadID, mailbox string, queuedAt time.Time) error {
+	return p.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if err := p.lockThreadInvoice(txCtx, threadID); err != nil {
+			return err
+		}
+
+		held, err := p.consoleAnswerHeld(txCtx, threadID, mailbox)
+		if err != nil {
+			return err
+		}
+
+		if !held {
+			if err := p.releaseAnswerHeldForConsoleReply(txCtx, threadID, mailbox, queuedAt); err != nil {
+				return err
+			}
+		}
+
+		return p.recomputeReplyState(txCtx, threadID, mailbox)
+	})
+}
+
+func (p *conversationService) releaseAnswerHeldForConsoleReply(ctx context.Context, threadID, mailbox string, queuedAt time.Time) error {
+	latest, err := p.latestUnrecordedMessage(ctx, threadID, mailbox, queuedAt, consoleReplyWindow)
+	if err != nil {
+		return err
+	}
+
+	if latest == nil || latest.direction != types.EmailDirectionOutbound || !latest.afterChain {
+		return nil
+	}
+
+	return p.setAnswerHeld(ctx, threadID, latest.id, false)
 }

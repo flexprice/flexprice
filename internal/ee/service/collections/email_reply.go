@@ -1,0 +1,355 @@
+package collections
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"strings"
+	"time"
+
+	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/domain/emaillog"
+	"github.com/flexprice/flexprice/internal/email/emailtypes"
+	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/nylas"
+	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/utils"
+	"github.com/samber/lo"
+)
+
+func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID, idempotencyKey string, req *dto.SendEmailThreadReplyRequest) (*dto.EmailMessageResponse, error) {
+	if err := s.requireCollectionsEnabled(ctx); err != nil {
+		return nil, err
+	}
+
+	bodyText, idempotencyKey, err := validateThreadReply(threadID, idempotencyKey, req)
+	if err != nil {
+		return nil, err
+	}
+
+	if replayed, err := s.replayThreadReply(ctx, invoiceID, idempotencyKey); replayed != nil || err != nil {
+		return replayed, err
+	}
+	// Checked after the replay, so retrying a reply that already went out still returns it.
+	if err := s.ReminderEmail.RequireCustomerEmailsEnabled(ctx); err != nil {
+		return nil, err
+	}
+	// As for reminders: without the webhook secret the customer's answer to this reply could not be received.
+	if s.Config.Email.Nylas.WebhookSecret == "" {
+		return nil, ierr.NewError("mailbox replies cannot be received").
+			WithHint("Set the Nylas webhook secret so the customer's answer reaches this conversation").
+			Mark(ierr.ErrInvalidOperation)
+	}
+	// Each send holds a writer connection; taken before the log exists so a refusal can be retried with the same key.
+	release, err := acquireReplySendSlot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+
+	thread, err := s.loadReplyThread(ctx, invoiceID, threadID)
+	if err != nil {
+		return nil, err
+	}
+
+	if thread.connectionID == "" {
+		return nil, ierr.NewError("thread mailbox is unavailable").WithHint("Reconnect the mailbox used by this conversation").Mark(ierr.ErrInvalidOperation)
+	}
+
+	conn, grantID, err := s.Mailboxes.Grant(ctx, thread.connectionID)
+	if err != nil {
+		return nil, err
+	}
+
+	client, err := s.Mailboxes.Client()
+	if err != nil {
+		return nil, err
+	}
+
+	inv, err := s.InvoiceRepo.Get(ctx, invoiceID)
+	if err != nil {
+		return nil, err
+	}
+
+	log := &emaillog.EmailLog{
+		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_LOG), EnvironmentID: types.GetEnvironmentID(ctx),
+		EntityType: types.SystemEntityTypeInvoice, EntityID: invoiceID, CustomerID: inv.CustomerID,
+		TemplateKey: types.EmailTemplateDunningReply, Trigger: types.EmailTriggerManual,
+		FromAddress: utils.MapString(conn.Metadata, "email_address"), ReplyTo: utils.MapString(conn.Metadata, "email_address"),
+		ToAddresses: []string{thread.recipient}, Subject: thread.subject, Provider: types.EmailProviderNylas,
+		DeliveryStatus: types.EmailDeliveryStatusQueued, IdempotencyKey: &idempotencyKey, Metadata: types.Metadata{},
+		Direction: types.EmailDirectionOutbound, EmailThreadID: &threadID, ConnectionID: &conn.ID,
+		FromName: lo.EmptyableToPtr(utils.MapString(conn.Metadata, "display_name")), BodyText: &bodyText,
+		AnsweredEmailLogID: lo.EmptyableToPtr(thread.answeredID), BaseModel: types.GetDefaultBaseModel(ctx),
+	}
+	if replayed, err := s.reserveThreadReply(ctx, invoiceID, log); replayed != nil || err != nil {
+		return replayed, err
+	}
+
+	result, reached, sendErr := s.sendThreadReply(ctx, client, conn.ID, grantID, emailtypes.OutboundEmail{
+		IdempotencyKey: idempotencyKey, From: log.FromAddress, ReplyTo: log.ReplyTo,
+		To: []string{thread.recipient}, Subject: thread.subject, Text: bodyText,
+	}, thread.replyToMessageID)
+	if sendErr != nil {
+		s.abandonThreadReply(ctx, log, threadID, reached, sendErr)
+		return nil, sendErr
+	}
+
+	return s.recordSentReply(ctx, log, threadID, result.ProviderMessageID)
+}
+
+func (s *reminderService) recordSentReply(ctx context.Context, log *emaillog.EmailLog, threadID, providerMessageID string) (*dto.EmailMessageResponse, error) {
+	ctx = context.WithoutCancel(ctx) // Nylas accepted the reply; its record must land even if the request is cancelled
+	sentAt := clock.Now()
+	sent := emaillog.NewEmailLogBuilder(log).
+		WithProviderMessageID(providerMessageID).
+		WithSentAt(sentAt).
+		WithDeliveryStatus(types.EmailDeliveryStatusSent).
+		Build()
+
+	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if err := s.lockThreadInvoice(txCtx, threadID); err != nil {
+			return err
+		}
+		if err := s.supersedeMailboxCopy(txCtx, threadID, providerMessageID, log.FromAddress); err != nil {
+			return err
+		}
+
+		if err := s.EmailLogRepo.Update(txCtx, sent); err != nil {
+			return err
+		}
+
+		if err := s.touchThread(txCtx, threadID, sentAt); err != nil {
+			return err
+		}
+		// A mailbox answer held while this was sending is the merchant's now that its own copy is superseded.
+		return s.settleAnswerHeldForConsoleReply(txCtx, threadID, log.FromAddress, log.CreatedAt)
+	})
+	if err != nil {
+		// Logged, not returned, so the cause's hint cannot replace "check the conversation".
+		s.Logger.Error(ctx, "reply accepted by Nylas but not recorded", "thread_id", threadID, "email_log_id", log.ID, "error", err)
+
+		return nil, ierr.NewError("reply sent but not recorded").
+			WithHint("The reply was sent but could not be recorded. Check the conversation before sending it again.").
+			Mark(ierr.ErrInternal)
+	}
+
+	return replyResponse(sent), nil
+}
+
+func replyResponse(log *emaillog.EmailLog) *dto.EmailMessageResponse {
+	return &dto.EmailMessageResponse{
+		ID: log.ID, Direction: string(types.EmailDirectionOutbound), FromAddress: log.FromAddress, FromName: lo.FromPtr(log.FromName),
+		ToAddresses: log.ToAddresses, Subject: log.Subject, BodyText: lo.FromPtr(log.BodyText), SentAt: log.SentAt,
+	}
+}
+
+func (s *reminderService) reserveThreadReply(ctx context.Context, invoiceID string, log *emaillog.EmailLog) (*dto.EmailMessageResponse, error) {
+	err := s.EmailLogRepo.Create(ctx, log)
+	if ierr.IsAlreadyExists(err) {
+		return s.replayThreadReply(ctx, invoiceID, *log.IdempotencyKey)
+	}
+
+	return nil, err
+}
+
+func (s *reminderService) replayThreadReply(ctx context.Context, invoiceID, key string) (*dto.EmailMessageResponse, error) {
+	existing, err := s.EmailLogRepo.GetByIdempotencyKey(types.WithForceWriter(ctx), key)
+	if ierr.IsNotFound(err) {
+		return nil, nil
+	}
+
+	if err != nil {
+		return nil, err
+	}
+	// Keys share one space with invoice emails, whose keys clients choose; only this thread's reply is replayed.
+	if existing.TemplateKey != types.EmailTemplateDunningReply {
+		return nil, ierr.NewError("idempotency key used for another email").
+			WithHint("This idempotency key was already used for a different email; send with a new key").
+			Mark(ierr.ErrVersionConflict)
+	}
+	// The key is scoped to the thread; a retry naming another invoice is not shown this thread's reply.
+	if existing.EntityID != invoiceID {
+		return nil, ierr.NewError("email thread not found").WithHint("The conversation was not found for this invoice").Mark(ierr.ErrNotFound)
+	}
+
+	if existing.DeliveryStatus != types.EmailDeliveryStatusSent || existing.SentAt == nil {
+		hint := "This reply was already attempted and did not go through. Send it again as a new reply."
+		if existing.DeliveryStatus == types.EmailDeliveryStatusQueued || replyMayHaveSent(existing) {
+			hint = "This reply may already have been sent. Check the conversation before sending it again."
+		}
+
+		return nil, ierr.NewError("reply already attempted").WithHint(hint).Mark(ierr.ErrVersionConflict)
+	}
+	return replyResponse(existing), nil
+}
+
+type replyThread struct {
+	connectionID     string
+	providerThreadID string
+	subject          string
+	answeredID       string
+	replyToMessageID string
+	recipient        string
+}
+
+func (s *reminderService) loadReplyThread(ctx context.Context, invoiceID, threadID string) (*replyThread, error) {
+	thread, latest, err := s.replyTarget(ctx, invoiceID, threadID)
+	if err != nil {
+		return nil, err
+	}
+
+	result := replyThread{
+		connectionID:     lo.FromPtr(thread.ConnectionID),
+		providerThreadID: thread.ProviderThreadID,
+		subject:          lo.FromPtr(thread.Subject),
+		answeredID:       latest.ID,
+		replyToMessageID: lo.FromPtr(latest.ProviderMessageID),
+		recipient:        replyRecipient(latest),
+	}
+	if result.subject != "" && !strings.HasPrefix(strings.ToLower(result.subject), "re:") {
+		result.subject = "Re: " + result.subject
+	}
+
+	return &result, nil
+}
+
+func replyRecipient(latest *emaillog.EmailLog) string {
+	if latest.Direction == types.EmailDirectionOutbound && len(latest.ToAddresses) > 0 {
+		return latest.ToAddresses[0]
+	}
+
+	return lo.CoalesceOrEmpty(latest.ReplyTo, latest.FromAddress)
+}
+
+// validateThreadReply scopes the key to the thread so a client key cannot collide with another email's.
+func validateThreadReply(threadID, idempotencyKey string, req *dto.SendEmailThreadReplyRequest) (string, string, error) {
+	bodyText := strings.TrimSpace(req.BodyText)
+	if bodyText == "" || len([]rune(bodyText)) > 50000 {
+		return "", "", ierr.NewError("invalid reply body").WithHint("body_text must contain 1 to 50000 characters").Mark(ierr.ErrValidation)
+	}
+
+	if idempotencyKey == "" || len(idempotencyKey) > 128 {
+		return "", "", ierr.NewError("idempotency key required").WithHint("Send an idempotency_key (or Idempotency-Key header) of up to 128 characters").Mark(ierr.ErrValidation)
+	}
+
+	sum := sha256.Sum256([]byte(idempotencyKey))
+
+	return bodyText, "reply:" + threadID + ":" + hex.EncodeToString(sum[:16]), nil
+}
+
+const replyMayHaveSentReason = "the reply may have been sent"
+
+func replyMayHaveSent(l *emaillog.EmailLog) bool {
+	return strings.HasPrefix(lo.FromPtr(l.StatusReason), replyMayHaveSentReason)
+}
+
+func failReplyMaybeSent(log *emaillog.EmailLog, cause string) *emaillog.EmailLog {
+	return emaillog.NewEmailLogBuilder(log).
+		WithDeliveryStatus(types.EmailDeliveryStatusFailed).
+		WithStatusReason(replyMayHaveSentReason + ": " + cause).
+		Build()
+}
+
+// abandonThreadReply applies a held mailbox answer in the same transaction; if that fails the log stays queued for
+// the stalled reply sweep.
+func (s *reminderService) abandonThreadReply(ctx context.Context, log *emaillog.EmailLog, threadID string, reached bool, sendErr error) {
+	ctx = context.WithoutCancel(ctx) // the send often failed because the request was cancelled; these writes must land
+	uncertain := reached && replySendUncertain(sendErr)
+
+	next := emaillog.NewEmailLogBuilder(log).WithDeliveryStatus(types.EmailDeliveryStatusFailed).WithStatusReason(sendErr.Error()).Build()
+	if uncertain {
+		next = failReplyMaybeSent(log, sendErr.Error())
+	}
+
+	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if err := s.lockThreadInvoice(txCtx, threadID); err != nil {
+			return err
+		}
+
+		if err := s.EmailLogRepo.Update(txCtx, next); err != nil {
+			return err
+		}
+		if uncertain {
+			newer, err := s.inboundSince(txCtx, threadID, lo.FromPtr(log.AnsweredEmailLogID), log.FromAddress)
+			if err != nil || newer {
+				return err
+			}
+		}
+
+		return s.settleAnswerHeldForConsoleReply(txCtx, threadID, log.FromAddress, log.CreatedAt)
+	})
+	if err != nil {
+		s.Logger.Error(ctx, "failed to record a console reply that did not go through", "thread_id", threadID, "email_log_id", log.ID, "uncertain", uncertain, "error", err)
+	}
+}
+
+// replySendUncertain: only a 4xx or a rate limit is known to have sent nothing.
+func replySendUncertain(err error) bool {
+	return !(nylas.IsRateLimited(err) || ierr.IsNotFound(err) || ierr.IsInvalidOperation(err) || ierr.IsValidation(err))
+}
+
+// sendThreadReply holds the mailbox's shared lock so a removal waits for a reply going out. reached reports whether
+// Nylas was called.
+func (s *reminderService) sendThreadReply(ctx context.Context, client *nylas.Client, connectionID, grantID string, email emailtypes.OutboundEmail, replyTo string) (result emailtypes.SendResult, reached bool, err error) {
+	var sendErr error
+
+	sent := false
+	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		live, err := s.Mailboxes.HoldsGrant(txCtx, connectionID, s.EncryptionService.Hash(grantID), false)
+		if err != nil {
+			return err
+		}
+
+		if !live {
+			sendErr = ierr.NewError("thread mailbox is unavailable").
+				WithHint("The mailbox used by this conversation was removed or reconnected; reconnect it to reply").
+				Mark(ierr.ErrInvalidOperation)
+
+			return nil
+		}
+
+		reached = true
+		result, sendErr = client.Send(ctx, grantID, email, replyTo)
+		sent = sendErr == nil
+
+		return nil
+	})
+
+	switch {
+	case sent:
+		// Out already: a failed commit of this read-only lock does not undo it.
+		return result, true, nil
+	case sendErr != nil && !replySendUncertain(sendErr):
+		return result, reached, sendErr
+	case sendErr != nil:
+		return result, reached, ierr.WithError(sendErr).
+			WithHint("The reply may have been sent. Check the conversation before sending it again.").
+			Mark(ierr.ErrServiceUnavailable)
+	default:
+		return result, reached, err
+	}
+}
+
+// replySendSlots leaves the rest of the writer pool to other work.
+var (
+	replySendSlots = make(chan struct{}, 3)
+	replySendWait  = 10 * time.Second
+)
+
+func acquireReplySendSlot(ctx context.Context) (func(), error) {
+	timer := time.NewTimer(replySendWait)
+	defer timer.Stop()
+
+	select {
+	case replySendSlots <- struct{}{}:
+		return func() { <-replySendSlots }, nil
+	case <-ctx.Done():
+		return nil, ierr.WithError(ctx.Err()).WithHint("The reply was not sent").Mark(ierr.ErrServiceUnavailable)
+	case <-timer.C:
+		return nil, ierr.NewError("too many replies being sent").
+			WithHint("Other replies are being sent right now; try again in a moment").
+			Mark(ierr.ErrServiceUnavailable)
+	}
+}

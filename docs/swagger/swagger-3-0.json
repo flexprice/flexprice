@@ -3411,6 +3411,103 @@
         "x-scope": "read"
       }
     },
+    "/collections/reminders/{id}/threads/{thread_id}/messages": {
+      "post": {
+        "tags": [
+          "Collections"
+        ],
+        "summary": "Reply to a reminder email thread",
+        "operationId": "replyToReminderThread",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Invoice ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "thread_id",
+            "in": "path",
+            "description": "Email thread ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Stable key for this reply attempt; or idempotency_key in the body",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Reply text",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendEmailThreadReplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailMessageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Thread not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "write",
+        "x-codegen-request-body-name": "request"
+      }
+    },
     "/commitments": {
       "post": {
         "tags": [
@@ -38656,6 +38753,23 @@
           },
           "usage": {
             "$ref": "#/components/schemas/CustomerUsageSummaryResponse"
+          }
+        }
+      },
+      "SendEmailThreadReplyRequest": {
+        "required": [
+          "body_text"
+        ],
+        "type": "object",
+        "properties": {
+          "body_text": {
+            "maxLength": 50000,
+            "type": "string"
+          },
+          "idempotency_key": {
+            "maxLength": 128,
+            "type": "string",
+            "description": "IdempotencyKey is stable across retries of one reply; the Idempotency-Key header may carry it instead."
           }
         }
       },

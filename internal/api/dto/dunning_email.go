@@ -10,6 +10,12 @@ type StartEmailSenderOAuthResponse struct {
 	AuthorizationURL string `json:"authorization_url"`
 }
 
+type SendEmailThreadReplyRequest struct {
+	BodyText string `json:"body_text" binding:"required,max=50000"`
+	// IdempotencyKey is stable across retries of one reply; the Idempotency-Key header may carry it instead.
+	IdempotencyKey string `json:"idempotency_key,omitempty" binding:"omitempty,max=128"`
+}
+
 // CompleteEmailSenderOAuthRequest carries the code and state Nylas returned to the console.
 type CompleteEmailSenderOAuthRequest struct {
 	Code  string `json:"code" binding:"required,max=2048"`

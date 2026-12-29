@@ -252,6 +252,69 @@ func (s *reminderService) markedMailboxEmails(ctx context.Context, limit int) ([
 	})
 }
 
+// settleStalledConsoleReplies fails replies stuck past the window as possibly sent and applies any answer held for
+// them. It reads only the database, so it works without Nylas configured.
+func (s *reminderService) settleStalledConsoleReplies(ctx context.Context) {
+	logs, err := s.stalledConsoleReplies(ctx)
+	if err != nil {
+		s.Logger.Error(ctx, "could not list stalled console replies", "error", err)
+		return
+	}
+
+	for _, l := range logs {
+		envCtx := types.SetEnvironmentID(types.SetTenantID(ctx, l.TenantID), l.EnvironmentID)
+		if err := s.takeOverStalledReply(envCtx, l.ID); err != nil {
+			s.Logger.Error(envCtx, "could not settle a stalled console reply", "error", err, "email_log_id", l.ID)
+		}
+	}
+}
+
+// stalledConsoleReplies reads across tenants; each follow-up runs scoped to the reply's tenant and environment.
+func (s *reminderService) stalledConsoleReplies(ctx context.Context) ([]*emaillog.EmailLog, error) {
+	return s.EmailLogRepo.List(types.WithForceWriter(ctx), &types.EmailLogFilter{
+		QueryFilter:     &types.QueryFilter{Limit: lo.ToPtr(mailboxReconcileBatch), Sort: lo.ToPtr("created_at"), Order: lo.ToPtr(types.OrderAsc)},
+		TimeRangeFilter: &types.TimeRangeFilter{EndTime: lo.ToPtr(clock.Now().Add(-consoleReplyWindow))},
+		AcrossTenants:   true, AllDirections: true,
+		TemplateKeys:     []types.EmailTemplateKey{types.EmailTemplateDunningReply},
+		DeliveryStatuses: []types.EmailDeliveryStatus{types.EmailDeliveryStatusQueued},
+	})
+}
+
+// takeOverStalledReply locks the invoice before the log row, as recording a reply does; both writes commit together.
+func (s *reminderService) takeOverStalledReply(ctx context.Context, logID string) error {
+	log, err := s.EmailLogRepo.Get(ctx, logID)
+	if err != nil {
+		return err
+	}
+
+	threadID := lo.FromPtr(log.EmailThreadID)
+
+	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if threadID != "" {
+			if err := s.lockThreadInvoice(txCtx, threadID); err != nil {
+				return err
+			}
+		}
+
+		cur, err := s.EmailLogRepo.GetForUpdate(txCtx, logID)
+		if err != nil || cur.DeliveryStatus != types.EmailDeliveryStatusQueued {
+			return err
+		}
+
+		next := failReplyMaybeSent(cur, "its request stopped before recording the outcome")
+		if err := s.EmailLogRepo.Update(txCtx, next); err != nil || threadID == "" {
+			return err
+		}
+
+		newer, err := s.inboundSince(txCtx, threadID, lo.FromPtr(cur.AnsweredEmailLogID), cur.FromAddress)
+		if err != nil || newer {
+			return err
+		}
+
+		return s.settleAnswerHeldForConsoleReply(txCtx, threadID, cur.FromAddress, cur.CreatedAt)
+	})
+}
+
 // reconcileMarkedMailboxEmails gives up on an email still failing a week after it was sent: the mark is cleared and
 // the failure logged.
 func (s *reminderService) reconcileMarkedMailboxEmails(ctx context.Context) {

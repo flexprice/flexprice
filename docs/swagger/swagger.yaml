@@ -10336,6 +10336,19 @@ definitions:
       usage:
         $ref: '#/definitions/CustomerUsageSummaryResponse'
     type: object
+  SendEmailThreadReplyRequest:
+    properties:
+      body_text:
+        maxLength: 50000
+        type: string
+      idempotency_key:
+        description: IdempotencyKey is stable across retries of one reply; the Idempotency-Key
+          header may carry it instead.
+        maxLength: 128
+        type: string
+    required:
+    - body_text
+    type: object
   SendInvoiceEmailRequest:
     properties:
       cc:
@@ -23800,6 +23813,58 @@ paths:
       tags:
       - Collections
       x-scope: read
+  /collections/reminders/{id}/threads/{thread_id}/messages:
+    post:
+      consumes:
+      - application/json
+      operationId: replyToReminderThread
+      parameters:
+      - description: Invoice ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Email thread ID
+        in: path
+        name: thread_id
+        required: true
+        type: string
+      - description: Stable key for this reply attempt; or idempotency_key in the
+          body
+        in: header
+        name: Idempotency-Key
+        type: string
+      - description: Reply text
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/SendEmailThreadReplyRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/EmailMessageResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Thread not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Reply to a reminder email thread
+      tags:
+      - Collections
+      x-scope: write
   /collections/reminders/bulk-update:
     put:
       consumes:

@@ -29,6 +29,7 @@ func (h *hooks) CloseSettledInvoiceThreads(ctx context.Context, inv *invoice.Inv
 
 func (h *hooks) SweepMailboxReplies(ctx context.Context) {
 	h.s.reconcileMarkedMailboxEmails(ctx)
+	h.s.settleStalledConsoleReplies(ctx)
 }
 
 func (h *hooks) ReconcileMailboxThread(ctx context.Context, emailLogID string) error {

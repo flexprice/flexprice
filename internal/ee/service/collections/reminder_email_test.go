@@ -2,6 +2,10 @@ package collections
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -18,7 +22,9 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/tenant"
 	"github.com/flexprice/flexprice/internal/ee/service"
+	"github.com/flexprice/flexprice/internal/email/emailtypes"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/nylas"
 	"github.com/flexprice/flexprice/internal/security"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -614,4 +620,176 @@ func TestReminderEmail_ReminderApprovedAfterTheReplyStillGoes(t *testing.T) {
 	f.customerReplied(ctx, t, "a1", e.CreatedAt.Add(-time.Minute))
 
 	require.Equal(t, 1, f.dispatch(ctx, t).Sent, "approving after reading the reply is a deliberate choice")
+}
+
+// A console reply invites the customer's answer, so like a reminder it is refused while answers cannot be received.
+func TestReplyToThread_NeedsAWebhookSecretToReceiveTheAnswer(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	p := f.params(f.reminders)
+	p.Config.Email.Nylas.WebhookSecret = ""
+	svc := newReminderService(paramsOf(p))
+
+	_, err := svc.ReplyToThread(ctx, "inv_1", "thr_1", "key-1", &dto.SendEmailThreadReplyRequest{BodyText: "We will look into it."})
+	require.True(t, ierr.IsInvalidOperation(err), "refused before the thread is read: %v", err)
+	require.ErrorContains(t, err, "mailbox replies cannot be received")
+}
+
+// A console reply is fenced like a reminder: it goes out through a live mailbox, and is refused without reaching
+// Nylas once the mailbox was removed.
+func TestReplyToThread_IsNotSentFromARemovedMailbox(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	calls := 0
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		_, _ = w.Write([]byte(`{"data":{"id":"msg-1","thread_id":"pthread-1"}}`))
+	}))
+	defer srv.Close()
+
+	client, err := nylas.New(nylas.Config{APIKey: "key", BaseURL: srv.URL})
+	require.NoError(t, err)
+
+	p := f.params(f.reminders)
+	svc := newReminderService(paramsOf(p))
+	conn := liveMailbox(ctx, t, f, p.EncryptionService, "conn_ar", "grant")
+	email := emailtypes.OutboundEmail{IdempotencyKey: "reply:1", From: "ar@flex.test", To: []string{"ap@acme.test"}, Text: "Thanks"}
+
+	_, reached, err := svc.sendThreadReply(ctx, client, conn.ID, "grant", email, "msg-0")
+	require.NoError(t, err)
+	require.True(t, reached)
+	require.Equal(t, 1, calls)
+
+	conn.Status = types.StatusArchived
+	require.NoError(t, f.conns.Delete(ctx, conn))
+	_, reached, err = svc.sendThreadReply(ctx, client, conn.ID, "grant", email, "msg-0")
+	require.True(t, ierr.IsInvalidOperation(err), "refused: %v", err)
+	require.False(t, reached, "known to have sent nothing")
+	require.Equal(t, 1, calls, "nothing reaches Nylas from a removed mailbox")
+}
+
+// Console replies hold a writer connection while they send, so only a few send at once; one beyond that waits for a
+// slot and, if none frees up, is refused before its log exists, so the same key can be sent again.
+func TestReplyToThread_SendsAreBoundedPerProcess(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	p := f.params(f.reminders)
+	p.Config.Email.Nylas.WebhookSecret = "secret"
+	svc := newReminderService(paramsOf(p))
+	wait := replySendWait
+	replySendWait = time.Millisecond
+
+	t.Cleanup(func() { replySendWait = wait })
+
+	for range cap(replySendSlots) {
+		replySendSlots <- struct{}{} // every slot is taken by a reply already sending
+
+		t.Cleanup(func() { <-replySendSlots })
+	}
+
+	_, err := svc.ReplyToThread(ctx, "inv_1", "thr_1", "key-1", &dto.SendEmailThreadReplyRequest{BodyText: "We will look into it."})
+	require.True(t, ierr.IsServiceUnavailable(err), "refused for a retry: %v", err)
+
+	sum := sha256.Sum256([]byte("key-1"))
+	replayed, err := svc.replayThreadReply(ctx, "inv_1", "reply:thr_1:"+hex.EncodeToString(sum[:16]))
+	require.NoError(t, err, "no log is left, so the same key can be sent again")
+	require.Nil(t, replayed)
+
+	<-replySendSlots // one reply finishes
+
+	replySendWait = wait
+	release, err := acquireReplySendSlot(ctx)
+	require.NoError(t, err, "a freed slot is taken")
+	release()
+
+	replySendSlots <- struct{}{} // so cleanup frees exactly the slots this test took
+}
+
+// A reply Nylas may have accepted is failed with a reason that says so: a retry with the same key says to check the
+// conversation. A rejection or rate limit sent nothing, and its retry is told to send a new reply.
+func TestReplyToThread_ReplyThatMayHaveGoneOutIsNotOfferedAgain(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer srv.Close()
+
+	client, err := nylas.New(nylas.Config{APIKey: "key", BaseURL: srv.URL})
+	require.NoError(t, err)
+
+	p := f.params(f.reminders)
+	svc := newReminderService(paramsOf(p))
+	conn := liveMailbox(ctx, t, f, p.EncryptionService, "conn_ar", "grant")
+
+	_, reached, sendErr := svc.sendThreadReply(ctx, client, conn.ID, "grant", emailtypes.OutboundEmail{IdempotencyKey: "reply:1"}, "")
+	require.True(t, reached)
+	require.True(t, replySendUncertain(sendErr), "a 5xx may have been sent: %v", sendErr)
+
+	key := "reply:thr_1:abc"
+	log := &emaillog.EmailLog{
+		ID: "elog_reply", EnvironmentID: types.GetEnvironmentID(ctx), EntityType: types.SystemEntityTypeInvoice, EntityID: "inv_1",
+		TemplateKey: types.EmailTemplateDunningReply, Provider: types.EmailProviderNylas, DeliveryStatus: types.EmailDeliveryStatusQueued,
+		IdempotencyKey: &key, EmailThreadID: lo.ToPtr("thr_1"),
+		BaseModel: types.GetDefaultBaseModel(ctx),
+	}
+	log = failReplyMaybeSent(log, sendErr.Error())
+	require.NoError(t, f.logs.Create(ctx, log)) // as abandonThreadReply leaves it (TestEchoOfAPossiblySentConsoleReplyRecordsTheAnswer)
+
+	// A concurrent request with the same key, refused at the log's unique key, is answered as a retry.
+	dup := *log
+	dup.ID = "elog_reply_dup"
+	_, err = svc.reserveThreadReply(ctx, "inv_1", &dup)
+	require.ErrorContains(t, err, "reply already attempted")
+
+	_, err = svc.replayThreadReply(ctx, "inv_other", key)
+	require.True(t, ierr.IsNotFound(err), "not shown under another invoice: %v", err)
+	_, err = svc.replayThreadReply(ctx, "inv_1", key)
+	require.ErrorContains(t, err, "reply already attempted")
+	require.Contains(t, errors.FlattenHints(err), "may already have been sent")
+
+	rejectedKey := "reply:thr_1:def"
+	rejected := emaillog.NewEmailLogBuilder(log).WithDeliveryStatus(types.EmailDeliveryStatusFailed).WithStatusReason("rejected").Build()
+	rejected.ID, rejected.IdempotencyKey = "elog_reply_rejected", &rejectedKey
+	require.NoError(t, f.logs.Create(ctx, rejected))
+	_, err = svc.replayThreadReply(ctx, "inv_1", rejectedKey)
+	require.ErrorContains(t, err, "reply already attempted")
+	require.Contains(t, errors.FlattenHints(err), "did not go through", "a definite failure is not reported as maybe sent")
+
+	require.False(t, replySendUncertain(ierr.NewError("rejected").Mark(ierr.ErrValidation)), "a 4xx sent nothing")
+}
+
+// Invoice emails, reminder emails and console replies share one idempotency key space, and invoice email keys are
+// chosen by clients. Each path replays or cancels only its own kind of email under a key.
+func TestEmailIdempotencyKeysAreNotSharedAcrossEmailKinds(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	p := f.params(f.reminders)
+	notifications := service.NewEmailNotificationService(p)
+	replies := newReminderService(paramsOf(p))
+	held := func(id string, template types.EmailTemplateKey, key string, status types.EmailDeliveryStatus) {
+		require.NoError(t, f.logs.Create(ctx, &emaillog.EmailLog{
+			ID: id, EnvironmentID: types.GetEnvironmentID(ctx), EntityType: types.SystemEntityTypeInvoice, EntityID: "inv_1",
+			TemplateKey: template, Provider: types.EmailProviderResend, DeliveryStatus: status,
+			IdempotencyKey: &key, Metadata: types.Metadata{}, BaseModel: types.GetDefaultBaseModel(ctx),
+		}))
+	}
+
+	held("elog_invoice", types.EmailTemplateInvoiceFinalized, "reply:thr_1:taken", types.EmailDeliveryStatusSent)
+
+	invoiceEmail, err := f.logs.Get(ctx, "elog_invoice")
+	require.NoError(t, err)
+
+	invoiceEmail.SentAt = lo.ToPtr(time.Now()) // as complete as a sent reply's log
+	require.NoError(t, f.logs.Update(ctx, invoiceEmail))
+	_, err = replies.replayThreadReply(ctx, "inv_1", "reply:thr_1:taken")
+	require.True(t, ierr.IsVersionConflict(err), "an invoice email is not replayed as a reply: %v", err)
+
+	approvedAt := time.Now()
+	reminderKey := types.ReminderEmailKey("inv_1", "rem_1", approvedAt)
+	held("elog_claimed", types.EmailTemplateInvoiceFinalized, reminderKey, types.EmailDeliveryStatusQueued)
+
+	_, err = notifications.QueueReminderEmail(ctx, types.ReminderEmail{InvoiceID: "inv_1", ReminderID: "rem_1", ApprovedAt: approvedAt})
+	require.True(t, ierr.IsAlreadyExists(err), "an invoice email is not returned as the reminder: %v", err)
+	require.NoError(t, notifications.CancelReminderEmail(ctx, reminderKey))
+	got, err := f.logs.Get(ctx, "elog_claimed")
+	require.NoError(t, err)
+	require.Equal(t, types.EmailDeliveryStatusQueued, got.DeliveryStatus, "the queued invoice email is not cancelled")
 }

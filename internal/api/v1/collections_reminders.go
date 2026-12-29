@@ -7,6 +7,7 @@ import (
 	"github.com/flexprice/flexprice/internal/ee/service/collections"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/rest/middleware"
 	"github.com/gin-gonic/gin"
 )
 
@@ -95,6 +96,41 @@ func (h *ReminderHandler) GetReminder(c *gin.Context) {
 // @Router /collections/reminders/{id}/threads [get]
 func (h *ReminderHandler) ListReminderThreads(c *gin.Context) {
 	resp, err := h.service.ListThreads(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+// ReplyToReminderThread godoc
+// @Summary Reply to a reminder email thread
+// @ID replyToReminderThread
+// @Tags Collections
+// @Accept json
+// @Produce json
+// @Security ApiKeyAuth
+// @x-scope "write"
+// @Param id path string true "Invoice ID"
+// @Param thread_id path string true "Email thread ID"
+// @Param Idempotency-Key header string false "Stable key for this reply attempt; or idempotency_key in the body"
+// @Param request body dto.SendEmailThreadReplyRequest true "Reply text"
+// @Success 200 {object} dto.EmailMessageResponse
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 404 {object} ierr.ErrorResponse "Thread not found"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /collections/reminders/{id}/threads/{thread_id}/messages [post]
+func (h *ReminderHandler) ReplyToReminderThread(c *gin.Context) {
+	var req dto.SendEmailThreadReplyRequest
+	if err := middleware.BindJSONWithLimit(c, &req); err != nil {
+		c.Error(ierr.WithError(err).WithHint("Invalid request").Mark(ierr.ErrValidation))
+		return
+	}
+	key := c.GetHeader("Idempotency-Key")
+	if key == "" {
+		key = req.IdempotencyKey
+	}
+	resp, err := h.service.ReplyToThread(c.Request.Context(), c.Param("id"), c.Param("thread_id"), key, &req)
 	if err != nil {
 		c.Error(err)
 		return

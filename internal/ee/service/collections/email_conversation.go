@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -25,6 +26,12 @@ type threadWithMessages struct {
 	messages []*emaillog.EmailLog
 }
 
+type latestMessage struct {
+	id         string
+	direction  types.EmailDirection
+	afterChain bool
+}
+
 func threadLogFilter(threadIDs ...string) *types.EmailLogFilter {
 	return &types.EmailLogFilter{
 		QueryFilter: types.NewNoLimitQueryFilter(), AllDirections: true, AnyStatus: true, EmailThreadIDs: threadIDs,
@@ -37,6 +44,11 @@ func (p *conversationService) threadLogs(ctx context.Context, threadID string) (
 
 func isMessage(e *emaillog.EmailLog) bool {
 	return e.Status == types.StatusPublished && e.SentAt != nil
+}
+
+// fromMailbox is an inbound copy claiming the mailbox as sender; only the provider's Sent folder makes it the merchant's.
+func fromMailbox(e *emaillog.EmailLog, mailbox string) bool {
+	return e.Direction == types.EmailDirectionInbound && strings.EqualFold(e.FromAddress, mailbox)
 }
 
 func writtenAfter(a, b *emaillog.EmailLog) bool {
@@ -169,9 +181,16 @@ type replyState struct {
 	lastReply *time.Time
 }
 
-// computeReplyState: a message the merchant sent from the mailbox answers the customer's messages up to it. A merchant
-// follow-up before any customer message answers nothing.
+// computeReplyState: a mailbox answer (unless held for a console reply) covers the customer's messages up to it; a
+// sent console reply covers up to the message it answered. A merchant follow-up before any customer message answers nothing.
 func computeReplyState(logs []*emaillog.EmailLog, mailbox string) replyState {
+	sent := make(map[string]*emaillog.EmailLog, len(logs))
+	for _, e := range logs {
+		if e.SentAt != nil {
+			sent[e.ID] = e
+		}
+	}
+
 	fromCustomer := func(e *emaillog.EmailLog) bool {
 		return isMessage(e) && e.Direction == types.EmailDirectionInbound && !strings.EqualFold(e.FromAddress, mailbox)
 	}
@@ -183,7 +202,8 @@ func computeReplyState(logs []*emaillog.EmailLog, mailbox string) replyState {
 
 	state := replyState{awaiting: true, at: customer.SentAt, replies: lo.CountBy(logs, fromCustomer), lastReply: customer.SentAt}
 	for _, m := range logs {
-		if !isMessage(m) || m.Direction != types.EmailDirectionOutbound || m.Trigger != types.EmailTriggerExternal {
+		covers := answerCovers(m, sent)
+		if covers == nil {
 			continue
 		}
 
@@ -191,12 +211,29 @@ func computeReplyState(logs []*emaillog.EmailLog, mailbox string) replyState {
 			state.at = m.SentAt
 		}
 
-		if coverAtLeast(lo.FromPtr(m.SentAt), m.CreatedAt, customer) {
+		if coverAtLeast(lo.FromPtr(covers.SentAt), covers.CreatedAt, customer) {
 			state.awaiting = false
 		}
 	}
 
 	return state
+}
+
+func answerCovers(m *emaillog.EmailLog, sent map[string]*emaillog.EmailLog) *emaillog.EmailLog {
+	if !isMessage(m) {
+		return nil
+	}
+
+	if m.Direction == types.EmailDirectionOutbound && m.Trigger == types.EmailTriggerExternal &&
+		m.Metadata[emaillog.MetaHeldForConsoleReply] != "true" {
+		return m
+	}
+
+	if m.TemplateKey == types.EmailTemplateDunningReply && m.DeliveryStatus == types.EmailDeliveryStatusSent {
+		return sent[lo.FromPtr(m.AnsweredEmailLogID)]
+	}
+
+	return nil
 }
 
 func (p *conversationService) recomputeReplyState(ctx context.Context, threadID, mailbox string) error {
@@ -260,6 +297,149 @@ func (p *conversationService) listInvoiceThreads(ctx context.Context, invoiceID 
 	}
 
 	return out, nil
+}
+
+// replyTarget skips an inbound message claiming the thread's mailbox as sender: whoever forged it chose its recipients.
+func (p *conversationService) replyTarget(ctx context.Context, invoiceID, threadID string) (*emailthread.EmailThread, *emaillog.EmailLog, error) {
+	notFound := ierr.NewError("email thread not found").WithHint("This invoice has no matching email thread").Mark(ierr.ErrNotFound)
+
+	t, err := p.EmailThreadRepo.Get(ctx, threadID)
+	if ierr.IsNotFound(err) {
+		return nil, nil, notFound
+	}
+
+	if err != nil {
+		return nil, nil, err
+	}
+
+	if t.EntityType != types.SystemEntityTypeInvoice || t.EntityID != invoiceID || t.Status != types.StatusPublished {
+		return nil, nil, notFound
+	}
+
+	mailbox := ""
+
+	if id := lo.FromPtr(t.ConnectionID); id != "" {
+		conn, err := p.ConnectionRepo.Get(ctx, id)
+		if err != nil && !ierr.IsNotFound(err) {
+			return nil, nil, err
+		}
+
+		if conn != nil {
+			mailbox = utils.MapString(conn.Metadata, "email_address")
+		}
+	}
+
+	logs, err := p.threadLogs(ctx, threadID)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	latest := latestWritten(logs, func(e *emaillog.EmailLog) bool { return isMessage(e) && !fromMailbox(e, mailbox) })
+	if latest == nil {
+		return nil, nil, notFound
+	}
+
+	return t, latest, nil
+}
+
+// inboundSince counts any customer message when answeredID is not in the thread.
+func (p *conversationService) inboundSince(ctx context.Context, threadID, answeredID, mailbox string) (bool, error) {
+	logs, err := p.threadLogs(ctx, threadID)
+	if err != nil {
+		return false, err
+	}
+
+	answered, _ := lo.Find(logs, func(e *emaillog.EmailLog) bool { return e.ID == answeredID && e.SentAt != nil })
+	for _, n := range logs {
+		if n.Status != types.StatusPublished || n.Direction != types.EmailDirectionInbound || strings.EqualFold(n.FromAddress, mailbox) {
+			continue
+		}
+
+		if answered == nil || n.SentAt == nil || !coverAtLeast(lo.FromPtr(answered.SentAt), answered.CreatedAt, n) {
+			return true, nil
+		}
+	}
+
+	return false, nil
+}
+
+func chainReply(l *emaillog.EmailLog) bool {
+	if l.Status != types.StatusPublished || l.TemplateKey != types.EmailTemplateDunningReply {
+		return false
+	}
+
+	switch l.DeliveryStatus {
+	case types.EmailDeliveryStatusQueued, types.EmailDeliveryStatusSent, types.EmailDeliveryStatusFailed:
+		return true
+	}
+
+	return false
+}
+
+// consoleReplyChainStart walks back through console replies each queued within window of the next.
+func consoleReplyChainStart(logs []*emaillog.EmailLog, queuedAt time.Time, window time.Duration) time.Time {
+	replies := lo.Filter(logs, func(l *emaillog.EmailLog, _ int) bool { return chainReply(l) })
+
+	start := queuedAt
+	for {
+		earliest := start
+		for _, l := range replies {
+			if l.CreatedAt.Before(earliest) && !l.CreatedAt.Before(start.Add(-window)) {
+				earliest = l.CreatedAt
+			}
+		}
+
+		if earliest.Equal(start) {
+			return start
+		}
+
+		start = earliest
+	}
+}
+
+// latestUnrecordedMessage is the newest message not sent through Flexprice; an inbound copy claiming the mailbox
+// as sender never counts.
+func (p *conversationService) latestUnrecordedMessage(ctx context.Context, threadID, mailbox string, queuedAt time.Time, window time.Duration) (*latestMessage, error) {
+	logs, err := p.threadLogs(ctx, threadID)
+	if err != nil {
+		return nil, err
+	}
+
+	m := latestWritten(logs, func(e *emaillog.EmailLog) bool {
+		return isMessage(e) && (e.Trigger == types.EmailTriggerInbound || e.Trigger == types.EmailTriggerExternal) && !fromMailbox(e, mailbox)
+	})
+	if m == nil {
+		return nil, nil
+	}
+
+	start := consoleReplyChainStart(logs, queuedAt, window)
+
+	recorded := m.CreatedAt
+	if m.UpdatedAt.After(recorded) {
+		recorded = m.UpdatedAt
+	}
+
+	return &latestMessage{id: m.ID, direction: m.Direction, afterChain: !recorded.Before(start)}, nil
+}
+
+func (p *conversationService) recentConsoleReplies(ctx context.Context, threadID string, window time.Duration, status types.EmailDeliveryStatus) ([]*emaillog.EmailLog, error) {
+	t, err := p.EmailThreadRepo.Get(ctx, threadID)
+	if ierr.IsNotFound(err) || (err == nil && t.EntityType != types.SystemEntityTypeInvoice) {
+		return nil, nil
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	filter := threadLogFilter(threadID)
+	filter.AnyStatus = false
+	filter.EntityType, filter.EntityIDs = types.SystemEntityTypeInvoice, []string{t.EntityID}
+	filter.TemplateKeys = []types.EmailTemplateKey{types.EmailTemplateDunningReply}
+	filter.DeliveryStatuses = []types.EmailDeliveryStatus{status}
+	filter.TimeRangeFilter = &types.TimeRangeFilter{StartTime: lo.ToPtr(clock.Now().Add(-window))}
+
+	return p.EmailLogRepo.List(ctx, filter)
 }
 
 // recordThreadMessage returns the stored row's id and false for a repeat, or "" when the provider message is stored
@@ -370,4 +550,30 @@ func (p *conversationService) supersedeMailboxCopy(ctx context.Context, threadID
 	}
 
 	return nil
+}
+
+func (p *conversationService) setAnswerHeld(ctx context.Context, threadID, id string, held bool) error {
+	e, err := p.EmailLogRepo.Get(ctx, id)
+	if err == nil && lo.FromPtr(e.EmailThreadID) != threadID {
+		err = ierr.NewError("email not in thread").WithHint("Email was not found in the thread").Mark(ierr.ErrNotFound)
+	}
+
+	if err != nil {
+		return err
+	}
+
+	if (e.Metadata[emaillog.MetaHeldForConsoleReply] == "true") == held {
+		return nil
+	}
+
+	next := *e
+
+	next.Metadata = lo.Assign(types.Metadata{}, e.Metadata)
+	if held {
+		next.Metadata[emaillog.MetaHeldForConsoleReply] = "true"
+	} else {
+		delete(next.Metadata, emaillog.MetaHeldForConsoleReply)
+	}
+
+	return p.EmailLogRepo.Update(ctx, &next)
 }
