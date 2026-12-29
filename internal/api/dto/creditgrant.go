@@ -57,6 +57,9 @@ type CreateCreditGrantRequest struct {
 	// FirstPeriodProration, when set, scales the first application's credits to the
 	// portion of the billing period the grant actually covers.
 	FirstPeriodProration *FirstPeriodProration `json:"-"`
+
+	// FromTemplate marks a copy of a stored plan or addon grant, which may be older than a rule Validate now enforces.
+	FromTemplate bool `json:"-"`
 }
 
 // NewSubscriptionScopedCreditGrantRequest maps a plan-scoped credit grant to the
@@ -83,6 +86,7 @@ func NewSubscriptionScopedCreditGrantRequest(
 		PeriodCount:            cg.PeriodCount,
 		ConversionRate:         cg.ConversionRate,
 		TopupConversionRate:    cg.TopupConversionRate,
+		FromTemplate:           true,
 	}
 }
 
@@ -328,7 +332,7 @@ func (r *CreateCreditGrantRequest) Validate() error {
 		}
 	}
 
-	if r.Priority != nil && *r.Priority < 0 {
+	if !r.FromTemplate && r.Priority != nil && *r.Priority < 0 {
 		return errors.NewError("priority must be greater than or equal to 0").
 			WithHint("Priority must be a non-negative integer").
 			Mark(errors.ErrValidation)
