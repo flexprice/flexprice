@@ -19,11 +19,6 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// ConnectionService creates connections with the scope and ownership checks every connection gets.
-type ConnectionService interface {
-	CreateConnection(ctx context.Context, req dto.CreateConnectionRequest) (*dto.ConnectionResponse, error)
-}
-
 type FeatureFlags interface {
 	IsFeatureEnabled(ctx context.Context, flag types.FeatureFlag) (bool, error)
 }
