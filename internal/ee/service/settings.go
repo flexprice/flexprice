@@ -253,7 +253,7 @@ func resolvedValueMap[T any](key types.SettingKey, fetched map[string]interface{
 //	    return err
 //	}
 //	prefix := config.InvoiceNumberPrefix  // Type-safe access
-func GetSetting[T any](s SettingsService, ctx context.Context, key types.SettingKey) (T, error) {
+func GetSetting[T any](s SettingsService, ctx context.Context, key types.SettingKey) (T, error) { //nolint:revive // the service comes first at every existing caller
 	var zero T
 
 	setting, err := s.fetchSetting(ctx, key)
