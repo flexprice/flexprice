@@ -48,6 +48,10 @@ const (
 	FieldAwaitingReply = "awaiting_reply"
 	// FieldLastExchangeAt holds the string denoting the last_exchange_at field in the database.
 	FieldLastExchangeAt = "last_exchange_at"
+	// FieldReplyCount holds the string denoting the reply_count field in the database.
+	FieldReplyCount = "reply_count"
+	// FieldLastReplyAt holds the string denoting the last_reply_at field in the database.
+	FieldLastReplyAt = "last_reply_at"
 	// Table holds the table name of the emailthread in the database.
 	Table = "email_threads"
 )
@@ -72,6 +76,8 @@ var Columns = []string{
 	FieldLastMessageAt,
 	FieldAwaitingReply,
 	FieldLastExchangeAt,
+	FieldReplyCount,
+	FieldLastReplyAt,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -109,6 +115,8 @@ var (
 	DefaultThreadStatus types.EmailThreadStatus
 	// DefaultAwaitingReply holds the default value on creation for the "awaiting_reply" field.
 	DefaultAwaitingReply bool
+	// DefaultReplyCount holds the default value on creation for the "reply_count" field.
+	DefaultReplyCount int
 )
 
 // OrderOption defines the ordering options for the EmailThread queries.
@@ -202,4 +210,14 @@ func ByAwaitingReply(opts ...sql.OrderTermOption) OrderOption {
 // ByLastExchangeAt orders the results by the last_exchange_at field.
 func ByLastExchangeAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldLastExchangeAt, opts...).ToFunc()
+}
+
+// ByReplyCount orders the results by the reply_count field.
+func ByReplyCount(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldReplyCount, opts...).ToFunc()
+}
+
+// ByLastReplyAt orders the results by the last_reply_at field.
+func ByLastReplyAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldLastReplyAt, opts...).ToFunc()
 }

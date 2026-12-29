@@ -205,6 +205,47 @@ func (_u *EmailThreadUpdate) ClearLastExchangeAt() *EmailThreadUpdate {
 	return _u
 }
 
+// SetReplyCount sets the "reply_count" field.
+func (_u *EmailThreadUpdate) SetReplyCount(v int) *EmailThreadUpdate {
+	_u.mutation.ResetReplyCount()
+	_u.mutation.SetReplyCount(v)
+	return _u
+}
+
+// SetNillableReplyCount sets the "reply_count" field if the given value is not nil.
+func (_u *EmailThreadUpdate) SetNillableReplyCount(v *int) *EmailThreadUpdate {
+	if v != nil {
+		_u.SetReplyCount(*v)
+	}
+	return _u
+}
+
+// AddReplyCount adds value to the "reply_count" field.
+func (_u *EmailThreadUpdate) AddReplyCount(v int) *EmailThreadUpdate {
+	_u.mutation.AddReplyCount(v)
+	return _u
+}
+
+// SetLastReplyAt sets the "last_reply_at" field.
+func (_u *EmailThreadUpdate) SetLastReplyAt(v time.Time) *EmailThreadUpdate {
+	_u.mutation.SetLastReplyAt(v)
+	return _u
+}
+
+// SetNillableLastReplyAt sets the "last_reply_at" field if the given value is not nil.
+func (_u *EmailThreadUpdate) SetNillableLastReplyAt(v *time.Time) *EmailThreadUpdate {
+	if v != nil {
+		_u.SetLastReplyAt(*v)
+	}
+	return _u
+}
+
+// ClearLastReplyAt clears the value of the "last_reply_at" field.
+func (_u *EmailThreadUpdate) ClearLastReplyAt() *EmailThreadUpdate {
+	_u.mutation.ClearLastReplyAt()
+	return _u
+}
+
 // Mutation returns the EmailThreadMutation object of the builder.
 func (_u *EmailThreadUpdate) Mutation() *EmailThreadMutation {
 	return _u.mutation
@@ -331,6 +372,18 @@ func (_u *EmailThreadUpdate) sqlSave(ctx context.Context) (_node int, err error)
 	}
 	if _u.mutation.LastExchangeAtCleared() {
 		_spec.ClearField(emailthread.FieldLastExchangeAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.ReplyCount(); ok {
+		_spec.SetField(emailthread.FieldReplyCount, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedReplyCount(); ok {
+		_spec.AddField(emailthread.FieldReplyCount, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.LastReplyAt(); ok {
+		_spec.SetField(emailthread.FieldLastReplyAt, field.TypeTime, value)
+	}
+	if _u.mutation.LastReplyAtCleared() {
+		_spec.ClearField(emailthread.FieldLastReplyAt, field.TypeTime)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -528,6 +581,47 @@ func (_u *EmailThreadUpdateOne) ClearLastExchangeAt() *EmailThreadUpdateOne {
 	return _u
 }
 
+// SetReplyCount sets the "reply_count" field.
+func (_u *EmailThreadUpdateOne) SetReplyCount(v int) *EmailThreadUpdateOne {
+	_u.mutation.ResetReplyCount()
+	_u.mutation.SetReplyCount(v)
+	return _u
+}
+
+// SetNillableReplyCount sets the "reply_count" field if the given value is not nil.
+func (_u *EmailThreadUpdateOne) SetNillableReplyCount(v *int) *EmailThreadUpdateOne {
+	if v != nil {
+		_u.SetReplyCount(*v)
+	}
+	return _u
+}
+
+// AddReplyCount adds value to the "reply_count" field.
+func (_u *EmailThreadUpdateOne) AddReplyCount(v int) *EmailThreadUpdateOne {
+	_u.mutation.AddReplyCount(v)
+	return _u
+}
+
+// SetLastReplyAt sets the "last_reply_at" field.
+func (_u *EmailThreadUpdateOne) SetLastReplyAt(v time.Time) *EmailThreadUpdateOne {
+	_u.mutation.SetLastReplyAt(v)
+	return _u
+}
+
+// SetNillableLastReplyAt sets the "last_reply_at" field if the given value is not nil.
+func (_u *EmailThreadUpdateOne) SetNillableLastReplyAt(v *time.Time) *EmailThreadUpdateOne {
+	if v != nil {
+		_u.SetLastReplyAt(*v)
+	}
+	return _u
+}
+
+// ClearLastReplyAt clears the value of the "last_reply_at" field.
+func (_u *EmailThreadUpdateOne) ClearLastReplyAt() *EmailThreadUpdateOne {
+	_u.mutation.ClearLastReplyAt()
+	return _u
+}
+
 // Mutation returns the EmailThreadMutation object of the builder.
 func (_u *EmailThreadUpdateOne) Mutation() *EmailThreadMutation {
 	return _u.mutation
@@ -684,6 +778,18 @@ func (_u *EmailThreadUpdateOne) sqlSave(ctx context.Context) (_node *EmailThread
 	}
 	if _u.mutation.LastExchangeAtCleared() {
 		_spec.ClearField(emailthread.FieldLastExchangeAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.ReplyCount(); ok {
+		_spec.SetField(emailthread.FieldReplyCount, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedReplyCount(); ok {
+		_spec.AddField(emailthread.FieldReplyCount, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.LastReplyAt(); ok {
+		_spec.SetField(emailthread.FieldLastReplyAt, field.TypeTime, value)
+	}
+	if _u.mutation.LastReplyAtCleared() {
+		_spec.ClearField(emailthread.FieldLastReplyAt, field.TypeTime)
 	}
 	_node = &EmailThread{config: _u.config}
 	_spec.Assign = _node.assignValues
