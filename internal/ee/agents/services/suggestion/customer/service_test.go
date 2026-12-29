@@ -109,6 +109,7 @@ func customers(t *testing.T, extra ...*domainCustomer.Customer) *fakeCustomers {
 		{ID: "cust_optimality_ai", Name: "Optimality AI"},
 		{ID: "cust_acme_dots", Name: "A.C.M.E."},
 		{ID: "cust_ibm", Name: "IBM USA"},
+		{ID: "cust_abc_de", Name: "ABC DE"},
 		{ID: "cust_old", Name: "Oldco", BaseModel: types.BaseModel{Status: types.StatusArchived}},
 	}, extra...) {
 		c.TenantID, c.EnvironmentID, c.Status = types.GetTenantID(ctx), types.GetEnvironmentID(ctx), lo.CoalesceOrEmpty(c.Status, types.StatusPublished)
@@ -655,6 +656,7 @@ func TestSuggest_NarrationNamesTheCustomer(t *testing.T) {
 		{name: "a name that starts with a payee word still counts", narration: "OPTIMALITY AI AND QUILL"},
 		{name: "a punctuated name still counts", narration: "NORTHWIND TRADERS ACME"},
 		{name: "a name of short words still counts", narration: "NORTHWIND TRADERS IBM USA"},
+		{name: "a name of shorter words still counts", narration: "NORTHWIND TRADERS ABC DE"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			f := customers(t)
