@@ -3410,27 +3410,43 @@ func (s *WalletAutoTopupDirectSuite) TestDirect_NoCooldown_BurstsUntilAboveThres
 	s.GreaterOrEqual(s.countCompletedAutoTopupTxns(), 5, "expected multiple direct auto-topup credits without cooloff")
 }
 
-// The wallet passed in may have been read before a wait, so auto top-up settings changed since then win over it.
+// The cache still holds the wallet as it was before a change. No path may top up by that old copy.
 func (s *WalletAutoTopupDirectSuite) TestDirect_ChangedSinceRead_NoTopup() {
-	tests := []struct {
-		name   string
-		change func(cfg *types.AutoTopup)
-	}{
-		{name: "turned off", change: func(cfg *types.AutoTopup) { cfg.Enabled = lo.ToPtr(false) }},
-		{name: "threshold now below the balance", change: func(cfg *types.AutoTopup) { cfg.Threshold = lo.ToPtr(decimal.NewFromInt(1)) }},
+	afterWait := func(ctx context.Context, before, _ *wallet.Wallet) { s.svc().evaluateAlertsInTurn(ctx, before) }
+	onUsage := func(ctx context.Context, _, listed *wallet.Wallet) {
+		s.NoError(s.svc().EvaluateAlertsForWallet(ctx, listed, NewAlertLogsService(s.svc().ServiceParams), ""))
 	}
-	original := *s.wallet
+	turnOff := func(w *wallet.Wallet) { w.AutoTopup.Enabled = lo.ToPtr(false) }
+	lowerThreshold := func(w *wallet.Wallet) { w.AutoTopup.Threshold = lo.ToPtr(decimal.NewFromInt(1)) }
+	addCredits := func(w *wallet.Wallet) { w.Balance, w.CreditBalance = decimal.NewFromInt(100), decimal.NewFromInt(100) }
+
+	tests := []struct {
+		name     string
+		change   func(w *wallet.Wallet)
+		evaluate func(ctx context.Context, before, listed *wallet.Wallet)
+	}{
+		{name: "turned off during the wait", change: turnOff, evaluate: afterWait},
+		{name: "threshold lowered during the wait", change: lowerThreshold, evaluate: afterWait},
+		{name: "topped up during the wait", change: addCredits, evaluate: afterWait},
+		{name: "threshold lowered before a usage check", change: lowerThreshold, evaluate: onUsage},
+	}
+	store, original := s.GetStores().WalletRepo, *s.wallet
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
 			ctx := s.GetContext()
-			stale := original
-			changed := *original.AutoTopup
+			before, changed, cfg := original, original, *original.AutoTopup
+			changed.AutoTopup = &cfg
 			tt.change(&changed)
-			s.Require().NoError(s.GetStores().WalletRepo.UpdateWallet(ctx, stale.ID, &wallet.Wallet{AutoTopup: &changed}))
+			s.Require().NoError(store.UpdateWallet(ctx, original.ID, &wallet.Wallet{AutoTopup: changed.AutoTopup}))
+			s.Require().NoError(store.UpdateWalletBalance(ctx, original.ID, changed.Balance, changed.CreditBalance))
+			cached := before
+			s.svc().WalletRepo = &cachedWalletRepo{Repository: store, cached: &cached}
 
-			s.NoError(s.svc().EvaluateAlertsForWallet(ctx, &stale, NewAlertLogsService(s.svc().ServiceParams), ""))
+			topups := s.countCompletedAutoTopupTxns()
 
-			s.Zero(s.countCompletedAutoTopupTxns())
+			tt.evaluate(ctx, &before, &changed)
+
+			s.Equal(topups, s.countCompletedAutoTopupTxns())
 		})
 	}
 }
@@ -5263,6 +5279,9 @@ type cachedWalletRepo struct {
 }
 
 func (r *cachedWalletRepo) GetWalletByID(ctx context.Context, id string) (*wallet.Wallet, error) {
+	if types.ShouldForceWriter(ctx) {
+		return r.Repository.GetWalletByID(ctx, id)
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.cached != nil {

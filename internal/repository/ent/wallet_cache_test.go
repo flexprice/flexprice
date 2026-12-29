@@ -58,13 +58,26 @@ func newCachedWalletRepo(t *testing.T) (*walletRepository, *stubDriver, context.
 	return repo, drv, ctx
 }
 
-func TestGetWalletByID_InTxBypassesCache(t *testing.T) {
-	repo, drv, ctx := newCachedWalletRepo(t)
+func TestGetWalletByID_BypassesCache(t *testing.T) {
+	tests := []struct {
+		name string
+		read func(ctx context.Context) context.Context
+	}{
+		{name: "in a transaction", read: func(ctx context.Context) context.Context {
+			return context.WithValue(ctx, txFlagKey{}, true)
+		}},
+		{name: "from the writer", read: types.WithForceWriter},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo, drv, ctx := newCachedWalletRepo(t)
 
-	_, err := repo.GetWalletByID(context.WithValue(ctx, txFlagKey{}, true), "wallet_1")
+			_, err := repo.GetWalletByID(tt.read(ctx), "wallet_1")
 
-	require.Error(t, err)
-	require.Equal(t, 1, drv.queries)
+			require.Error(t, err)
+			require.Equal(t, 1, drv.queries)
+		})
+	}
 }
 
 func TestGetWalletByID_OutsideTxUsesCache(t *testing.T) {
