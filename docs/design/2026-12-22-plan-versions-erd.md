@@ -485,22 +485,21 @@ published. Where this section and an earlier one disagree, this section wins.
 | -- | -- | -- |
 | Where prices change | Inside `POST /plans/{id}/versions`, `{ audience, prices }` (3.2) | The existing price endpoints, unchanged. Saving a price does not publish it |
 | Unpublished state | None (3, 5) | A plan has unpublished changes while its price sequence is above the latest version's `price_sequence` |
-| `plans.version` | Not in the design | New column, default 0. The first plan price write after a publish sets it to the latest version + 1. Later writes before the next publish leave it |
+| `plans.version` | Not in the design | New column, default 0. Every plan price write sets it to the latest version + 1 under the plan lock, so it stays there until the next publish |
 | Subscription creation (3.3) | `plan_version` = latest version | `plan_version` = `plans.version`, read under the shared plan lock |
 | Publish API | `POST /plans/{id}/versions` creates and publishes | `POST /plans/{id}/versions/publish` with `{ audience }` inserts version N (latest + 1) with the plan's current sequence, then starts the publish run. `POST /plans/{id}/versions` is removed. 400 when nothing is unpublished |
-| Publish while the previous one is unfinished | 409 (3.2 step 1) | Unpublished changes publish version N + 1 even if N has not reached every target, because the run catches each subscription up from its own synced sequence. With nothing unpublished, publish runs the latest version again while it still has targets, and ignores the request's audience. 409 only while a run for the plan is open |
+| Publish while the previous one is unfinished | 409 (3.2 step 1) | Unpublished changes publish version N + 1 even if N has not reached every target, because the run catches each subscription up from its own synced sequence. 409 only while a run for the plan is open |
 | Targets (3.4) | `plan_version < N`, both audiences | Both audiences: `plan_version < N`, or `plan_version = N` with `synced_price_sequence < N.price_sequence`. Statuses and subscription types as in the sync: active, trialing, draft and incomplete, inherited excluded |
-| Which changes apply | N's range (3.1) | From each subscription's own `synced_price_sequence` up to `N.price_sequence`, as the sync does, and only changes published to Everyone. A price is added in the first version whose `published_at` is after its `created_at`. A price's end is in the first version whose `price_sequence` is at or above the price's sequence. A change counts only when that version's audience is Everyone (`planversion.EveryoneChanges`) |
-| Line items on a New contracts publish | None | None. Every target is stamped only, including a subscription created on N while its changes were unpublished |
-| Existing subscriptions on a New contracts publish | Stamped to N ("skipped, stamped only") | Stamped to N, as first proposed |
-| Paused subscriptions (9.1) | Open question | As in the sync. A paused subscription is not a target and is not stamped. Once it resumes it is behind the latest version, and the next run catches it up on every Everyone change since its synced sequence |
-| Overrides and markup copies | The sync's checks | The same `NOT EXISTS` checks as the sync, copied unchanged. An override blocks its plan price and that price's replacement, never an unrelated new price. An overridden line item is never ended by the plan |
-| Queries | `PriceSyncV2Workflow` queries | New queries in `internal/repository/ent/plan_version_publish.go`, copies of the V2 sync queries with the target filter, the `price_sequence` upper bound, the Everyone price IDs and the `plan_version` stamp. The V2 sync queries are unchanged, except that the plan swap re-anchor also sets `plan_version` |
-| Plan swap | Not covered | The re-anchor sets `plan_version` to the target plan's `plans.version` with `synced_price_sequence` |
-| Price `created_at` | After the lock because version creation applied the prices (3.1) | Every plan price write sets `created_at` after it takes the plan lock, so a price that waited on a publish counts as added by the next version |
-| Publish status | Latest version and contracts below it (3.6) | `version_status`: `plans.version`, the latest version, whether there are unpublished changes, and the contracts the latest version still targets |
-| Sync endpoints | `PriceSyncV2Workflow` becomes the publish job | `POST /plans/{id}/sync/subscriptions` and `/v2` are deprecated. They publish to Everyone through the same path and keep their response |
-| Workflow | `PriceSyncV2Workflow` becomes the publish job | New `PlanVersionPublishWorkflow` with the `PublishPlanVersion` activity. `PriceSyncV2Workflow` and `SyncPlanPricesV2` stay unchanged and registered for runs started before the deploy. Both use the workflow ID `wf_price_sync_plan_<plan>` |
+| Everyone publish | N's range (3.1) | From each subscription's own `synced_price_sequence` up to `N.price_sequence`, as the sync does. Adds a missing price only if it is active at the publish: no end date, or an end date after now that is not before the subscription's start. Ends the open line items of prices ended in that range. A price that has already ended is never added to a subscription that did not have it |
+| New contracts publish | Skipped, stamped only | Stamped only. No line item is added or ended, including on a subscription created on N while its changes were unpublished |
+| Paused subscriptions (9.1) | Open question | As in the sync. A paused subscription is not a target and is not stamped. Once it resumes it is behind the latest version and the next run picks it up from its synced sequence |
+| Overrides and markup copies | The sync's checks | The same `NOT EXISTS` checks as the sync, copied unchanged. An override blocks its plan price and that price's replacement, never an unrelated new price. An overridden line item is never ended by the plan. Line items on marked-up copies of an ended plan price are ended with it |
+| Queries | `PriceSyncV2Workflow` queries | New queries in `internal/repository/ent/plan_version_publish.go`, copies of the V2 sync queries with the target filter, the `price_sequence` upper bound, the active price rule on add, and the `plan_version` stamp. The V2 sync queries are unchanged |
+| Plan swap | Not covered | A new `ReanchorSubPlanVersion` sets `plan_version` to the target plan's `plans.version` and `synced_price_sequence` to its current sequence. The existing `ReanchorSubSyncedSequence` is unchanged |
+| Price `created_at` | After the lock because version creation applied the prices (3.1) | Every plan price write sets `created_at` after it takes the plan lock. `GET /plans/{id}/versions` counts a price as added by the first version published after its `created_at` |
+| Publish status | Latest version and contracts below it (3.6) | `version_status`: `plans.version`, the latest version, whether there are unpublished changes, and the contracts the latest version still targets. The count is 0 once a run completes. It is above 0 while a run is in progress, after a failed run (logged and retried by Temporal), or for a subscription that resumed from a pause |
+| Sync endpoints | `PriceSyncV2Workflow` becomes the publish job | `POST /plans/{id}/sync/subscriptions` and `/v2` are deprecated. They publish to Everyone and keep their response. With nothing unpublished they still start a run of the latest version |
+| Workflow | `PriceSyncV2Workflow` becomes the publish job | New `PlanVersionPublishWorkflow` with the `PublishPlanVersion` activity, which runs `ApplyPlanVersion`. `PriceSyncV2Workflow` and `SyncPlanPricesV2` stay unchanged and registered for runs started before the deploy. Both use the workflow ID `wf_price_sync_plan_<plan>` |
 | Rollout (3.8) | Backfill before use | Schema migration first. A separate backfill once no old pods remain: v1 for every plan without a version, Everyone, at the plan's current sequence, `plans.version = 1`, subscriptions with `synced_price_sequence` at or above v1's `price_sequence` moved to 1 and the rest left on 0 for the first publish to catch up. Correctness does not depend on it |
 
 ### 12.2 What did not change
@@ -509,26 +508,23 @@ published. Where this section and an earlier one disagree, this section wins.
 - The add checks: subscription type, cadence, currency, overrides, markup copies and the commitment lock.
   Inherited children own no line items. Drafts are handled like active subscriptions (3.4).
 - Stamping runs last and is the cursor. Every step is idempotent.
-- Skipped changes never come back (3.5). A change published to New contracts never reaches a
-  subscription that existed before it, through that version or a later Everyone version.
+- Skipped changes do not come back (3.5). A price published to New contracts does not reach a subscription
+  that existed before it. Ending it later does not add it either, because an ended price is never added.
 - `GET /plans/{id}/versions` (3.7).
 - Scheduled publish, and predecessor and successor, stay out of this change (7, 8).
 
 ### 12.3 Flow
 
 1. A plan price write (create, bulk create, critical update, delete) takes the plan lock, sets the new
-   price's `created_at`, and sets `plans.version` to the latest version + 1 if it is not there yet.
+   price's `created_at`, and sets `plans.version` to the latest version + 1.
 2. A new subscription takes `plans.version` and the plan's current prices.
-3. Publish takes the plan lock.
-   - If the plan's sequence is above the latest version's, it inserts version N with the audience and the
-     plan's sequence, and sets `plans.version = N`.
-   - Otherwise, if the latest version still has targets, it returns that version and the run starts again.
-   - Otherwise it returns 400.
+3. Publish takes the plan lock. If the plan's sequence is above the latest version's, it inserts version
+   N with the audience and the plan's sequence, and sets `plans.version = N`. Otherwise it returns 400.
 4. After commit the handler starts `PlanVersionPublishWorkflow`. A run already open for the plan rejects it
    with 409.
-5. The run reads every version and the plan's prices, and keeps the changes published to Everyone. It
-   pages the latest version's targets: add the Everyone prices with a sequence above the subscription's
-   synced sequence, end the line items of Everyone ended prices in the same range, then stamp
+5. The run pages the latest version's targets. For an Everyone version it adds the missing prices that are
+   active and have a sequence above the subscription's synced sequence, and ends the open line items of
+   prices ended in the same range. For a New contracts version it does neither. Either way it then stamps
    `plan_version = N` and `synced_price_sequence = N.price_sequence`.
 
 ```mermaid
@@ -545,17 +541,16 @@ sequenceDiagram
     alt unpublished changes
         Svc->>DB: insert version N, plans.version = N, commit
         Svc-->>API: version N
-    else latest version still has targets
-        Svc-->>API: latest version, resumed
     else
         Svc-->>T: 400
     end
     API->>W: start PlanVersionPublishWorkflow (409 if a run is open)
     W->>Svc: ApplyPlanVersion(plan)
-    Svc->>DB: versions and plan prices, keep the Everyone changes
     loop page of the latest version's targets
-        Svc->>DB: add Everyone prices above the sub's synced sequence where missing
-        Svc->>DB: end open line items of Everyone ended prices in the same range
+        opt audience is everyone
+            Svc->>DB: add active prices above the sub's synced sequence where missing
+            Svc->>DB: end open line items of prices ended in the same range
+        end
         Svc->>DB: stamp plan_version = N, synced_price_sequence
     end
 ```
@@ -577,7 +572,13 @@ plan v3 (everyone)              add p3
   s2|v3  p1, p2, p3
   s3|v3  p1, p2, p3             created after v3
 ---------------------------------------------------------------
-v4 and v5 as in section 4
+plan v4 (everyone)              end p2, add p2.1
+  s1|v4  p1, p2.1, p3           never had p2, so nothing to end and p2 is not added
+  s2|v4  p1, p2 (ended), p2.1, p3
+  s3|v4  p1, p2 (ended), p2.1, p3
+  s4|v4  p1, p2.1, p3           created after v4
+---------------------------------------------------------------
+v5 as in section 4
 ---------------------------------------------------------------
 plan v6 (new contracts)         end p1
   s1..s5|v6                     stamped, keep p1
@@ -602,34 +603,37 @@ A subscription paused across publishes:
 | Step | What happens | sp |
 | -- | -- | -- |
 | 1 | v1 (Everyone) adds p1. sp is created, then paused | v1, p1 |
-| 2 | v2 (Everyone) adds p2, v3 (New contracts) adds p3 | v1, not a target |
+| 2 | v2 (Everyone) adds p2, v3 (Everyone) adds p3 | v1, not a target |
 | 3 | sp resumes. `version_status` counts it behind v3 | v1 |
-| 4 | Publish with nothing unpublished runs v3 again | v3, p1, p2, no p3 |
+| 4 | v4 (Everyone) adds p4 and is published | v4, p1, p2, p3, p4 |
 
-Accepted edges, both the sync's behaviour today:
+Accepted edges:
 
-- A price added by an Everyone version and ended by a New contracts version reaches a subscription that
-  resumes after a pause with the price's end date on its line item.
-- A subscription that is missing a plan price it was synced past, for example a removed line item, gets
-  the price back with its end date when the price is ended, because the end moves the price's sequence.
-  This also happens on a New contracts publish when the price itself was added for Everyone.
+- A subscription that resumes and whose next publish is New contracts is stamped without line item
+  changes, so it misses the Everyone changes published while it was paused.
+- A price added and ended while a subscription was paused, or before a failed run reached it, is not added
+  to that subscription, because it is no longer active at the publish.
+- A price given a future end date by an Everyone version reaches every target that does not have it, with
+  that end date. This includes a subscription that skipped the price through a New contracts version.
 
 ### 12.5 Test cases, revised
 
 | Case | Expected |
 | -- | -- |
-| First plan price write after a publish | `plans.version` = latest + 1. A second write leaves it |
+| Plan price write | `plans.version` = latest + 1. A second write before the next publish leaves it there |
 | Publish with unpublished changes | Version N inserted with the plan's sequence and the audience, `plans.version = N` |
-| Publish with nothing unpublished and every target reached | 400, no version inserted |
-| Publish with nothing unpublished while the latest version still has targets | No version inserted, the latest version is returned to run again |
-| Publish with unpublished changes while the latest version still has targets | Version N + 1 inserted. Its run brings those subscriptions through both versions' Everyone changes |
+| Publish with nothing unpublished | 400, no version inserted |
+| Publish with unpublished changes while the latest version still has targets | Version N + 1 inserted. Its run brings those subscriptions up from their own synced sequence |
 | New contracts publish | Every target is stamped to N. No line item is added or ended, including on subscriptions created on N |
 | Everyone after a New contracts version | Subscriptions get the Everyone version's changes only |
-| Paused, then resumed | Not a target while paused. After resume it catches up on every Everyone change since its synced sequence, and on no New contracts change |
+| Everyone ends a price a subscription never had | No line item is added for it and nothing is ended |
+| Everyone adds a price created with a future end date | Every target gets it with that end date |
+| Paused, then resumed | Not a target while paused. The next Everyone run catches it up from its synced sequence |
 | Override of an ended price | The override stays and blocks the replacement price. A new unrelated price is still added |
 | Inherited child | Not a target, stays on its version |
 | Price ended while N's publish runs | Not ended by N |
 | A plan's first version | Each subscription is caught up from its own synced sequence, up to v1's |
-| Price created while a publish held the plan lock | `created_at` after that version's `published_at`, added by the next version |
-| Deprecated sync endpoint | Publishes to Everyone, same response |
+| Price created while a publish held the plan lock | `created_at` after that version's `published_at`, listed as added by the next version |
+| Plan swap | The subscription is on the target plan's `plans.version`, synced to its current sequence |
+| Deprecated sync endpoint | Publishes to Everyone, same response. With nothing unpublished it runs the latest version again |
 | Run of `PriceSyncV2Workflow` started before the deploy | Runs `SyncPlanPricesV2` unchanged |
