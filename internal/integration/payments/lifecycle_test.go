@@ -52,6 +52,7 @@ func (s *PaymentLifecycleSuite) setupLifecycle() {
 		MeterRepo:           s.GetStores().MeterRepo,
 		CustomerRepo:        s.GetStores().CustomerRepo,
 		InvoiceRepo:         s.GetStores().InvoiceRepo,
+		EmailThreadRepo:     s.GetStores().EmailThreadRepo,
 		EntitlementRepo:     s.GetStores().EntitlementRepo,
 		SettingsRepo:        s.GetStores().SettingsRepo,
 		FeatureRepo:         s.GetStores().FeatureRepo,

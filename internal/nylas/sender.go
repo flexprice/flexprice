@@ -21,7 +21,6 @@ import (
 	"github.com/flexprice/flexprice/internal/utils"
 )
 
-// EmailSenderService manages the mailboxes reminders send from, which the console lists under Integrations.
 type EmailSenderService interface {
 	StartEmailSenderOAuth(ctx context.Context, req *dto.StartEmailSenderOAuthRequest) (*dto.StartEmailSenderOAuthResponse, error)
 	CompleteEmailSenderOAuth(ctx context.Context, req *dto.CompleteEmailSenderOAuthRequest) (*dto.CompleteEmailSenderOAuthResponse, error)
@@ -35,7 +34,6 @@ type emailSenderService struct {
 	logger      *logger.Logger
 }
 
-// NewEmailSenderService connects and removes the Nylas mailboxes reminders send from.
 func NewEmailSenderService(mailboxes MailboxService, connections interfaces.ConnectionService, cfg *config.Configuration, log *logger.Logger) EmailSenderService {
 	return &emailSenderService{mailboxes: mailboxes.(*mailboxService), connections: connections, config: cfg, logger: log}
 }
@@ -55,11 +53,18 @@ type emailOAuthState struct {
 func (s *emailSenderService) StartEmailSenderOAuth(ctx context.Context, req *dto.StartEmailSenderOAuthRequest) (*dto.StartEmailSenderOAuthResponse, error) {
 	cfg := s.config.Email.Nylas
 
-	// The webhook secret is required too: without it no reply notification can be verified, so a mailbox would
-	// send reminders whose replies never come back. The API key completes the code exchange.
+	// Without the webhook secret no reply could be verified, so reminders' replies would never come back.
 	if s.mailboxes.client == nil || cfg.ClientID == "" || cfg.ClientSecret == "" || cfg.WebhookSecret == "" || cfg.RedirectURL == "" {
 		return nil, ierr.NewError("Nylas OAuth is not configured").
 			WithHint("Configure the Nylas API key, client ID, client secret, webhook secret and redirect URL").
+			Mark(ierr.ErrInvalidOperation)
+	}
+
+	// The code travels to the redirect URL in the browser; refused here, not at client build, so connected
+	// mailboxes keep working.
+	if err := ValidateBaseURL(cfg.RedirectURL); err != nil {
+		return nil, ierr.WithError(err).
+			WithHint("The Nylas redirect URL must use https").
 			Mark(ierr.ErrInvalidOperation)
 	}
 
@@ -78,7 +83,6 @@ func (s *emailSenderService) StartEmailSenderOAuth(ctx context.Context, req *dto
 		return nil, ierr.WithError(err).WithHint("Could not start mailbox authorization").Mark(ierr.ErrInternal)
 	}
 
-	// The redirect URL was checked for https once, when the Nylas client was built (NewClientFromConfig).
 	query := url.Values{
 		"client_id":     {cfg.ClientID},
 		"redirect_uri":  {cfg.RedirectURL},
@@ -90,7 +94,6 @@ func (s *emailSenderService) StartEmailSenderOAuth(ctx context.Context, req *dto
 	return &dto.StartEmailSenderOAuthResponse{AuthorizationURL: s.mailboxes.client.AuthorizationURL(query)}, nil
 }
 
-// signEmailOAuthState signs the state with the Nylas client secret, so the console cannot alter it in transit.
 func (s *emailSenderService) signEmailOAuthState(state emailOAuthState) (string, error) {
 	data, err := json.Marshal(state)
 	if err != nil {
@@ -143,7 +146,6 @@ func (s *emailSenderService) readEmailOAuthState(token string) (emailOAuthState,
 	return state, nil
 }
 
-// CompleteEmailSenderOAuth connects the mailbox of an authorization the calling user started in this environment.
 func (s *emailSenderService) CompleteEmailSenderOAuth(ctx context.Context, req *dto.CompleteEmailSenderOAuthRequest) (*dto.CompleteEmailSenderOAuthResponse, error) {
 	state, err := s.readEmailOAuthState(req.State)
 	if err != nil {
@@ -164,7 +166,6 @@ func (s *emailSenderService) CompleteEmailSenderOAuth(ctx context.Context, req *
 	return &dto.CompleteEmailSenderOAuthResponse{Result: result}, nil
 }
 
-// connectEmailSender exchanges the code and stores the mailbox, reporting connected or already_connected.
 func (s *emailSenderService) connectEmailSender(ctx context.Context, code string, state emailOAuthState) (types.MailboxConnectResult, error) {
 	client, err := s.mailboxes.Client()
 	if err != nil {
@@ -176,8 +177,7 @@ func (s *emailSenderService) connectEmailSender(ctx context.Context, code string
 		return "", s.nylasOAuthError(ctx, err, "Could not complete mailbox authorization; try again shortly")
 	}
 
-	// Stored under the grant's lock, which removing a mailbox holds while it revokes: the grant is read at Nylas
-	// after the lock is taken, so one revoked meanwhile fails here instead of being stored on a live mailbox.
+	// The grant is read at Nylas after the grant lock is taken, so one revoked meanwhile fails instead of being stored.
 	var result types.MailboxConnectResult
 
 	err = s.mailboxes.db.WithTx(ctx, func(txCtx context.Context) error {
@@ -203,8 +203,7 @@ func (s *emailSenderService) connectEmailSender(ctx context.Context, code string
 	return result, err
 }
 
-// revokeUnheldGrant revokes a grant that could not be stored, unless a mailbox in any environment holds it. Best
-// effort: reconnecting the mailbox gets the same grant back and stores it.
+// revokeUnheldGrant is best effort: reconnecting the mailbox gets the same grant back.
 func (s *emailSenderService) revokeUnheldGrant(ctx context.Context, grantID string) {
 	hash := s.mailboxes.encryption.Hash(grantID)
 
@@ -224,7 +223,6 @@ func (s *emailSenderService) revokeUnheldGrant(ctx context.Context, grantID stri
 	}
 }
 
-// storeEmailSender stores the mailbox for a newly authorized grant, reconnecting the one already stored for it.
 func (s *emailSenderService) storeEmailSender(ctx context.Context, client *Client, grantID string, state emailOAuthState) (types.MailboxConnectResult, error) {
 	mailbox, err := client.GetGrant(ctx, grantID)
 	if err != nil {
@@ -245,7 +243,7 @@ func (s *emailSenderService) storeEmailSender(ctx context.Context, client *Clien
 		}
 
 		// A removal under way would revoke the grant this reconnect stores, so the reconnect waits for it to finish.
-		if mailboxStatus(conn) == types.MailboxStatusDisconnected {
+		if StatusOf(conn) == types.MailboxStatusDisconnected {
 			return "", ierr.NewError("email sender is being removed").
 				WithHint("This mailbox is being disconnected. Finish removing it, then connect it again").
 				Mark(ierr.ErrVersionConflict)
@@ -253,11 +251,10 @@ func (s *emailSenderService) storeEmailSender(ctx context.Context, client *Clien
 
 		// Nylas keeps the grant ID when an expired grant is reauthorized and issues a new one after a delete, so a
 		// different grant replaces the stored one even while the mailbox still reads as connected.
-		if mailboxStatus(conn) == types.MailboxStatusConnected && utils.MapString(conn.Metadata, "grant_hash") == grantHash {
+		if StatusOf(conn) == types.MailboxStatusConnected && utils.MapString(conn.Metadata, "grant_hash") == grantHash {
 			return types.MailboxAlreadyConnected, nil
 		}
 
-		// Reconnecting a mailbox whose grant expired keeps its threads.
 		encrypted, err := s.mailboxes.encryption.Encrypt(grantID)
 		if err != nil {
 			return "", ierr.WithError(err).WithHint("Could not store the mailbox grant").Mark(ierr.ErrInternal)
@@ -298,8 +295,7 @@ func (s *emailSenderService) storeEmailSender(ctx context.Context, client *Clien
 	return types.MailboxConnected, nil
 }
 
-// nylasOAuthError replaces a Nylas failure during connection with one classification and hint: a code Nylas refused
-// (expired or already used) is the caller's to restart, anything else is Nylas being unavailable.
+// nylasOAuthError: a refused code (expired or used) is the caller's to restart; anything else is Nylas unavailable.
 func (s *emailSenderService) nylasOAuthError(ctx context.Context, err error, unavailableHint string) error {
 	s.logger.Error(ctx, "nylas mailbox authorization failed", "error", err)
 

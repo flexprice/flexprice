@@ -9,6 +9,8 @@ import (
 const (
 	EmailMetaReminderBody = "reminder_body"
 	EmailMetaReminderID   = "reminder_id"
+	// EmailMetaApprovedAt is when the reminder was approved (RFC 3339): a reply recorded after it stops the send.
+	EmailMetaApprovedAt = "reminder_approved_at"
 )
 
 // ReminderEmail is an approved payment reminder, frozen for sending.

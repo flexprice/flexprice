@@ -6,10 +6,9 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/shopspring/decimal"
-
 	"github.com/flexprice/flexprice/internal/email/render"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/shopspring/decimal"
 )
 
 const (
@@ -58,6 +57,7 @@ func overdueLabel(days int) string {
 	case 1:
 		return "1 day overdue"
 	}
+
 	return fmt.Sprintf("%d days overdue", days)
 }
 
@@ -69,6 +69,7 @@ func reminderToneForDays(days int) types.ReminderTone {
 	case days <= reminderFirmMaxDays:
 		return types.ReminderToneFirm
 	}
+
 	return types.ReminderToneFinal
 }
 
@@ -76,5 +77,6 @@ func reminderToneLabel(tone types.ReminderTone) string {
 	if tone == types.ReminderToneFinal {
 		return "final notice"
 	}
+
 	return string(tone)
 }

@@ -4,21 +4,40 @@ package nylas
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net"
 	"net/http"
+	"net/mail"
 	"net/url"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/email/emailtypes"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 const DefaultBaseURL = "https://api.us.nylas.com"
+
+// maxRequestBytes is the most Nylas accepts in a JSON send, the whole request included; larger needs multipart.
+const maxRequestBytes = 3 << 20
+
+// maxEncodedAttachmentBytes leaves room under the request limit for the body, headers and addresses.
+const maxEncodedAttachmentBytes = maxRequestBytes - 512<<10
+
+// MaxAttachmentBytes is the raw attachment size that stays under the encoded limit once base64 adds a third.
+const MaxAttachmentBytes = maxEncodedAttachmentBytes / 4 * 3
 
 type Config struct {
 	APIKey  string
@@ -91,6 +110,311 @@ func ValidateBaseURL(raw string) error {
 	return fmt.Errorf("nylas base URL must use https")
 }
 
+func (c *Client) Name() types.EmailProvider { return types.EmailProviderNylas }
+
+// Address is a Nylas participant.
+type Address struct {
+	Name  string `json:"name,omitempty"`
+	Email string `json:"email"`
+}
+
+type sendAttachment struct {
+	Filename    string `json:"filename"`
+	ContentType string `json:"content_type"`
+	Content     string `json:"content"`
+}
+
+type sendRequest struct {
+	From             []Address        `json:"from,omitempty"`
+	To               []Address        `json:"to"`
+	CC               []Address        `json:"cc,omitempty"`
+	ReplyTo          []Address        `json:"reply_to,omitempty"`
+	Subject          string           `json:"subject"`
+	Body             string           `json:"body"`
+	ReplyToMessageID string           `json:"reply_to_message_id,omitempty"`
+	Attachments      []sendAttachment `json:"attachments,omitempty"`
+}
+
+// Message is the part of a Nylas message object the dunning inbox reads.
+type Message struct {
+	ID       string    `json:"id"`
+	GrantID  string    `json:"grant_id"`
+	ThreadID string    `json:"thread_id"`
+	Subject  string    `json:"subject"`
+	From     []Address `json:"from"`
+	ReplyTo  []Address `json:"reply_to"`
+	To       []Address `json:"to"`
+	CC       []Address `json:"cc"`
+	Date     int64     `json:"date"`
+	Body     string    `json:"body"`
+	Snippet  string    `json:"snippet"`
+	// Folders are the message's folder (Microsoft, IMAP) or label (Google) ids; Google's sent label is "SENT".
+	Folders []string `json:"folders"`
+}
+
+// InFolders reports whether the message is filed in any of the folder ids.
+func (m *Message) InFolders(ids []string) bool {
+	for _, f := range m.Folders {
+		for _, id := range ids {
+			if strings.EqualFold(f, id) {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+// Folder is a mailbox folder or label.
+type Folder struct {
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	SystemFolder bool     `json:"system_folder"`
+	Attributes   []string `json:"attributes"`
+}
+
+// isSent reports the mailbox's own Sent folder: Google's SENT label, or the folder Microsoft and IMAP mark \Sent.
+func (f Folder) isSent() bool {
+	if strings.EqualFold(f.ID, "SENT") {
+		return true
+	}
+
+	for _, a := range f.Attributes {
+		if strings.EqualFold(a, `\Sent`) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// sentFolderTTL is how long a grant's Sent folder ids are reused; they change only if the mailbox is rebuilt.
+const sentFolderTTL = time.Hour
+
+type sentFolders struct {
+	ids       []string
+	fetchedAt time.Time
+}
+
+var (
+	sentFolderMu    sync.Mutex
+	sentFolderCache = map[string]sentFolders{}
+)
+
+// IsSent reports a message the mailbox itself sent, as its provider filed it: in the grant's Sent folder. Unlike the
+// From header, a sender outside the mailbox cannot set this. Google labels it SENT; Microsoft and IMAP use their own
+// folder ids, which are looked up once per grant and cached.
+func (c *Client) IsSent(ctx context.Context, msg *Message) (bool, error) {
+	if msg.InFolders([]string{"SENT"}) {
+		return true, nil
+	}
+
+	if len(msg.Folders) == 0 {
+		return false, nil
+	}
+
+	ids, err := c.sentFolderIDs(ctx, msg.GrantID)
+	if err != nil {
+		return false, err
+	}
+
+	return msg.InFolders(ids), nil
+}
+
+func (c *Client) sentFolderIDs(ctx context.Context, grantID string) ([]string, error) {
+	sentFolderMu.Lock()
+	cached, ok := sentFolderCache[grantID]
+	sentFolderMu.Unlock()
+	if ok && time.Since(cached.fetchedAt) < sentFolderTTL {
+		return cached.ids, nil
+	}
+
+	folders, err := c.ListFolders(ctx, grantID)
+	if err != nil {
+		return nil, err
+	}
+
+	ids := []string{}
+	for _, f := range folders {
+		if f.isSent() {
+			ids = append(ids, f.ID)
+		}
+	}
+
+	sentFolderMu.Lock()
+	sentFolderCache[grantID] = sentFolders{ids: ids, fetchedAt: time.Now()}
+	sentFolderMu.Unlock()
+	return ids, nil
+}
+
+// maxFolderPages bounds the folder listing; system folders such as Sent come back on the first page.
+const maxFolderPages = 10
+
+// ListFolders lists the grant's folders or labels.
+func (c *Client) ListFolders(ctx context.Context, grantID string) ([]Folder, error) {
+	var folders []Folder
+	cursor := ""
+	for page := 0; page < maxFolderPages; page++ {
+		query := url.Values{"limit": {"200"}}
+		if cursor != "" {
+			query.Set("page_token", cursor)
+		}
+
+		var result struct {
+			Data       []Folder `json:"data"`
+			NextCursor string   `json:"next_cursor"`
+		}
+
+		path := "/v3/grants/" + url.PathEscape(grantID) + "/folders?" + query.Encode()
+		if err := c.do(ctx, http.MethodGet, path, nil, nil, &result); err != nil {
+			return nil, err
+		}
+
+		folders = append(folders, result.Data...)
+		if result.NextCursor == "" {
+			break
+		}
+
+		cursor = result.NextCursor
+	}
+
+	return folders, nil
+}
+
+// Fits reports whether msg is within what Nylas accepts in one send, the whole request included.
+func Fits(msg emailtypes.OutboundEmail) bool {
+	req, err := newSendRequest(msg, "")
+	return err == nil && requestFits(req)
+}
+
+func requestFits(req sendRequest) bool {
+	encoded, err := json.Marshal(req)
+	return err == nil && len(encoded) <= maxRequestBytes
+}
+
+func newSendRequest(msg emailtypes.OutboundEmail, replyToMessageID string) (sendRequest, error) {
+	req := sendRequest{
+		To:               addresses(msg.To),
+		CC:               addresses(msg.CC),
+		Subject:          msg.Subject,
+		Body:             msg.HTML,
+		ReplyToMessageID: replyToMessageID,
+	}
+
+	if req.Body == "" {
+		req.Body = TextToHTML(msg.Text)
+	}
+
+	if from := parseAddress(msg.From); from.Email != "" {
+		req.From = []Address{from}
+	}
+
+	if replyTo := parseAddress(msg.ReplyTo); replyTo.Email != "" {
+		req.ReplyTo = []Address{replyTo}
+	}
+
+	size := 0
+	for _, a := range msg.Attachments {
+		size += len(a.Content)
+		if size > MaxAttachmentBytes {
+			return sendRequest{}, ierr.NewError("attachments too large").
+				WithHintf("Attachments sent from a connected mailbox must total under %.1f MB", float64(MaxAttachmentBytes)/(1<<20)).
+				Mark(ierr.ErrValidation)
+		}
+
+		contentType := mime.TypeByExtension(filepath.Ext(a.Filename))
+		if contentType == "" {
+			contentType = http.DetectContentType(a.Content)
+		}
+
+		req.Attachments = append(req.Attachments, sendAttachment{
+			Filename: a.Filename, ContentType: contentType, Content: base64.StdEncoding.EncodeToString(a.Content),
+		})
+	}
+
+	return req, nil
+}
+
+// Send sends msg from the grant's mailbox. A replyToMessageID keeps the message in that message's thread.
+// HTML is sent when present; plain text is escaped into HTML so line breaks survive.
+func (c *Client) Send(ctx context.Context, grantID string, msg emailtypes.OutboundEmail, replyToMessageID string) (emailtypes.SendResult, error) {
+	if grantID == "" {
+		return emailtypes.SendResult{}, fmt.Errorf("nylas grant id is required")
+	}
+
+	req, err := newSendRequest(msg, replyToMessageID)
+	if err != nil {
+		return emailtypes.SendResult{}, err
+	}
+	// Nylas limits the whole request, so a long body can push an allowed attachment over.
+	if !requestFits(req) {
+		return emailtypes.SendResult{}, ierr.NewError("email too large").
+			WithHint("The email and its attachments are over the 3 MB a connected mailbox can send").
+			Mark(ierr.ErrValidation)
+	}
+
+	var result struct {
+		Data struct {
+			ID       string `json:"id"`
+			ThreadID string `json:"thread_id"`
+		} `json:"data"`
+	}
+
+	headers := map[string]string{}
+	if msg.IdempotencyKey != "" {
+		headers["Idempotency-Key"] = msg.IdempotencyKey
+	}
+
+	if err := c.do(ctx, http.MethodPost, "/v3/grants/"+url.PathEscape(grantID)+"/messages/send", req, headers, &result); err != nil {
+		return emailtypes.SendResult{}, err
+	}
+
+	if result.Data.ID == "" || result.Data.ThreadID == "" {
+		return emailtypes.SendResult{}, fmt.Errorf("nylas send response omitted message or thread id")
+	}
+
+	return emailtypes.SendResult{ProviderMessageID: result.Data.ID, ProviderThreadID: result.Data.ThreadID}, nil
+}
+
+// GetMessage reads one message of a grant, used when a webhook only carries a truncated message.
+func (c *Client) GetMessage(ctx context.Context, grantID, messageID string) (*Message, error) {
+	var result struct {
+		Data Message `json:"data"`
+	}
+
+	path := "/v3/grants/" + url.PathEscape(grantID) + "/messages/" + url.PathEscape(messageID)
+	if err := c.do(ctx, http.MethodGet, path, nil, nil, &result); err != nil {
+		return nil, err
+	}
+
+	return &result.Data, nil
+}
+
+// ThreadPage is one page of a thread's messages; NextCursor is empty on the last page.
+type ThreadPage struct {
+	Messages   []Message
+	NextCursor string
+}
+
+// ListThreadMessagesPage reads one page of a grant's thread from pageToken; an empty token reads the first page.
+func (c *Client) ListThreadMessagesPage(ctx context.Context, grantID, threadID, pageToken string) (*ThreadPage, error) {
+	query := url.Values{"thread_id": {threadID}, "limit": {"50"}}
+	if pageToken != "" {
+		query.Set("page_token", pageToken)
+	}
+
+	var result struct {
+		Data       []Message `json:"data"`
+		NextCursor string    `json:"next_cursor"`
+	}
+
+	if err := c.do(ctx, http.MethodGet, "/v3/grants/"+url.PathEscape(grantID)+"/messages?"+query.Encode(), nil, nil, &result); err != nil {
+		return nil, err
+	}
+
+	return &ThreadPage{Messages: result.Data, NextCursor: result.NextCursor}, nil
+}
+
 // RevokeGrant deletes a grant so Nylas stops syncing a disconnected mailbox. A grant already gone is not an error.
 func (c *Client) RevokeGrant(ctx context.Context, grantID string) error {
 	err := c.do(ctx, http.MethodDelete, "/v3/grants/"+url.PathEscape(grantID), nil, nil, nil)
@@ -154,7 +478,6 @@ func (c *Client) GetGrant(ctx context.Context, grantID string) (*Grant, error) {
 
 func (c *Client) do(ctx context.Context, method, path string, body any, headers map[string]string, out any) error {
 	var reader io.Reader
-
 	if body != nil {
 		data, err := json.Marshal(body)
 		if err != nil {
@@ -171,7 +494,6 @@ func (c *Client) do(ctx context.Context, method, path string, body any, headers 
 
 	req.Header.Set("Authorization", "Bearer "+c.cfg.APIKey)
 	req.Header.Set("Accept", "application/json")
-
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -191,7 +513,6 @@ func (c *Client) do(ctx context.Context, method, path string, body any, headers 
 	}
 
 	defer resp.Body.Close()
-
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return statusError(resp)
 	}
@@ -254,7 +575,6 @@ func statusError(resp *http.Response) error {
 	}
 
 	_ = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&payload)
-
 	err := ierr.NewErrorf("nylas returned HTTP %d: %s", resp.StatusCode, payload.Error.Message)
 	if resp.StatusCode == http.StatusTooManyRequests {
 		rl := &rateLimitedError{retryAfter: parseRetryAfter(resp.Header.Get("Retry-After"), time.Now())}
@@ -274,4 +594,45 @@ func statusError(resp *http.Response) error {
 	}
 
 	return err.WithHint("Nylas is unavailable, try again shortly").Mark(ierr.ErrServiceUnavailable)
+}
+
+// VerifyWebhookSignature checks the hex HMAC-SHA256 Nylas puts in X-Nylas-Signature over the raw body.
+func VerifyWebhookSignature(body []byte, signature, secret string) bool {
+	if secret == "" || signature == "" {
+		return false
+	}
+
+	got, err := hex.DecodeString(strings.TrimSpace(signature))
+	if err != nil {
+		return false
+	}
+
+	mac := hmac.New(sha256.New, []byte(secret))
+	_, _ = mac.Write(body)
+	return hmac.Equal(got, mac.Sum(nil))
+}
+
+func addresses(emails []string) []Address {
+	out := make([]Address, 0, len(emails))
+	for _, e := range emails {
+		if a := parseAddress(e); a.Email != "" {
+			out = append(out, a)
+		}
+	}
+
+	return out
+}
+
+// parseAddress reads "Name <email>" or a bare address.
+func parseAddress(s string) Address {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return Address{}
+	}
+
+	if a, err := mail.ParseAddress(s); err == nil {
+		return Address{Name: a.Name, Email: a.Address}
+	}
+
+	return Address{Email: s}
 }

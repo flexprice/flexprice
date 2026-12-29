@@ -34940,6 +34940,13 @@
           "email": {
             "$ref": "#/components/schemas/ReminderEmailStatus"
           },
+          "email_extras": {
+            "type": "array",
+            "description": "EmailExtras is what the email adds around its text, one entry per invoice it covers; only\nGET /collections/reminders/{id} returns it.",
+            "items": {
+              "$ref": "#/components/schemas/ReminderEmailExtras"
+            }
+          },
           "id": {
             "type": "string"
           },
@@ -34966,6 +34973,16 @@
           },
           "subject": {
             "type": "string"
+          },
+          "suggested_reason": {
+            "type": "string"
+          },
+          "suggested_tone": {
+            "$ref": "#/components/schemas/types.ReminderTone"
+          },
+          "text_edited": {
+            "type": "boolean",
+            "description": "TextEdited is true when a person typed in the subject or body: the text differs from its tone's template."
           },
           "tone": {
             "$ref": "#/components/schemas/types.ReminderTone"
@@ -37283,6 +37300,22 @@
           },
           "subscription_mapping_id": {
             "type": "string"
+          }
+        }
+      },
+      "ReminderEmailExtras": {
+        "type": "object",
+        "properties": {
+          "attach_pdf": {
+            "type": "boolean",
+            "description": "AttachPDF is the environment's setting; a PDF that cannot be produced when sending is left out."
+          },
+          "invoice_id": {
+            "type": "string"
+          },
+          "invoice_url": {
+            "type": "string",
+            "description": "InvoiceURL is the hosted invoice the email's button opens; empty when this deployment serves none."
           }
         }
       },

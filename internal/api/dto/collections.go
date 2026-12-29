@@ -256,17 +256,34 @@ type InvoiceReminderResponse struct {
 	StatusReason  string               `json:"status_reason,omitempty"`
 	ApprovedAt    *time.Time           `json:"approved_at,omitempty"`
 	// Edited is true when the mail differs from what the system wrote; the Original fields then hold the system's version.
-	Edited          bool               `json:"edited"`
+	Edited bool `json:"edited"`
+	// TextEdited is true when a person typed in the subject or body: the text differs from its tone's template.
+	TextEdited      bool               `json:"text_edited"`
 	OriginalTone    types.ReminderTone `json:"original_tone,omitempty"`
 	OriginalSubject string             `json:"original_subject,omitempty"`
 	OriginalBody    string             `json:"original_body,omitempty"`
 	// ToneReason explains the tone shown: the invoice's age, "Tone set to firm by you", or "Approved with a firm tone, kept as approved". It says nothing about edits or status; use edited and status_reason.
 	ToneReason string `json:"tone_reason"`
+	// SuggestedTone and SuggestedReason are the tone Ferry picks for the invoice's age and why, whatever was chosen since.
+	SuggestedTone   types.ReminderTone `json:"suggested_tone"`
+	SuggestedReason string             `json:"suggested_reason"`
 	// Email is where the email of an approved reminder stands; absent until one was queued.
 	Email *ReminderEmailStatus `json:"email,omitempty"`
+	// EmailExtras is what the email adds around its text, one entry per invoice it covers; only
+	// GET /collections/reminders/{id} returns it.
+	EmailExtras []*ReminderEmailExtras `json:"email_extras,omitempty"`
 	// CreatedAt and UpdatedAt are omitted until a person acts on the reminder.
 	CreatedAt *time.Time `json:"created_at,omitempty"`
 	UpdatedAt *time.Time `json:"updated_at,omitempty"`
+}
+
+// ReminderEmailExtras is what a reminder email carries for one invoice besides its text.
+type ReminderEmailExtras struct {
+	InvoiceID string `json:"invoice_id"`
+	// InvoiceURL is the hosted invoice the email's button opens; empty when this deployment serves none.
+	InvoiceURL string `json:"invoice_url,omitempty"`
+	// AttachPDF is the environment's setting; a PDF that cannot be produced when sending is left out.
+	AttachPDF bool `json:"attach_pdf"`
 }
 
 // ReminderEmailStatus is the latest email of an approved reminder; To is who it actually went to.

@@ -7596,6 +7596,13 @@ definitions:
         - $ref: '#/definitions/ReminderEmailStatus'
         description: Email is where the email of an approved reminder stands; absent
           until one was queued.
+      email_extras:
+        description: |-
+          EmailExtras is what the email adds around its text, one entry per invoice it covers; only
+          GET /collections/reminders/{id} returns it.
+        items:
+          $ref: '#/definitions/ReminderEmailExtras'
+        type: array
       id:
         type: string
       invoice_id:
@@ -7614,6 +7621,17 @@ definitions:
         type: string
       subject:
         type: string
+      suggested_reason:
+        type: string
+      suggested_tone:
+        allOf:
+        - $ref: '#/definitions/types.ReminderTone'
+        description: SuggestedTone and SuggestedReason are the tone Ferry picks for
+          the invoice's age and why, whatever was chosen since.
+      text_edited:
+        description: 'TextEdited is true when a person typed in the subject or body:
+          the text differs from its tone''s template.'
+        type: boolean
       tone:
         $ref: '#/definitions/types.ReminderTone'
       tone_reason:
@@ -9339,6 +9357,19 @@ definitions:
       status:
         type: string
       subscription_mapping_id:
+        type: string
+    type: object
+  ReminderEmailExtras:
+    properties:
+      attach_pdf:
+        description: AttachPDF is the environment's setting; a PDF that cannot be
+          produced when sending is left out.
+        type: boolean
+      invoice_id:
+        type: string
+      invoice_url:
+        description: InvoiceURL is the hosted invoice the email's button opens; empty
+          when this deployment serves none.
         type: string
     type: object
   ReminderEmailStatus:

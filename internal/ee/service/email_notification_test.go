@@ -1,7 +1,10 @@
 package service
 
 import (
+	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -13,6 +16,7 @@ import (
 	"github.com/flexprice/flexprice/internal/email"
 	"github.com/flexprice/flexprice/internal/email/local"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/nylas"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -47,6 +51,8 @@ func TestClassifyDelivery(t *testing.T) {
 		"sent":                   {nil, deliverySent},
 		"rejected":               {ierr.NewError("bad address").Mark(ierr.ErrValidation), deliveryFailed},
 		"attachment unavailable": {pdfUnavailable, deliveryDeferred},
+		"mailbox backing off":    {errMailboxBackoff, deliveryDeferred},
+		"mailbox changed":        {errMailboxChanged, deliveryDeferred},
 		"rate limited":           {ierr.NewError("429").Mark(ierr.ErrTooManyRequests), deliveryRateLimited},
 		"provider down":          {ierr.NewError("503").Mark(ierr.ErrServiceUnavailable), deliveryProviderDown},
 		"other":                  {errors.New("db timeout"), deliveryDeferred},
@@ -55,6 +61,20 @@ func TestClassifyDelivery(t *testing.T) {
 			assert.Equal(t, tc.want, classifyDelivery(tc.err))
 		})
 	}
+}
+
+func TestMailboxRetryDelay(t *testing.T) {
+	asked := ierr.WithError(errors.New("429")).Mark(ierr.ErrServiceUnavailable)
+	assert.Equal(t, 30*time.Second, mailboxRetryDelay(asked, 1), "no Retry-After: first backoff step")
+	assert.Equal(t, 2*time.Minute, mailboxRetryDelay(asked, 3))
+	assert.Equal(t, 30*time.Minute, mailboxRetryDelay(asked, 20), "capped")
+
+	now := time.Now().UTC()
+	e := &emaillog.EmailLog{NextAttemptAt: lo.ToPtr(now.Add(time.Minute))}
+	assert.True(t, mailboxBackingOff(e))
+	e.NextAttemptAt = lo.ToPtr(now.Add(-time.Minute))
+	assert.False(t, mailboxBackingOff(e))
+	assert.False(t, mailboxBackingOff(&emaillog.EmailLog{Metadata: types.Metadata{}}))
 }
 
 func TestApplyDeliveryEvent(t *testing.T) {
@@ -208,4 +228,114 @@ func (s *AutoInvoiceEmailSuite) TestRecordsSkipReasons() {
 			s.Equal(tt.reason, lo.FromPtr(logs[0].StatusReason))
 		})
 	}
+}
+
+func TestMailboxFailureMarks(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Retry-After", "7200")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer srv.Close()
+	client, err := nylas.New(nylas.Config{APIKey: "key", BaseURL: srv.URL})
+	require.NoError(t, err)
+	_, rateLimited := client.Send(context.Background(), "g", email.OutboundEmail{To: []string{"a@b.c"}, Text: "x"}, "")
+	require.True(t, nylas.IsRateLimited(rateLimited))
+
+	cur := &emaillog.EmailLog{Metadata: types.Metadata{nylas.EmailMetaSendAttempt: "2", nylas.EmailMetaKeyFirstUsed: time.Now().UTC().Format(time.RFC3339)}}
+	marks, retryAt := mailboxFailureMarks(cur, rateLimited)
+	assert.Equal(t, "3", marks[nylas.EmailMetaSendAttempt], "a 429 sent nothing: the next attempt gets a new key")
+	require.NotNil(t, retryAt)
+	assert.WithinDuration(t, time.Now().Add(2*time.Hour), *retryAt, time.Minute, "Nylas's full Retry-After, not capped")
+	after429 := &emaillog.EmailLog{Metadata: lo.Assign(types.Metadata{}, cur.Metadata, marks)}
+	assert.False(t, mailboxMayHaveSent(after429), "a 429 clears the key stamp")
+
+	marks, retryAt = mailboxFailureMarks(cur, errors.New("connection reset"))
+	assert.Empty(t, marks)
+	assert.Nil(t, retryAt, "the email is retried under the same key, without a wait")
+	afterReset := &emaillog.EmailLog{Metadata: lo.Assign(types.Metadata{}, cur.Metadata, marks)}
+	assert.True(t, mailboxMayHaveSent(afterReset), "any other failure keeps the stamp: the email may have gone")
+}
+
+func TestMailboxKeyExpired(t *testing.T) {
+	at := func(d time.Duration) *emaillog.EmailLog {
+		return &emaillog.EmailLog{Metadata: types.Metadata{nylas.EmailMetaKeyFirstUsed: time.Now().Add(-d).UTC().Format(time.RFC3339)}}
+	}
+	assert.False(t, mailboxKeyExpired(at(10*time.Minute)), "Nylas still deduplicates the key")
+	assert.True(t, mailboxKeyExpired(at(55*time.Minute)), "too close to Nylas forgetting the key")
+	assert.False(t, mailboxKeyExpired(&emaillog.EmailLog{Metadata: types.Metadata{nylas.EmailMetaKeyFirstUsed: ""}}), "a new key after a 429")
+}
+
+// directionLogs stores an outbound reminder and an inbound customer message of one invoice, both queued with an
+// idempotency key, so only direction tells them apart.
+func directionLogs(ctx context.Context, t *testing.T, logs emaillog.Repository) {
+	t.Helper()
+	for _, d := range []types.EmailDirection{types.EmailDirectionOutbound, types.EmailDirectionInbound} {
+		require.NoError(t, logs.Create(ctx, &emaillog.EmailLog{
+			ID: "elog_" + string(d), EnvironmentID: types.GetEnvironmentID(ctx), EntityType: types.SystemEntityTypeInvoice,
+			EntityID: "inv_dir", CustomerID: "cust_1", TemplateKey: types.EmailTemplateInvoicePaymentReminder, Trigger: types.EmailTriggerManual,
+			FromAddress: "ar@flex.test", ReplyTo: "ar@flex.test", ToAddresses: []string{"ap@acme.test"}, Subject: "Invoice",
+			Provider: types.EmailProviderLocal, DeliveryStatus: types.EmailDeliveryStatusQueued, Direction: d,
+			IdempotencyKey: lo.ToPtr("key_" + string(d)), Metadata: types.Metadata{}, BaseModel: types.GetDefaultBaseModel(ctx),
+		}))
+	}
+}
+
+// The email log API lists sent emails unless asked for the received ones, so customer messages stored with the
+// dunning threads never show up as emails Flexprice sent.
+func TestListEmailsShowsOneDirectionOutboundByDefault(t *testing.T) {
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_dir"), "env_dir")
+	logs := testutil.NewInMemoryEmailLogStore()
+	directionLogs(ctx, t, logs)
+	svc := &emailNotificationService{ServiceParams: ServiceParams{EmailLogRepo: logs}}
+
+	for _, tc := range []struct {
+		direction types.EmailDirection
+		want      string
+	}{{"", "elog_outbound"}, {types.EmailDirectionOutbound, "elog_outbound"}, {types.EmailDirectionInbound, "elog_inbound"}} {
+		filter := types.NewEmailLogFilter()
+		filter.Direction = tc.direction
+		got, err := svc.ListEmails(ctx, filter)
+		require.NoError(t, err)
+		require.Len(t, got.Items, 1, "direction %q", tc.direction)
+		require.Equal(t, tc.want, got.Items[0].ID)
+		require.Equal(t, 1, got.Pagination.Total)
+	}
+
+	filter := types.NewEmailLogFilter()
+	filter.Direction = "sideways"
+	_, err := svc.ListEmails(ctx, filter)
+	require.True(t, ierr.IsValidation(err), "an unknown direction is refused: %v", err)
+}
+
+// The dispatcher and idempotent replays only ever see emails Flexprice sends, never a stored customer message.
+func TestDispatcherIgnoresInboundEmails(t *testing.T) {
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_dir"), "env_dir")
+	logs := testutil.NewInMemoryEmailLogStore()
+	directionLogs(ctx, t, logs)
+
+	queued, err := logs.ListQueued(ctx, 10)
+	require.NoError(t, err)
+	require.Equal(t, []string{"elog_outbound"}, lo.Map(queued, func(e *emaillog.EmailLog, _ int) string { return e.ID }))
+	_, err = logs.GetByIdempotencyKey(ctx, "key_inbound")
+	require.True(t, ierr.IsNotFound(err), "an inbound row is never replayed: %v", err)
+	envs, err := logs.ListEnvironmentsWithQueuedEmails(ctx)
+	require.NoError(t, err)
+	require.Len(t, envs, 1)
+}
+
+// Console replies share the email idempotency key space with invoice emails, whose keys clients choose: a reply is
+// never replayed as an invoice email (the collections side is TestEmailIdempotencyKeysAreNotSharedAcrossEmailKinds).
+func TestInvoiceEmailReplayIgnoresAConsoleReplyUnderTheKey(t *testing.T) {
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_key"), "env_key")
+	logs := testutil.NewInMemoryEmailLogStore()
+	key := "client-key"
+	require.NoError(t, logs.Create(ctx, &emaillog.EmailLog{
+		ID: "elog_reply", EnvironmentID: "env_key", EntityType: types.SystemEntityTypeInvoice, EntityID: "inv_1",
+		TemplateKey: types.EmailTemplateDunningReply, Provider: types.EmailProviderNylas, DeliveryStatus: types.EmailDeliveryStatusSent,
+		IdempotencyKey: &key, Metadata: types.Metadata{}, BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+	svc := &emailNotificationService{ServiceParams: ServiceParams{EmailLogRepo: logs}}
+
+	_, err := svc.findInvoiceEmailReplay(ctx, "inv_1", &key)
+	require.True(t, ierr.IsValidation(err), "a reply is not replayed as an invoice email: %v", err)
 }

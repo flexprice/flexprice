@@ -153,6 +153,16 @@ func LastExchangeAt(v time.Time) predicate.EmailThread {
 	return predicate.EmailThread(sql.FieldEQ(FieldLastExchangeAt, v))
 }
 
+// ReplyCount applies equality check predicate on the "reply_count" field. It's identical to ReplyCountEQ.
+func ReplyCount(v int) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldEQ(FieldReplyCount, v))
+}
+
+// LastReplyAt applies equality check predicate on the "last_reply_at" field. It's identical to LastReplyAtEQ.
+func LastReplyAt(v time.Time) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldEQ(FieldLastReplyAt, v))
+}
+
 // TenantIDEQ applies the EQ predicate on the "tenant_id" field.
 func TenantIDEQ(v string) predicate.EmailThread {
 	return predicate.EmailThread(sql.FieldEQ(FieldTenantID, v))
@@ -1228,6 +1238,96 @@ func LastExchangeAtIsNil() predicate.EmailThread {
 // LastExchangeAtNotNil applies the NotNil predicate on the "last_exchange_at" field.
 func LastExchangeAtNotNil() predicate.EmailThread {
 	return predicate.EmailThread(sql.FieldNotNull(FieldLastExchangeAt))
+}
+
+// ReplyCountEQ applies the EQ predicate on the "reply_count" field.
+func ReplyCountEQ(v int) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldEQ(FieldReplyCount, v))
+}
+
+// ReplyCountNEQ applies the NEQ predicate on the "reply_count" field.
+func ReplyCountNEQ(v int) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldNEQ(FieldReplyCount, v))
+}
+
+// ReplyCountIn applies the In predicate on the "reply_count" field.
+func ReplyCountIn(vs ...int) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldIn(FieldReplyCount, vs...))
+}
+
+// ReplyCountNotIn applies the NotIn predicate on the "reply_count" field.
+func ReplyCountNotIn(vs ...int) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldNotIn(FieldReplyCount, vs...))
+}
+
+// ReplyCountGT applies the GT predicate on the "reply_count" field.
+func ReplyCountGT(v int) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldGT(FieldReplyCount, v))
+}
+
+// ReplyCountGTE applies the GTE predicate on the "reply_count" field.
+func ReplyCountGTE(v int) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldGTE(FieldReplyCount, v))
+}
+
+// ReplyCountLT applies the LT predicate on the "reply_count" field.
+func ReplyCountLT(v int) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldLT(FieldReplyCount, v))
+}
+
+// ReplyCountLTE applies the LTE predicate on the "reply_count" field.
+func ReplyCountLTE(v int) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldLTE(FieldReplyCount, v))
+}
+
+// LastReplyAtEQ applies the EQ predicate on the "last_reply_at" field.
+func LastReplyAtEQ(v time.Time) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldEQ(FieldLastReplyAt, v))
+}
+
+// LastReplyAtNEQ applies the NEQ predicate on the "last_reply_at" field.
+func LastReplyAtNEQ(v time.Time) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldNEQ(FieldLastReplyAt, v))
+}
+
+// LastReplyAtIn applies the In predicate on the "last_reply_at" field.
+func LastReplyAtIn(vs ...time.Time) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldIn(FieldLastReplyAt, vs...))
+}
+
+// LastReplyAtNotIn applies the NotIn predicate on the "last_reply_at" field.
+func LastReplyAtNotIn(vs ...time.Time) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldNotIn(FieldLastReplyAt, vs...))
+}
+
+// LastReplyAtGT applies the GT predicate on the "last_reply_at" field.
+func LastReplyAtGT(v time.Time) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldGT(FieldLastReplyAt, v))
+}
+
+// LastReplyAtGTE applies the GTE predicate on the "last_reply_at" field.
+func LastReplyAtGTE(v time.Time) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldGTE(FieldLastReplyAt, v))
+}
+
+// LastReplyAtLT applies the LT predicate on the "last_reply_at" field.
+func LastReplyAtLT(v time.Time) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldLT(FieldLastReplyAt, v))
+}
+
+// LastReplyAtLTE applies the LTE predicate on the "last_reply_at" field.
+func LastReplyAtLTE(v time.Time) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldLTE(FieldLastReplyAt, v))
+}
+
+// LastReplyAtIsNil applies the IsNil predicate on the "last_reply_at" field.
+func LastReplyAtIsNil() predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldIsNull(FieldLastReplyAt))
+}
+
+// LastReplyAtNotNil applies the NotNil predicate on the "last_reply_at" field.
+func LastReplyAtNotNil() predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldNotNull(FieldLastReplyAt))
 }
 
 // And groups predicates with the AND operator between them.

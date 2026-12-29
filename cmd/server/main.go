@@ -220,6 +220,7 @@ func main() {
 			repository.NewFXRateRepository,
 			repository.NewHostedInvoiceTokenRepository,
 			repository.NewEmailLogRepository,
+			repository.NewEmailThreadRepository,
 			repository.NewTaxAssociationRepository,
 			repository.NewCouponRepository,
 			repository.NewCouponAssociationRepository,
@@ -1112,23 +1113,33 @@ func serviceParamsProviders() fx.Option {
 }
 
 // enrichServiceParams returns the ServiceParams the rest of the app consumes: the base params plus
-// the revenue-facts service the invoice hooks call and the self-billing hook.
+// the revenue-facts service the invoice hooks call, the self-billing hook and the collections hooks.
 func enrichServiceParams(base service.ServiceParams, revenueFacts interfaces.RevenueService, selfBilling selfbilling.Service, rbacService *rbac.RBACService) service.ServiceParams {
 	base.RevenueFacts = revenueFacts
 	base.SelfBilling = selfBilling
 	base.RBAC = rbacService
+	// Last, so the collections hooks run with every other dependency in place. The hooks never queue reminder emails,
+	// so the engine services they are given here need not carry the hooks themselves.
+	base.Collections = collections.NewHooks(newCollectionsParams(base, service.NewSettingsService(base), service.NewEmailNotificationService(base)))
+
 	return base
 }
 
 // newCollectionsParams is what the collections services run on, from the ServiceParams the app consumes.
 func newCollectionsParams(p service.ServiceParams, settings service.SettingsService, emails service.EmailNotificationService) collections.Params {
 	return collections.Params{
+		Logger:              p.Logger,
 		Config:              p.Config,
 		DB:                  p.DB,
+		EncryptionService:   p.EncryptionService,
+		Mailboxes:           p.Mailboxes,
 		CollectionsRepo:     p.CollectionsRepo,
 		InvoiceReminderRepo: p.InvoiceReminderRepo,
+		ConnectionRepo:      p.ConnectionRepo,
 		CustomerRepo:        p.CustomerRepo,
 		EmailLogRepo:        p.EmailLogRepo,
+		EmailThreadRepo:     p.EmailThreadRepo,
+		InvoiceRepo:         p.InvoiceRepo,
 		TenantRepo:          p.TenantRepo,
 		FeatureFlags:        settings,
 		ReminderEmail:       emails,

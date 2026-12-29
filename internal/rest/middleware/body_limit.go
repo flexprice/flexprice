@@ -24,6 +24,8 @@ const MaxStatementImportBodyBytes = types.MaxBankStatementBytes + 64<<10
 // reason.
 const MaxBankTransactionActionBodyBytes = 64 << 10
 
+// 1 MiB
+
 // MaxBrandingUploadBodyBytes caps a logo or icon upload request body.
 const MaxBrandingUploadBodyBytes = 1 << 20 // 1 MiB
 

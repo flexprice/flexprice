@@ -41,7 +41,7 @@ func (s *BankTransactionServiceSuite) SetupTest() {
 	cfg.FeatureConfigs = config.FeatureConfigs{types.FeatureFlagTransactions: {Enabled: true}}
 	params := service.ServiceParams{
 		Logger: s.GetLogger(), Config: cfg, DB: s.GetDB(),
-		CustomerRepo: st.CustomerRepo, InvoiceRepo: st.InvoiceRepo, PaymentRepo: st.PaymentRepo,
+		CustomerRepo: st.CustomerRepo, InvoiceRepo: st.InvoiceRepo, EmailThreadRepo: st.EmailThreadRepo, PaymentRepo: st.PaymentRepo,
 		BankTransactionRepo: st.BankTransactionRepo, AliasRepo: st.AliasRepo, SubRepo: st.SubscriptionRepo,
 		PlanRepo: st.PlanRepo, PriceRepo: st.PriceRepo, EventRepo: st.EventRepo, MeterRepo: st.MeterRepo,
 		EntitlementRepo: st.EntitlementRepo, EnvironmentRepo: st.EnvironmentRepo, SettingsRepo: st.SettingsRepo,

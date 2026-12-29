@@ -70,6 +70,7 @@ func (r *recordingConnectionRepo) GetByProvider(ctx context.Context, provider ty
 type InvoiceServiceSuite struct {
 	testutil.BaseServiceTestSuite
 	service     InvoiceService
+	collections *settledInvoices
 	eventRepo   *testutil.InMemoryEventStore
 	invoiceRepo *testutil.InMemoryInvoiceStore
 	testData    struct {
@@ -120,6 +121,7 @@ func (s *InvoiceServiceSuite) TearDownTest() {
 func (s *InvoiceServiceSuite) setupService() {
 	s.eventRepo = s.GetStores().EventRepo.(*testutil.InMemoryEventStore)
 	s.invoiceRepo = s.GetStores().InvoiceRepo.(*testutil.InMemoryInvoiceStore)
+	s.collections = &settledInvoices{}
 
 	s.service = NewInvoiceService(ServiceParams{
 		Logger:                       s.GetLogger(),
@@ -137,6 +139,7 @@ func (s *InvoiceServiceSuite) setupService() {
 		MeterUsageRepo:               s.GetStores().MeterUsageRepo,
 		CustomerRepo:                 s.GetStores().CustomerRepo,
 		InvoiceRepo:                  s.invoiceRepo,
+		EmailThreadRepo:              s.GetStores().EmailThreadRepo,
 		HostedInvoiceTokenRepo:       s.GetStores().HostedInvoiceTokenRepo,
 		InvoiceLineItemRepo:          s.GetStores().InvoiceLineItemRepo,
 		EntitlementRepo:              s.GetStores().EntitlementRepo,
@@ -169,7 +172,22 @@ func (s *InvoiceServiceSuite) setupService() {
 		CheckoutSessionRepo:          s.GetStores().CheckoutSessionRepo,
 		RefundRepo:                   s.GetStores().RefundRepo,
 		WalletBalanceAlertPubSub:     types.WalletBalanceAlertPubSub{PubSub: testutil.NewInMemoryPubSub()},
+		Collections:                  s.collections,
 	})
+}
+
+// settledInvoices records each invoice billing hands to collections to close its dunning threads, as it was then.
+type settledInvoices struct {
+	noCollections
+	seen map[string]invoice.Invoice
+}
+
+func (c *settledInvoices) CloseSettledInvoiceThreads(_ context.Context, inv *invoice.Invoice) error {
+	if c.seen == nil {
+		c.seen = map[string]invoice.Invoice{}
+	}
+	c.seen[inv.ID] = *inv
+	return nil
 }
 
 func (s *InvoiceServiceSuite) setupTestData() {
@@ -1490,6 +1508,77 @@ func (s *InvoiceServiceSuite) TestUpdatePaymentStatus() {
 	}
 }
 
+// Every payment hands the invoice, as updated, to collections to close its dunning threads once settled (collections
+// decides; see its TestCloseSettledInvoiceThreads): a partial payment hands it over still owing, and another invoice
+// is never handed over.
+func (s *InvoiceServiceSuite) TestPaymentHandsTheUpdatedInvoiceToCollections() {
+	full, part := decimal.NewFromInt(15), decimal.NewFromInt(5)
+	tests := []struct {
+		name        string
+		pay         func(ctx context.Context, invoiceID string) error
+		wantSettled bool
+	}{
+		{
+			name: "manual mark paid is handed over settled",
+			pay: func(ctx context.Context, invoiceID string) error {
+				return s.service.UpdatePaymentStatus(ctx, invoiceID, types.PaymentStatusSucceeded, &full)
+			},
+			wantSettled: true,
+		},
+		{
+			name: "gateway payment of the balance is handed over settled",
+			pay: func(ctx context.Context, invoiceID string) error {
+				return s.service.ReconcilePaymentStatus(ctx, dto.ReconcilePaymentStatusRequest{
+					InvoiceID: invoiceID, PaymentStatus: types.PaymentStatusSucceeded, Amount: &full,
+				})
+			},
+			wantSettled: true,
+		},
+		{
+			name: "partial gateway payment is handed over still owing",
+			pay: func(ctx context.Context, invoiceID string) error {
+				return s.service.ReconcilePaymentStatus(ctx, dto.ReconcilePaymentStatusRequest{
+					InvoiceID: invoiceID, PaymentStatus: types.PaymentStatusPending, Amount: &part,
+				})
+			},
+		},
+		{
+			name: "partial payment reported as succeeded is handed over still owing",
+			pay: func(ctx context.Context, invoiceID string) error {
+				return s.service.ReconcilePaymentStatus(ctx, dto.ReconcilePaymentStatusRequest{
+					InvoiceID: invoiceID, PaymentStatus: types.PaymentStatusSucceeded, Amount: &part,
+				})
+			},
+		},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			ctx := s.GetContext()
+			paid, other := s.owedInvoice(ctx), s.owedInvoice(ctx)
+
+			s.Require().NoError(tt.pay(ctx, paid))
+
+			got, ok := s.collections.seen[paid]
+			s.Require().True(ok, "the paid invoice is handed to collections")
+			s.Equal(tt.wantSettled, got.PaymentStatus.SettlesInvoice() && !got.AmountRemaining.IsPositive(),
+				"handed over as updated: status %s, remaining %s", got.PaymentStatus, got.AmountRemaining)
+			s.NotContains(s.collections.seen, other, "another invoice is not handed over")
+		})
+	}
+}
+
+// owedInvoice creates a finalized invoice owing 15 and returns its id.
+func (s *InvoiceServiceSuite) owedInvoice(ctx context.Context) string {
+	inv := &invoice.Invoice{
+		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE), CustomerID: s.testData.customer.ID,
+		InvoiceType: types.InvoiceTypeOneOff, InvoiceStatus: types.InvoiceStatusFinalized, PaymentStatus: types.PaymentStatusPending,
+		Currency: "usd", AmountDue: decimal.NewFromInt(15), AmountRemaining: decimal.NewFromInt(15), Total: decimal.NewFromInt(15),
+		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.invoiceRepo.Create(ctx, inv))
+	return inv.ID
+}
+
 func (s *InvoiceServiceSuite) TestUpdatePaymentStatusWithPayments() {
 	// Clear payment repository to ensure clean state
 	s.GetStores().PaymentRepo.(*testutil.InMemoryPaymentStore).Clear()
@@ -1562,6 +1651,7 @@ func (s *InvoiceServiceSuite) TestUpdatePaymentStatusWithPayments() {
 					MeterRepo:              s.GetStores().MeterRepo,
 					CustomerRepo:           s.GetStores().CustomerRepo,
 					InvoiceRepo:            s.invoiceRepo,
+					EmailThreadRepo:        s.GetStores().EmailThreadRepo,
 					HostedInvoiceTokenRepo: s.GetStores().HostedInvoiceTokenRepo,
 					ConnectionRepo:         s.GetStores().ConnectionRepo,
 					EntitlementRepo:        s.GetStores().EntitlementRepo,
@@ -2066,6 +2156,7 @@ func (s *InvoiceServiceSuite) setupWallets() {
 		MeterRepo:                s.GetStores().MeterRepo,
 		CustomerRepo:             s.GetStores().CustomerRepo,
 		InvoiceRepo:              s.invoiceRepo,
+		EmailThreadRepo:          s.GetStores().EmailThreadRepo,
 		HostedInvoiceTokenRepo:   s.GetStores().HostedInvoiceTokenRepo,
 		EntitlementRepo:          s.GetStores().EntitlementRepo,
 		EnvironmentRepo:          s.GetStores().EnvironmentRepo,
@@ -4149,6 +4240,7 @@ func (s *VoidPaymentLinksSuite) SetupTest() {
 		DB:                         s.GetDB(),
 		CustomerRepo:               stores.CustomerRepo,
 		InvoiceRepo:                stores.InvoiceRepo,
+		EmailThreadRepo:            stores.EmailThreadRepo,
 		InvoiceLineItemRepo:        stores.InvoiceLineItemRepo,
 		BillingInstalmentRepo:      stores.BillingInstalmentRepo,
 		WalletRepo:                 stores.WalletRepo,

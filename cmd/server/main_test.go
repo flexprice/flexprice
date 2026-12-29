@@ -126,6 +126,7 @@ func TestServiceParamsProviders(t *testing.T) {
 
 			assert.NotNil(t, params.RevenueFacts)
 			assert.NotNil(t, params.SelfBilling, "self-billing is always wired; it is a no-op unless configured")
+			assert.NotNil(t, params.Collections, "billing and the email engine reach dunning collections through it")
 		})
 	}
 }

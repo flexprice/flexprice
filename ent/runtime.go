@@ -1598,6 +1598,10 @@ func init() {
 	emailthreadDescAwaitingReply := emailthreadFields[9].Descriptor()
 	// emailthread.DefaultAwaitingReply holds the default value on creation for the awaiting_reply field.
 	emailthread.DefaultAwaitingReply = emailthreadDescAwaitingReply.Default.(bool)
+	// emailthreadDescReplyCount is the schema descriptor for reply_count field.
+	emailthreadDescReplyCount := emailthreadFields[11].Descriptor()
+	// emailthread.DefaultReplyCount holds the default value on creation for the reply_count field.
+	emailthread.DefaultReplyCount = emailthreadDescReplyCount.Default.(int)
 	entitlementMixin := schema.Entitlement{}.Mixin()
 	entitlementMixinFields0 := entitlementMixin[0].Fields()
 	_ = entitlementMixinFields0

@@ -1,6 +1,10 @@
 package types
 
-import "github.com/samber/lo"
+import (
+	"time"
+
+	"github.com/samber/lo"
+)
 
 // EmailDeliveryStatus is where one sent email stands, from queued to its final outcome.
 type EmailDeliveryStatus string
@@ -225,6 +229,10 @@ type EmailLogFilter struct {
 	// MetadataTrue keeps emails whose metadata sets every key to "true"; MetadataNotTrue, those setting none of them.
 	MetadataTrue    []string `json:"-" form:"-"`
 	MetadataNotTrue []string `json:"-" form:"-"`
+	// RetryWaitingAt keeps emails whose next attempt is after this time.
+	RetryWaitingAt *time.Time `json:"-" form:"-"`
+	// ExcludeConnectionIDs leaves out emails of these connections; emails without one are kept.
+	ExcludeConnectionIDs []string `json:"-" form:"-"`
 	// AcrossTenants drops the tenant and environment scope. It is the cross-tenant exception of the root AGENTS.md:
 	// only maintenance sweeps and provider notification matching set it, and they scope each follow-up to the row's
 	// own tenant and environment.

@@ -15,6 +15,8 @@ import (
 	"github.com/flexprice/flexprice/internal/email"
 	"github.com/flexprice/flexprice/internal/email/render"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/nylas"
+	"github.com/flexprice/flexprice/internal/storage"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -39,7 +41,7 @@ const (
 	EmailPDFUnavailable  = "unavailable"
 )
 
-func (s *emailNotificationService) composeInvoiceEmail(ctx context.Context, e *emaillog.EmailLog, allowMissingAttachments bool) (*composedEmail, error) {
+func (s *emailNotificationService) composeInvoiceEmail(ctx context.Context, e *emaillog.EmailLog, allowMissingAttachments, linkPDF bool) (*composedEmail, error) {
 	invoiceSvc := NewInvoiceService(s.ServiceParams)
 	inv, err := invoiceSvc.GetInvoice(ctx, e.EntityID)
 	if err != nil {
@@ -67,7 +69,7 @@ func (s *emailNotificationService) composeInvoiceEmail(ctx context.Context, e *e
 	view := invoiceEmailView(inv, merchant, paidWith, clock.Now())
 	composed := &composedEmail{metadata: map[string]string{}}
 
-	if err := s.attachInvoiceFile(ctx, e, invoiceSvc, inv, &view, composed, allowMissingAttachments); err != nil {
+	if err := s.attachInvoiceFile(ctx, e, invoiceSvc, inv, &view, composed, allowMissingAttachments, linkPDF); err != nil {
 		return nil, err
 	}
 
@@ -78,8 +80,9 @@ func (s *emailNotificationService) composeInvoiceEmail(ctx context.Context, e *e
 }
 
 // attachInvoiceFile adds the invoice PDF to an email as the environment's settings say. A PDF that cannot be produced
-// is a retryable error, until the email has waited long enough (allowMissing) and goes out without it.
-func (s *emailNotificationService) attachInvoiceFile(ctx context.Context, e *emaillog.EmailLog, invoiceSvc InvoiceService, inv *dto.InvoiceResponse, view *render.Invoice, composed *composedEmail, allowMissing bool) error {
+// is a retryable error, until the email has waited long enough (allowMissing) and goes out without it. linkPDF treats
+// any PDF as too large to attach.
+func (s *emailNotificationService) attachInvoiceFile(ctx context.Context, e *emaillog.EmailLog, invoiceSvc InvoiceService, inv *dto.InvoiceResponse, view *render.Invoice, composed *composedEmail, allowMissing, linkPDF bool) error {
 	cfg, err := GetSetting[settings.EmailNotificationConfig](NewSettingsService(s.ServiceParams).(*settingsService), ctx, types.SettingKeyEmailNotificationConfig)
 	if err != nil {
 		return err
@@ -88,7 +91,15 @@ func (s *emailNotificationService) attachInvoiceFile(ctx context.Context, e *ema
 		composed.metadata[EmailMetaPDF] = EmailPDFDisabled
 		return nil
 	}
-	if err := attachInvoicePDF(ctx, invoiceSvc.(*invoiceService), &inv.Invoice, view, composed); err != nil {
+	maxBytes := maxEmailAttachmentBytes
+	if e.Provider == types.EmailProviderNylas {
+		// A connected mailbox sends attachments inline, under a much smaller cap; larger PDFs go as a link.
+		maxBytes = nylas.MaxAttachmentBytes
+	}
+	if linkPDF {
+		maxBytes = 0
+	}
+	if err := attachInvoicePDF(ctx, invoiceSvc.(*invoiceService), &inv.Invoice, view, composed, maxBytes); err != nil {
 		if !allowMissing {
 			return ierr.WithError(errAttachmentUnavailable).
 				WithMessagef("invoice pdf: %v", err).
@@ -96,19 +107,31 @@ func (s *emailNotificationService) attachInvoiceFile(ctx context.Context, e *ema
 				Mark(ierr.ErrServiceUnavailable)
 		}
 		s.Logger.Info(ctx, "sending invoice email without its pdf", "email_log_id", e.ID, "invoice_id", inv.ID, "reason", err.Error())
-
 		composed.metadata[EmailMetaPDF] = EmailPDFUnavailable
 	}
 	return nil
 }
 
 // attachInvoicePDF attaches Flexprice's stored PDF, or links the invoice's own PDF; a billing
-// provider's expiring link and PDFs over the size cap are left out.
-func attachInvoicePDF(ctx context.Context, invoiceSvc *invoiceService, inv *invoice.Invoice, view *render.Invoice, composed *composedEmail) error {
+// provider's expiring link is left out. A PDF over the size cap is linked only when there is no hosted invoice page.
+func attachInvoicePDF(ctx context.Context, invoiceSvc *invoiceService, inv *invoice.Invoice, view *render.Invoice, composed *composedEmail, maxBytes int) error {
 	src, err := invoiceSvc.pdfSource(ctx, inv, false)
 	if err != nil {
-		return err
+		if _, storeErr := invoiceSvc.StorageResolver.ForPlatform(ctx, storage.PurposeInvoice); storeErr == nil {
+			return err
+		}
+		// Without platform storage there is no copy to keep, so the PDF is rendered for this email alone.
+		data, renderErr := invoiceSvc.renderStoredInvoicePDF(ctx, inv.ID)
+		if renderErr != nil {
+			return renderErr
+		}
+		src = &invoicePDFSource{data: data}
 	}
+	return attachPDFFrom(ctx, src, inv, view, composed, maxBytes)
+}
+
+func attachPDFFrom(ctx context.Context, src *invoicePDFSource, inv *invoice.Invoice, view *render.Invoice, composed *composedEmail, maxBytes int) error {
+	var err error
 	switch {
 	case lo.FromPtr(inv.InvoicePDFURL) != "":
 		view.PDFURL = src.url
@@ -125,8 +148,14 @@ func attachInvoicePDF(ctx context.Context, invoiceSvc *invoiceService, inv *invo
 			return err
 		}
 	}
-	if len(data) > maxEmailAttachmentBytes {
+	if len(data) > maxBytes {
 		composed.metadata[EmailMetaPDF] = EmailPDFTooLarge
+		if view.ViewURL == "" && src.store != nil {
+			// Without a hosted invoice page the email would carry no document at all, so link the stored PDF.
+			if view.PDFURL, err = src.store.PresignGet(ctx, src.key, src.presignExpiry); err != nil {
+				return err
+			}
+		}
 		return nil
 	}
 	composed.attachments = []email.Attachment{{Filename: view.Number + ".pdf", Content: data}}

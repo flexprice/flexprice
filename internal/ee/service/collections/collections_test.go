@@ -7,21 +7,21 @@ import (
 	"testing"
 	"time"
 
-	"github.com/samber/lo"
-	"github.com/shopspring/decimal"
-	"github.com/stretchr/testify/require"
-
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
 	collectionsdomain "github.com/flexprice/flexprice/internal/domain/collections"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
+	"github.com/stretchr/testify/require"
 )
 
 // boardFixture is the reminder fixture with a board service reading the same in-memory stores.
 func boardFixture(t *testing.T) (CollectionsService, *reminderFixture, context.Context) {
 	t.Helper()
+
 	ctx := reminderCtxFor("tenant_a", "env_a")
 	f := newReminderFixture(t, ctx)
 	f.customer(t, ctx, "cust_1", "Acme", "ap@acme.example")
@@ -32,7 +32,9 @@ func boardFixture(t *testing.T) (CollectionsService, *reminderFixture, context.C
 // notDue adds an open invoice due at noon UTC daysAhead days from today.
 func (f *reminderFixture) notDue(t *testing.T, ctx context.Context, id string, amount int64, daysAhead int) {
 	t.Helper()
+
 	due := types.UTCDay(clock.Now()).Add(time.Duration(daysAhead)*day + 12*time.Hour)
+
 	f.invoice(t, ctx, id, func(i *invoice.Invoice) {
 		i.DueDate, i.AmountDue, i.AmountRemaining = &due, decimal.NewFromInt(amount), decimal.NewFromInt(amount)
 	})
@@ -74,9 +76,11 @@ func TestBoard_LimitZeroReturnsCountsAndTotalsOnly(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		f.notDue(t, ctx, fmt.Sprintf("n%d", i), 10, 2)
 	}
+
 	for i := 0; i < 7; i++ {
 		f.overdue(t, ctx, fmt.Sprintf("o%d", i), "cust_1", 10, 5)
 	}
+
 	f.paidAt(t, ctx, "p1", "EUR", 40, clock.Now().Add(-time.Hour))
 
 	for _, req := range []dto.CollectionsBoardRequest{{}, {Limit: 0}} {
@@ -87,17 +91,20 @@ func TestBoard_LimitZeroReturnsCountsAndTotalsOnly(t *testing.T) {
 			types.CollectionsColumnNotDue, types.CollectionsColumnOverdue, types.CollectionsColumnChasing,
 			types.CollectionsColumnHeld, types.CollectionsColumnPaidThisWeek,
 		}, lo.Map(resp.Columns, func(c dto.CollectionsBoardColumn, _ int) types.CollectionsColumnKey { return c.Key }))
+
 		for _, col := range resp.Columns {
 			require.NotNil(t, col.Cards)
 			require.Empty(t, col.Cards)
 			require.NotEmpty(t, col.Hint)
 			require.Equal(t, col.Count > 0, col.HasMore, "has_more says the first page still has to be fetched: %s", col.Key)
 		}
+
 		require.Equal(t, 3, resp.Columns[0].Count)
 		require.Equal(t, 7, resp.Columns[1].Count)
 		require.True(t, decimal.NewFromInt(70).Equal(resp.Columns[1].Totals[0].Amount))
 		require.Equal(t, []dto.CollectionsCurrencyTotal{{Currency: "eur", Amount: decimal.NewFromInt(40)}}, resp.Columns[4].Totals, "paid shows the invoice total")
 	}
+
 	require.Equal(t, "Overdue, waiting on you", boardColumns[1].title)
 	require.Equal(t, "Reminder approved", boardColumns[2].title)
 }
@@ -118,6 +125,7 @@ func TestBoard_PositiveLimitReturnsTheFirstPage(t *testing.T) {
 
 	resp, err := svc.GetBoard(ctx, &dto.CollectionsBoardRequest{Limit: 2, Q: " acme ", Currency: " USD "})
 	require.NoError(t, err)
+
 	overdue := resp.Columns[1]
 	require.Equal(t, 3, overdue.Count, "q and currency leave out Beta and the EUR invoice")
 	require.Equal(t, []string{"a1", "a3"}, cardIDs(overdue.Cards), "the largest balance first, cut at the limit")
@@ -149,15 +157,18 @@ func TestBoard_NotDueAndPaidCardsHaveNoReminderFields(t *testing.T) {
 
 	resp, err := svc.GetBoard(ctx, &dto.CollectionsBoardRequest{Limit: 5})
 	require.NoError(t, err)
+
 	notDue := resp.Columns[0].Cards
 	require.Equal(t, []string{"n1", "n2"}, cardIDs(notDue), "by due date, an invoice without one last")
 	require.NotNil(t, notDue[0].DueDate)
 	require.Equal(t, types.CalendarDaysBetween(resp.AsOf, *notDue[0].DueDate), *notDue[0].DueInDays, "days are counted from the board clock")
 	require.Nil(t, notDue[1].DueInDays)
+
 	for _, c := range notDue {
 		require.Empty(t, c.ReminderStatus)
 		require.Nil(t, c.DaysOverdue)
 	}
+
 	paid := resp.Columns[4].Cards[0]
 	require.NotNil(t, paid.PaidAt)
 	require.True(t, decimal.NewFromInt(10).Equal(paid.Amount), "paid cards show the invoice total")
@@ -167,26 +178,33 @@ func TestBoard_NotDueAndPaidCardsHaveNoReminderFields(t *testing.T) {
 
 func TestBoard_ColumnPages(t *testing.T) {
 	svc, f, ctx := boardFixture(t)
+
 	for i := 0; i < 13; i++ {
 		id := fmt.Sprintf("x%02d", i)
 		f.invoice(t, ctx, id, func(inv *invoice.Invoice) {
 			inv.Currency, inv.DueDate = "eur", lo.ToPtr(types.UTCDay(clock.Now()).Add(-5*day))
 			inv.AmountDue, inv.AmountRemaining = decimal.NewFromInt(int64(100+i)), decimal.NewFromInt(int64(100+i))
 		})
+
 		status := types.ReminderStatusHeld
+
 		reason := "wait"
 		if i%2 == 1 {
 			status, reason = types.ReminderStatusSkipped, ""
 		}
+
 		_, err := f.svc.UpdateReminder(ctx, id, setStatus(status, reason))
 		require.NoError(t, err)
 	}
+
 	f.overdue(t, ctx, "y1", "cust_1", 999, 5)
 	_, err := f.svc.UpdateReminder(ctx, "y1", setStatus(types.ReminderStatusHeld, "usd"))
 	require.NoError(t, err)
+
 	for i := 0; i < 16; i++ {
 		f.overdue(t, ctx, fmt.Sprintf("p%02d", i), "cust_1", 10, 5)
 	}
+
 	f.overdue(t, ctx, "c1", "cust_1", 10, 5)
 	_, err = f.svc.UpdateReminder(ctx, "c1", setStatus(types.ReminderStatusApproved, ""))
 	require.NoError(t, err)
@@ -202,6 +220,7 @@ func TestBoard_ColumnPages(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, overdue.Cards, 15, "a column page defaults to 15 cards")
 	require.True(t, overdue.HasMore)
+
 	for _, c := range overdue.Cards {
 		require.Equal(t, types.ReminderStatusPending, c.ReminderStatus)
 	}
@@ -228,8 +247,10 @@ func TestBoard_ColumnPageRules(t *testing.T) {
 	} {
 		_, err := svc.GetColumn(ctx, "not_due", &req)
 		requireKind(t, err, ierr.ErrValidation)
+
 		_ = name
 	}
+
 	for name, req := range map[string]dto.CollectionsBoardRequest{
 		"deepest allowed page": {Page: 333}, "limit 200 page 25": {Page: 25, Limit: 200}, "page zero is page one": {Page: 0},
 		"a little clock skew": {AsOf: lo.ToPtr(time.Now().Add(20 * time.Second))},
@@ -237,6 +258,7 @@ func TestBoard_ColumnPageRules(t *testing.T) {
 		_, err := svc.GetColumn(ctx, "not_due", &req)
 		require.NoError(t, err, name)
 	}
+
 	_, err := svc.GetColumn(ctx, "nope", &dto.CollectionsBoardRequest{})
 	requireKind(t, err, ierr.ErrNotFound)
 
@@ -246,6 +268,7 @@ func TestBoard_ColumnPageRules(t *testing.T) {
 		require.NoError(t, err)
 		require.True(t, resp.AsOf.Equal(asOf), "page %d is read at the board clock", page)
 	}
+
 	_, err = svc.GetBoard(ctx, &dto.CollectionsBoardRequest{Limit: 201})
 	requireKind(t, err, ierr.ErrValidation)
 }
@@ -265,6 +288,7 @@ func TestCollectionsBoardRequest_Validate(t *testing.T) {
 	for _, bad := range []dto.CollectionsBoardRequest{{Limit: -1}, {Limit: 201}, {Page: -1}} {
 		require.Error(t, bad.Validate())
 	}
+
 	trimmed := dto.CollectionsBoardRequest{Q: "  acme  ", Currency: " USD "}
 	require.NoError(t, trimmed.Validate())
 	require.Equal(t, "acme", trimmed.Q)
@@ -288,6 +312,7 @@ func TestCollectionsBoardRequest_DateRangeRules(t *testing.T) {
 	day := func(s string) *time.Time {
 		d, err := time.Parse("2006-01-02", s)
 		require.NoError(t, err)
+
 		return &d
 	}
 
@@ -320,6 +345,7 @@ func TestCollectionsBoardRequest_DateRangeRules(t *testing.T) {
 	}
 	for name, req := range invalid {
 		requireKind(t, req.Validate(), ierr.ErrValidation)
+
 		_ = name
 	}
 

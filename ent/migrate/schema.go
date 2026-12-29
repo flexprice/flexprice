@@ -1567,6 +1567,8 @@ var (
 		{Name: "last_message_at", Type: field.TypeTime, Nullable: true},
 		{Name: "awaiting_reply", Type: field.TypeBool, Default: false},
 		{Name: "last_exchange_at", Type: field.TypeTime, Nullable: true},
+		{Name: "reply_count", Type: field.TypeInt, Default: 0},
+		{Name: "last_reply_at", Type: field.TypeTime, Nullable: true},
 	}
 	// EmailThreadsTable holds the schema information for the "email_threads" table.
 	EmailThreadsTable = &schema.Table{

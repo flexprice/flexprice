@@ -3,16 +3,14 @@ package collections
 import (
 	"testing"
 
-	"github.com/flexprice/flexprice/internal/ee/service"
-
 	"github.com/cockroachdb/errors"
-	"github.com/stretchr/testify/require"
-
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/settings"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/stretchr/testify/require"
 )
 
 const collectionsNeedEmailsHint = "Turn on emails before Collections, and turn off Collections before emails."
@@ -91,14 +89,17 @@ func TestCollections_EveryRouteIsForbiddenWhileDisabled(t *testing.T) {
 	}
 
 	f.setCollections(t, ctx, false)
+
 	for name, call := range calls {
 		err := call()
 		requireKind(t, err, ierr.ErrPermissionDenied)
 		require.Equal(t, "Collections is not enabled for this environment. Ask an administrator to turn it on in Settings.", errors.FlattenHints(err), name)
 	}
+
 	require.Empty(t, f.reminders.All(ctx), "nothing is written while disabled")
 
 	f.settings.Clear()
+
 	for name, call := range calls {
 		require.True(t, ierr.IsPermissionDenied(call()), name+" with no setting at all")
 	}
@@ -114,10 +115,12 @@ func TestCollections_EveryRouteIsForbiddenWhileDisabled(t *testing.T) {
 
 	f.setCollections(t, ctx, true)
 	f.withEmail(t, ctx, emailsOn)
+
 	for name, call := range calls {
 		if name != "list" && name != "get" {
 			continue
 		}
+
 		require.False(t, ierr.IsPermissionDenied(call()), name)
 	}
 }

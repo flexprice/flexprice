@@ -82,6 +82,14 @@ func (EmailThread) Fields() []ent.Field {
 		field.Time("last_exchange_at").
 			Optional().
 			Nillable(),
+
+		// reply_count is how many messages the customer wrote in the thread, and last_reply_at when the latest was written.
+		field.Int("reply_count").
+			Default(0),
+
+		field.Time("last_reply_at").
+			Optional().
+			Nillable(),
 	}
 }
 

@@ -15,8 +15,6 @@ func TestNewClientFromConfig_TurnsMailboxesOffWhenNylasIsMisconfigured(t *testin
 		"blank key":   {APIKey: "   "},
 		"plain http":  {APIKey: "key", BaseURL: "http://api.us.nylas.com"},
 		"unparseable": {APIKey: "key", BaseURL: "://"},
-		// Nylas sends the code and state to the console, so that hop must not be readable in transit.
-		"plain http redirect URL": {APIKey: "key", RedirectURL: "http://console.test/integrations"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg := &config.Configuration{}
@@ -30,4 +28,12 @@ func TestNewClientFromConfig_TurnsMailboxesOffWhenNylasIsMisconfigured(t *testin
 
 	cfg.Email.Nylas.RedirectURL = "http://localhost:3000/integrations"
 	require.NotNil(t, NewClientFromConfig(cfg, logger.NewNoopLogger()), "a loopback redirect URL stays allowed for development")
+}
+
+// A redirect URL is used only to connect new mailboxes, so a bad one leaves the client to the mailboxes already
+// connected: they still send, read replies and revoke their grant when removed. Connecting is refused instead.
+func TestNewClientFromConfig_KeepsTheClientWhenOnlyTheRedirectURLIsBad(t *testing.T) {
+	cfg := &config.Configuration{}
+	cfg.Email.Nylas = config.NylasEmailConfig{APIKey: "key", RedirectURL: "http://console.test/integrations"}
+	require.NotNil(t, NewClientFromConfig(cfg, logger.NewNoopLogger()))
 }

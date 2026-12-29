@@ -3,22 +3,33 @@ package collections
 import (
 	"github.com/flexprice/flexprice/internal/config"
 	collectionsdomain "github.com/flexprice/flexprice/internal/domain/collections"
+	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
+	"github.com/flexprice/flexprice/internal/domain/emailthread"
+	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/tenant"
 	"github.com/flexprice/flexprice/internal/interfaces"
+	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/nylas"
 	"github.com/flexprice/flexprice/internal/postgres"
+	"github.com/flexprice/flexprice/internal/security"
 )
 
-// Params is what the collections services run on.
 type Params struct {
-	Config *config.Configuration
-	DB     postgres.IClient
+	Logger            *logger.Logger
+	Config            *config.Configuration
+	DB                postgres.IClient
+	EncryptionService security.EncryptionService
+	Mailboxes         nylas.MailboxService
 
 	CollectionsRepo     collectionsdomain.CollectionsRepository
 	InvoiceReminderRepo collectionsdomain.InvoiceReminderRepository
+	ConnectionRepo      connection.Repository
 	CustomerRepo        customer.Repository
 	EmailLogRepo        emaillog.Repository
+	EmailThreadRepo     emailthread.Repository
+	InvoiceRepo         invoice.Repository
 	TenantRepo          tenant.Repository
 
 	FeatureFlags  interfaces.FeatureFlags

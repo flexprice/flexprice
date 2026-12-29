@@ -25,6 +25,23 @@ func TestPaymentReminder_RendersTheFrozenTextInTheLayout(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, linked.HTML, "View invoice")
 	require.Contains(t, linked.Text, "View invoice: https://pay.test/inv")
+	require.NotContains(t, linked.HTML, "Pay invoice")
+}
+
+func TestPaymentReminder_LinkKeepsTheAttachedPDF(t *testing.T) {
+	got, err := PaymentReminder("s", Reminder{
+		Merchant: "Flex", Body: "x", ViewURL: "https://pay.test/inv",
+		PDFAttached: true, PDFURL: "https://files.test/inv.pdf",
+	})
+	require.NoError(t, err)
+	require.Contains(t, got.HTML, ">View invoice</a>")
+	require.Contains(t, got.Text, "View invoice: https://pay.test/inv")
+	require.Contains(t, got.Text, "The invoice PDF is attached.")
+	require.Contains(t, got.HTML, "The invoice PDF is attached.")
+
+	linkOnly, err := PaymentReminder("s", Reminder{Merchant: "Flex", Body: "x", ViewURL: "https://pay.test/inv", PDFURL: "https://files.test/inv.pdf"})
+	require.NoError(t, err)
+	require.NotContains(t, linkOnly.Text, "https://files.test/inv.pdf", "the hosted page already offers the PDF")
 }
 
 func TestReminder_Paragraphs(t *testing.T) {

@@ -272,10 +272,14 @@ func (r *connectionRepository) List(ctx context.Context, filter *types.Connectio
 	client := r.client.Reader(ctx)
 
 	query := client.Connection.Query()
-	// Always scoped: AcrossTenants applies to Count alone, which returns no row data.
-	query = r.queryOpts.ApplyTenantFilter(ctx, query)
-	query = r.queryOpts.ApplyEnvironmentFilter(ctx, query)
-	query = r.queryOpts.ApplyStatusFilter(query, string(types.StatusPublished))
+	// AcrossTenants lists a Nylas grant's holders in every tenant; see types.ConnectionFilter.
+	if filter == nil || !filter.AcrossTenants {
+		query = r.queryOpts.ApplyTenantFilter(ctx, query)
+		query = r.queryOpts.ApplyEnvironmentFilter(ctx, query)
+	}
+	if !filter.FiltersStatus() {
+		query = r.queryOpts.ApplyStatusFilter(query, string(types.StatusPublished))
+	}
 
 	query, err := r.queryOpts.applyEntityQueryOptions(ctx, filter, query)
 	if err != nil {
@@ -543,7 +547,9 @@ func (r *connectionRepository) Count(ctx context.Context, filter *types.Connecti
 		query = r.queryOpts.ApplyTenantFilter(ctx, query)
 		query = r.queryOpts.ApplyEnvironmentFilter(ctx, query)
 	}
-	query = r.queryOpts.ApplyStatusFilter(query, string(types.StatusPublished))
+	if !filter.FiltersStatus() {
+		query = r.queryOpts.ApplyStatusFilter(query, string(types.StatusPublished))
+	}
 
 	query, err := r.queryOpts.applyEntityQueryOptions(ctx, filter, query)
 	if err != nil {
