@@ -1067,6 +1067,61 @@ func (s *WalletServiceSuite) TestTopUpWallet_EffectiveDate_DoesNotChangeDerivedI
 	s.Equal(a.WalletTransaction.IdempotencyKey, b.WalletTransaction.IdempotencyKey)
 }
 
+// A credit inside a caller's transaction holds its webhooks and alert check for the commit: a query failing in
+// the check would abort that transaction and lose the credit.
+func (s *WalletServiceSuite) TestTopUpWallet_InTransaction_NotifiesAfterCommit() {
+	tests := []struct {
+		name     string
+		finish   func(ctx context.Context)
+		notified int
+	}{
+		{name: "a commit notifies once, off the finished transaction", finish: types.RunPostCommitHooks, notified: 1},
+		{name: "a rollback notifies nobody", finish: types.DiscardPostCommitHooks, notified: 0},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.freshWallet()
+			w := s.testData.wallet
+			w.AlertSettings = &types.AlertSettings{
+				AlertEnabled: lo.ToPtr(true),
+				Critical:     &types.AlertThreshold{Threshold: decimal.NewFromInt(5000), Condition: types.AlertConditionBelow},
+			}
+			s.Require().NoError(s.GetStores().WalletRepo.UpdateWallet(s.GetContext(), w.ID, w))
+
+			balanceChecks := 0
+			s.installCompute(func(ctx context.Context, w *wallet.Wallet) (*dto.WalletBalanceResponse, error) {
+				balanceChecks++
+				s.Nil(ctx.Value(types.CtxDBTransaction), "the balance check must not use the caller's transaction")
+				return &dto.WalletBalanceResponse{
+					Wallet:                w,
+					RealTimeBalance:       lo.ToPtr(w.Balance),
+					RealTimeCreditBalance: lo.ToPtr(w.CreditBalance),
+				}, nil
+			})
+			publisher := s.GetWebhookPublisher().(*testutil.InMemoryWebhookPublisher)
+			publisher.Reset()
+
+			txCtx := types.WithPostCommitHooks(context.WithValue(s.GetContext(), types.CtxDBTransaction, "tx"))
+			_, err := s.service.TopUpWallet(txCtx, w.ID, &dto.TopUpWalletRequest{
+				CreditsToAdd:      decimal.NewFromInt(100),
+				TransactionReason: types.TransactionReasonFreeCredit,
+				IdempotencyKey:    lo.ToPtr("in_transaction_" + tt.name),
+			})
+			s.Require().NoError(err)
+			s.Zero(balanceChecks, "no balance check before the transaction ends")
+			s.Empty(publisher.Events(), "no webhook before the transaction ends")
+
+			tt.finish(txCtx)
+
+			created := lo.CountBy(publisher.Events(), func(e *types.WebhookEvent) bool {
+				return e.EventName == types.WebhookEventWalletTransactionCreated
+			})
+			s.Equal(tt.notified, created, "transaction webhooks")
+			s.Equal(tt.notified, balanceChecks, "balance checks")
+		})
+	}
+}
+
 func (s *WalletServiceSuite) TestTopUpWallet_ForceSyncInvoice_AttemptsMoyasarSyncAfterCommit() {
 	ctx := s.GetContext()
 
@@ -3649,6 +3704,43 @@ func (s *CheckWalletBalanceAlertSuite) TestWalletAlerts_AbsoluteThresholdUsesCur
 // ---------------------------------------------------------------------------
 // Test 6 – both wallet alerts and auto top-up enabled → both fire independently
 // ---------------------------------------------------------------------------
+
+// Closing a wallet empties it, which must not count as a low balance that buys credits for the closed wallet.
+func (s *CheckWalletBalanceAlertSuite) TestTerminateWallet_DoesNotAutoTopup() {
+	tests := []struct {
+		name     string
+		invoiced bool
+	}{
+		{name: "direct"},
+		{name: "invoiced", invoiced: true},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			ctx := s.GetContext()
+			autoTopup := s.autoTopupCfg(decimal.NewFromInt(10), decimal.NewFromInt(50))
+			autoTopup.Invoicing = lo.ToPtr(tt.invoiced)
+			// Without a cooldown a direct top-up of a closed wallet never raises its balance, so it repeats forever.
+			autoTopup.Cooldown = &types.Duration{Value: 1, Unit: types.DurationUnitDay}
+			w := s.makeWallet("wallet_terminate_"+tt.name, decimal.Zero, nil, autoTopup)
+			s.Require().NoError(s.service.CreditWallet(ctx, &wallet.WalletOperation{
+				WalletID:          w.ID,
+				Type:              types.TransactionTypeCredit,
+				CreditAmount:      decimal.NewFromInt(100),
+				TransactionReason: types.TransactionReasonFreeCredit,
+			}))
+
+			txCtx := types.WithPostCommitHooks(context.WithValue(ctx, types.CtxDBTransaction, "tx"))
+			s.Require().NoError(s.service.TerminateWallet(txCtx, w.ID))
+			types.RunPostCommitHooks(txCtx)
+
+			closed, err := s.GetStores().WalletRepo.GetWalletByID(ctx, w.ID)
+			s.Require().NoError(err)
+			s.Equal(types.WalletStatusClosed, closed.WalletStatus)
+			s.True(closed.CreditBalance.IsZero(), "a closed wallet keeps no credits, got %s", closed.CreditBalance)
+			s.Zero(s.countAutoTopupInvoices(), "no invoice for a closed wallet")
+		})
+	}
+}
 
 func (s *CheckWalletBalanceAlertSuite) TestAlertsAndAutoTopup_BothFireIndependently() {
 	// balance=20: below critical=50 (in_alarm) AND below topup threshold=30 (fires)

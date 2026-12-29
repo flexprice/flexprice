@@ -64,3 +64,16 @@ func TestCollector_OutsideTxImmediate(t *testing.T) {
 	require.Len(t, sink.batches, 1)
 	require.False(t, sink.batches[0].CommittedAt.IsZero())
 }
+
+func TestCollector_WorkAfterCommitPublishesAtOnce(t *testing.T) {
+	sink := &recordingSink{}
+	ctx := context.WithValue(txCtx(), types.CtxDBTransaction, "tx")
+	mutate(t, sink, ctx, invoiceUpdate("inv_1"), invoiceRow("inv_1", "t"))
+	types.RegisterPostCommit(ctx, func() {
+		mutate(t, sink, types.WithoutDBTransaction(ctx), invoiceUpdate("inv_2"), invoiceRow("inv_2", "t"))
+	})
+	types.RunPostCommitHooks(ctx)
+
+	require.Len(t, sink.batches, 2, "the collector has already flushed, so a late entry needs its own batch")
+	require.Equal(t, "inv_2", sink.batches[1].Entries[0].EntityID)
+}
