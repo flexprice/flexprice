@@ -19,8 +19,10 @@ confirmed alias so beats another customer's exact name of the same form. A form 
 search fills its page, stops the name there: "CARD FACTORY" with Card Factory Ltd, Card Factory LLC and Factory gets
 no pick from the name rather than Factory. The full name so wins: with customers "Factory" and "Card Factory Ltd" and an alias "factory" for Factory, the payer "CARD
 FACTORY LTD" is Card Factory Ltd. Confirming a bank line stores the payer's full normalized name, the form tried
-first, so confirming "CARD FACTORY LTD" as Card Factory Ltd stores "card factory" and a later payer "FACTORY" still
-resolves to Factory. An alias stored less a rail prefix, as confirmations did before, still matches its shorter form.
+first, and the name less its rail prefixes, so "IMPS OPTI LABS" resolves after "NEFT OPTI LABS" was confirmed. The
+shorter key is skipped when it already names someone else, as another customer's alias or own name: confirming "CARD
+FACTORY LTD" as Card Factory Ltd stores only "card factory", and a later payer "FACTORY" still resolves to Factory. A
+key already learned for the customer is not written again.
 One alias query serves every form of every item.
 
 A bank line's narration is read too, after the payer name and below it (confidence 90, signal `narration`). A name
@@ -31,8 +33,9 @@ The payee is the tenant, which the bank service passes as `Payee` (with payee "O
 OPTIMALITY" names no one). A phrase also needs a word that is neither a bank word nor holds digits, so a reference
 ("INV 12", "5521") is never a name. Phrases are looked up as aliases in one query, and an alias counts only when its
 customer is still published, read in one bounded query, so an archived customer's alias cannot make a line
-ambiguous. Each line then runs one customer search, a page of 50 whose name, less its periods and ignoring case,
-contains any of the search words: each phrase's longest word other than a bank word, payee words and short words
+ambiguous. Each line then runs one bounded customer search of its own (lines sharing a word each search it), a page of
+50 whose name, less its periods and ignoring case,
+contains any of the search words: each phrase's longest word that is neither a bank word nor a number, payee words and short words
 included. A word of a normalized name is always inside the name less its periods, so the search provably sees every
 customer any phrase names ("OPTIMALITY AI AND QUILL" finds Optimality AI as well as Quill, "ACME" finds "A.C.M.E.",
 "IBM USA" is searched on "ibm"); a rule pick is made only then. More than 6 search words, or a full page, resolves

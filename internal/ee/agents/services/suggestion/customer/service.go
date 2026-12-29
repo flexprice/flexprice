@@ -274,10 +274,10 @@ func (s *CustomerSuggestionService) namedInNarration(ctx context.Context, phrase
 	return lo.Values(named)[0], nil
 }
 
-// narrationPhrases lists the runs of up to maxNarrationWords words of the normalized narration that could be a
-// customer's name: at least minNarrationName letters or digits, a word that is neither a bank word nor holds digits,
-// and neither the payee's own name, wherever and however often it appears, nor a run of its words. It also returns
-// each phrase's longest word other than a bank word, the words to search customers on, so every phrase is covered.
+// narrationPhrases lists the runs of up to maxNarrationWords narration words that could be a customer's name: at least
+// minNarrationName characters, one word neither a bank word nor holding digits, and neither the payee's name, wherever
+// it appears, nor a run of its words. It also returns each phrase's longest such word, to search customers on, so
+// every phrase is covered.
 func (s *CustomerSuggestionService) narrationPhrases(narration, payee string) ([]string, []string) {
 	payeeWords := strings.Fields(payee)
 	words := []string{}
@@ -309,7 +309,7 @@ func (s *CustomerSuggestionService) narrationPhrases(narration, payee string) ([
 			phrases = append(phrases, phrase)
 			search := ""
 			for _, w := range run {
-				if !bankWord(w) && utf8.RuneCountInString(w) > utf8.RuneCountInString(search) {
+				if nameWord(w) && utf8.RuneCountInString(w) > utf8.RuneCountInString(search) {
 					search = w
 				}
 			}

@@ -9,6 +9,7 @@ import (
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/alias"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
+	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	customersuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/customer"
 	"github.com/flexprice/flexprice/internal/ee/service"
@@ -89,25 +90,68 @@ func (s *bankTransactionService) Confirm(ctx context.Context, id, customerID str
 		return nil, err
 	}
 
-	// The payer's name now points at the customer, so the next line from it is suggested for them. It is stored in
-	// full, the form tried first, so "CARD FACTORY LTD" never claims the payer "FACTORY". The line stays confirmed
-	// whatever happens here.
-	if key := customersuggestion.NormalizeName(out.PayerName); key != "" {
+	s.learnPayer(ctx, out, customerID)
+	return out, nil
+}
+
+// learnPayer points the payer's name at the customer, so the next line from it is suggested for them: the full name,
+// tried first, and the name less its rail prefixes, so the payer on another rail is known too. The shorter key is
+// skipped when it already names someone else: an alias, or a customer's own name ("factory" of "CARD FACTORY LTD").
+// Keys already learned are not written again. Failures are logged; the line stays confirmed.
+func (s *bankTransactionService) learnPayer(ctx context.Context, line *bankline.BankTransaction, customerID string) {
+	full := customersuggestion.NormalizeName(line.PayerName)
+	if full == "" {
+		return
+	}
+	keys := lo.Uniq([]string{full, customersuggestion.AliasKey(line.PayerName, types.SuggestionSubjectBankPayment)})
+	known, err := s.AliasRepo.Find(ctx, types.AliasEntityTypeCustomer, keys)
+	if err != nil {
+		s.Logger.Error(ctx, "failed to learn the payer alias", "error", err, "bank_transaction_id", line.ID)
+		return
+	}
+
+	for _, key := range keys {
+		if known[key] == customerID {
+			continue
+		}
+		if key != full && (known[key] != "" || s.namesAnotherCustomer(ctx, key, customerID)) {
+			continue
+		}
 		err := s.AliasRepo.Create(ctx, &alias.Alias{
 			ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_ALIAS),
 			EntityID:        customerID,
 			EntityType:      types.AliasEntityTypeCustomer,
 			ValueNormalized: key,
 			SourceType:      types.AliasSourceBankTransaction,
-			SourceID:        out.ID,
+			SourceID:        line.ID,
 			EnvironmentID:   types.GetEnvironmentID(ctx),
 			BaseModel:       types.GetDefaultBaseModel(ctx),
 		})
 		if err != nil {
-			s.Logger.Error(ctx, "failed to learn the payer alias", "error", err, "bank_transaction_id", out.ID)
+			s.Logger.Error(ctx, "failed to learn the payer alias", "error", err, "bank_transaction_id", line.ID)
 		}
 	}
-	return out, nil
+}
+
+// namesAnotherCustomer reports a published customer other than customerID whose normalized name is key, or a search
+// too full to tell; a failed search counts as yes.
+func (s *bankTransactionService) namesAnotherCustomer(ctx context.Context, key, customerID string) bool {
+	const limit = 50
+	longest := lo.MaxBy(strings.Fields(key), func(a, b string) bool { return len(a) > len(b) })
+	q := types.NewDefaultQueryFilter()
+	q.Limit = lo.ToPtr(limit)
+	q.Status = lo.ToPtr(types.StatusPublished)
+	rows, err := s.CustomerRepo.List(ctx, &types.CustomerFilter{QueryFilter: q, NameContainsAny: []string{longest}})
+	if err != nil {
+		s.Logger.Error(ctx, "failed to check the payer alias", "error", err, "customer_id", customerID)
+		return true
+	}
+	if len(rows) == limit {
+		return true
+	}
+	return lo.SomeBy(rows, func(c *customer.Customer) bool {
+		return c.ID != customerID && customersuggestion.NormalizeName(c.Name) == key
+	})
 }
 
 // sameConfirmation reports a confirmed line already holding this customer and these invoice amounts.

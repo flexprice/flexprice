@@ -657,6 +657,9 @@ func TestSuggest_NarrationNamesTheCustomer(t *testing.T) {
 		{name: "a punctuated name still counts", narration: "NORTHWIND TRADERS ACME"},
 		{name: "a name of short words still counts", narration: "NORTHWIND TRADERS IBM USA"},
 		{name: "a name of shorter words still counts", narration: "NORTHWIND TRADERS ABC DE"},
+		{name: "a long reference is not a search word", payer: "HDFC0001234",
+			narration: "NEFT CREDIT FROM NORTHWIND TRADERS MONTHLY SOFTWARE SUPPORT DECEMBER REF 123456789012",
+			want:      "cust_other", signal: SignalNarration},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			f := customers(t)
