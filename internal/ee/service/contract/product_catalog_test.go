@@ -135,7 +135,7 @@ func TestSaveReviewStep_ProductDecisions(t *testing.T) {
 		"charges[1]": {Choice: types.ContractReviewChoiceExisting, ProductID: "prod_api_overage"},
 		"charges[2]": {Choice: types.ContractReviewChoiceNew},
 	}
-	got, err := f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepCharges, &dto.SaveContractReviewRequest{Products: decisions})
+	got, err := f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepProducts, &dto.SaveContractReviewRequest{Products: decisions})
 	require.NoError(t, err)
 	want := map[string]dto.ContractReviewProduct{"charges[0]": existingPlatform, "charges[1]": decisions["charges[1]"], "charges[2]": decisions["charges[2]"]}
 	require.Equal(t, want, got.Products, "the clear match stays beside the decisions")
@@ -144,23 +144,23 @@ func TestSaveReviewStep_ProductDecisions(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, got, reloaded)
 
-	got, err = f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[0].unit": "license"}})
+	got, err = f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepProducts, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[0].amount": "190000"}})
 	require.NoError(t, err)
 	require.Equal(t, want, got.Products, "omitting products keeps them")
 
-	got, err = f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepCharges, &dto.SaveContractReviewRequest{Products: map[string]dto.ContractReviewProduct{}})
+	got, err = f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepProducts, &dto.SaveContractReviewRequest{Products: map[string]dto.ContractReviewProduct{}})
 	require.NoError(t, err)
 	require.Equal(t, before.Products, got.Products, "products replaces the whole map")
 
 	require.NoError(t, f.products.store.Create(ctx, product.NewBuilder(nil).
 		WithID("prod_onboarding").WithName("Onboarding Package").WithStatus(types.StatusPublished).Build()))
-	got, err = f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepCharges, &dto.SaveContractReviewRequest{Products: map[string]dto.ContractReviewProduct{
+	got, err = f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepProducts, &dto.SaveContractReviewRequest{Products: map[string]dto.ContractReviewProduct{
 		"charges[2]": {Choice: types.ContractReviewChoiceExisting, ProductID: "prod_onboarding"},
 	}})
 	require.NoError(t, err)
-	require.Equal(t, "prod_onboarding", got.Promises[2].ProductID)
-	require.Equal(t, "Onboarding Package", got.Promises[2].ProductName, "a chosen product no charge suggests still gives its name")
-	require.Equal(t, "Implementation services", got.Promises[2].Name)
+	require.Equal(t, "prod_onboarding", got.SuggestedPromises[2].ProductID)
+	require.Equal(t, "Onboarding Package", got.SuggestedPromises[2].ProductName, "a chosen product no charge suggests still gives its name")
+	require.Equal(t, "Implementation services", got.SuggestedPromises[2].Name)
 }
 
 func TestReview_ProductMatchReadsTheWholeCatalog(t *testing.T) {
@@ -189,12 +189,12 @@ func TestReview_ProductMatchFollowsTheEditedName(t *testing.T) {
 	seedProducts(t, ctx, f.products)
 	id := extractedContract(t, ctx, f)
 
-	got, err := f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[2].name": "Platform License Fee"}})
+	got, err := f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepProducts, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[2].name": "Platform License Fee"}})
 	require.NoError(t, err)
 	require.Equal(t, types.ContractProductMatchMatched, got.ProductMatches["charges[2]"].Status)
 	require.Equal(t, "prod_platform_license", got.ProductMatches["charges[2]"].ProductID)
 
-	got, err = f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[0].name": "Onboarding"}})
+	got, err = f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepProducts, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[0].name": "Onboarding"}})
 	require.NoError(t, err)
 	require.NotContains(t, got.Products, "charges[0]", "a renamed charge loses the product its old name matched")
 }

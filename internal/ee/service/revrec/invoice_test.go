@@ -51,14 +51,22 @@ func TestInvoiceRecognizerUnits(t *testing.T) {
 		newInvoice("inv_standalone", "subs_standalone", "cust_1", asOf),
 		newInvoice("inv_archived", "subs_archived", "cust_1", asOf),
 		newInvoice("inv_contract", "subs_contract", "cust_1", asOf),
-		// Ended long ago and unchanged since the run's window: due only for a customer run.
-		newInvoice("inv_old", "subs_standalone", "cust_1", asOf.AddDate(-1, 0, 0)),
+		// Its own period ended a year ago, but a yearly line on it still earns. No preview: the run on the 1st leaves none.
+		newInvoice("inv_yearly_line", "subs_standalone", "cust_2", asOf.AddDate(-1, 0, 0)),
 		newInvoice("inv_other_customer", "subs_standalone", "cust_2", asOf),
 		late,
 	} {
 		require.NoError(t, invoices.CreateWithLineItems(ctx, inv))
 		billInvoice(ctx, t, journal, inv, 100, 0, types.JournalEntryStatusDraft)
 	}
+	// Ended long ago, unchanged since the run's window and fully earned: due only for a customer run.
+	old := newInvoice("inv_old", "subs_standalone", "cust_1", asOf.AddDate(-1, 0, 0))
+	require.NoError(t, invoices.CreateWithLineItems(ctx, old))
+	billInvoice(ctx, t, journal, old, 100, 100, types.JournalEntryStatusDraft)
+	// Ended long ago, and rounding each month took more than was billed: the last month still has to take it back.
+	overEarned := newInvoice("inv_over_earned", "subs_standalone", "cust_2", asOf.AddDate(-1, 0, 0))
+	require.NoError(t, invoices.CreateWithLineItems(ctx, overEarned))
+	billInvoice(ctx, t, journal, overEarned, 100, 101, types.JournalEntryStatusDraft)
 	// Recent, but billing posted nothing for it (every amount zero) or it has earned all it billed, in a closed month:
 	// nothing to recognize.
 	require.NoError(t, invoices.CreateWithLineItems(ctx, newInvoice("inv_zero", "subs_standalone", "cust_1", asOf)))
@@ -131,7 +139,7 @@ func TestInvoiceRecognizerUnits(t *testing.T) {
 		want  []string
 	}{
 		{name: "environment: recent standalone invoices and those changed since last month, also a fully earned one; not a contract's, an unreadable subscription's, a $0 one or one voided the month it was billed with no preview",
-			since: weekAgo, want: []string{"inv_earned", "inv_late", "inv_offsetting", "inv_other_customer", "inv_standalone", "inv_voided_later", "inv_voided_previewed"}},
+			since: weekAgo, want: []string{"inv_earned", "inv_late", "inv_offsetting", "inv_other_customer", "inv_over_earned", "inv_standalone", "inv_voided_later", "inv_voided_previewed", "inv_yearly_line"}},
 		{name: "customer: all of the customer's standalone invoices, also a fully earned one", since: weekAgo, scope: domainJournal.Scope{CustomerID: "cust_1"}, want: []string{"inv_earned", "inv_late", "inv_old", "inv_standalone"}},
 		{name: "recalculation: also a fully earned invoice, since it rebuilds revenue under the current settings", scope: domainJournal.Scope{CustomerID: "cust_1"},
 			want: []string{"inv_earned", "inv_late", "inv_old", "inv_standalone"}},

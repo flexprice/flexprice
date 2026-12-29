@@ -4012,7 +4012,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use to save one review step (overview, products, invoicing or revenue) of an uploaded contract: edited term values, confirmed terms, on overview the customer decision, on products the product decisions and added and removed charges, and on revenue the performance obligations. The older steps customer, charges, promises and terms still work. Refused once the contract is created.",
+                "description": "Use to save one review step (overview, products, invoicing or revenue) of an uploaded contract: edited term values, confirmed terms, on overview the customer decision, on products the product decisions and added and removed charges, and on revenue the performance obligations. Refused once the contract is created.",
                 "consumes": [
                     "application/json"
                 ],
@@ -4037,11 +4037,7 @@ const docTemplate = `{
                             "overview",
                             "products",
                             "invoicing",
-                            "revenue",
-                            "customer",
-                            "charges",
-                            "promises",
-                            "terms"
+                            "revenue"
                         ],
                         "type": "string",
                         "description": "Review step",
@@ -26657,20 +26653,6 @@ const docTemplate = `{
                 }
             }
         },
-        "ContractReviewCheck": {
-            "type": "object",
-            "properties": {
-                "message": {
-                    "type": "string"
-                },
-                "path": {
-                    "type": "string"
-                },
-                "step": {
-                    "$ref": "#/definitions/types.ContractReviewStep"
-                }
-            }
-        },
         "ContractReviewCustomer": {
             "type": "object",
             "required": [
@@ -26811,13 +26793,6 @@ const docTemplate = `{
         "ContractReviewResponse": {
             "type": "object",
             "properties": {
-                "checks": {
-                    "description": "Checks are what does not add up across the contract.",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/ContractReviewCheck"
-                    }
-                },
                 "confirmed": {
                     "type": "array",
                     "items": {
@@ -26853,13 +26828,6 @@ const docTemplate = `{
                     "type": "object",
                     "additionalProperties": {
                         "$ref": "#/definitions/ContractReviewProduct"
-                    }
-                },
-                "promises": {
-                    "description": "Promises are the performance obligations: the saved ones, or one per charge until saved.",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/ContractReviewPromise"
                     }
                 },
                 "result": {
@@ -42070,14 +42038,6 @@ const docTemplate = `{
                 "address_state": {
                     "$ref": "#/definitions/extraction.Term"
                 },
-                "billing_address": {
-                    "description": "BillingAddress is the address parts on one line, kept for the portal that still reads it.",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/extraction.Term"
-                        }
-                    ]
-                },
                 "billing_email": {
                     "$ref": "#/definitions/extraction.Term"
                 },
@@ -44246,8 +44206,8 @@ const docTemplate = `{
             "type": "object",
             "enum": [
                 604800000000000,
-                7200000000000,
-                3600000000000
+                3600000000000,
+                7200000000000
             ],
             "properties": {
                 "unit": {
@@ -44259,8 +44219,8 @@ const docTemplate = `{
             },
             "x-enum-varnames": [
                 "CollectionsPaidWindow",
-                "ExportWorkflowTimeout",
-                "EntitlementGrantMinDuration"
+                "EntitlementGrantMinDuration",
+                "ExportWorkflowTimeout"
             ]
         },
         "types.DurationUnit": {
@@ -45780,6 +45740,7 @@ const docTemplate = `{
                 "event_count",
                 "events_volume",
                 "invoice_total",
+                "product_billing",
                 "total_receivables",
                 "receivables_aging",
                 "days_to_pay",
@@ -45802,6 +45763,7 @@ const docTemplate = `{
                 "MetricEventCount",
                 "MetricEventsVolume",
                 "MetricInvoiceTotal",
+                "MetricProductBilling",
                 "MetricTotalReceivables",
                 "MetricReceivablesAging",
                 "MetricDaysToPay",
@@ -50116,29 +50078,6 @@ const docTemplate = `{
             "x-enum-varnames": [
                 "ContractReviewChoiceExisting",
                 "ContractReviewChoiceNew"
-            ]
-        },
-        "types.ContractReviewStep": {
-            "type": "string",
-            "enum": [
-                "overview",
-                "products",
-                "invoicing",
-                "revenue",
-                "customer",
-                "charges",
-                "promises",
-                "terms"
-            ],
-            "x-enum-varnames": [
-                "ContractReviewStepOverview",
-                "ContractReviewStepProducts",
-                "ContractReviewStepInvoicing",
-                "ContractReviewStepRevenue",
-                "ContractReviewStepCustomer",
-                "ContractReviewStepCharges",
-                "ContractReviewStepPromises",
-                "ContractReviewStepTerms"
             ]
         },
         "types.ContractServiceDurationUnit": {

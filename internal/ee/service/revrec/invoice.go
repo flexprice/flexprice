@@ -54,23 +54,14 @@ func (r *invoiceRecognizer) Units(ctx context.Context, filter UnitFilter) ([]str
 	if len(filter.InvoiceIDs) > 0 {
 		return filter.InvoiceIDs, nil
 	}
-	unearnedIDs, err := r.unearnedInvoiceIDs(ctx, filter)
+	unearnedIDs, earningIDs, err := r.unearnedInvoiceIDs(ctx, filter)
 	if err != nil || len(unearnedIDs) == 0 {
 		return nil, err
 	}
 
-	candidates := []*types.InvoiceFilter{types.NewNoLimitInvoiceFilter()}
-	if !filter.Since.IsZero() && len(filter.CustomerIDs) == 0 && len(filter.SubscriptionIDs) == 0 {
-		changed := types.NewNoLimitInvoiceFilter()
-		// A day before the previous month's start, so no timezone shifts an invoice out of it.
-		changed.UpdatedAtGTE = lo.ToPtr(lo.Earliest(filter.Since, filter.AsOf.AddDate(0, -1, -filter.AsOf.Day())))
-		recent := types.NewNoLimitInvoiceFilter()
-		recent.PeriodEndGTE = lo.ToPtr(filter.AsOf.AddDate(0, -2, 0))
-		candidates = []*types.InvoiceFilter{changed, recent}
-	}
 	var filters []*types.InvoiceFilter
-	for _, candidate := range candidates {
-		for _, ids := range lo.Chunk(unearnedIDs, idsPerQuery) {
+	add := func(candidate *types.InvoiceFilter, invoiceIDs []string) {
+		for _, ids := range lo.Chunk(invoiceIDs, idsPerQuery) {
 			f := *candidate
 			f.InvoiceIDs = ids
 			f.Currency = filter.Currency
@@ -82,6 +73,19 @@ func (r *invoiceRecognizer) Units(ctx context.Context, filter UnitFilter) ([]str
 			}
 			filters = append(filters, &f)
 		}
+	}
+	if filter.Since.IsZero() || len(filter.CustomerIDs) > 0 || len(filter.SubscriptionIDs) > 0 {
+		add(types.NewNoLimitInvoiceFilter(), unearnedIDs)
+	} else {
+		changed := types.NewNoLimitInvoiceFilter()
+		// A day before the previous month's start, so no timezone shifts an invoice out of it.
+		changed.UpdatedAtGTE = lo.ToPtr(lo.Earliest(filter.Since, filter.AsOf.AddDate(0, -1, -filter.AsOf.Day())))
+		add(changed, unearnedIDs)
+		recent := types.NewNoLimitInvoiceFilter()
+		recent.PeriodEndGTE = lo.ToPtr(filter.AsOf.AddDate(0, -2, 0))
+		add(recent, unearnedIDs)
+		// A yearly line on a monthly invoice earns long after the invoice's own period.
+		add(types.NewNoLimitInvoiceFilter(), earningIDs)
 	}
 	invoices, err := r.billing.StandaloneInvoices(ctx, filters...)
 	if err != nil {
@@ -105,8 +109,9 @@ func (r *invoiceRecognizer) Units(ctx context.Context, filter UnitFilter) ([]str
 	return ids, nil
 }
 
+// unearnedInvoiceIDs is every invoice with revenue left to post, and those of them with deferred left outside a contract.
 // e.g. billed 1,200 with 300 earned → kept; with 1,200 earned → not.
-func (r *invoiceRecognizer) unearnedInvoiceIDs(ctx context.Context, filter UnitFilter) ([]string, error) {
+func (r *invoiceRecognizer) unearnedInvoiceIDs(ctx context.Context, filter UnitFilter) (unearned, earning []string, err error) {
 	sums, err := r.journals.SumEntryLines(ctx, &journalRepo.EntrySumFilter{
 		Accounts:         []types.LedgerAccountKey{types.LedgerAccountDeferredRevenue},
 		EntryStatuses:    []types.JournalEntryStatus{types.JournalEntryStatusPreview, types.JournalEntryStatusDraft},
@@ -116,11 +121,11 @@ func (r *invoiceRecognizer) unearnedInvoiceIDs(ctx context.Context, filter UnitF
 		SubscriptionIDs:  filter.SubscriptionIDs,
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	type ledger struct {
-		balance                       decimal.Decimal
+		balance, outsideContract      decimal.Decimal
 		billedOn, voidedOn            time.Time
 		offsetting, earned, previewed bool
 	}
@@ -136,6 +141,9 @@ func (r *invoiceRecognizer) unearnedInvoiceIDs(ctx context.Context, filter UnitF
 			continue
 		}
 		l.balance = l.balance.Add(sum.Net)
+		if sum.POBID == "" {
+			l.outsideContract = l.outsideContract.Add(sum.Net)
+		}
 		switch sum.EventType {
 		case types.JournalEventInvoiceFinalized:
 			// A negative line bills a debit to deferred: its months earn against the others', so the balance can pass
@@ -148,16 +156,18 @@ func (r *invoiceRecognizer) unearnedInvoiceIDs(ctx context.Context, filter UnitF
 		}
 	}
 
-	var ids []string
 	for id, l := range ledgers {
 		voidMonth := time.Date(l.voidedOn.Year(), l.voidedOn.Month(), 1, 0, 0, 0, 0, time.UTC)
 		voidedLater := !l.voidedOn.IsZero() && voidMonth.After(l.billedOn)
 		if !l.balance.IsZero() || l.offsetting || (voidedLater && !l.earned) || l.previewed || (filter.ReplacesDrafts && l.earned) {
-			ids = append(ids, id)
+			unearned = append(unearned, id)
+		}
+		if !l.outsideContract.IsZero() {
+			earning = append(earning, id)
 		}
 	}
-	sort.Strings(ids)
-	return ids, nil
+	sort.Strings(unearned)
+	return unearned, earning, nil
 }
 
 // Recognize is each month's change in earned-to-date from the month the invoice was billed; arrears catch up in that month.
