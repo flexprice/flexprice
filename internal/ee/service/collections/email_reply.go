@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
@@ -100,7 +101,10 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 }
 
 func (s *reminderService) recordSentReply(ctx context.Context, log *emaillog.EmailLog, threadID, providerMessageID string) (*dto.EmailMessageResponse, error) {
-	ctx = context.WithoutCancel(ctx) // Nylas accepted the reply; its record must land even if the request is cancelled
+	// Nylas accepted the reply; its record must land even if the request is cancelled.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), replyRecordWait)
+	defer cancel()
+
 	sentAt := clock.Now()
 	sent := emaillog.NewEmailLogBuilder(log).
 		WithProviderMessageID(providerMessageID).
@@ -226,11 +230,11 @@ func replyRecipient(latest *emaillog.EmailLog) string {
 // validateThreadReply scopes the key to the thread so a client key cannot collide with another email's.
 func validateThreadReply(threadID, idempotencyKey string, req *dto.SendEmailThreadReplyRequest) (string, string, error) {
 	bodyText := strings.TrimSpace(req.BodyText)
-	if bodyText == "" || len([]rune(bodyText)) > 50000 {
+	if bodyText == "" || utf8.RuneCountInString(bodyText) > 50000 {
 		return "", "", ierr.NewError("invalid reply body").WithHint("body_text must contain 1 to 50000 characters").Mark(ierr.ErrValidation)
 	}
 
-	if idempotencyKey == "" || len(idempotencyKey) > 128 {
+	if idempotencyKey == "" || utf8.RuneCountInString(idempotencyKey) > 128 {
 		return "", "", ierr.NewError("idempotency key required").WithHint("Send an idempotency_key (or Idempotency-Key header) of up to 128 characters").Mark(ierr.ErrValidation)
 	}
 
@@ -255,7 +259,10 @@ func failReplyMaybeSent(log *emaillog.EmailLog, cause string) *emaillog.EmailLog
 // abandonThreadReply applies a held mailbox answer in the same transaction; if that fails the log stays queued for
 // the stalled reply sweep.
 func (s *reminderService) abandonThreadReply(ctx context.Context, log *emaillog.EmailLog, threadID string, reached bool, sendErr error) {
-	ctx = context.WithoutCancel(ctx) // the send often failed because the request was cancelled; these writes must land
+	// The send often failed because the request was cancelled; these writes must land.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), replyRecordWait)
+	defer cancel()
+
 	uncertain := reached && replySendUncertain(sendErr)
 
 	next := emaillog.NewEmailLogBuilder(log).WithDeliveryStatus(types.EmailDeliveryStatusFailed).WithStatusReason(sendErr.Error()).Build()
@@ -270,12 +277,6 @@ func (s *reminderService) abandonThreadReply(ctx context.Context, log *emaillog.
 
 		if err := s.EmailLogRepo.Update(txCtx, next); err != nil {
 			return err
-		}
-		if uncertain {
-			newer, err := s.inboundSince(txCtx, threadID, lo.FromPtr(log.AnsweredEmailLogID), log.FromAddress)
-			if err != nil || newer {
-				return err
-			}
 		}
 
 		return s.settleAnswerHeldForConsoleReply(txCtx, threadID, log.FromAddress, log.CreatedAt)
@@ -332,10 +333,12 @@ func (s *reminderService) sendThreadReply(ctx context.Context, client *nylas.Cli
 	}
 }
 
-// replySendSlots leaves the rest of the writer pool to other work.
+// replySendSlots leaves the rest of the writer pool to other work. replyRecordWait bounds recording an outcome after
+// the request has gone, so a cleanup waiting on an exhausted pool still frees its slot.
 var (
-	replySendSlots = make(chan struct{}, 3)
-	replySendWait  = 10 * time.Second
+	replySendSlots  = make(chan struct{}, 3)
+	replySendWait   = 10 * time.Second
+	replyRecordWait = 30 * time.Second
 )
 
 func acquireReplySendSlot(ctx context.Context) (func(), error) {

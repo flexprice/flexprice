@@ -51,6 +51,10 @@ func fromMailbox(e *emaillog.EmailLog, mailbox string) bool {
 	return e.Direction == types.EmailDirectionInbound && strings.EqualFold(e.FromAddress, mailbox)
 }
 
+func fromTheCustomer(e *emaillog.EmailLog, mailbox string) bool {
+	return isMessage(e) && e.Direction == types.EmailDirectionInbound && !strings.EqualFold(e.FromAddress, mailbox)
+}
+
 func writtenAfter(a, b *emaillog.EmailLog) bool {
 	as, bs := lo.FromPtr(a.SentAt), lo.FromPtr(b.SentAt)
 	if !as.Equal(bs) {
@@ -191,9 +195,7 @@ func computeReplyState(logs []*emaillog.EmailLog, mailbox string) replyState {
 		}
 	}
 
-	fromCustomer := func(e *emaillog.EmailLog) bool {
-		return isMessage(e) && e.Direction == types.EmailDirectionInbound && !strings.EqualFold(e.FromAddress, mailbox)
-	}
+	fromCustomer := func(e *emaillog.EmailLog) bool { return fromTheCustomer(e, mailbox) }
 
 	customer := latestWritten(logs, fromCustomer)
 	if customer == nil {
@@ -299,7 +301,9 @@ func (p *conversationService) listInvoiceThreads(ctx context.Context, invoiceID 
 	return out, nil
 }
 
-// replyTarget skips an inbound message claiming the thread's mailbox as sender: whoever forged it chose its recipients.
+// replyTarget is the customer's unanswered message while the thread awaits a reply, even when a reply recorded after
+// it was written later; otherwise the latest message. It skips an inbound message claiming the thread's mailbox as
+// sender: whoever forged it chose its recipients.
 func (p *conversationService) replyTarget(ctx context.Context, invoiceID, threadID string) (*emailthread.EmailThread, *emaillog.EmailLog, error) {
 	notFound := ierr.NewError("email thread not found").WithHint("This invoice has no matching email thread").Mark(ierr.ErrNotFound)
 
@@ -335,32 +339,15 @@ func (p *conversationService) replyTarget(ctx context.Context, invoiceID, thread
 	}
 
 	latest := latestWritten(logs, func(e *emaillog.EmailLog) bool { return isMessage(e) && !fromMailbox(e, mailbox) })
+	if computeReplyState(logs, mailbox).awaiting {
+		latest = latestWritten(logs, func(e *emaillog.EmailLog) bool { return fromTheCustomer(e, mailbox) })
+	}
+
 	if latest == nil {
 		return nil, nil, notFound
 	}
 
 	return t, latest, nil
-}
-
-// inboundSince counts any customer message when answeredID is not in the thread.
-func (p *conversationService) inboundSince(ctx context.Context, threadID, answeredID, mailbox string) (bool, error) {
-	logs, err := p.threadLogs(ctx, threadID)
-	if err != nil {
-		return false, err
-	}
-
-	answered, _ := lo.Find(logs, func(e *emaillog.EmailLog) bool { return e.ID == answeredID && e.SentAt != nil })
-	for _, n := range logs {
-		if n.Status != types.StatusPublished || n.Direction != types.EmailDirectionInbound || strings.EqualFold(n.FromAddress, mailbox) {
-			continue
-		}
-
-		if answered == nil || n.SentAt == nil || !coverAtLeast(lo.FromPtr(answered.SentAt), answered.CreatedAt, n) {
-			return true, nil
-		}
-	}
-
-	return false, nil
 }
 
 func chainReply(l *emaillog.EmailLog) bool {
@@ -422,7 +409,7 @@ func (p *conversationService) latestUnrecordedMessage(ctx context.Context, threa
 	return &latestMessage{id: m.ID, direction: m.Direction, afterChain: !recorded.Before(start)}, nil
 }
 
-func (p *conversationService) recentConsoleReplies(ctx context.Context, threadID string, window time.Duration, status types.EmailDeliveryStatus) ([]*emaillog.EmailLog, error) {
+func (p *conversationService) recentConsoleReplies(ctx context.Context, threadID string, window time.Duration) ([]*emaillog.EmailLog, error) {
 	t, err := p.EmailThreadRepo.Get(ctx, threadID)
 	if ierr.IsNotFound(err) || (err == nil && t.EntityType != types.SystemEntityTypeInvoice) {
 		return nil, nil
@@ -436,7 +423,7 @@ func (p *conversationService) recentConsoleReplies(ctx context.Context, threadID
 	filter.AnyStatus = false
 	filter.EntityType, filter.EntityIDs = types.SystemEntityTypeInvoice, []string{t.EntityID}
 	filter.TemplateKeys = []types.EmailTemplateKey{types.EmailTemplateDunningReply}
-	filter.DeliveryStatuses = []types.EmailDeliveryStatus{status}
+	filter.DeliveryStatuses = []types.EmailDeliveryStatus{types.EmailDeliveryStatusQueued}
 	filter.TimeRangeFilter = &types.TimeRangeFilter{StartTime: lo.ToPtr(clock.Now().Add(-window))}
 
 	return p.EmailLogRepo.List(ctx, filter)

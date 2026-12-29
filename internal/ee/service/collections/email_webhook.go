@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -183,8 +184,12 @@ func (s *reminderService) storeNylasMessage(ctx context.Context, messageLog *ema
 func (s *reminderService) applyMessageReplyState(ctx context.Context, messageLog *emaillog.EmailLog, id, mailbox string) error {
 	threadID := lo.FromPtr(messageLog.EmailThreadID)
 	if messageLog.Direction == types.EmailDirectionOutbound {
-		// A console reply's echo cannot say which message it answered, so it is held until the console records it.
-		held, err := s.consoleAnswerHeld(ctx, threadID, mailbox)
+		if err := s.recordConsoleReplyCopies(ctx, threadID, mailbox); err != nil {
+			return err
+		}
+
+		// A console reply's copy cannot say which message it answered, so it is held until the console records it.
+		held, err := s.consoleAnswerHeld(ctx, threadID)
 		if err != nil {
 			return err
 		}
@@ -311,24 +316,71 @@ func (s *reminderService) findNylasThread(ctx context.Context, grantID, provider
 
 const consoleReplyWindow = 10 * time.Minute
 
-func (p *conversationService) consoleAnswerHeld(ctx context.Context, threadID, mailbox string) (bool, error) {
-	inFlight, err := p.recentConsoleReplies(ctx, threadID, consoleReplyWindow, types.EmailDeliveryStatusQueued)
-	if err != nil || len(inFlight) > 0 {
-		return len(inFlight) > 0, err
-	}
+func (p *conversationService) consoleAnswerHeld(ctx context.Context, threadID string) (bool, error) {
+	inFlight, err := p.recentConsoleReplies(ctx, threadID, consoleReplyWindow)
 
-	// A failed one that may have been sent is not in flight: its echo is the only confirmation it will get.
-	failed, err := p.recentConsoleReplies(ctx, threadID, consoleReplyWindow, types.EmailDeliveryStatusFailed)
+	return len(inFlight) > 0, err
+}
+
+// recordConsoleReplyCopies records each console reply that may have been sent by its copy in the mailbox's Sent
+// folder, however late the copy arrives, so the reply covers only the message it answered. Any other mailbox message
+// is the merchant's own answer.
+func (p *conversationService) recordConsoleReplyCopies(ctx context.Context, threadID, mailbox string) error {
+	logs, err := p.threadLogs(ctx, threadID)
 	if err != nil {
-		return false, err
+		return err
 	}
 
-	unconfirmed, ok := lo.Find(failed, replyMayHaveSent)
-	if !ok {
-		return false, nil
+	sort.SliceStable(logs, func(i, j int) bool { return writtenAfter(logs[j], logs[i]) })
+
+	claimed := map[string]bool{}
+	for _, r := range logs {
+		if r.Status != types.StatusPublished || r.TemplateKey != types.EmailTemplateDunningReply ||
+			r.DeliveryStatus != types.EmailDeliveryStatusFailed || !replyMayHaveSent(r) {
+			continue
+		}
+
+		copied, ok := lo.Find(logs, func(m *emaillog.EmailLog) bool { return !claimed[m.ID] && copyOfReply(m, r, mailbox) })
+		if !ok {
+			continue
+		}
+
+		claimed[copied.ID] = true
+		providerMessageID := lo.FromPtr(copied.ProviderMessageID)
+
+		if err := p.supersedeMailboxCopy(ctx, threadID, providerMessageID, mailbox); err != nil {
+			return err
+		}
+
+		sent := emaillog.NewEmailLogBuilder(r).
+			WithProviderMessageID(providerMessageID).
+			WithSentAt(lo.FromPtr(copied.SentAt)).
+			WithDeliveryStatus(types.EmailDeliveryStatusSent).
+			Build()
+		sent.StatusReason = nil
+
+		if err := p.EmailLogRepo.Update(ctx, sent); err != nil {
+			return err
+		}
 	}
 
-	return p.inboundSince(ctx, threadID, lo.FromPtr(unconfirmed.AnsweredEmailLogID), mailbox)
+	return nil
+}
+
+// copyOfReply matches the mailbox's Sent message to the console reply by recipient and the text Flexprice sent; a
+// signature the provider appends still matches.
+func copyOfReply(m, reply *emaillog.EmailLog, mailbox string) bool {
+	if !isMessage(m) || m.Direction != types.EmailDirectionOutbound || m.Trigger != types.EmailTriggerExternal ||
+		lo.FromPtr(m.ProviderMessageID) == "" || !strings.EqualFold(m.FromAddress, mailbox) ||
+		m.CreatedAt.Before(reply.CreatedAt) || len(reply.ToAddresses) == 0 ||
+		!lo.ContainsBy(m.ToAddresses, func(a string) bool { return strings.EqualFold(a, reply.ToAddresses[0]) }) {
+		return false
+	}
+
+	want := strings.Join(strings.Fields(lo.FromPtr(reply.BodyText)), " ")
+	got := strings.Join(strings.Fields(lo.FromPtr(m.BodyText)), " ")
+
+	return want != "" && (got == want || strings.HasPrefix(got, want+" "))
 }
 
 func (p *conversationService) settleAnswerHeldForConsoleReply(ctx context.Context, threadID, mailbox string, queuedAt time.Time) error {
@@ -337,7 +389,11 @@ func (p *conversationService) settleAnswerHeldForConsoleReply(ctx context.Contex
 			return err
 		}
 
-		held, err := p.consoleAnswerHeld(txCtx, threadID, mailbox)
+		if err := p.recordConsoleReplyCopies(txCtx, threadID, mailbox); err != nil {
+			return err
+		}
+
+		held, err := p.consoleAnswerHeld(txCtx, threadID)
 		if err != nil {
 			return err
 		}

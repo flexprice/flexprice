@@ -306,11 +306,6 @@ func (s *reminderService) takeOverStalledReply(ctx context.Context, logID string
 			return err
 		}
 
-		newer, err := s.inboundSince(txCtx, threadID, lo.FromPtr(cur.AnsweredEmailLogID), cur.FromAddress)
-		if err != nil || newer {
-			return err
-		}
-
 		return s.settleAnswerHeldForConsoleReply(txCtx, threadID, cur.FromAddress, cur.CreatedAt)
 	})
 }

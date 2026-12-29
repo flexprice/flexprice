@@ -390,44 +390,6 @@ func TestConversationLatestUnrecordedMessageForSettle(t *testing.T) {
 	}
 }
 
-// A customer message is newer than the answered one by when it was written, and only a same-second tie goes by
-// recording order; the mailbox's own messages never count.
-func TestConversationInboundSinceOrdersByWhenWritten(t *testing.T) {
-	base := time.Now().UTC().Truncate(time.Second)
-
-	tests := []struct {
-		name     string
-		sentAt   time.Time
-		answered string
-		want     bool
-	}{
-		{name: "written before the answered message, recorded after it", sentAt: base.Add(-time.Hour), answered: "msg-answered"},
-		{name: "written after the answered message", sentAt: base.Add(time.Minute), answered: "msg-answered", want: true},
-		{name: "same second, recorded after it", sentAt: base, answered: "msg-answered", want: true},
-		{name: "the answered message is not stored", sentAt: base.Add(-time.Hour), answered: "msg-unknown", want: true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			f := newConversationFixture(t)
-			threadID := f.upsert(f.ctx, t, "inv_thread", "pthread-4", base)
-			answeredID := f.record(t, threadID, "msg-answered", types.EmailDirectionInbound, base)
-			f.record(t, threadID, "msg-other", types.EmailDirectionInbound, tt.sentAt)
-
-			if tt.answered != "msg-answered" {
-				answeredID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_LOG)
-			}
-
-			got, err := f.p.inboundSince(f.ctx, threadID, answeredID, "ar@flex.test")
-			require.NoError(t, err)
-			require.Equal(t, tt.want, got)
-
-			own, err := f.p.inboundSince(f.ctx, threadID, answeredID, "ap@acme.test")
-			require.NoError(t, err)
-			require.False(t, own, "messages from the mailbox itself never count")
-		})
-	}
-}
-
 // A write naming one thread or message reports ErrNotFound when it is missing or in another environment, while
 // recomputing a thread whose state is already current succeeds without writing.
 func TestConversationWritesByIDReportAMissingRow(t *testing.T) {
