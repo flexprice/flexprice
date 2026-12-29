@@ -46,12 +46,8 @@ type EmailThread struct {
 	Subject *string `json:"subject,omitempty"`
 	// ThreadStatus holds the value of the "thread_status" field.
 	ThreadStatus types.EmailThreadStatus `json:"thread_status,omitempty"`
-	// LastMessageAt holds the value of the "last_message_at" field.
-	LastMessageAt *time.Time `json:"last_message_at,omitempty"`
 	// AwaitingReply holds the value of the "awaiting_reply" field.
 	AwaitingReply bool `json:"awaiting_reply,omitempty"`
-	// LastExchangeAt holds the value of the "last_exchange_at" field.
-	LastExchangeAt *time.Time `json:"last_exchange_at,omitempty"`
 	// ReplyCount holds the value of the "reply_count" field.
 	ReplyCount int `json:"reply_count,omitempty"`
 	// LastReplyAt holds the value of the "last_reply_at" field.
@@ -70,7 +66,7 @@ func (*EmailThread) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullInt64)
 		case emailthread.FieldID, emailthread.FieldTenantID, emailthread.FieldStatus, emailthread.FieldCreatedBy, emailthread.FieldUpdatedBy, emailthread.FieldEnvironmentID, emailthread.FieldEntityType, emailthread.FieldEntityID, emailthread.FieldConnectionID, emailthread.FieldProvider, emailthread.FieldProviderThreadID, emailthread.FieldSubject, emailthread.FieldThreadStatus:
 			values[i] = new(sql.NullString)
-		case emailthread.FieldCreatedAt, emailthread.FieldUpdatedAt, emailthread.FieldLastMessageAt, emailthread.FieldLastExchangeAt, emailthread.FieldLastReplyAt:
+		case emailthread.FieldCreatedAt, emailthread.FieldUpdatedAt, emailthread.FieldLastReplyAt:
 			values[i] = new(sql.NullTime)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -179,25 +175,11 @@ func (_m *EmailThread) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.ThreadStatus = types.EmailThreadStatus(value.String)
 			}
-		case emailthread.FieldLastMessageAt:
-			if value, ok := values[i].(*sql.NullTime); !ok {
-				return fmt.Errorf("unexpected type %T for field last_message_at", values[i])
-			} else if value.Valid {
-				_m.LastMessageAt = new(time.Time)
-				*_m.LastMessageAt = value.Time
-			}
 		case emailthread.FieldAwaitingReply:
 			if value, ok := values[i].(*sql.NullBool); !ok {
 				return fmt.Errorf("unexpected type %T for field awaiting_reply", values[i])
 			} else if value.Valid {
 				_m.AwaitingReply = value.Bool
-			}
-		case emailthread.FieldLastExchangeAt:
-			if value, ok := values[i].(*sql.NullTime); !ok {
-				return fmt.Errorf("unexpected type %T for field last_exchange_at", values[i])
-			} else if value.Valid {
-				_m.LastExchangeAt = new(time.Time)
-				*_m.LastExchangeAt = value.Time
 			}
 		case emailthread.FieldReplyCount:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
@@ -294,18 +276,8 @@ func (_m *EmailThread) String() string {
 	builder.WriteString("thread_status=")
 	builder.WriteString(fmt.Sprintf("%v", _m.ThreadStatus))
 	builder.WriteString(", ")
-	if v := _m.LastMessageAt; v != nil {
-		builder.WriteString("last_message_at=")
-		builder.WriteString(v.Format(time.ANSIC))
-	}
-	builder.WriteString(", ")
 	builder.WriteString("awaiting_reply=")
 	builder.WriteString(fmt.Sprintf("%v", _m.AwaitingReply))
-	builder.WriteString(", ")
-	if v := _m.LastExchangeAt; v != nil {
-		builder.WriteString("last_exchange_at=")
-		builder.WriteString(v.Format(time.ANSIC))
-	}
 	builder.WriteString(", ")
 	builder.WriteString("reply_count=")
 	builder.WriteString(fmt.Sprintf("%v", _m.ReplyCount))

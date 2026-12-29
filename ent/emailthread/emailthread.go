@@ -42,12 +42,8 @@ const (
 	FieldSubject = "subject"
 	// FieldThreadStatus holds the string denoting the thread_status field in the database.
 	FieldThreadStatus = "thread_status"
-	// FieldLastMessageAt holds the string denoting the last_message_at field in the database.
-	FieldLastMessageAt = "last_message_at"
 	// FieldAwaitingReply holds the string denoting the awaiting_reply field in the database.
 	FieldAwaitingReply = "awaiting_reply"
-	// FieldLastExchangeAt holds the string denoting the last_exchange_at field in the database.
-	FieldLastExchangeAt = "last_exchange_at"
 	// FieldReplyCount holds the string denoting the reply_count field in the database.
 	FieldReplyCount = "reply_count"
 	// FieldLastReplyAt holds the string denoting the last_reply_at field in the database.
@@ -73,9 +69,7 @@ var Columns = []string{
 	FieldProviderThreadID,
 	FieldSubject,
 	FieldThreadStatus,
-	FieldLastMessageAt,
 	FieldAwaitingReply,
-	FieldLastExchangeAt,
 	FieldReplyCount,
 	FieldLastReplyAt,
 }
@@ -197,19 +191,9 @@ func ByThreadStatus(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldThreadStatus, opts...).ToFunc()
 }
 
-// ByLastMessageAt orders the results by the last_message_at field.
-func ByLastMessageAt(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldLastMessageAt, opts...).ToFunc()
-}
-
 // ByAwaitingReply orders the results by the awaiting_reply field.
 func ByAwaitingReply(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldAwaitingReply, opts...).ToFunc()
-}
-
-// ByLastExchangeAt orders the results by the last_exchange_at field.
-func ByLastExchangeAt(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldLastExchangeAt, opts...).ToFunc()
 }
 
 // ByReplyCount orders the results by the reply_count field.
