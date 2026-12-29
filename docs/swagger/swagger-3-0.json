@@ -52052,7 +52052,6 @@
           "from_plan_id",
           "line_item_ids_by_price_id",
           "on_pending_schedule",
-          "proration_behavior",
           "subscription_id",
           "target_plan_id"
         ],
@@ -52088,9 +52087,6 @@
           },
           "on_pending_schedule": {
             "$ref": "#/components/schemas/types.OnPendingSchedulePolicy"
-          },
-          "proration_behavior": {
-            "$ref": "#/components/schemas/types.ProrationBehavior"
           },
           "subscription_id": {
             "type": "string"

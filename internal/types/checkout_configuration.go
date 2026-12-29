@@ -571,7 +571,6 @@ type ChangePlanParams struct {
 	TargetPlanID         string                           `json:"target_plan_id" validate:"required"`
 	LineItemIDsByPriceID map[string]string                `json:"line_item_ids_by_price_id" validate:"required"`
 	ClosingLineItemIDs   []string                         `json:"closing_line_item_ids,omitempty"`
-	ProrationBehavior    ProrationBehavior                `json:"proration_behavior" validate:"required"`
 	AddonBehaviour       EntityChangeBehaviour            `json:"addon_behaviour" validate:"required"`
 	AddonOverrides       map[string]EntityChangeBehaviour `json:"addon_overrides,omitempty"`
 	OnPendingSchedule    OnPendingSchedulePolicy          `json:"on_pending_schedule" validate:"required"`
@@ -584,9 +583,6 @@ func (p *ChangePlanParams) Validate() error {
 			Mark(ierr.ErrValidation)
 	}
 	if err := validator.ValidateRequest(p); err != nil {
-		return err
-	}
-	if err := p.ProrationBehavior.Validate(); err != nil {
 		return err
 	}
 	if err := p.AddonBehaviour.Validate(); err != nil {

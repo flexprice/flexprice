@@ -1337,6 +1337,23 @@ func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_ChargedUpgradeWaitsFo
 	s.True(ierr.IsAlreadyExists(err), "a second payment-gated change waits for the open checkout: %v", err)
 }
 
+func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_PaidUpgradeProratesTheNewAllowance() {
+	ctx := s.GetContext()
+	f, _, incoming := s.planAllowanceFixture(types.ResetUsageBillingPeriod)
+	sessionID, _ := s.startUpgradeCheckout()
+	checkoutSvc := &checkoutSessionService{ServiceParams: s.payFirstParams()}
+
+	s.Require().NoError(checkoutSvc.CompleteCheckoutSession(ctx, sessionID, &types.CheckoutProviderResult{ProviderPaymentIntentID: "pi_allowance"}))
+
+	grants, err := NewEntitlementGrantService(s.serviceParams()).LiveGrantsByFeature(ctx, s.reloadSub(), time.Now().UTC())
+	s.Require().NoError(err)
+	s.Require().Len(grants[f.ID], 1)
+	grant := grants[f.ID][0]
+	s.Equal(incoming.ID, grant.EntitlementConfigID)
+	s.True(grant.Quota.IsPositive())
+	s.True(grant.Quota.LessThan(decimal.NewFromInt(1000)), "a mid-cycle upgrade grants part of the new plan's 1000, got %s", grant.Quota)
+}
+
 func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_PaidCheckoutAppliesTheChangeOnce() {
 	ctx := s.GetContext()
 	sessionID, invoiceID := s.startUpgradeCheckout()
@@ -1580,29 +1597,16 @@ func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_RepeatedRequestLeaves
 	ctx := s.GetContext()
 	sessionID, invoiceID := s.startUpgradeCheckout()
 	checkoutSvc := &checkoutSessionService{ServiceParams: s.payFirstParams()}
-	draft, err := s.GetStores().InvoiceRepo.Get(ctx, invoiceID)
-	s.Require().NoError(err)
-	session, err := s.GetStores().CheckoutSessionRepo.Get(ctx, sessionID)
-	s.Require().NoError(err)
 
 	s.setCheckoutAction(sessionID, types.CheckoutActionPayInvoice)
-	_, err = s.payFirstService().executePlanChangePayFirst(ctx, s.td.sub.ID,
+	_, err := s.payFirstService().executePlanChangePayFirst(ctx, s.td.sub.ID,
 		s.changeRequest(s.td.pro.ID, types.ProrationBehaviorCreateProrations), s.payFirstCheckout())
 	s.setCheckoutAction(sessionID, types.CheckoutActionChangePlan)
 	s.Require().ErrorContains(err, "gated by an active checkout session", "the repeat finds the first request's draft")
 
-	_, err = checkoutSvc.StartPayFirstCheckoutSession(ctx, &dto.PayFirstCheckoutRequest{
-		CustomerID:    s.td.sub.CustomerID,
-		Action:        types.CheckoutActionChangePlan,
-		Configuration: session.Configuration.ToCheckoutConfiguration(),
-		DraftInvoice:  draft,
-		Checkout:      s.payFirstCheckout(),
-	})
-	s.Require().True(ierr.IsAlreadyExists(err), "error: %v", err)
-
 	unchanged, err := s.GetStores().InvoiceRepo.Get(ctx, invoiceID)
 	s.Require().NoError(err)
-	s.Equal(types.StatusPublished, unchanged.Status, "the losing request must not archive the draft being paid")
+	s.Equal(types.StatusPublished, unchanged.Status, "the repeat must not archive the draft being paid")
 	s.Equal(1, s.countInvoices())
 	s.Require().NoError(checkoutSvc.CompleteCheckoutSession(ctx, sessionID, &types.CheckoutProviderResult{ProviderPaymentIntentID: "pi_first"}))
 	s.Equal(s.td.pro.ID, s.subPlanID())

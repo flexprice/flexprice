@@ -1097,7 +1097,6 @@ func planChangeCheckoutParams(r *planChangeRequest, req dto.SubscriptionChangeV2
 		TargetPlanID:         r.toPlan.ID,
 		LineItemIDsByPriceID: make(map[string]string, len(r.openingLineItems)),
 		ClosingLineItemIDs:   make([]string, 0, len(r.closingLineItems)),
-		ProrationBehavior:    req.ProrationBehavior,
 		AddonBehaviour:       types.EntityChangeBehaviourCarry,
 		OnPendingSchedule:    types.OnPendingSchedulePolicyReject,
 		EffectiveAt:          r.effectiveAt,
@@ -1123,7 +1122,7 @@ func planChangeCheckoutParams(r *planChangeRequest, req dto.SubscriptionChangeV2
 func planChangeRequestFromCheckoutParams(params *types.ChangePlanParams) dto.SubscriptionChangeV2Request {
 	return dto.SubscriptionChangeV2Request{
 		TargetPlanID:      params.TargetPlanID,
-		ProrationBehavior: params.ProrationBehavior,
+		ProrationBehavior: types.ProrationBehaviorCreateProrations,
 		ChangeAt:          lo.ToPtr(types.ScheduleTypeImmediate),
 		EntityPolicies: &dto.SubscriptionChangeEntityPolicies{
 			Addons: &dto.EntityChangePolicy{DefaultBehaviour: params.AddonBehaviour, Overrides: params.AddonOverrides},
@@ -1143,11 +1142,11 @@ func (s *subscriptionService) applyChangePlanCheckoutParams(ctx context.Context,
 			return err
 		}
 
-		applied, err := s.planChangeAlreadyApplied(txCtx, params.LineItemIDsByPriceID)
-		if err != nil {
-			return err
-		}
-		if applied {
+		savedLineItemIDs := lo.Values(params.LineItemIDsByPriceID)
+		alreadyApplied := lo.ContainsBy(sub.LineItems, func(item *subscription.SubscriptionLineItem) bool {
+			return lo.Contains(savedLineItemIDs, item.ID)
+		})
+		if alreadyApplied {
 			s.Logger.Info(txCtx, "plan change checkout already applied, nothing to do",
 				"subscription_id", params.SubscriptionID,
 				"target_plan_id", params.TargetPlanID)
@@ -1205,19 +1204,6 @@ func (s *subscriptionService) replayPlanChange(
 		entry.LineItem.ID = params.LineItemIDsByPriceID[entry.LineItem.PriceID]
 	}
 	return r, nil
-}
-
-func (s *subscriptionService) planChangeAlreadyApplied(ctx context.Context, lineItemIDsByPriceID map[string]string) (bool, error) {
-	for _, id := range lineItemIDsByPriceID {
-		_, err := s.SubscriptionLineItemRepo.Get(ctx, id)
-		if err == nil {
-			return true, nil
-		}
-		if !ierr.IsNotFound(err) {
-			return false, err
-		}
-	}
-	return false, nil
 }
 
 func errPaidPlanChangeStale(params *types.ChangePlanParams, hint string) error {
