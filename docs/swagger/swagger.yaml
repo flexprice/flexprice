@@ -19960,8 +19960,6 @@ definitions:
         type: object
       on_pending_schedule:
         $ref: '#/definitions/types.OnPendingSchedulePolicy'
-      proration_behavior:
-        $ref: '#/definitions/types.ProrationBehavior'
       subscription_id:
         type: string
       target_plan_id:
@@ -19972,7 +19970,6 @@ definitions:
     - from_plan_id
     - line_item_ids_by_price_id
     - on_pending_schedule
-    - proration_behavior
     - subscription_id
     - target_plan_id
     type: object

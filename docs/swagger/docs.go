@@ -49716,7 +49716,6 @@ const docTemplate = `{
                 "from_plan_id",
                 "line_item_ids_by_price_id",
                 "on_pending_schedule",
-                "proration_behavior",
                 "subscription_id",
                 "target_plan_id"
             ],
@@ -49750,9 +49749,6 @@ const docTemplate = `{
                 },
                 "on_pending_schedule": {
                     "$ref": "#/definitions/types.OnPendingSchedulePolicy"
-                },
-                "proration_behavior": {
-                    "$ref": "#/definitions/types.ProrationBehavior"
                 },
                 "subscription_id": {
                     "type": "string"

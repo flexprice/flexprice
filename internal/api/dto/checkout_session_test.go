@@ -22,7 +22,6 @@ func TestCreateCheckoutSessionRequestRejectsChangePlan(t *testing.T) {
 					FromPlanID:           "plan_current",
 					TargetPlanID:         "plan_target",
 					LineItemIDsByPriceID: map[string]string{"price_target": "subs_line_target"},
-					ProrationBehavior:    types.ProrationBehaviorCreateProrations,
 					AddonBehaviour:       types.EntityChangeBehaviourCarry,
 					OnPendingSchedule:    types.OnPendingSchedulePolicyReject,
 					EffectiveAt:          time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC),
