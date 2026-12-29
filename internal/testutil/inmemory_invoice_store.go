@@ -41,7 +41,6 @@ func NewInMemoryInvoiceStore() *InMemoryInvoiceStore {
 // SetLineItemStore wires the line item store for cross-store operations
 func (s *InMemoryInvoiceStore) SetLineItemStore(lineItemStore *InMemoryInvoiceLineItemStore) {
 	s.lineItemStore = lineItemStore
-	lineItemStore.invoiceStore = s
 }
 
 // Helper to copy invoice
@@ -93,7 +92,6 @@ func copyInvoice(inv *invoice.Invoice) *invoice.Invoice {
 			PrepaidCreditsApplied:       item.PrepaidCreditsApplied,
 			LineItemDiscount:            item.LineItemDiscount,
 			InvoiceLevelDiscount:        item.InvoiceLevelDiscount,
-			RoundingDifference:          item.RoundingDifference,
 			AdjustedEntitlementQuantity: item.AdjustedEntitlementQuantity,
 			SubscriptionLineItemID:      item.SubscriptionLineItemID,
 			CommitmentID:                item.CommitmentID,

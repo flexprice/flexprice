@@ -284,7 +284,6 @@ func (r *invoiceRepository) CreateWithLineItems(ctx context.Context, inv *domain
 					SetNillablePriceUnitAmount(item.PriceUnitAmount).
 					SetNillableDisplayName(item.DisplayName).
 					SetAmount(item.Amount).
-					SetNillableRoundingDifference(item.RoundingDifference).
 					SetQuantity(item.Quantity).
 					SetNillableAdjustedEntitlementQuantity(item.AdjustedEntitlementQuantity).
 					SetNillableSubscriptionLineItemID(item.SubscriptionLineItemID).
@@ -383,7 +382,6 @@ func (r *invoiceRepository) AddLineItems(ctx context.Context, invoiceID string, 
 				SetNillablePriceUnit(item.PriceUnit).
 				SetNillableDisplayName(item.DisplayName).
 				SetAmount(item.Amount).
-				SetNillableRoundingDifference(item.RoundingDifference).
 				SetQuantity(item.Quantity).
 				SetCurrency(item.Currency).
 				SetNillableAdjustedEntitlementQuantity(item.AdjustedEntitlementQuantity).
