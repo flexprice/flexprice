@@ -257,7 +257,7 @@ func failReplyMaybeSent(log *emaillog.EmailLog, cause string) *emaillog.EmailLog
 }
 
 // abandonThreadReply applies a held mailbox answer in the same transaction; if that fails the log stays queued for
-// the stalled reply sweep.
+// the stalled reply sweep. A log the sweep or its copy already settled is left as it is.
 func (s *reminderService) abandonThreadReply(ctx context.Context, log *emaillog.EmailLog, threadID string, reached bool, sendErr error) {
 	// The send often failed because the request was cancelled; these writes must land.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), replyRecordWait)
@@ -265,14 +265,19 @@ func (s *reminderService) abandonThreadReply(ctx context.Context, log *emaillog.
 
 	uncertain := reached && replySendUncertain(sendErr)
 
-	next := emaillog.NewEmailLogBuilder(log).WithDeliveryStatus(types.EmailDeliveryStatusFailed).WithStatusReason(sendErr.Error()).Build()
-	if uncertain {
-		next = failReplyMaybeSent(log, sendErr.Error())
-	}
-
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		if err := s.lockThreadInvoice(txCtx, threadID); err != nil {
 			return err
+		}
+
+		cur, err := s.EmailLogRepo.GetForUpdate(txCtx, log.ID)
+		if err != nil || cur.DeliveryStatus != types.EmailDeliveryStatusQueued {
+			return err
+		}
+
+		next := emaillog.NewEmailLogBuilder(cur).WithDeliveryStatus(types.EmailDeliveryStatusFailed).WithStatusReason(sendErr.Error()).Build()
+		if uncertain {
+			next = failReplyMaybeSent(cur, sendErr.Error())
 		}
 
 		if err := s.EmailLogRepo.Update(txCtx, next); err != nil {

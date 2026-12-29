@@ -1667,6 +1667,36 @@ func TestCopyOfAStalledConsoleReplyAnswersOnlyItsMessage(t *testing.T) {
 	require.True(t, awaiting(), "the copy answers the message the reply answered, not the newer one")
 }
 
+// A reply whose request outlived the window is taken over by the sweep and confirmed by its copy; the request's late
+// send error then leaves that recorded outcome alone rather than writing the queued snapshot it started from.
+func TestLateSendErrorLeavesASettledConsoleReplyAlone(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := context.Background()
+	sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{pendingThreadColumn: "pthread-lost"})
+	answered := f.reply("pthread-lost")
+	answered.Date = time.Now().Add(-time.Hour).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, answered, false, false))
+	threadID, awaiting := f.threadState(t)
+	log := f.consoleReplyLog(sctx, t, threadID, answered.ID)
+	_, err := f.raw.Exec(`UPDATE email_logs SET created_at = created_at - interval '11 minutes' WHERE id = $1`, log.ID)
+	require.NoError(t, err)
+	f.svc.settleStalledConsoleReplies(ctx)
+
+	copied := f.copyOf(log)
+	require.NoError(t, f.svc.recordNylasMessage(ctx, copied, false, false))
+	require.False(t, awaiting(), "the copy recorded the reply")
+
+	f.svc.abandonThreadReply(sctx, log, threadID, true, ierr.NewError("nylas returned HTTP 502").Mark(ierr.ErrServiceUnavailable))
+
+	got, err := f.svc.EmailLogRepo.Get(sctx, log.ID)
+	require.NoError(t, err)
+	require.Equal(t, types.EmailDeliveryStatusSent, got.DeliveryStatus, "the recorded outcome stands")
+	require.Equal(t, copied.ID, lo.FromPtr(got.ProviderMessageID))
+	require.NotNil(t, got.SentAt)
+	require.False(t, awaiting())
+}
+
 // A console reply to an older message leaves a newer customer message unanswered, but a mailbox answer to that
 // newer message, held while the console reply was sending, applies when it is recorded.
 func TestSentConsoleReplyAppliesTheMailboxAnswerItHeld(t *testing.T) {
