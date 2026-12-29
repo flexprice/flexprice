@@ -713,3 +713,105 @@ func TestReportsRepository_PaymentReports(t *testing.T) {
 	}, run(types.MetricPaymentFailures, "payment_origin"))
 
 }
+
+func TestReportsRepository_ProductBilling(t *testing.T) {
+	address := chEnvOrDefault("FLEXPRICE_TEST_CLICKHOUSE_ADDRESS", "localhost:9000")
+	username := chEnvOrDefault("FLEXPRICE_TEST_CLICKHOUSE_USERNAME", "flexprice")
+	password := chEnvOrDefault("FLEXPRICE_TEST_CLICKHOUSE_PASSWORD", "flexprice123")
+	db := fmt.Sprintf("reports_products_%d", time.Now().UnixNano())
+
+	admin := newRealClickHouseTestStore(t)
+	ctx := context.Background()
+	require.NoError(t, admin.GetConn().Exec(ctx, "CREATE DATABASE "+db))
+	t.Cleanup(func() { _ = admin.GetConn().Exec(context.Background(), "DROP DATABASE IF EXISTS "+db) })
+	require.NoError(t, admin.GetConn().Exec(ctx, `CREATE TABLE `+db+`.invoices (
+		id String, tenant_id String, environment_id Nullable(String), status String,
+		invoice_status String, issue_date Nullable(DateTime64(6)),
+		_peerdb_is_deleted UInt8, _peerdb_version Int64
+	) ENGINE = ReplacingMergeTree(_peerdb_version) ORDER BY id`))
+	require.NoError(t, admin.GetConn().Exec(ctx, `CREATE TABLE `+db+`.invoice_line_items (
+		id String, tenant_id String, environment_id Nullable(String), status String,
+		invoice_id String, customer_id String, product_id Nullable(String), currency String, amount Decimal(20, 8),
+		line_item_discount Nullable(Decimal(20, 8)), invoice_level_discount Nullable(Decimal(20, 8)),
+		_peerdb_is_deleted UInt8, _peerdb_version Int64
+	) ENGINE = ReplacingMergeTree(_peerdb_version) ORDER BY id`))
+	require.NoError(t, admin.GetConn().Exec(ctx, `INSERT INTO `+db+`.invoices VALUES
+		('sep','t1','e1','published','FINALIZED','2026-09-10 00:00:00',0,1),
+		('aug','t1','e1','published','FINALIZED','2026-08-10 00:00:00',0,1),
+		('draft','t1','e1','published','DRAFT','2026-09-10 00:00:00',0,1),
+		('voided','t1','e1','published','FINALIZED','2026-09-10 00:00:00',0,1),
+		('other','t2','e1','published','FINALIZED','2026-09-10 00:00:00',0,1)`))
+	require.NoError(t, admin.GetConn().Exec(ctx, `INSERT INTO `+db+`.invoice_line_items VALUES
+		('l1','t1','e1','published','sep','c1','seats','usd',100,10,5,0,1),
+		('l2','t1','e1','published','sep','c1','api','usd',40,NULL,NULL,0,1),
+		('l3','t1','e1','published','sep','c1',NULL,'usd',7,NULL,NULL,0,1),
+		('l4','t1','e1','published','aug','c2','seats','usd',30,NULL,NULL,0,1),
+		('l5','t1','e1','published','draft','c1','seats','usd',500,NULL,NULL,0,1),
+		('l6','t1','e1','published','voided','c1','seats','usd',600,NULL,NULL,0,1),
+		('l7','t2','e1','published','other','c9','seats','usd',700,NULL,NULL,0,1),
+		('l8','t1','e1','deleted','sep','c1','seats','usd',800,NULL,NULL,0,1),
+		('l9','t1','e1','published','sep','c3','seats','inr',9,NULL,NULL,0,1)`))
+	mergeTables(t, admin, db, "invoices", "invoice_line_items")
+	// Newer, unmerged versions: the invoice is voided, and l2 moved from api to seats.
+	require.NoError(t, admin.GetConn().Exec(ctx, `INSERT INTO `+db+`.invoices VALUES
+		('voided','t1','e1','published','VOIDED','2026-09-10 00:00:00',0,2)`))
+	require.NoError(t, admin.GetConn().Exec(ctx, `INSERT INTO `+db+`.invoice_line_items VALUES
+		('l2','t1','e1','published','sep','c1','seats','usd',40,NULL,NULL,0,2)`))
+
+	repo, err := NewReportsRepository(&config.Configuration{
+		ClickHouse: config.ClickHouseConfig{Address: address, Username: username, Password: password, Database: "default", MaxMemoryUsage: 1},
+		Reports:    config.ReportsConfig{Database: db, Username: username, Password: password, MaxResultRows: 100},
+	}, nil, nil)
+	require.NoError(t, err)
+
+	tests := []struct {
+		name    string
+		shape   types.Shape
+		dims    []string
+		compare string
+		filters []*analytics.Filter
+		want    [][]string
+	}{
+		{
+			name: "net amount per product, with lines that have none", shape: types.ShapeBreakdown, dims: []string{"product_id"},
+			want: [][]string{{"seats", "usd", "125"}, {"seats", "inr", "9"}, {"", "usd", "7"}},
+		},
+		{
+			name: "one product's customers", shape: types.ShapeBreakdown, dims: []string{"customer_id"},
+			filters: []*analytics.Filter{{Field: "product_id", Op: types.IN, Value: []string{"seats"}}},
+			want:    [][]string{{"c1", "usd", "125"}, {"c3", "inr", "9"}},
+		},
+		{
+			name: "customers of lines without a product", shape: types.ShapeBreakdown, dims: []string{"customer_id"},
+			filters: []*analytics.Filter{{Field: "product_id", Op: types.IN, Value: []string{""}}},
+			want:    [][]string{{"c1", "usd", "7"}},
+		},
+		{
+			name: "against the previous period", shape: types.ShapeBreakdown, dims: []string{"product_id"}, compare: "previous_period",
+			want: [][]string{{"seats", "usd", "125", "30"}, {"seats", "inr", "9", "0"}, {"", "usd", "7", "0"}},
+		},
+		{
+			name: "by month", shape: types.ShapeTimeseries, dims: []string{"product_id"},
+			want: [][]string{
+				{"2026-09-01T00:00:00Z", "", "usd", "7"},
+				{"2026-09-01T00:00:00Z", "seats", "inr", "9"},
+				{"2026-09-01T00:00:00Z", "seats", "usd", "125"},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			res, err := repo.RunReport(ctx, &analytics.ResolvedView{
+				Family: types.FamilyBilling, Shape: tt.shape, Metrics: []types.Metric{types.MetricProductBilling},
+				Dimensions: tt.dims, Filters: tt.filters, Compare: tt.compare,
+				Time: analytics.TimeSpec{
+					From:  time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC),
+					To:    time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC),
+					Grain: types.GrainMonth,
+				},
+			}, "t1", "e1")
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, res.Rows)
+		})
+	}
+}
