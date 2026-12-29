@@ -322,7 +322,7 @@ func replySendUncertain(err error) bool {
 
 // sendThreadReply holds the mailbox's shared lock so a removal waits for a reply going out. reached reports whether
 // Nylas was called.
-func (s *reminderService) sendThreadReply(ctx context.Context, client *nylas.Client, connectionID, grantID string, email emailtypes.OutboundEmail, replyTo string) (result emailtypes.SendResult, reached bool, err error) {
+func (s *reminderService) sendThreadReply(ctx context.Context, client nylas.Client, connectionID, grantID string, email emailtypes.OutboundEmail, replyTo string) (result emailtypes.SendResult, reached bool, err error) {
 	var sendErr error
 
 	sent := false

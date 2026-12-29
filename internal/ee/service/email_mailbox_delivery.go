@@ -89,7 +89,7 @@ type mailboxAttempt struct {
 
 // sendFromMailboxLocked saves a failure's marks before releasing the row lock, so a dispatcher holding an older
 // copy can neither retry early nor reuse a rejected key.
-func (s *emailNotificationService) sendFromMailboxLocked(ctx context.Context, id string, client *nylas.Client, grantID string, send *mailboxSend, a *mailboxAttempt) error {
+func (s *emailNotificationService) sendFromMailboxLocked(ctx context.Context, id string, client nylas.Client, grantID string, send *mailboxSend, a *mailboxAttempt) error {
 	cur, err := s.lockForSend(ctx, id, send.resumed, &a.stopped)
 	if err != nil || cur == nil {
 		return err
@@ -125,7 +125,7 @@ func (s *emailNotificationService) sendFromMailboxLocked(ctx context.Context, id
 		return errMailboxChanged
 	}
 	// Removal marks the mailbox disconnected before archiving it; the shared lock just taken keeps it so until commit.
-	current, err := s.Mailboxes.Current(ctx, send.conn.ID)
+	current, err := s.Mailboxes.current(ctx, send.conn.ID)
 	if err != nil {
 		return err
 	}
@@ -236,7 +236,7 @@ func (s *emailNotificationService) recordMailboxSend(ctx context.Context, cur *e
 			return err
 		}
 
-		bodyText := lo.CoalesceOrEmpty(cur.Metadata[types.EmailMetaReminderBody], send.composed.content.Text)
+		bodyText := lo.CoalesceOrEmpty(cur.Metadata[emaillog.MetaReminderBody], send.composed.content.Text)
 
 		b = b.WithThreadMessage(threadID, utils.MapString(send.conn.Metadata, "display_name"), bodyText, send.attachmentNames())
 		if send.resumed && res.ProviderThreadID != "" {
@@ -449,7 +449,7 @@ func (s *emailNotificationService) mailboxUsable(ctx context.Context, e *emaillo
 	return err
 }
 
-func (s *emailNotificationService) usableMailbox(ctx context.Context, e *emaillog.EmailLog) (*connection.Connection, string, *nylas.Client, error) {
+func (s *emailNotificationService) usableMailbox(ctx context.Context, e *emaillog.EmailLog) (*connection.Connection, string, nylas.Client, error) {
 	connectionID := lo.FromPtr(e.ConnectionID)
 	if connectionID == "" {
 		return nil, "", nil, ierr.NewError("email has no mailbox").

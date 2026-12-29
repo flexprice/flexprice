@@ -47,6 +47,9 @@ type SettingsService interface {
 	IsFeatureEnabled(ctx context.Context, flag types.FeatureFlag) (bool, error)
 
 	ListEnabledEnvironments(ctx context.Context, flag types.FeatureFlag) ([]types.TenantEnvironment, error)
+
+	// fetchSetting reads the stored setting key, for GetSetting.
+	fetchSetting(ctx context.Context, key types.SettingKey) (*settings.Setting, error)
 }
 
 type settingsService struct {
@@ -230,12 +233,6 @@ func resolvedValueMap[T any](key types.SettingKey, fetched map[string]interface{
 	return resolvedSettingMap, nil
 }
 
-// GetSettingFor reads the setting key of the environment in ctx as T, for packages built on this one that cannot
-// name the settings service's concrete type.
-func GetSettingFor[T any](ctx context.Context, p ServiceParams, key types.SettingKey) (T, error) {
-	return GetSetting[T](NewSettingsService(p).(*settingsService), ctx, key)
-}
-
 // GetSetting retrieves a setting and returns it as a typed struct
 //
 // WHEN TO USE:
@@ -256,7 +253,7 @@ func GetSettingFor[T any](ctx context.Context, p ServiceParams, key types.Settin
 //	    return err
 //	}
 //	prefix := config.InvoiceNumberPrefix  // Type-safe access
-func GetSetting[T any](s *settingsService, ctx context.Context, key types.SettingKey) (T, error) {
+func GetSetting[T any](s SettingsService, ctx context.Context, key types.SettingKey) (T, error) { //nolint:revive // the service comes first at every existing caller
 	var zero T
 
 	setting, err := s.fetchSetting(ctx, key)

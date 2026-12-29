@@ -24,7 +24,6 @@ import (
 	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
 	ierr "github.com/flexprice/flexprice/internal/errors"
-	"github.com/flexprice/flexprice/internal/nylas"
 	"github.com/flexprice/flexprice/internal/security"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -120,8 +119,8 @@ func TestReminderEmail_ApproveOnlyQueuesTheFrozenText(t *testing.T) {
 	require.Equal(t, "billing@flex.test", e.ReplyTo)
 	require.Equal(t, types.EmailDeliveryStatusQueued, e.DeliveryStatus)
 	require.Equal(t, "Custom subject", e.Subject)
-	require.Equal(t, "Custom body", e.Metadata[types.EmailMetaReminderBody])
-	require.Equal(t, types.ReminderEmailKey("a1", f.reminders.All(ctx)[0].ID, *approved.ApprovedAt), lo.FromPtr(e.IdempotencyKey))
+	require.Equal(t, "Custom body", e.Metadata[emaillog.MetaReminderBody])
+	require.Equal(t, emaillog.ReminderEmailKey("a1", f.reminders.All(ctx)[0].ID, *approved.ApprovedAt), lo.FromPtr(e.IdempotencyKey))
 	require.Equal(t, &dto.ReminderEmailStatus{Status: types.EmailDeliveryStatusQueued, To: []string{"ap@acme.test"}}, approved.Email)
 
 	_, err = f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
@@ -588,9 +587,9 @@ func TestReminderEmail_ReplyBetweenApprovalAndQueueingStopsTheReminder(t *testin
 	_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
 	require.NoError(t, err)
 	e := f.emails(ctx, t, "a1")[0]
-	require.NotEmpty(t, e.Metadata[types.EmailMetaApprovedAt], "the approval time travels with the email")
+	require.NotEmpty(t, e.Metadata[emaillog.MetaApprovedAt], "the approval time travels with the email")
 	// Widen the gap between approval and queueing so the reply lands inside it.
-	e.Metadata[types.EmailMetaApprovedAt] = e.CreatedAt.Add(-time.Minute).UTC().Format(time.RFC3339Nano)
+	e.Metadata[emaillog.MetaApprovedAt] = e.CreatedAt.Add(-time.Minute).UTC().Format(time.RFC3339Nano)
 	require.NoError(t, f.logs.Update(ctx, e))
 	f.customerReplied(ctx, t, "a1", e.CreatedAt.Add(-30*time.Second))
 
@@ -647,8 +646,7 @@ func TestReplyToThread_IsNotSentFromARemovedMailbox(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	client, err := nylas.New(nylas.Config{APIKey: "key", BaseURL: srv.URL})
-	require.NoError(t, err)
+	client := testNylasClient(t, srv.URL)
 
 	p := f.params(f.reminders)
 	svc := newReminderService(NewServiceParams(p, service.NewSettingsService(p), service.NewEmailNotificationService(p)))
@@ -760,8 +758,7 @@ func TestReplyToThread_ReplyThatMayHaveGoneOutIsNotOfferedAgain(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	client, err := nylas.New(nylas.Config{APIKey: "key", BaseURL: srv.URL})
-	require.NoError(t, err)
+	client := testNylasClient(t, srv.URL)
 
 	p := f.params(f.reminders)
 	svc := newReminderService(NewServiceParams(p, service.NewSettingsService(p), service.NewEmailNotificationService(p)))
@@ -784,7 +781,7 @@ func TestReplyToThread_ReplyThatMayHaveGoneOutIsNotOfferedAgain(t *testing.T) {
 	// A concurrent request with the same key, refused at the log's unique key, is answered as a retry.
 	dup := *log
 	dup.ID = "elog_reply_dup"
-	_, err = svc.reserveThreadReply(ctx, "inv_1", &dup)
+	_, err := svc.reserveThreadReply(ctx, "inv_1", &dup)
 	require.ErrorContains(t, err, "reply already attempted")
 
 	_, err = svc.replayThreadReply(ctx, "inv_other", key)
@@ -830,10 +827,10 @@ func TestEmailIdempotencyKeysAreNotSharedAcrossEmailKinds(t *testing.T) {
 	require.True(t, ierr.IsVersionConflict(err), "an invoice email is not replayed as a reply: %v", err)
 
 	approvedAt := time.Now()
-	reminderKey := types.ReminderEmailKey("inv_1", "rem_1", approvedAt)
+	reminderKey := emaillog.ReminderEmailKey("inv_1", "rem_1", approvedAt)
 	held("elog_claimed", types.EmailTemplateInvoiceFinalized, reminderKey, types.EmailDeliveryStatusQueued)
 
-	_, err = notifications.QueueReminderEmail(ctx, types.ReminderEmail{InvoiceID: "inv_1", ReminderID: "rem_1", ApprovedAt: approvedAt})
+	_, err = notifications.QueueReminderEmail(ctx, emaillog.ReminderEmail{InvoiceID: "inv_1", ReminderID: "rem_1", ApprovedAt: approvedAt})
 	require.True(t, ierr.IsAlreadyExists(err), "an invoice email is not returned as the reminder: %v", err)
 	require.NoError(t, notifications.CancelReminderEmail(ctx, reminderKey))
 	got, err := f.logs.Get(ctx, "elog_claimed")

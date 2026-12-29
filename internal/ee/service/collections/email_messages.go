@@ -87,7 +87,7 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 // applySentFolder makes messageLog the merchant's when msg is filed in Sent. Anyone can forge From and the merchant may
 // send as an alias, so only the Sent folder makes a message the merchant's; a copy claiming the mailbox outside Sent is
 // stored inbound and leaves the reply state alone.
-func (s *reminderService) applySentFolder(ctx context.Context, client *nylas.Client, grantID string, match *grantThreadMatch, msg *nylas.Message, messageLog *emaillog.EmailLog) error {
+func (s *reminderService) applySentFolder(ctx context.Context, client nylas.Client, grantID string, match *grantThreadMatch, msg *nylas.Message, messageLog *emaillog.EmailLog) error {
 	sent, err := client.IsSent(ctx, msg)
 	if err != nil {
 		return err

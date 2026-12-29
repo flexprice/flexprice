@@ -13,7 +13,6 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/integration"
 	"github.com/flexprice/flexprice/internal/logger"
-	"github.com/flexprice/flexprice/internal/nylas"
 	"github.com/flexprice/flexprice/internal/security"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -908,8 +907,7 @@ func TestDeleteConnection_RemovesAMailboxAndRevokesItsGrant(t *testing.T) {
 	cfg := &config.Configuration{Secrets: config.SecretsConfig{EncryptionKey: "test-encryption-key-for-unit-tests-only"}}
 	enc, err := security.NewEncryptionService(cfg, log)
 	require.NoError(t, err)
-	client, err := nylas.New(nylas.Config{APIKey: "api-key", BaseURL: srv.URL})
-	require.NoError(t, err)
+	client := testNylasClient(t, srv.URL)
 
 	repo, db := testutil.NewInMemoryConnectionStore(), testutil.NewMockPostgresClient(log)
 	svc := NewConnectionService(ServiceParams{
