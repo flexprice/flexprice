@@ -8,18 +8,15 @@ import (
 	collectionsdomain "github.com/flexprice/flexprice/internal/domain/collections"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
-	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
 	"github.com/samber/lo"
 )
 
-// Customer replies are read here from the thread, email log and connection repositories' List calls. A customer
-// reply is a live inbound message of a live invoice thread that does not claim the thread's mailbox as sender: an
-// unconfirmed copy of the mailbox's own message is stored inbound.
+// A customer reply excludes inbound messages claiming the thread's mailbox as sender: an unconfirmed copy of the
+// mailbox's own message is stored inbound.
 
-// listInvoiceThreadRows returns the live threads of the invoices, without their messages.
-func listInvoiceThreadRows(ctx context.Context, p service.ServiceParams, invoiceIDs []string) ([]*emailthread.EmailThread, error) {
+func (p *conversationService) listInvoiceThreadRows(ctx context.Context, invoiceIDs []string) ([]*emailthread.EmailThread, error) {
 	if len(invoiceIDs) == 0 {
 		return []*emailthread.EmailThread{}, nil
 	}
@@ -29,9 +26,8 @@ func listInvoiceThreadRows(ctx context.Context, p service.ServiceParams, invoice
 	})
 }
 
-// threadMailboxes maps each thread id to the address of its mailbox connection, removed or not: copies of a removed
-// mailbox's own messages are still not the customer's. A thread without one is absent.
-func threadMailboxes(ctx context.Context, p service.ServiceParams, threads []*emailthread.EmailThread) (map[string]string, error) {
+// threadMailboxes includes removed mailboxes: copies of a removed mailbox's own messages are still not the customer's.
+func (p *conversationService) threadMailboxes(ctx context.Context, threads []*emailthread.EmailThread) (map[string]string, error) {
 	connIDs := lo.Uniq(lo.FilterMap(threads, func(t *emailthread.EmailThread, _ int) (string, bool) {
 		return lo.FromPtr(t.ConnectionID), lo.FromPtr(t.ConnectionID) != ""
 	}))
@@ -43,7 +39,7 @@ func threadMailboxes(ctx context.Context, p service.ServiceParams, threads []*em
 
 	filter := types.NewNoLimitConnectionFilter()
 	filter.ConnectionIDs = connIDs
-	filter.AnyStatus = true
+	filter.Filters = []*types.FilterCondition{types.ConnectionStatusIn(types.StatusPublished, types.StatusArchived)}
 
 	conns, err := p.ConnectionRepo.List(ctx, filter)
 	if err != nil {
@@ -64,13 +60,12 @@ func threadMailboxes(ctx context.Context, p service.ServiceParams, threads []*em
 	return out, nil
 }
 
-// listCustomerReplies returns the customer replies in the threads.
-func listCustomerReplies(ctx context.Context, p service.ServiceParams, threads []*emailthread.EmailThread) ([]*emaillog.EmailLog, error) {
+func (p *conversationService) listCustomerReplies(ctx context.Context, threads []*emailthread.EmailThread) ([]*emaillog.EmailLog, error) {
 	if len(threads) == 0 {
 		return []*emaillog.EmailLog{}, nil
 	}
 
-	mailboxes, err := threadMailboxes(ctx, p, threads)
+	mailboxes, err := p.threadMailboxes(ctx, threads)
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +91,6 @@ func listCustomerReplies(ctx context.Context, p service.ServiceParams, threads [
 	return replies, nil
 }
 
-// newestExchangeAwaits reports whether the thread with the newest exchange, ties broken by id, awaits a reply.
 func newestExchangeAwaits(threads []*emailthread.EmailThread) bool {
 	var newest *emailthread.EmailThread
 
@@ -114,25 +108,23 @@ func newestExchangeAwaits(threads []*emailthread.EmailThread) bool {
 	return newest != nil && newest.AwaitingReply
 }
 
-// awaitingReplySince reports whether the invoice awaits an answer to a customer reply recorded after since. A reply
-// counts by when Flexprice recorded it, not its sender's timestamp: one written before since but received after it
-// was still unseen. Inside a transaction it first takes the invoice's conversation lock, so a reply being recorded
-// waits for the transaction; each read after it is a fresh statement that sees a reply committed meanwhile.
-func awaitingReplySince(ctx context.Context, p service.ServiceParams, invoiceID string, since time.Time) (bool, error) {
+// awaitingReplySince counts a reply by when Flexprice recorded it, not the sender's timestamp. In a transaction it
+// takes the conversation lock first, so a reply being recorded commits before the reads.
+func (p *conversationService) awaitingReplySince(ctx context.Context, invoiceID string, since time.Time) (bool, error) {
 	if p.DB.TxFromContext(ctx) != nil {
-		if err := lockInvoiceConversation(ctx, p, invoiceID); err != nil {
+		if err := p.lockInvoiceConversation(ctx, invoiceID); err != nil {
 			return false, err
 		}
 	}
 
 	ctx = types.WithForceWriter(ctx)
 
-	threads, err := listInvoiceThreadRows(ctx, p, []string{invoiceID})
+	threads, err := p.listInvoiceThreadRows(ctx, []string{invoiceID})
 	if err != nil || !newestExchangeAwaits(threads) {
 		return false, err
 	}
 
-	replies, err := listCustomerReplies(ctx, p, threads)
+	replies, err := p.listCustomerReplies(ctx, threads)
 	if err != nil {
 		return false, err
 	}
@@ -140,14 +132,13 @@ func awaitingReplySince(ctx context.Context, p service.ServiceParams, invoiceID 
 	return lo.ContainsBy(replies, func(e *emaillog.EmailLog) bool { return e.CreatedAt.After(since) }), nil
 }
 
-// attachReplies sets each row's customer reply count and latest reply time from its invoice's threads.
-func attachReplies(ctx context.Context, p service.ServiceParams, rows []collectionsdomain.InvoiceWithReminder) error {
-	threads, err := listInvoiceThreadRows(ctx, p, lo.Map(rows, func(r collectionsdomain.InvoiceWithReminder, _ int) string { return r.InvoiceID }))
+func (p *conversationService) attachReplies(ctx context.Context, rows []collectionsdomain.InvoiceWithReminder) error {
+	threads, err := p.listInvoiceThreadRows(ctx, lo.Map(rows, func(r collectionsdomain.InvoiceWithReminder, _ int) string { return r.InvoiceID }))
 	if err != nil {
 		return err
 	}
 
-	replies, err := listCustomerReplies(ctx, p, threads)
+	replies, err := p.listCustomerReplies(ctx, threads)
 	if err != nil {
 		return err
 	}

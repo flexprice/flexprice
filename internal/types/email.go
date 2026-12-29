@@ -1,6 +1,7 @@
 package types
 
 import (
+	"net/mail"
 	"regexp"
 	"strings"
 )
@@ -27,3 +28,12 @@ func IsValidEmail(email string) bool {
 // [a-zA-Z]{2,}: One or more characters that match the regex [a-zA-Z]
 // $: End of the string
 var emailRegex = regexp.MustCompile(`^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$`)
+
+// BareAddress is the address of "Name <email>", or s unchanged when it does not parse.
+func BareAddress(s string) string {
+	if a, err := mail.ParseAddress(s); err == nil {
+		return a.Address
+	}
+
+	return s
+}

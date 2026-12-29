@@ -6,8 +6,8 @@ import (
 
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
-	"github.com/flexprice/flexprice/internal/email/nylas"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/nylas"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
@@ -18,7 +18,7 @@ import (
 func threadLookupFixture(t *testing.T) (*reminderService, map[string]string) {
 	t.Helper()
 	f := newReminderFixture(t, reminderCtxFor("tenant_a", "env_a"))
-	svc := &reminderService{ServiceParams: f.params(nil)}
+	svc := newReminderService(paramsOf(f.params(nil)))
 	threadOf := map[string]string{}
 
 	for _, m := range []struct{ tenant, env, conn, grant, thread string }{

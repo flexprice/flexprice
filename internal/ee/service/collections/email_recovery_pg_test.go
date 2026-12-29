@@ -20,8 +20,8 @@ import (
 	domainsettings "github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
-	"github.com/flexprice/flexprice/internal/email/nylas"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/nylas"
 	entrepo "github.com/flexprice/flexprice/internal/repository/ent"
 	"github.com/flexprice/flexprice/internal/security"
 	"github.com/flexprice/flexprice/internal/testutil"
@@ -45,12 +45,19 @@ type recoveryFixture struct {
 	tokens []string
 	// revokes counts the grant revocations Nylas received.
 	revokes int
+	engine  service.ServiceParams
+	client  *nylas.Client
 }
 
 const (
 	recoveryEnv   = "env_recover"
 	recoveryGrant = "grant-recover"
 )
+
+// mailboxes is the fixture's mailbox service reading connections from repo.
+func (f *recoveryFixture) mailboxes(repo connection.Repository) nylas.MailboxService {
+	return nylas.NewMailboxService(f.client, repo, f.svc.DB, f.svc.EncryptionService, f.svc.Config, f.svc.Logger)
+}
 
 func newRecoveryFixture(t *testing.T) *recoveryFixture {
 	t.Helper()
@@ -125,11 +132,13 @@ func newRecoveryFixture(t *testing.T) *recoveryFixture {
 
 	invoices := testutil.NewInMemoryInvoiceStore()
 	require.NoError(t, invoices.Create(tenantCtx, &invoice.Invoice{ID: "inv_recover", CustomerID: "cust_1", BaseModel: types.GetDefaultBaseModel(tenantCtx)}))
-	f.svc = &reminderService{ServiceParams: WithHooks(service.ServiceParams{
+	f.client = testNylasClient(t, srv.URL)
+	f.engine = wire(service.ServiceParams{
 		DB: db, Logger: log, Config: cfg, EncryptionService: enc, ConnectionRepo: conns, EmailLogRepo: entrepo.NewEmailLogRepository(db, log),
 		EmailThreadRepo: entrepo.NewEmailThreadRepository(db, log), InvoiceRepo: invoices,
-		SettingsRepo: testutil.NewInMemorySettingsStore(), NylasClient: testNylasClient(t, srv.URL),
-	})}
+		SettingsRepo: testutil.NewInMemorySettingsStore(),
+	}, f.client)
+	f.svc = newReminderService(paramsOf(f.engine))
 	meta, err := json.Marshal(map[string]string{"grant_hash": enc.Hash(recoveryGrant), "email_address": "ar@flex.test"})
 	require.NoError(t, err)
 	_, err = raw.Exec(`INSERT INTO connections (id, tenant_id, environment_id, name, provider_type, metadata, created_at, updated_at)
@@ -192,7 +201,7 @@ func (f *recoveryFixture) reply(threadID string) *nylas.Message {
 func TestReplyToASentEmailWithoutARecordedThreadRecordsTheThread(t *testing.T) {
 	f := newRecoveryFixture(t)
 	logID := f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{
-		pendingThreadColumn: "pthread-lost", service.EmailMetaReminderBody: "Hi Acme, please pay INV-1.",
+		pendingThreadColumn: "pthread-lost", types.EmailMetaReminderBody: "Hi Acme, please pay INV-1.",
 	})
 
 	require.NoError(t, f.svc.recordNylasMessage(context.Background(), f.reply("pthread-lost"), false, false))
@@ -252,7 +261,7 @@ func TestMessageInAnUnknownThreadWaitsOnlyForASendThatMayBeOut(t *testing.T) {
 	require.NoError(t, f.svc.recordNylasMessage(ctx, f.reply("pthread-other"), false, false), "unrelated mail is ignored")
 
 	logID := f.emailLog(t, types.EmailDeliveryStatusQueued, map[string]string{
-		service.EmailMetaKeyFirstUsed: time.Now().Add(-30 * time.Minute).UTC().Format(time.RFC3339),
+		nylas.EmailMetaKeyFirstUsed: time.Now().Add(-30 * time.Minute).UTC().Format(time.RFC3339),
 		// An earlier 429 left its wait behind; this retry stamped a new key, so it may be out.
 		nextAttemptColumn: time.Now().Add(-time.Minute).UTC().Format(time.RFC3339),
 	})
@@ -296,7 +305,7 @@ func TestReplyMatchesAThreadRecordedAfterTheFirstLookup(t *testing.T) {
 func (f *recoveryFixture) recordedSend(ctx context.Context, t *testing.T, logID string, res emailtypes.SendResult, resumed bool, bodyText string, attachments []string) {
 	t.Helper()
 
-	p := WithHooks(f.svc.ServiceParams)
+	p := f.engine
 	require.NoError(t, p.DB.WithTx(ctx, func(txCtx context.Context) error {
 		cur, err := p.EmailLogRepo.GetForUpdate(txCtx, logID)
 		if err != nil {
@@ -391,16 +400,14 @@ func TestReconcileFailedAtTheBudgetStillMovesBehindTheOthers(t *testing.T) {
 func TestMailboxReminderShowsInItsThreadAsWritten(t *testing.T) {
 	f := newRecoveryFixture(t)
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
-	logID := f.emailLog(t, types.EmailDeliveryStatusQueued, map[string]string{service.EmailMetaReminderBody: "Hi Acme,\n\nPlease pay INV-1."})
+	logID := f.emailLog(t, types.EmailDeliveryStatusQueued, map[string]string{types.EmailMetaReminderBody: "Hi Acme,\n\nPlease pay INV-1."})
 	f.recordedSend(ctx, t, logID, emailtypes.SendResult{ProviderMessageID: "msg-out", ProviderThreadID: "pthread-1"}, false,
 		"Hi Acme,\n\nPlease pay INV-1.", []string{"INV-1.pdf"})
 
-	settings := testutil.NewInMemorySettingsStore()
-	require.NoError(t, settings.Create(ctx, &domainsettings.Setting{
+	require.NoError(t, f.engine.SettingsRepo.Create(ctx, &domainsettings.Setting{
 		ID: types.GenerateUUIDWithPrefix("setting"), Key: types.SettingKeyCollectionsConfig, Value: map[string]interface{}{"enabled": true},
 		EnvironmentID: recoveryEnv, BaseModel: types.GetDefaultBaseModel(ctx),
 	}))
-	f.svc.SettingsRepo = settings
 	threads, err := f.svc.ListThreads(ctx, "inv_recover")
 	require.NoError(t, err)
 	require.Len(t, threads.Threads, 1)
@@ -495,19 +502,19 @@ func TestAnswerDoesNotCoverACustomerMessageWrittenAfterIt(t *testing.T) {
 	require.NoError(t, f.raw.QueryRow(`SELECT id FROM email_logs WHERE email_thread_id = $1 AND provider_message_id = $2`, threadID, first.ID).
 		Scan(&firstID))
 
-	newer, err := inboundSince(ctx, f.svc.ServiceParams, threadID, firstID, "ar@flex.test")
+	newer, err := f.svc.inboundSince(ctx, threadID, firstID, "ar@flex.test")
 	require.NoError(t, err)
 	require.False(t, newer, "nothing after the message being answered")
 
 	forged := f.reply("pthread-lost")
 	forged.From = []nylas.Address{{Email: "ar@flex.test"}}
 	require.NoError(t, f.svc.recordNylasMessage(context.Background(), forged, false, false))
-	newer, err = inboundSince(ctx, f.svc.ServiceParams, threadID, firstID, "ar@flex.test")
+	newer, err = f.svc.inboundSince(ctx, threadID, firstID, "ar@flex.test")
 	require.NoError(t, err)
 	require.False(t, newer, "a message claiming the mailbox is not the customer's")
 
 	require.NoError(t, f.svc.recordNylasMessage(context.Background(), f.reply("pthread-lost"), false, false))
-	newer, err = inboundSince(ctx, f.svc.ServiceParams, threadID, firstID, "ar@flex.test")
+	newer, err = f.svc.inboundSince(ctx, threadID, firstID, "ar@flex.test")
 	require.NoError(t, err)
 	require.True(t, newer, "the customer wrote again before the answer was recorded")
 }
@@ -633,18 +640,18 @@ func TestAnswerHeldForAFailedConsoleReplyApplies(t *testing.T) {
 		clock_timestamp(), clock_timestamp()) RETURNING created_at`,
 		otherID, f.tenantID, recoveryEnv, threadID).Scan(&otherQueuedAt))
 	sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
-	require.NoError(t, settleAnswerHeldForConsoleReply(sctx, f.svc.ServiceParams, threadID, "ar@flex.test", queuedAt))
+	require.NoError(t, f.svc.settleAnswerHeldForConsoleReply(sctx, threadID, "ar@flex.test", queuedAt))
 	require.True(t, replied(), "another console reply still sending holds the answer")
 
 	_, err = f.raw.Exec(`UPDATE email_logs SET delivery_status = 'failed' WHERE id = $1`, otherID)
 	require.NoError(t, err)
-	require.NoError(t, settleAnswerHeldForConsoleReply(sctx, f.svc.ServiceParams, threadID, "ar@flex.test", otherQueuedAt))
+	require.NoError(t, f.svc.settleAnswerHeldForConsoleReply(sctx, threadID, "ar@flex.test", otherQueuedAt))
 	require.False(t, replied(), "both console replies failed, so the answer held by the first stands")
 
 	again := f.reply("pthread-lost")
 	again.Date = time.Now().Add(2 * time.Second).Unix()
 	require.NoError(t, f.svc.recordNylasMessage(ctx, again, false, false))
-	require.NoError(t, settleAnswerHeldForConsoleReply(sctx, f.svc.ServiceParams, threadID, "ar@flex.test", queuedAt))
+	require.NoError(t, f.svc.settleAnswerHeldForConsoleReply(sctx, threadID, "ar@flex.test", queuedAt))
 	require.True(t, replied(), "a customer message after the answer keeps the invoice in Replies")
 }
 
@@ -688,7 +695,7 @@ func TestAnswerHeldAcrossAChainOfConsoleRepliesApplies(t *testing.T) {
 	require.NoError(t, err)
 
 	sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
-	require.NoError(t, settleAnswerHeldForConsoleReply(sctx, f.svc.ServiceParams, threadID, "ar@flex.test", last))
+	require.NoError(t, f.svc.settleAnswerHeldForConsoleReply(sctx, threadID, "ar@flex.test", last))
 	require.False(t, replied(), "the answer the first reply held applies once the last one fails")
 }
 
@@ -729,7 +736,7 @@ func TestAnswerHeldAcrossASentConsoleReplyApplies(t *testing.T) {
 	require.NoError(t, err)
 
 	sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
-	require.NoError(t, settleAnswerHeldForConsoleReply(sctx, f.svc.ServiceParams, threadID, "ar@flex.test", secondAt))
+	require.NoError(t, f.svc.settleAnswerHeldForConsoleReply(sctx, threadID, "ar@flex.test", secondAt))
 	require.False(t, replied(), "the answer recorded after the sent reply was queued applies")
 }
 
@@ -875,8 +882,8 @@ func TestConsoleReplyToOurOwnMessageReopensForASameSecondCustomerMessage(t *test
 	require.NoError(t, err)
 	require.EqualValues(t, 1, n)
 	f.consoleAnswered(t, threadID, "msg-out")
-	require.NoError(t, recomputeReplyState(
-		types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv), f.svc.ServiceParams, threadID, "ar@flex.test"))
+	require.NoError(t, f.svc.recomputeReplyState(
+		types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv), threadID, "ar@flex.test"))
 	require.False(t, replied(), "the reply covers every message up to the reminder it answered")
 
 	same := f.reply("pthread-lost")
@@ -919,7 +926,7 @@ func TestAnswerFiledInSentWhileAConsoleReplyWasQueuedAppliesWhenItFails(t *testi
 	require.NoError(t, err)
 
 	sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
-	require.NoError(t, settleAnswerHeldForConsoleReply(sctx, f.svc.ServiceParams, threadID, "ar@flex.test", queuedAt))
+	require.NoError(t, f.svc.settleAnswerHeldForConsoleReply(sctx, threadID, "ar@flex.test", queuedAt))
 	require.False(t, replied(), "filed in Sent after the reply was queued, so it was held and now applies")
 }
 
@@ -944,12 +951,12 @@ func TestMessageClaimingTheMailboxDoesNotStopAnApprovedReminder(t *testing.T) {
 	claim.From, claim.To = []nylas.Address{{Email: "AR@flex.test"}}, []nylas.Address{{Email: "ap@acme.test"}}
 	require.NoError(t, f.svc.recordNylasMessage(ctx, claim, false, false))
 	sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
-	got, err := awaitingReplySince(sctx, f.svc.ServiceParams, invoiceID, approvedAt)
+	got, err := f.svc.awaitingReplySince(sctx, invoiceID, approvedAt)
 	require.NoError(t, err)
 	require.False(t, got, "not a reply at intake, so not one here")
 
 	require.NoError(t, f.svc.recordNylasMessage(ctx, f.reply("pthread-lost"), false, false))
-	got, err = awaitingReplySince(sctx, f.svc.ServiceParams, invoiceID, approvedAt)
+	got, err = f.svc.awaitingReplySince(sctx, invoiceID, approvedAt)
 	require.NoError(t, err)
 	require.True(t, got, "the customer wrote after the approval")
 }
@@ -990,7 +997,7 @@ func TestAnswerSentAsAMailboxAliasAnswersTheCustomer(t *testing.T) {
 // The locked send reads the live mailbox: it holds only while published with the grant the send uses.
 func TestConnectionHoldsGrantOnlyWhilePublishedWithIt(t *testing.T) {
 	f := newRecoveryFixture(t)
-	p := service.ServiceParams{DB: f.svc.DB, ConnectionRepo: entrepo.NewConnectionRepository(f.svc.DB, f.svc.Logger, nil)}
+	mailboxes := f.mailboxes(entrepo.NewConnectionRepository(f.svc.DB, f.svc.Logger, nil))
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
 	hash := f.svc.EncryptionService.Hash(recoveryGrant)
 	holds := func(h string) bool {
@@ -999,7 +1006,7 @@ func TestConnectionHoldsGrantOnlyWhilePublishedWithIt(t *testing.T) {
 		require.NoError(t, f.svc.DB.WithTx(ctx, func(txCtx context.Context) error {
 			var err error
 
-			got, err = service.MailboxHoldsGrant(txCtx, p, f.connID, h, false)
+			got, err = mailboxes.HoldsGrant(txCtx, f.connID, h, false)
 
 			return err
 		}))
@@ -1010,25 +1017,25 @@ func TestConnectionHoldsGrantOnlyWhilePublishedWithIt(t *testing.T) {
 	require.False(t, holds(f.svc.EncryptionService.Hash("another-grant")), "reconnected with another grant")
 
 	// While a send holds the lock, another send goes ahead, and a change to the mailbox waits for both.
-	wait := service.NylasGrantLockWait
-	service.NylasGrantLockWait = 200 * time.Millisecond
+	wait := nylas.LockWait
+	nylas.LockWait = 200 * time.Millisecond
 
-	t.Cleanup(func() { service.NylasGrantLockWait = wait })
+	t.Cleanup(func() { nylas.LockWait = wait })
 
 	other := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv) // its own transaction
 	require.NoError(t, f.svc.DB.WithTx(ctx, func(txCtx context.Context) error {
-		if _, err := service.MailboxHoldsGrant(txCtx, p, f.connID, hash, false); err != nil {
+		if _, err := mailboxes.HoldsGrant(txCtx, f.connID, hash, false); err != nil {
 			return err
 		}
 
 		require.NoError(t, f.svc.DB.WithTx(other, func(otherCtx context.Context) error {
-			held, err := service.MailboxHoldsGrant(otherCtx, p, f.connID, hash, false)
+			held, err := mailboxes.HoldsGrant(otherCtx, f.connID, hash, false)
 			require.True(t, held)
 
 			return err
 		}), "sends do not wait for each other")
 		err := f.svc.DB.WithTx(other, func(otherCtx context.Context) error {
-			_, err := service.MailboxHoldsGrant(otherCtx, p, f.connID, hash, true)
+			_, err := mailboxes.HoldsGrant(otherCtx, f.connID, hash, true)
 			return err
 		})
 		require.ErrorContains(t, err, "lock", "the change waits for the send")
@@ -1044,15 +1051,15 @@ func TestConnectionHoldsGrantOnlyWhilePublishedWithIt(t *testing.T) {
 // holds that grant, in its own tenant and environment.
 func TestGrantHoldersAreFoundAcrossTenantsAndLockedWhileHeld(t *testing.T) {
 	f := newRecoveryFixture(t)
-	p := service.ServiceParams{DB: f.svc.DB, ConnectionRepo: entrepo.NewConnectionRepository(f.svc.DB, f.svc.Logger, nil)}
+	mailboxes := f.mailboxes(entrepo.NewConnectionRepository(f.svc.DB, f.svc.Logger, nil))
 	hash := f.svc.EncryptionService.Hash(recoveryGrant)
 
-	holders, err := grantHolders(context.Background(), p, hash)
+	holders, err := mailboxes.GrantHolders(context.Background(), hash)
 	require.NoError(t, err)
 	require.Len(t, holders, 1)
 	require.Equal(t, f.tenantID, holders[f.connID].TenantID)
 	require.Equal(t, recoveryEnv, holders[f.connID].EnvironmentID)
-	none, err := grantHolders(context.Background(), p, f.svc.EncryptionService.Hash("another-grant"))
+	none, err := mailboxes.GrantHolders(context.Background(), f.svc.EncryptionService.Hash("another-grant"))
 	require.NoError(t, err)
 	require.Empty(t, none)
 
@@ -1062,7 +1069,7 @@ func TestGrantHoldersAreFoundAcrossTenantsAndLockedWhileHeld(t *testing.T) {
 		require.NoError(t, f.svc.DB.WithTx(ctx, func(txCtx context.Context) error {
 			var err error
 
-			got, err = service.MailboxHoldsGrant(txCtx, p, f.connID, h, true)
+			got, err = mailboxes.HoldsGrant(txCtx, f.connID, h, true)
 
 			return err
 		}))
@@ -1074,7 +1081,7 @@ func TestGrantHoldersAreFoundAcrossTenantsAndLockedWhileHeld(t *testing.T) {
 	require.False(t, locked(ctx, f.svc.EncryptionService.Hash("another-grant")), "reconnected with another grant")
 	require.False(t, locked(types.SetEnvironmentID(ctx, "env_other"), hash), "another environment cannot lock it")
 
-	require.NoError(t, f.svc.markGrantDisconnected(context.Background(), recoveryGrant))
+	require.NoError(t, f.svc.Mailboxes.MarkGrantDisconnected(context.Background(), recoveryGrant))
 	conn, err := f.svc.ConnectionRepo.Get(ctx, f.connID)
 	require.NoError(t, err)
 	require.Equal(t, "reauth_required", conn.Metadata[types.MailboxMetaSenderStatus])
@@ -1097,9 +1104,9 @@ func TestRemovingAMailboxRetiresTheGrantItRead(t *testing.T) {
 			conns := f.svc.ConnectionRepo
 			conn, err := conns.Get(ctx, f.connID)
 			require.NoError(t, err)
-			require.NoError(t, service.PatchMailboxMetadata(ctx, f.svc.ServiceParams, conn, map[string]interface{}{"grant_hash": f.svc.EncryptionService.Hash(tc.storedHash)}, nil))
+			require.NoError(t, f.svc.Mailboxes.PatchMetadata(ctx, conn, map[string]interface{}{"grant_hash": f.svc.EncryptionService.Hash(tc.storedHash)}, nil))
 
-			err = (&emailSenderService{ServiceParams: f.svc.ServiceParams}).DeleteEmailSender(ctx, f.connID)
+			err = f.svc.Mailboxes.Delete(ctx, f.connID)
 			_, getErr := conns.Get(ctx, f.connID)
 
 			if tc.archived {
@@ -1201,21 +1208,19 @@ func TestRemovingAMailboxAwaitingReconnectionIsStillFenced(t *testing.T) {
 
 	secret := conn.EncryptedSecretData
 	secret.Nylas = &types.NylasConnectionMetadata{GrantID: encryptedNewer}
-	require.NoError(t, service.PatchMailboxMetadata(ctx, f.svc.ServiceParams, conn, map[string]interface{}{
+	require.NoError(t, f.svc.Mailboxes.PatchMetadata(ctx, conn, map[string]interface{}{
 		types.MailboxMetaSenderStatus: string(types.MailboxStatusReauthRequired), "grant_hash": f.svc.EncryptionService.Hash("newer-grant"),
 	}, &secret))
-	_, _, grantErr := service.NylasGrant(ctx, f.svc.ServiceParams, f.connID)
+	_, _, grantErr := f.svc.Mailboxes.Grant(ctx, f.connID)
 	require.Error(t, grantErr, "the mailbox cannot send")
 
-	svc := emailSenderService{ServiceParams: f.svc.ServiceParams}
-	svc.ConnectionRepo = staleConnections{Repository: conns, hash: f.svc.EncryptionService.Hash(recoveryGrant), encryptedGrant: encryptedOld}
-	err = svc.DeleteEmailSender(ctx, f.connID)
+	stale := f.mailboxes(staleConnections{Repository: conns, hash: f.svc.EncryptionService.Hash(recoveryGrant), encryptedGrant: encryptedOld})
+	err = stale.Delete(ctx, f.connID)
 	require.True(t, ierr.IsVersionConflict(err), "refused for another try: %v", err)
 	_, err = conns.Get(ctx, f.connID)
 	require.NoError(t, err, "still connected")
 
-	svc.ConnectionRepo = conns
-	require.NoError(t, svc.DeleteEmailSender(ctx, f.connID), "removed once the read is current")
+	require.NoError(t, f.mailboxes(conns).Delete(ctx, f.connID), "removed once the read is current")
 }
 
 // A console reply Nylas may have accepted no longer holds the reply state once its send is over: its SENT echo,
@@ -1349,32 +1354,30 @@ func TestFailedConsoleReplyThatCannotSettleIsLeftToTheSweep(t *testing.T) {
 func TestGrantRevokeAndMailboxConnectTakeTheGrantLock(t *testing.T) {
 	f := newRecoveryFixture(t)
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
-	wait := service.NylasGrantLockWait
-	service.NylasGrantLockWait = 50 * time.Millisecond
+	wait := nylas.LockWait
+	nylas.LockWait = 50 * time.Millisecond
 
-	t.Cleanup(func() { service.NylasGrantLockWait = wait })
+	t.Cleanup(func() { nylas.LockWait = wait })
 
 	conn, err := f.svc.ConnectionRepo.Get(ctx, f.connID)
 	require.NoError(t, err)
-	require.NoError(t, service.PatchMailboxMetadata(ctx, f.svc.ServiceParams, conn, map[string]interface{}{"grant_hash": f.svc.EncryptionService.Hash(recoveryGrant)}, nil))
+	require.NoError(t, f.svc.Mailboxes.PatchMetadata(ctx, conn, map[string]interface{}{"grant_hash": f.svc.EncryptionService.Hash(recoveryGrant)}, nil))
 	holder, err := f.raw.Begin()
 	require.NoError(t, err)
 
 	defer func() { _ = holder.Rollback() }()
 
-	_, err = holder.Exec(`SELECT pg_advisory_xact_lock(hashtext($1))`, nylasGrantLockKey(f.svc.EncryptionService.Hash(recoveryGrant)))
+	_, err = holder.Exec(`SELECT pg_advisory_xact_lock(hashtext($1))`, "nylas_grant:"+f.svc.EncryptionService.Hash(recoveryGrant))
 	require.NoError(t, err)
 
-	_, err = (&emailSenderService{ServiceParams: f.svc.ServiceParams}).connectEmailSender(ctx, "code", emailOAuthState{Provider: "google"})
-	require.True(t, ierr.IsServiceUnavailable(err), "waits for the grant's lock: %v", err)
-	err = (&emailSenderService{ServiceParams: f.svc.ServiceParams}).DeleteEmailSender(ctx, f.connID)
+	err = f.svc.Mailboxes.Delete(ctx, f.connID)
 	require.True(t, ierr.IsServiceUnavailable(err), "the removal waits for the grant's lock: %v", err)
 	require.Zero(t, f.revokes, "nothing is revoked while another holds the grant's lock")
 	_, err = f.svc.ConnectionRepo.Get(ctx, f.connID)
 	require.NoError(t, err, "the mailbox is kept to remove again")
 
 	require.NoError(t, holder.Rollback())
-	require.NoError(t, (&emailSenderService{ServiceParams: f.svc.ServiceParams}).DeleteEmailSender(ctx, f.connID), "the mailbox is removed once the lock is free")
+	require.NoError(t, f.svc.Mailboxes.Delete(ctx, f.connID), "the mailbox is removed once the lock is free")
 	require.Equal(t, 1, f.revokes)
 }
 
@@ -1387,7 +1390,7 @@ func TestThreadReadAcrossAMailboxChangeIsReadAgain(t *testing.T) {
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
 	conn, err := f.svc.ConnectionRepo.Get(ctx, f.connID)
 	require.NoError(t, err)
-	require.NoError(t, service.PatchMailboxMetadata(ctx, f.svc.ServiceParams, conn, map[string]interface{}{"grant_hash": f.svc.EncryptionService.Hash("newer-grant")}, nil))
+	require.NoError(t, f.svc.Mailboxes.PatchMetadata(ctx, conn, map[string]interface{}{"grant_hash": f.svc.EncryptionService.Hash("newer-grant")}, nil))
 
 	require.True(t, ierr.IsVersionConflict(f.svc.reconcileMailboxThread(ctx, logID)))
 
@@ -1423,7 +1426,7 @@ func TestMessageOfAGrantTheMailboxNoLongerHoldsIsNotStored(t *testing.T) {
 	require.NoError(t, err)
 
 	newHash := f.svc.EncryptionService.Hash("newer-grant")
-	require.NoError(t, service.PatchMailboxMetadata(tenantCtx, f.svc.ServiceParams, conn, map[string]interface{}{"grant_hash": newHash}, nil))
+	require.NoError(t, f.svc.Mailboxes.PatchMetadata(tenantCtx, conn, map[string]interface{}{"grant_hash": newHash}, nil))
 	svc := *f.svc
 	svc.ConnectionRepo = staleGrantMatch{Repository: f.svc.ConnectionRepo, oldHash: f.svc.EncryptionService.Hash(recoveryGrant), newHash: newHash}
 	require.NoError(t, svc.recordNylasMessage(ctx, f.reply("pthread-lost"), false, false))

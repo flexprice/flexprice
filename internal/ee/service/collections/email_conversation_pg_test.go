@@ -9,7 +9,6 @@ import (
 
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
-	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	entrepo "github.com/flexprice/flexprice/internal/repository/ent"
 	"github.com/flexprice/flexprice/internal/types"
@@ -22,7 +21,7 @@ import (
 type conversationFixture struct {
 	ctx, other context.Context
 	raw        *sql.DB
-	p          service.ServiceParams
+	p          *conversationService
 	tenantID   string
 	connID     string
 }
@@ -32,7 +31,7 @@ func newConversationFixture(t *testing.T) *conversationFixture {
 	raw, db, log := realPostgres(t)
 	f := &conversationFixture{
 		raw: raw, tenantID: types.GenerateUUIDWithPrefix("tenant"), connID: types.GenerateUUIDWithPrefix("conn"),
-		p: service.ServiceParams{DB: db, Logger: log, EmailLogRepo: entrepo.NewEmailLogRepository(db, log), EmailThreadRepo: entrepo.NewEmailThreadRepository(db, log)},
+		p: &conversationService{Params{DB: db, Logger: log, EmailLogRepo: entrepo.NewEmailLogRepository(db, log), EmailThreadRepo: entrepo.NewEmailThreadRepository(db, log)}},
 	}
 	f.ctx = types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), "env_thread")
 	f.other = types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), "env_thread_other")
@@ -52,7 +51,7 @@ func newConversationFixture(t *testing.T) *conversationFixture {
 func (f *conversationFixture) upsert(ctx context.Context, t *testing.T, invoiceID, providerThreadID string, at time.Time) string {
 	t.Helper()
 
-	id, err := upsertProviderThread(ctx, f.p, &emailthread.EmailThread{
+	id, err := f.p.upsertProviderThread(ctx, &emailthread.EmailThread{
 		ID: types.GenerateUUIDWithPrefix(types.UUIDPrefixEmailThread), EntityType: types.SystemEntityTypeInvoice, EntityID: invoiceID,
 		ConnectionID: lo.ToPtr(f.connID), Provider: types.EmailProviderNylas, ProviderThreadID: providerThreadID,
 		Subject: lo.ToPtr("Invoice INV-1"), ThreadStatus: types.EmailThreadStatusOpen, LastMessageAt: &at,
@@ -93,9 +92,9 @@ func threadMessage(ctx context.Context, threadID, providerID string, direction t
 func (f *conversationFixture) record(t *testing.T, threadID, providerID string, direction types.EmailDirection, sentAt time.Time) string {
 	t.Helper()
 
-	id, _, err := recordThreadMessage(f.ctx, f.p, threadMessage(f.ctx, threadID, providerID, direction, sentAt))
+	id, _, err := f.p.recordThreadMessage(f.ctx, threadMessage(f.ctx, threadID, providerID, direction, sentAt))
 	require.NoError(t, err)
-	require.NoError(t, touchThread(f.ctx, f.p, threadID, sentAt))
+	require.NoError(t, f.p.touchThread(f.ctx, threadID, sentAt))
 
 	return id
 }
@@ -155,18 +154,18 @@ func TestConversationUpsertAndRecordAreIdempotent(t *testing.T) {
 
 	row := threadMessage(f.ctx, first, "msg-1", types.EmailDirectionInbound, base)
 	row.FromName, row.Attachments = lo.ToPtr("Acme AP"), []string{"INV-1.pdf"}
-	msg, recorded, err := recordThreadMessage(f.ctx, f.p, row)
+	msg, recorded, err := f.p.recordThreadMessage(f.ctx, row)
 	require.NoError(t, err)
 	require.True(t, recorded)
 
 	for _, direction := range []types.EmailDirection{types.EmailDirectionInbound, types.EmailDirectionOutbound} {
-		dup, recorded, err := recordThreadMessage(f.ctx, f.p, threadMessage(f.ctx, first, "msg-1", direction, base))
+		dup, recorded, err := f.p.recordThreadMessage(f.ctx, threadMessage(f.ctx, first, "msg-1", direction, base))
 		require.NoError(t, err)
 		require.False(t, recorded, direction)
 		require.Equal(t, msg, dup, direction)
 	}
 
-	threads, err := listInvoiceThreads(f.ctx, f.p, "inv_thread")
+	threads, err := f.p.listInvoiceThreads(f.ctx, "inv_thread")
 	require.NoError(t, err)
 	require.Len(t, threads, 1)
 	require.Len(t, threads[0].messages, 1, "the copies were not stored")
@@ -177,7 +176,7 @@ func TestConversationUpsertAndRecordAreIdempotent(t *testing.T) {
 	require.Equal(t, []string{"INV-1.pdf"}, listed.Attachments)
 	require.True(t, lo.FromPtr(listed.SentAt).Equal(base))
 
-	threads, err = listInvoiceThreads(f.other, f.p, "inv_thread")
+	threads, err = f.p.listInvoiceThreads(f.other, "inv_thread")
 	require.NoError(t, err)
 	require.Empty(t, threads, "another environment sees none of the tenant's threads")
 }
@@ -193,9 +192,9 @@ func TestConversationCloseEntityThreadsClosesOnlyThatInvoice(t *testing.T) {
 	otherEnv := f.upsert(f.other, t, "inv_paid", "pthread-paid-1", base)
 
 	require.NoError(t, f.p.DB.WithTx(f.ctx, func(txCtx context.Context) error {
-		return closeEntityThreads(txCtx, f.p, types.SystemEntityTypeInvoice, "inv_paid")
+		return f.p.closeEntityThreads(txCtx, types.SystemEntityTypeInvoice, "inv_paid")
 	}))
-	require.NoError(t, closeEntityThreads(f.ctx, f.p, types.SystemEntityTypeInvoice, "inv_paid"), "closing again is a no-op")
+	require.NoError(t, f.p.closeEntityThreads(f.ctx, types.SystemEntityTypeInvoice, "inv_paid"), "closing again is a no-op")
 
 	require.Equal(t, types.EmailThreadStatusClosed, f.threadStatus(t, first))
 	require.Equal(t, types.EmailThreadStatusClosed, f.threadStatus(t, second))
@@ -241,16 +240,16 @@ func TestConversationReplyStateConvergesWhateverTheArrivalOrder(t *testing.T) {
 					f.consoleReply(t, threadID, string(types.EmailDeliveryStatusSent), rows["first"].ID, replyAt)
 				case key == "answer" && !answered:
 				default:
-					_, recorded, err := recordThreadMessage(f.ctx, f.p, rows[key])
+					_, recorded, err := f.p.recordThreadMessage(f.ctx, rows[key])
 					require.NoError(t, err, name)
 					require.True(t, recorded, name)
 				}
 
 				if key == "held" {
-					require.NoError(t, setAnswerHeld(f.ctx, f.p, threadID, rows[key].ID, true), name)
+					require.NoError(t, f.p.setAnswerHeld(f.ctx, threadID, rows[key].ID, true), name)
 				}
 
-				require.NoError(t, recomputeReplyState(f.ctx, f.p, threadID, "ar@flex.test"), name)
+				require.NoError(t, f.p.recomputeReplyState(f.ctx, threadID, "ar@flex.test"), name)
 			}
 
 			awaiting, at := f.replyState(t, threadID)
@@ -261,7 +260,7 @@ func TestConversationReplyStateConvergesWhateverTheArrivalOrder(t *testing.T) {
 		threadID := f.upsert(f.ctx, t, "inv_thread", "pthread-order-0", noon)
 		_, err := f.raw.Exec(`UPDATE email_threads SET awaiting_reply = $2 WHERE id = $1`, threadID, answered)
 		require.NoError(t, err)
-		require.True(t, ierr.IsNotFound(recomputeReplyState(f.other, f.p, threadID, "ar@flex.test")))
+		require.True(t, ierr.IsNotFound(f.p.recomputeReplyState(f.other, threadID, "ar@flex.test")))
 		awaiting, _ := f.replyState(t, threadID)
 		require.Equal(t, answered, awaiting, "another environment cannot change the thread")
 	}
@@ -275,7 +274,7 @@ func TestConversationReopenedThreadTakesALaterMailboxAnswer(t *testing.T) {
 	noon := time.Now().UTC().Truncate(time.Hour)
 	threadID := f.upsert(f.ctx, t, "inv_thread", "pthread-reopen", noon)
 	recompute := func() (bool, time.Time) {
-		require.NoError(t, recomputeReplyState(f.ctx, f.p, threadID, "ar@flex.test"))
+		require.NoError(t, f.p.recomputeReplyState(f.ctx, threadID, "ar@flex.test"))
 		awaiting, at := f.replyState(t, threadID)
 
 		return awaiting, lo.FromPtr(at)
@@ -313,13 +312,13 @@ func TestConversationMerchantFollowUpAloneIsNoExchange(t *testing.T) {
 	noon := time.Now().UTC().Truncate(time.Hour)
 	threadID := f.upsert(f.ctx, t, "inv_thread", "pthread-follow-up", noon)
 	f.record(t, threadID, "msg-follow-up", types.EmailDirectionOutbound, noon.Add(time.Minute))
-	require.NoError(t, recomputeReplyState(f.ctx, f.p, threadID, "ar@flex.test"))
+	require.NoError(t, f.p.recomputeReplyState(f.ctx, threadID, "ar@flex.test"))
 	awaiting, at := f.replyState(t, threadID)
 	require.False(t, awaiting)
 	require.Nil(t, at, "a follow-up alone is not counted as an answer")
 
 	f.record(t, threadID, "msg-customer", types.EmailDirectionInbound, noon.Add(2*time.Minute))
-	require.NoError(t, recomputeReplyState(f.ctx, f.p, threadID, "ar@flex.test"))
+	require.NoError(t, f.p.recomputeReplyState(f.ctx, threadID, "ar@flex.test"))
 	awaiting, at = f.replyState(t, threadID)
 	require.True(t, awaiting, "the customer's message after the follow-up awaits an answer")
 	require.True(t, lo.FromPtr(at).Equal(noon.Add(2*time.Minute)))
@@ -374,17 +373,17 @@ func TestConversationLatestUnrecordedMessageForSettle(t *testing.T) {
 			if tt.unconfirmedCopy {
 				copied := threadMessage(f.ctx, threadID, "msg-copy", types.EmailDirectionInbound, now.Add(time.Second))
 				copied.FromAddress, copied.ReplyTo = "AR@flex.test", "AR@flex.test"
-				_, _, err = recordThreadMessage(f.ctx, f.p, copied)
+				_, _, err = f.p.recordThreadMessage(f.ctx, copied)
 				require.NoError(t, err)
 			}
 
-			latest, err := latestUnrecordedMessage(f.ctx, f.p, threadID, "ar@flex.test", queuedAt, window)
+			latest, err := f.p.latestUnrecordedMessage(f.ctx, threadID, "ar@flex.test", queuedAt, window)
 			require.NoError(t, err)
 			require.NotNil(t, latest)
 			require.Equal(t, tt.wantDirection, latest.direction)
 			require.Equal(t, tt.wantAfter, latest.afterChain)
 
-			none, err := latestUnrecordedMessage(f.other, f.p, threadID, "ar@flex.test", queuedAt, window)
+			none, err := f.p.latestUnrecordedMessage(f.other, threadID, "ar@flex.test", queuedAt, window)
 			require.NoError(t, err)
 			require.Nil(t, none, "another environment reads nothing")
 		})
@@ -418,11 +417,11 @@ func TestConversationInboundSinceOrdersByWhenWritten(t *testing.T) {
 				answeredID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_LOG)
 			}
 
-			got, err := inboundSince(f.ctx, f.p, threadID, answeredID, "ar@flex.test")
+			got, err := f.p.inboundSince(f.ctx, threadID, answeredID, "ar@flex.test")
 			require.NoError(t, err)
 			require.Equal(t, tt.want, got)
 
-			own, err := inboundSince(f.ctx, f.p, threadID, answeredID, "ap@acme.test")
+			own, err := f.p.inboundSince(f.ctx, threadID, answeredID, "ap@acme.test")
 			require.NoError(t, err)
 			require.False(t, own, "messages from the mailbox itself never count")
 		})
@@ -436,7 +435,7 @@ func TestConversationWritesByIDReportAMissingRow(t *testing.T) {
 	noon := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
 	threadID := f.upsert(f.ctx, t, "inv_thread", "pthread-missing", noon)
 	msgID := f.record(t, threadID, "msg-missing", types.EmailDirectionInbound, noon)
-	require.NoError(t, recomputeReplyState(f.ctx, f.p, threadID, "ar@flex.test"))
+	require.NoError(t, f.p.recomputeReplyState(f.ctx, threadID, "ar@flex.test"))
 
 	readUpdatedAt := func() time.Time {
 		var updatedAt time.Time
@@ -446,18 +445,18 @@ func TestConversationWritesByIDReportAMissingRow(t *testing.T) {
 	}
 	before := readUpdatedAt()
 
-	require.NoError(t, recomputeReplyState(f.ctx, f.p, threadID, "ar@flex.test"), "an unchanged state is not an error")
+	require.NoError(t, f.p.recomputeReplyState(f.ctx, threadID, "ar@flex.test"), "an unchanged state is not an error")
 	require.True(t, readUpdatedAt().Equal(before), "an unchanged state is not written")
 
 	for name, ctx := range map[string]context.Context{"missing": f.ctx, "other environment": f.other} {
 		id := lo.Ternary(name == "missing", "thread_missing", threadID)
-		require.True(t, ierr.IsNotFound(touchThread(ctx, f.p, id, noon)), name)
-		require.True(t, ierr.IsNotFound(recomputeReplyState(ctx, f.p, id, "ar@flex.test")), name)
-		require.True(t, ierr.IsNotFound(setAnswerHeld(ctx, f.p, id, msgID, true)), name)
+		require.True(t, ierr.IsNotFound(f.p.touchThread(ctx, id, noon)), name)
+		require.True(t, ierr.IsNotFound(f.p.recomputeReplyState(ctx, id, "ar@flex.test")), name)
+		require.True(t, ierr.IsNotFound(f.p.setAnswerHeld(ctx, id, msgID, true)), name)
 	}
 
-	require.True(t, ierr.IsNotFound(setAnswerHeld(f.ctx, f.p, threadID, "log_missing", true)))
-	require.NoError(t, setAnswerHeld(f.ctx, f.p, threadID, msgID, true))
+	require.True(t, ierr.IsNotFound(f.p.setAnswerHeld(f.ctx, threadID, "log_missing", true)))
+	require.NoError(t, f.p.setAnswerHeld(f.ctx, threadID, msgID, true))
 }
 
 // A removed mailbox's copies of its own messages still are not customer replies: its address is read from the
@@ -473,12 +472,12 @@ func TestConversationRemovedMailboxCopiesAreNotCustomerReplies(t *testing.T) {
 	customer := f.record(t, threadID, "msg-customer", types.EmailDirectionInbound, noon)
 	copyRow := threadMessage(f.ctx, threadID, "msg-copy", types.EmailDirectionInbound, noon.Add(time.Minute))
 	copyRow.FromAddress = "AR@flex.test"
-	_, _, err = recordThreadMessage(f.ctx, f.p, copyRow)
+	_, _, err = f.p.recordThreadMessage(f.ctx, copyRow)
 	require.NoError(t, err)
 
-	threads, err := listInvoiceThreadRows(f.ctx, f.p, []string{"inv_thread"})
+	threads, err := f.p.listInvoiceThreadRows(f.ctx, []string{"inv_thread"})
 	require.NoError(t, err)
-	replies, err := listCustomerReplies(f.ctx, f.p, threads)
+	replies, err := f.p.listCustomerReplies(f.ctx, threads)
 	require.NoError(t, err)
 	require.Equal(t, []string{customer}, lo.Map(replies, func(e *emaillog.EmailLog, _ int) string { return e.ID }))
 }

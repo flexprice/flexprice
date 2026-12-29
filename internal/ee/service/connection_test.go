@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"testing"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
@@ -10,6 +11,7 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/integration"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/nylas"
 	"github.com/flexprice/flexprice/internal/security"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -884,4 +886,36 @@ func TestMailboxConnectionIsNotChangedThroughTheGenericRoutes(t *testing.T) {
 	stored, err := connRepo.Get(ctx, created.ID)
 	require.NoError(t, err, "still connected")
 	require.Equal(t, "ar@flex.test", stored.Metadata["email_address"], "address unchanged")
+}
+
+// deletedMailboxes records the mailboxes handed to the mailbox service for removal.
+type deletedMailboxes struct {
+	nylas.MailboxService
+	ids []string
+}
+
+func (d *deletedMailboxes) Delete(_ context.Context, id string) error {
+	d.ids = append(d.ids, id)
+	return nil
+}
+
+func TestDeleteConnection_HandsAMailboxToTheMailboxService(t *testing.T) {
+	log := logger.NewNoopLogger()
+	cfg := &config.Configuration{Secrets: config.SecretsConfig{EncryptionKey: "test-encryption-key-for-unit-tests-only"}}
+	enc, err := security.NewEncryptionService(cfg, log)
+	require.NoError(t, err)
+
+	conns, mailboxes := testutil.NewInMemoryConnectionStore(), &deletedMailboxes{}
+	svc := NewConnectionService(ServiceParams{
+		Logger: log, Config: cfg, ConnectionRepo: conns, DB: testutil.NewMockPostgresClient(log), Mailboxes: mailboxes,
+	}, enc)
+
+	ctx := context.WithValue(testutil.SetupContext(), types.CtxRoles, []string{types.RoleSuperAdmin.String()})
+	require.NoError(t, conns.Create(ctx, &connection.Connection{
+		ID: "conn_mbx", Name: "AR mailbox", ProviderType: types.SecretProviderNylas, EnvironmentID: types.GetEnvironmentID(ctx),
+		BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+
+	require.NoError(t, svc.DeleteConnection(ctx, "conn_mbx"))
+	require.Equal(t, []string{"conn_mbx"}, mailboxes.ids, "the grant is revoked by the mailbox service, not the generic delete")
 }

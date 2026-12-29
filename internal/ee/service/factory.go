@@ -74,11 +74,11 @@ import (
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
 	revrecsvc "github.com/flexprice/flexprice/internal/ee/service/revrec"
 	"github.com/flexprice/flexprice/internal/email"
-	"github.com/flexprice/flexprice/internal/email/nylas"
 	"github.com/flexprice/flexprice/internal/httpclient"
 	"github.com/flexprice/flexprice/internal/integration"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/nylas"
 	"github.com/flexprice/flexprice/internal/pdf"
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/publisher"
@@ -102,8 +102,8 @@ type ServiceParams struct {
 	DB            postgres.IClient
 	PDFGenerator  pdf.Generator
 	EmailProvider email.Provider
-	// NylasClient serves connected mailboxes; nil when Nylas is not configured.
-	NylasClient   *nylas.Client
+	// Mailboxes are the connected Nylas mailboxes emails can be sent from.
+	Mailboxes     nylas.MailboxService
 	TracingSvc    *tracing.Service
 	InMemoryCache cache.InMemoryCache
 	RedisCache    cache.RedisCache
@@ -240,9 +240,9 @@ type ServiceParams struct {
 	// Gates analytics exports; nil denies.
 	RBAC *rbac.RBACService
 
-	// Collections is dunning collections, for billing and the email engine. Injected in main to avoid an import
-	// cycle; read it through collections().
-	Collections CollectionsHooks
+	// Collections is dunning collections, injected in main to avoid an import cycle. Nil only in tests of this
+	// package, where nothing has dunning threads.
+	Collections interfaces.CollectionsHook
 }
 
 // Common service params
@@ -252,7 +252,7 @@ func NewServiceParams(
 	db postgres.IClient,
 	pdfGenerator pdf.Generator,
 	emailProvider email.Provider,
-	nylasClient *nylas.Client,
+	mailboxes nylas.MailboxService,
 	tracingSvc *tracing.Service,
 	inMemoryCache cache.InMemoryCache,
 	redisCache cache.RedisCache,
@@ -364,7 +364,7 @@ func NewServiceParams(
 		DB:                           db,
 		PDFGenerator:                 pdfGenerator,
 		EmailProvider:                emailProvider,
-		NylasClient:                  nylasClient,
+		Mailboxes:                    mailboxes,
 		TracingSvc:                   tracingSvc,
 		InMemoryCache:                inMemoryCache,
 		RedisCache:                   redisCache,

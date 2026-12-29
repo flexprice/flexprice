@@ -277,7 +277,7 @@ func (r *connectionRepository) List(ctx context.Context, filter *types.Connectio
 		query = r.queryOpts.ApplyTenantFilter(ctx, query)
 		query = r.queryOpts.ApplyEnvironmentFilter(ctx, query)
 	}
-	if filter == nil || !filter.AnyStatus {
+	if !filter.FiltersStatus() {
 		query = r.queryOpts.ApplyStatusFilter(query, string(types.StatusPublished))
 	}
 
@@ -547,7 +547,7 @@ func (r *connectionRepository) Count(ctx context.Context, filter *types.Connecti
 		query = r.queryOpts.ApplyTenantFilter(ctx, query)
 		query = r.queryOpts.ApplyEnvironmentFilter(ctx, query)
 	}
-	if filter == nil || !filter.AnyStatus {
+	if !filter.FiltersStatus() {
 		query = r.queryOpts.ApplyStatusFilter(query, string(types.StatusPublished))
 	}
 

@@ -1,21 +1,20 @@
-package collections
+package nylas
 
 import (
 	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/connection"
-	"github.com/flexprice/flexprice/internal/ee/service"
-	"github.com/flexprice/flexprice/internal/email"
-	"github.com/flexprice/flexprice/internal/email/nylas"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/security"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -23,13 +22,39 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// storesConnections creates connections straight in the repository, encrypting the grant as ConnectionService does.
+type storesConnections struct {
+	repo       connection.Repository
+	encryption security.EncryptionService
+}
+
+func (c storesConnections) CreateConnection(ctx context.Context, req dto.CreateConnectionRequest) (*dto.ConnectionResponse, error) {
+	secret := req.EncryptedSecretData
+	if secret.Nylas != nil {
+		encrypted, err := c.encryption.Encrypt(secret.Nylas.GrantID)
+		if err != nil {
+			return nil, err
+		}
+
+		secret.Nylas = &types.NylasConnectionMetadata{GrantID: encrypted}
+	}
+
+	conn := &connection.Connection{
+		ID: types.GenerateUUIDWithPrefix("conn"), Name: req.Name, ProviderType: req.ProviderType,
+		EnvironmentID: types.GetEnvironmentID(ctx), EncryptedSecretData: secret, Metadata: req.Metadata,
+		BaseModel: types.GetDefaultBaseModel(ctx),
+	}
+
+	return nil, c.repo.Create(ctx, conn)
+}
+
 func oauthTestService() *emailSenderService {
 	cfg := &config.Configuration{}
 	cfg.Email.Nylas.ClientSecret = "client-secret"
 	cfg.Email.Nylas.RedirectURL = "https://console.test/integrations"
 	cfg.CustomerPortal.URL = "https://portal.test/customer-portal"
 
-	return &emailSenderService{ServiceParams: service.ServiceParams{Config: cfg}}
+	return &emailSenderService{mailboxes: &mailboxService{config: cfg}, config: cfg, logger: logger.NewNoopLogger()}
 }
 
 func oauthState(t *testing.T, s *emailSenderService, userID string) string {
@@ -42,12 +67,27 @@ func oauthState(t *testing.T, s *emailSenderService, userID string) string {
 	return token
 }
 
+func emailSenderStoreTestService(t *testing.T) (*emailSenderService, *testutil.InMemoryConnectionStore) {
+	t.Helper()
+
+	log := logger.NewNoopLogger()
+	cfg := &config.Configuration{Secrets: config.SecretsConfig{EncryptionKey: "test-encryption-key-for-unit-tests-only"}}
+	cfg.Email.Nylas.APIKey = "api-key"
+	enc, err := security.NewEncryptionService(cfg, log)
+	require.NoError(t, err)
+
+	repo := testutil.NewInMemoryConnectionStore()
+	mailboxes := NewMailboxService(nil, repo, testutil.NewMockPostgresClient(log), enc, cfg, log)
+
+	return NewEmailSenderService(mailboxes, storesConnections{repo: repo, encryption: enc}, cfg, log).(*emailSenderService), repo
+}
+
 // Nylas returns the browser to the configured redirect URL as given, since Nylas matches it exactly.
 func TestStartEmailSenderOAuth_ReturnsTheBrowserToTheConfiguredRedirectURL(t *testing.T) {
 	s := oauthTestService()
-	s.Config.Email.Nylas.ClientID, s.Config.Email.Nylas.WebhookSecret = "client-id", "webhook-secret"
-	s.Config.Email.Nylas.RedirectURL = "https://console.test/integrations?tab=email"
-	s.NylasClient = testNylasClient(t, "")
+	s.config.Email.Nylas.ClientID, s.config.Email.Nylas.WebhookSecret = "client-id", "webhook-secret"
+	s.config.Email.Nylas.RedirectURL = "https://console.test/integrations?tab=email"
+	s.mailboxes.client = testNylasClient(t, "")
 
 	resp, err := s.StartEmailSenderOAuth(testutil.SetupContext(), &dto.StartEmailSenderOAuthRequest{Provider: types.MailboxProviderGoogle})
 	require.NoError(t, err)
@@ -75,7 +115,7 @@ func TestCompleteEmailSenderOAuth_RefusesAnAuthorizationStartedByAnotherSession(
 
 func TestCompleteEmailSenderOAuth_RefusesStatesWhenNoSecretIsConfigured(t *testing.T) {
 	s := oauthTestService()
-	s.Config.Email.Nylas.ClientSecret = ""
+	s.config.Email.Nylas.ClientSecret = ""
 	forged, err := s.signEmailOAuthState(emailOAuthState{
 		TenantID: "tenant_a", EnvironmentID: "env_a", UserID: "user_a",
 		Provider: types.MailboxProviderGoogle, IssuedAt: clock.Now().Unix(),
@@ -90,9 +130,9 @@ func TestCompleteEmailSenderOAuth_RefusesStatesWhenNoSecretIsConfigured(t *testi
 func TestStartEmailSenderOAuth_RefusesAnIncompleteNylasConfiguration(t *testing.T) {
 	complete := func() *emailSenderService {
 		s := oauthTestService()
-		s.NylasClient = testNylasClient(t, "")
-		s.Config.Email.Nylas.ClientID = "client-id"
-		s.Config.Email.Nylas.WebhookSecret = "webhook-secret"
+		s.mailboxes.client = testNylasClient(t, "")
+		s.config.Email.Nylas.ClientID = "client-id"
+		s.config.Email.Nylas.WebhookSecret = "webhook-secret"
 
 		return s
 	}
@@ -102,12 +142,12 @@ func TestStartEmailSenderOAuth_RefusesAnIncompleteNylasConfiguration(t *testing.
 	require.NoError(t, err)
 
 	local := complete()
-	local.Config.Email.Nylas.RedirectURL = "http://localhost:3000/integrations"
+	local.config.Email.Nylas.RedirectURL = "http://localhost:3000/integrations"
 	_, err = local.StartEmailSenderOAuth(testutil.SetupContext(), req)
 	require.NoError(t, err, "a loopback redirect URL stays allowed for development")
 
 	noClient := complete()
-	noClient.NylasClient = nil
+	noClient.mailboxes.client = nil
 	_, err = noClient.StartEmailSenderOAuth(testutil.SetupContext(), req)
 	require.True(t, ierr.IsInvalidOperation(err), "no Nylas API key, so no client")
 
@@ -117,7 +157,7 @@ func TestStartEmailSenderOAuth_RefusesAnIncompleteNylasConfiguration(t *testing.
 		"plain http redirect URL": func(c *config.NylasEmailConfig) { c.RedirectURL = "http://console.test/integrations" },
 	} {
 		s := complete()
-		unset(&s.Config.Email.Nylas)
+		unset(&s.config.Email.Nylas)
 		_, err := s.StartEmailSenderOAuth(testutil.SetupContext(), req)
 		require.True(t, ierr.IsInvalidOperation(err), name)
 	}
@@ -140,7 +180,7 @@ func TestStoreEmailSender_ReplacesTheGrantOfAConnectedMailboxOnlyWhenItDiffers(t
 		t.Run(name, func(t *testing.T) {
 			s, repo := emailSenderStoreTestService(t)
 			ctx := testutil.SetupContext()
-			encrypted, err := s.EncryptionService.Encrypt("grant-old")
+			encrypted, err := s.mailboxes.encryption.Encrypt("grant-old")
 			require.NoError(t, err)
 
 			stored := &connection.Connection{
@@ -149,7 +189,7 @@ func TestStoreEmailSender_ReplacesTheGrantOfAConnectedMailboxOnlyWhenItDiffers(t
 				EncryptedSecretData: types.ConnectionMetadata{Nylas: &types.NylasConnectionMetadata{GrantID: encrypted}},
 				Metadata: map[string]interface{}{
 					"email_address": "ar@flex.test", types.MailboxMetaSenderStatus: string(types.MailboxStatusConnected),
-					"grant_hash": s.EncryptionService.Hash("grant-old"),
+					"grant_hash": s.mailboxes.encryption.Hash("grant-old"),
 				},
 				BaseModel: types.GetDefaultBaseModel(ctx),
 			}
@@ -161,38 +201,22 @@ func TestStoreEmailSender_ReplacesTheGrantOfAConnectedMailboxOnlyWhenItDiffers(t
 
 			after, err := repo.Get(ctx, stored.ID)
 			require.NoError(t, err)
-			grantID, err := s.EncryptionService.Decrypt(after.EncryptedSecretData.Nylas.GrantID)
+			grantID, err := s.mailboxes.encryption.Decrypt(after.EncryptedSecretData.Nylas.GrantID)
 			require.NoError(t, err)
 			require.Equal(t, tc.authorized, grantID, "the stored grant is the one just authorized")
-			require.Equal(t, s.EncryptionService.Hash(tc.authorized), after.Metadata["grant_hash"])
+			require.Equal(t, s.mailboxes.encryption.Hash(tc.authorized), after.Metadata["grant_hash"])
 		})
 	}
-}
-
-func emailSenderStoreTestService(t *testing.T) (*emailSenderService, *testutil.InMemoryConnectionStore) {
-	t.Helper()
-
-	log := logger.NewNoopLogger()
-	cfg := &config.Configuration{Secrets: config.SecretsConfig{EncryptionKey: "test-encryption-key-for-unit-tests-only"}}
-	cfg.Email.Nylas.APIKey = "api-key"
-	encSvc, err := security.NewEncryptionService(cfg, log)
-	require.NoError(t, err)
-
-	repo := testutil.NewInMemoryConnectionStore()
-
-	return &emailSenderService{ServiceParams: service.ServiceParams{
-		Logger: log, Config: cfg, ConnectionRepo: repo, EncryptionService: encSvc, DB: testutil.NewMockPostgresClient(log),
-	}}, repo
 }
 
 // storedMailbox stores a connected mailbox holding grantID in ctx's tenant and environment.
 func storedMailbox(ctx context.Context, t *testing.T, s *emailSenderService, repo *testutil.InMemoryConnectionStore, email, grantID string, meta map[string]interface{}) *connection.Connection {
 	t.Helper()
 
-	encrypted, err := s.EncryptionService.Encrypt(grantID)
+	encrypted, err := s.mailboxes.encryption.Encrypt(grantID)
 	require.NoError(t, err)
 
-	metadata := map[string]interface{}{"email_address": email, types.MailboxMetaSenderStatus: string(types.MailboxStatusConnected), "grant_hash": s.EncryptionService.Hash(grantID)}
+	metadata := map[string]interface{}{"email_address": email, types.MailboxMetaSenderStatus: string(types.MailboxStatusConnected), "grant_hash": s.mailboxes.encryption.Hash(grantID)}
 	for k, v := range meta {
 		metadata[k] = v
 	}
@@ -234,7 +258,7 @@ func TestDeleteEmailSender_KeepsTheMailboxWhenTheRevokeFails(t *testing.T) {
 	s, repo := emailSenderStoreTestService(t)
 	status := http.StatusInternalServerError
 	srv, revokes := fakeNylas(t, &status)
-	s.NylasClient = testNylasClient(t, srv.URL)
+	s.mailboxes.client = testNylasClient(t, srv.URL)
 	ctx := testutil.SetupContext()
 	mailbox := storedMailbox(ctx, t, s, repo, "ar@flex.test", "grant-1", nil)
 
@@ -257,10 +281,10 @@ func TestDeleteEmailSender_RevokesTheGrantWhenTheRedirectURLIsNotHTTPS(t *testin
 	s, repo := emailSenderStoreTestService(t)
 	status := http.StatusOK
 	srv, revokes := fakeNylas(t, &status)
-	s.Config.Email.Nylas.APIKey = "api-key"
-	s.Config.Email.Nylas.BaseURL = srv.URL
-	s.Config.Email.Nylas.RedirectURL = "http://console.test/integrations"
-	s.NylasClient = email.NewNylasClient(s.Config, logger.NewNoopLogger())
+	s.config.Email.Nylas.APIKey = "api-key"
+	s.config.Email.Nylas.BaseURL = srv.URL
+	s.config.Email.Nylas.RedirectURL = "http://console.test/integrations"
+	s.mailboxes.client = NewClientFromConfig(s.config, logger.NewNoopLogger())
 	ctx := testutil.SetupContext()
 	mailbox := storedMailbox(ctx, t, s, repo, "ar@flex.test", "grant-1", nil)
 
@@ -275,7 +299,7 @@ func TestDeleteEmailSender_LeavesAGrantHeldElsewhere(t *testing.T) {
 	s, repo := emailSenderStoreTestService(t)
 	status := http.StatusOK
 	srv, revokes := fakeNylas(t, &status)
-	s.NylasClient = testNylasClient(t, srv.URL)
+	s.mailboxes.client = testNylasClient(t, srv.URL)
 	ctx := testutil.SetupContext()
 	mailbox := storedMailbox(ctx, t, s, repo, "ar@flex.test", "grant-1", nil)
 	storedMailbox(types.SetEnvironmentID(ctx, "env_other"), t, s, repo, "ar@flex.test", "grant-1", nil)
@@ -312,7 +336,7 @@ func TestConnectEmailSender_RevokesAGrantItCouldNotStore(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			s.NylasClient = testNylasClient(t, srv.URL)
+			s.mailboxes.client = testNylasClient(t, srv.URL)
 
 			ctx := testutil.SetupContext()
 			if tc.heldByAMailbox {
@@ -345,10 +369,10 @@ func (a *archiveFails) Delete(ctx context.Context, c *connection.Connection) err
 func TestDeleteEmailSender_AnArchiveFailedAfterTheRevokeLeavesNoConnectedMailbox(t *testing.T) {
 	s, repo := emailSenderStoreTestService(t)
 	store := &archiveFails{InMemoryConnectionStore: repo, fail: true}
-	s.ConnectionRepo = store
+	s.mailboxes.connections = store
 	status := http.StatusOK
 	srv, revokes := fakeNylas(t, &status)
-	s.NylasClient = testNylasClient(t, srv.URL)
+	s.mailboxes.client = testNylasClient(t, srv.URL)
 	ctx := testutil.SetupContext()
 	mailbox := storedMailbox(ctx, t, s, repo, "ar@flex.test", "grant-1", nil)
 
@@ -372,7 +396,7 @@ func TestDeleteEmailSender_RevokesTheGrantOfAMailboxAwaitingReconnection(t *test
 	s, repo := emailSenderStoreTestService(t)
 	status := http.StatusOK
 	srv, revokes := fakeNylas(t, &status)
-	s.NylasClient = testNylasClient(t, srv.URL)
+	s.mailboxes.client = testNylasClient(t, srv.URL)
 	ctx := testutil.SetupContext()
 	mailbox := storedMailbox(ctx, t, s, repo, "ar@flex.test", "grant-1", map[string]interface{}{types.MailboxMetaSenderStatus: string(types.MailboxStatusReauthRequired)})
 
@@ -419,10 +443,10 @@ func (r reconnectsAfterMark) Update(ctx context.Context, c *connection.Connectio
 // A mailbox reconnected after the removal marked it is neither revoked nor archived: the removal is refused instead.
 func TestDeleteEmailSender_LeavesAMailboxReconnectedMidRemoval(t *testing.T) {
 	s, repo := emailSenderStoreTestService(t)
-	s.ConnectionRepo = reconnectsAfterMark{InMemoryConnectionStore: repo}
+	s.mailboxes.connections = reconnectsAfterMark{InMemoryConnectionStore: repo}
 	status := http.StatusOK
 	srv, revokes := fakeNylas(t, &status)
-	s.NylasClient = testNylasClient(t, srv.URL)
+	s.mailboxes.client = testNylasClient(t, srv.URL)
 	ctx := testutil.SetupContext()
 	mailbox := storedMailbox(ctx, t, s, repo, "ar@flex.test", "grant-1", nil)
 
@@ -433,31 +457,6 @@ func TestDeleteEmailSender_LeavesAMailboxReconnectedMidRemoval(t *testing.T) {
 	kept, err := repo.Get(ctx, mailbox.ID)
 	require.NoError(t, err)
 	require.Equal(t, "connected", kept.Metadata[types.MailboxMetaSenderStatus])
-}
-
-// DELETE /connections/:id removes a mailbox the way its own removal does, revoking the grant, for a super_admin.
-func TestDeleteConnection_RemovesAMailboxAndRevokesItsGrant(t *testing.T) {
-	s, repo := emailSenderStoreTestService(t)
-	status := http.StatusOK
-	srv, revokes := fakeNylas(t, &status)
-	s.NylasClient = testNylasClient(t, srv.URL)
-	ctx := context.WithValue(testutil.SetupContext(), types.CtxRoles, []string{types.RoleSuperAdmin.String()})
-	mailbox := storedMailbox(ctx, t, s, repo, "ar@flex.test", "grant-1", nil)
-
-	require.NoError(t, service.NewConnectionService(WithHooks(s.ServiceParams), s.EncryptionService).DeleteConnection(ctx, mailbox.ID))
-	require.Equal(t, 1, *revokes)
-
-	_, err := repo.Get(ctx, mailbox.ID)
-	require.True(t, ierr.IsNotFound(err))
-}
-
-func testNylasClient(t *testing.T, baseURL string) *nylas.Client {
-	t.Helper()
-
-	client, err := nylas.New(nylas.Config{APIKey: "api-key", BaseURL: baseURL})
-	require.NoError(t, err)
-
-	return client
 }
 
 // A code Nylas refuses is the user's to restart; Nylas failing or the grant gone is a 503. Each has one
@@ -486,7 +485,7 @@ func TestConnectEmailSender_ReportsOneClassificationForNylasFailures(t *testing.
 			defer srv.Close()
 
 			s, _ := emailSenderStoreTestService(t)
-			s.NylasClient = testNylasClient(t, srv.URL)
+			s.mailboxes.client = testNylasClient(t, srv.URL)
 
 			_, err := s.connectEmailSender(testutil.SetupContext(), "code-1", emailOAuthState{Provider: types.MailboxProviderGoogle})
 			require.Equal(t, tc.wantRejected, ierr.IsValidation(err), "validation: %v", err)
@@ -495,4 +494,55 @@ func TestConnectEmailSender_ReportsOneClassificationForNylasFailures(t *testing.
 			require.Equal(t, tc.wantHint, ierr.Hint(err))
 		})
 	}
+}
+
+func testNylasClient(t *testing.T, baseURL string) *Client {
+	t.Helper()
+
+	client, err := New(Config{APIKey: "api-key", BaseURL: baseURL})
+	require.NoError(t, err)
+
+	return client
+}
+
+// grantLockBusy fails every grant lock, as one held by a removal revoking the grant would after its wait.
+type grantLockBusy struct {
+	postgres.IClient
+}
+
+func (c grantLockBusy) LockWithWait(ctx context.Context, req postgres.LockRequest) error {
+	if strings.HasPrefix(req.Key, "nylas_grant:") {
+		return ierr.NewError("lock wait timed out").Mark(ierr.ErrDatabase)
+	}
+
+	return c.IClient.LockWithWait(ctx, req)
+}
+
+// A grant being revoked holds its lock, so a sign-in for it waits and fails rather than storing a grant about to go.
+func TestConnectEmailSender_WaitsForTheGrantLock(t *testing.T) {
+	revokes := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPost:
+			_, _ = w.Write([]byte(`{"grant_id":"grant-1"}`))
+		case http.MethodDelete:
+			revokes++
+		default:
+			_, _ = w.Write([]byte(`{"data":{"email":"ar@flex.test","name":"AR"}}`))
+		}
+	}))
+	defer srv.Close()
+
+	s, repo := emailSenderStoreTestService(t)
+	s.mailboxes.client = testNylasClient(t, srv.URL)
+	s.mailboxes.db = grantLockBusy{IClient: s.mailboxes.db}
+	ctx := testutil.SetupContext()
+
+	_, err := s.connectEmailSender(ctx, "code-1", emailOAuthState{Provider: types.MailboxProviderGoogle})
+	require.True(t, ierr.IsServiceUnavailable(err), "got %v", err)
+	require.Zero(t, revokes, "the removal holding the lock owns the revoke")
+
+	stored, err := repo.List(ctx, types.NewNoLimitConnectionFilter())
+	require.NoError(t, err)
+	require.Empty(t, stored)
 }

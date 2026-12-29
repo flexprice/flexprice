@@ -13,7 +13,6 @@ import (
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
-	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/postgres"
 	entrepo "github.com/flexprice/flexprice/internal/repository/ent"
@@ -69,7 +68,7 @@ func realPostgres(t *testing.T) (*sql.DB, postgres.IClient, *logger.Logger) {
 // after it, still stops the reminder: its recorded time is taken once the lock is held, not when the transaction began.
 func TestCustomerReplyRecordedAfterTheApprovalStopsTheReminder(t *testing.T) {
 	raw, db, log := realPostgres(t)
-	p := service.ServiceParams{DB: db, Logger: log, EmailThreadRepo: entrepo.NewEmailThreadRepository(db, log), EmailLogRepo: entrepo.NewEmailLogRepository(db, log)}
+	p := &conversationService{Params{DB: db, Logger: log, EmailThreadRepo: entrepo.NewEmailThreadRepository(db, log), EmailLogRepo: entrepo.NewEmailLogRepository(db, log)}}
 	tenantID := types.GenerateUUIDWithPrefix("tenant")
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), "env_lockwait")
 	threadID, invoiceID := types.GenerateUUIDWithPrefix("thr"), types.GenerateUUIDWithPrefix("inv")
@@ -94,25 +93,25 @@ func TestCustomerReplyRecordedAfterTheApprovalStopsTheReminder(t *testing.T) {
 			return err
 		}
 
-		if err := lockThreadInvoice(txCtx, p, threadID); err != nil {
+		if err := p.lockThreadInvoice(txCtx, threadID); err != nil {
 			return err
 		}
 
-		if _, _, err := recordThreadMessage(txCtx, p, customerMessage(txCtx, threadID, invoiceID, "msg-"+threadID, approvedAt)); err != nil {
+		if _, _, err := p.recordThreadMessage(txCtx, customerMessage(txCtx, threadID, invoiceID, "msg-"+threadID, approvedAt)); err != nil {
 			return err
 		}
 
-		if err := touchThread(txCtx, p, threadID, approvedAt); err != nil {
+		if err := p.touchThread(txCtx, threadID, approvedAt); err != nil {
 			return err
 		}
 
-		return recomputeReplyState(txCtx, p, threadID, "ar@flex.test")
+		return p.recomputeReplyState(txCtx, threadID, "ar@flex.test")
 	}))
 
 	var replied bool
 
 	require.NoError(t, db.WithTx(ctx, func(txCtx context.Context) error {
-		replied, err = awaitingReplySince(txCtx, p, invoiceID, approvedAt)
+		replied, err = p.awaitingReplySince(txCtx, invoiceID, approvedAt)
 		return err
 	}))
 	require.True(t, replied, "the reply reached the invoice after the approval, though its transaction began before it")
@@ -122,7 +121,7 @@ func TestCustomerReplyRecordedAfterTheApprovalStopsTheReminder(t *testing.T) {
 // the settlement (here, until its lock timeout), and once the payment commits it records the thread closed.
 func TestThreadRecordedDuringASettlementWaitsForIt(t *testing.T) {
 	raw, db, log := realPostgres(t)
-	p := service.ServiceParams{DB: db, Logger: log, EmailThreadRepo: entrepo.NewEmailThreadRepository(db, log), InvoiceRepo: entrepo.NewInvoiceRepository(db, log)}
+	p := &conversationService{Params{DB: db, Logger: log, EmailThreadRepo: entrepo.NewEmailThreadRepository(db, log), InvoiceRepo: entrepo.NewInvoiceRepository(db, log)}}
 	tenantID, envID := types.GenerateUUIDWithPrefix("tenant"), "env_settle"
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), envID)
 	invoiceID := types.GenerateUUIDWithPrefix("inv")
@@ -146,7 +145,7 @@ func TestThreadRecordedDuringASettlementWaitsForIt(t *testing.T) {
 
 	record := func(lockTimeout string) error {
 		return db.WithTx(ctx, func(txCtx context.Context) error {
-			if err := lockInvoiceConversation(txCtx, p, invoiceID); err != nil {
+			if err := p.lockInvoiceConversation(txCtx, invoiceID); err != nil {
 				return err
 			}
 			// Set after the conversation lock, which sets its own lock_timeout.
@@ -154,7 +153,7 @@ func TestThreadRecordedDuringASettlementWaitsForIt(t *testing.T) {
 				return err
 			}
 
-			_, err := recordInvoiceThread(txCtx, p, &emailthread.EmailThread{
+			_, err := p.recordInvoiceThread(txCtx, &emailthread.EmailThread{
 				ID: types.GenerateUUIDWithPrefix(types.UUIDPrefixEmailThread), EntityType: types.SystemEntityTypeInvoice,
 				EntityID: invoiceID, ConnectionID: &connID, Provider: types.EmailProviderNylas, ProviderThreadID: "pthread-" + invoiceID,
 			})
@@ -185,7 +184,7 @@ func TestThreadRecordedDuringASettlementWaitsForIt(t *testing.T) {
 // are unique across email_logs, so a copy in another tenant's thread is ignored without touching the first.
 func TestCustomerMessageIsStoredOncePerThread(t *testing.T) {
 	raw, db, log := realPostgres(t)
-	p := service.ServiceParams{EmailLogRepo: entrepo.NewEmailLogRepository(db, log)}
+	p := &conversationService{Params{EmailLogRepo: entrepo.NewEmailLogRepository(db, log)}}
 	providerMessageID := types.GenerateUUIDWithPrefix("msg")
 	record := func(tenantID string) (string, bool, bool) {
 		ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), "env_unique")
@@ -201,9 +200,9 @@ func TestCustomerMessageIsStoredOncePerThread(t *testing.T) {
 		})
 
 		sentAt := time.Now()
-		id, first, err := recordThreadMessage(ctx, p, customerMessage(ctx, threadID, "inv_1", providerMessageID, sentAt))
+		id, first, err := p.recordThreadMessage(ctx, customerMessage(ctx, threadID, "inv_1", providerMessageID, sentAt))
 		require.NoError(t, err)
-		againID, again, err := recordThreadMessage(ctx, p, customerMessage(ctx, threadID, "inv_1", providerMessageID, sentAt))
+		againID, again, err := p.recordThreadMessage(ctx, customerMessage(ctx, threadID, "inv_1", providerMessageID, sentAt))
 		require.NoError(t, err)
 		require.Equal(t, id, againID, "the second delivery resolves to the stored row")
 

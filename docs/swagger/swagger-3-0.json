@@ -37559,10 +37559,6 @@
           "invoice_url": {
             "type": "string",
             "description": "InvoiceURL is the hosted invoice the email's button opens; empty when this deployment serves none."
-          },
-          "payable": {
-            "type": "boolean",
-            "description": "Payable labels that button Pay invoice instead of View invoice."
           }
         }
       },
@@ -46097,13 +46093,13 @@
           }
         },
         "enum": [
-          "7200000000000",
           "604800000000000",
+          "7200000000000",
           "3600000000000"
         ],
         "x-enum-varnames": [
-          "ExportWorkflowTimeout",
           "CollectionsPaidWindow",
+          "ExportWorkflowTimeout",
           "EntitlementGrantMinDuration"
         ],
         "x-speakeasy-name-override": "Duration"

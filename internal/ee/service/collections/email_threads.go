@@ -4,16 +4,16 @@ import (
 	"context"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
-	"github.com/flexprice/flexprice/internal/ee/service"
+	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 )
 
 func (s *reminderService) ListThreads(ctx context.Context, invoiceID string) (*dto.EmailThreadsResponse, error) {
-	if err := requireCollectionsEnabled(ctx, s.ServiceParams); err != nil {
+	if err := s.requireCollectionsEnabled(ctx); err != nil {
 		return nil, err
 	}
 
-	threads, err := listInvoiceThreads(ctx, s.ServiceParams, invoiceID)
+	threads, err := s.listInvoiceThreads(ctx, invoiceID)
 	if err != nil {
 		return nil, err
 	}
@@ -28,7 +28,7 @@ func (s *reminderService) ListThreads(ctx context.Context, invoiceID string) (*d
 		// A sent email's From may carry a display name, which the thread shows apart.
 		for _, m := range t.messages {
 			thread.Messages = append(thread.Messages, &dto.EmailMessageResponse{
-				ID: m.ID, Direction: string(m.Direction), FromAddress: service.BareAddress(m.FromAddress), FromName: lo.FromPtr(m.FromName),
+				ID: m.ID, Direction: string(m.Direction), FromAddress: types.BareAddress(m.FromAddress), FromName: lo.FromPtr(m.FromName),
 				ToAddresses: m.ToAddresses, Subject: m.Subject, BodyText: lo.FromPtr(m.BodyText), SentAt: m.SentAt, Attachments: m.Attachments,
 			})
 		}

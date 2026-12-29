@@ -884,11 +884,30 @@ type ConnectionFilter struct {
 
 	// GrantHash keeps connections whose metadata holds this grant hash.
 	GrantHash string `json:"-" form:"-"`
-	// AnyStatus lists archived connections too, for reading what a removed one was.
-	AnyStatus bool `json:"-" form:"-"`
 	// AcrossTenants drops the tenant and environment scope, only for finding a Nylas grant's holders; every follow-up
 	// runs scoped to each holder's tenant and environment.
 	AcrossTenants bool `json:"-" form:"-"`
+}
+
+// ConnectionStatusIn is a condition keeping connections in the given statuses. List and Count keep only published
+// connections unless the filter has a status condition.
+func ConnectionStatusIn(statuses ...Status) *FilterCondition {
+	values := make([]string, 0, len(statuses))
+	for _, s := range statuses {
+		values = append(values, string(s))
+	}
+
+	return &FilterCondition{
+		Field:    lo.ToPtr("status"),
+		Operator: lo.ToPtr(IN),
+		DataType: lo.ToPtr(DataTypeArray),
+		Value:    &Value{Array: values},
+	}
+}
+
+// FiltersStatus reports whether the filter has a status condition.
+func (f *ConnectionFilter) FiltersStatus() bool {
+	return f != nil && lo.SomeBy(f.Filters, func(c *FilterCondition) bool { return c != nil && lo.FromPtr(c.Field) == "status" })
 }
 
 // NewConnectionFilter creates a new ConnectionFilter with default values

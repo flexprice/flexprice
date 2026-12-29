@@ -171,7 +171,7 @@ func (f *reminderFixture) setCollections(t *testing.T, ctx context.Context, enab
 }
 
 func (f *reminderFixture) serviceWith(repo collectionsdomain.InvoiceReminderRepository) ReminderService {
-	return NewReminderService(f.params(repo))
+	return NewReminderService(paramsOf(f.params(repo)))
 }
 
 func (f *reminderFixture) params(repo collectionsdomain.InvoiceReminderRepository) service.ServiceParams {
@@ -182,7 +182,7 @@ func (f *reminderFixture) params(repo collectionsdomain.InvoiceReminderRepositor
 		panic(err)
 	}
 
-	return WithHooks(service.ServiceParams{
+	return wire(service.ServiceParams{
 		EncryptionService: enc,
 		Logger:            log, DB: testutil.NewMockPostgresClient(log), CustomerRepo: f.customers, TenantRepo: f.tenants, InvoiceRepo: f.invoices,
 		InvoiceReminderRepo: repo, CollectionsRepo: f.board, SettingsRepo: f.settings, EmailLogRepo: &countingEmailLogs{Repository: f.logs, calls: &f.lists}, EmailThreadRepo: f.threads, EmailProvider: f.sent,
@@ -194,7 +194,7 @@ func (f *reminderFixture) params(repo collectionsdomain.InvoiceReminderRepositor
 			Email:         config.EmailConfig{Enabled: f.emailOn, Provider: string(types.EmailProviderLocal), SenderLocalPart: "billing", SenderDomain: "mail.test"},
 			HostedInvoice: config.HostedInvoiceConfig{BaseURL: f.hostedURL},
 		},
-	})
+	}, nil)
 }
 
 func (f *reminderFixture) customer(t *testing.T, ctx context.Context, id, name, email string) {

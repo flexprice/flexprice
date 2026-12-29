@@ -1,6 +1,6 @@
 {{define "body"}}{{.Body}}
 {{if .ViewURL}}
-{{if .Payable}}Pay invoice{{else}}View invoice{{end}}: {{.ViewURL}}
+View invoice: {{.ViewURL}}
 {{end}}{{if .PDFAttached}}
 The invoice PDF is attached.
 {{else if and .PDFURL (not .ViewURL)}}

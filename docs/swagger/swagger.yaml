@@ -9424,9 +9424,6 @@ definitions:
         description: InvoiceURL is the hosted invoice the email's button opens; empty
           when this deployment serves none.
         type: string
-      payable:
-        description: Payable labels that button Pay invoice instead of View invoice.
-        type: boolean
     type: object
   ReminderEmailStatus:
     properties:
@@ -15803,8 +15800,8 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 7200000000000
     - 604800000000000
+    - 7200000000000
     - 3600000000000
     properties:
       unit:
@@ -15813,8 +15810,8 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - ExportWorkflowTimeout
     - CollectionsPaidWindow
+    - ExportWorkflowTimeout
     - EntitlementGrantMinDuration
   types.DurationUnit:
     enum:

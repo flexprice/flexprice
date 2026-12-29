@@ -6,18 +6,15 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
-	"github.com/flexprice/flexprice/internal/ee/service"
+	"github.com/flexprice/flexprice/internal/nylas"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
 	"github.com/samber/lo"
 )
 
-// A Nylas notification names only the grant, so the reads here find its mailboxes, threads and emails across tenants
-// through the filters' AcrossTenants flag. Each row is kept only when it shares its mailbox's tenant and environment,
-// and every follow-up runs scoped to them. They read the writer: a row committed moments ago may not have reached a
-// replica yet.
+// A Nylas notification names only the grant, so these reads go across tenants, keep only rows in their mailbox's
+// tenant and environment, and read the writer since a replica may lag.
 
-// grantThreadMatch is a live thread of a grant's provider conversation, found across tenants.
 type grantThreadMatch struct {
 	ThreadID       string
 	TenantID       string
@@ -28,22 +25,8 @@ type grantThreadMatch struct {
 	MailboxAddress string
 }
 
-// grantMailboxes are the published Nylas mailboxes holding a grant, in any tenant, by id.
 type grantMailboxes map[string]*connection.Connection
 
-// grantHolders returns the published Nylas mailboxes, in any tenant, whose grant has hash grantHash.
-func grantHolders(ctx context.Context, p service.ServiceParams, grantHash string) (grantMailboxes, error) {
-	conns, err := p.ConnectionRepo.List(types.WithForceWriter(ctx), &types.ConnectionFilter{
-		ProviderType: types.SecretProviderNylas, GrantHash: grantHash, AcrossTenants: true,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	return lo.KeyBy(conns, func(c *connection.Connection) string { return c.ID }), nil
-}
-
-// holder returns the mailbox a row names when the row shares its tenant and environment, or nil.
 func (m grantMailboxes) holder(connectionID, tenantID, environmentID string) *connection.Connection {
 	c := m[connectionID]
 	if c == nil || c.TenantID != tenantID || c.EnvironmentID != environmentID {
@@ -53,8 +36,7 @@ func (m grantMailboxes) holder(connectionID, tenantID, environmentID string) *co
 	return c
 }
 
-// grantThreads returns up to two live threads of the provider thread in the grant's mailboxes.
-func grantThreads(ctx context.Context, p service.ServiceParams, mailboxes grantMailboxes, providerThreadID string) ([]*grantThreadMatch, error) {
+func (p *conversationService) grantThreads(ctx context.Context, mailboxes grantMailboxes, providerThreadID string) ([]*grantThreadMatch, error) {
 	if len(mailboxes) == 0 {
 		return nil, nil
 	}
@@ -70,9 +52,7 @@ func grantThreads(ctx context.Context, p service.ServiceParams, mailboxes grantM
 	return matchGrantThreads(threads, mailboxes), nil
 }
 
-// grantThreadMailboxes loads the published Nylas mailboxes the threads name, by id, and keeps those holding the grant
-// whose hash is grantHash.
-func grantThreadMailboxes(ctx context.Context, p service.ServiceParams, threads []*emailthread.EmailThread, grantHash string) (grantMailboxes, error) {
+func (p *conversationService) grantThreadMailboxes(ctx context.Context, threads []*emailthread.EmailThread, grantHash string) (grantMailboxes, error) {
 	ids := lo.Uniq(lo.FilterMap(threads, func(t *emailthread.EmailThread, _ int) (string, bool) {
 		return lo.FromPtr(t.ConnectionID), lo.FromPtr(t.ConnectionID) != ""
 	}))
@@ -94,7 +74,6 @@ func grantThreadMailboxes(ctx context.Context, p service.ServiceParams, threads 
 	return lo.KeyBy(held, func(c *connection.Connection) string { return c.ID }), nil
 }
 
-// matchGrantThreads keeps up to two threads whose mailbox is one of mailboxes, in the mailbox's tenant and environment.
 func matchGrantThreads(threads []*emailthread.EmailThread, mailboxes grantMailboxes) []*grantThreadMatch {
 	var matches []*grantThreadMatch
 
@@ -116,8 +95,7 @@ func matchGrantThreads(threads []*emailthread.EmailThread, mailboxes grantMailbo
 	return matches
 }
 
-// grantEmails returns the grant's mailbox emails matching filter, each in its mailbox's tenant and environment.
-func grantEmails(ctx context.Context, p service.ServiceParams, mailboxes grantMailboxes, filter *types.EmailLogFilter) ([]*emaillog.EmailLog, error) {
+func (p *conversationService) grantEmails(ctx context.Context, mailboxes grantMailboxes, filter *types.EmailLogFilter) ([]*emaillog.EmailLog, error) {
 	if len(mailboxes) == 0 {
 		return nil, nil
 	}
@@ -135,26 +113,23 @@ func grantEmails(ctx context.Context, p service.ServiceParams, mailboxes grantMa
 	}), nil
 }
 
-// unmatchedGrantThread is what is stored about a grant's provider thread that had no dunning thread.
 type unmatchedGrantThread struct {
-	// threadVisible is whether a live thread is now recorded for it.
 	threadVisible bool
-	// marked lists up to two sent emails whose pending provider thread it is.
-	marked []*emaillog.EmailLog
-	// sendActive is whether a send from one of the grant's mailboxes may be out and is not yet recorded.
-	sendActive bool
+	marked        []*emaillog.EmailLog
+	sendActive    bool
 }
 
-// readUnmatchedGrantThread reads the in-progress sends, then the marks, then the thread. A send ends by recording its
-// thread or marking itself in one commit, and a mark is cleared only once its thread exists, so reading in that
-// order cannot miss a send that moves on between the reads.
-func readUnmatchedGrantThread(ctx context.Context, p service.ServiceParams, grantHash, providerThreadID string) (*unmatchedGrantThread, error) {
-	mailboxes, err := grantHolders(ctx, p, grantHash)
+// readUnmatchedGrantThread reads sends, then marks, then the thread: a send records or marks in one commit and a
+// mark clears only once its thread exists, so this order misses no send moving on between reads.
+func (p *conversationService) readUnmatchedGrantThread(ctx context.Context, grantHash, providerThreadID string) (*unmatchedGrantThread, error) {
+	holders, err := p.Mailboxes.GrantHolders(ctx, grantHash)
 	if err != nil {
 		return nil, err
 	}
+
+	mailboxes := grantMailboxes(holders)
 	// A queued email with a stamped key may be out unrecorded: the stamp is committed before each send.
-	queued, err := grantEmails(ctx, p, mailboxes, &types.EmailLogFilter{
+	queued, err := p.grantEmails(ctx, mailboxes, &types.EmailLogFilter{
 		QueryFilter: types.NewNoLimitQueryFilter(), DeliveryStatuses: []types.EmailDeliveryStatus{types.EmailDeliveryStatusQueued},
 	})
 	if err != nil {
@@ -162,10 +137,10 @@ func readUnmatchedGrantThread(ctx context.Context, p service.ServiceParams, gran
 	}
 
 	state := &unmatchedGrantThread{
-		sendActive: lo.SomeBy(queued, func(l *emaillog.EmailLog) bool { return l.Metadata[service.EmailMetaKeyFirstUsed] != "" }),
+		sendActive: lo.SomeBy(queued, func(l *emaillog.EmailLog) bool { return l.Metadata[nylas.EmailMetaKeyFirstUsed] != "" }),
 	}
 
-	marked, err := grantEmails(ctx, p, mailboxes, &types.EmailLogFilter{
+	marked, err := p.grantEmails(ctx, mailboxes, &types.EmailLogFilter{
 		QueryFilter: &types.QueryFilter{Limit: lo.ToPtr(2)}, PendingProviderThreadIDs: []string{providerThreadID},
 	})
 	if err != nil {
@@ -174,7 +149,7 @@ func readUnmatchedGrantThread(ctx context.Context, p service.ServiceParams, gran
 
 	state.marked = marked
 
-	threads, err := grantThreads(ctx, p, mailboxes, providerThreadID)
+	threads, err := p.grantThreads(ctx, mailboxes, providerThreadID)
 	if err != nil {
 		return nil, err
 	}

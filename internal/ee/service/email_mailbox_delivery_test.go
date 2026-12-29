@@ -12,12 +12,13 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
+	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/email"
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
-	"github.com/flexprice/flexprice/internal/email/nylas"
 	"github.com/flexprice/flexprice/internal/email/render"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/nylas"
 	"github.com/flexprice/flexprice/internal/security"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -33,6 +34,16 @@ type collectionsCalls struct {
 	superseded [][3]string // thread, provider message, mailbox
 	recomputed [][2]string // thread, mailbox
 	reconciled []string
+}
+
+func (c *collectionsCalls) CloseSettledInvoiceThreads(context.Context, *invoice.Invoice) error {
+	return nil
+}
+
+func (c *collectionsCalls) SweepMailboxReplies(context.Context) {}
+
+func (c *collectionsCalls) AwaitingReplySince(context.Context, string, time.Time) (bool, error) {
+	return false, nil
 }
 
 func (c *collectionsCalls) OpenMailboxThread(_ context.Context, t *emailthread.EmailThread) (string, error) {
@@ -85,6 +96,7 @@ func newMailboxFixture(t *testing.T) (*mailboxFixture, context.Context) {
 		Logger: log, Config: cfg, DB: testutil.NewMockPostgresClient(log), EncryptionService: enc,
 		EmailLogRepo: f.logs, ConnectionRepo: f.conns, Collections: f.calls,
 	}}
+	f.useNylas(nil)
 	f.email = &emaillog.EmailLog{
 		ID: types.GenerateUUIDWithPrefix("elog"), EnvironmentID: "env_mbx", EntityType: types.SystemEntityTypeInvoice, EntityID: "inv_1",
 		TemplateKey: types.EmailTemplateInvoicePaymentReminder, Trigger: types.EmailTriggerManual, Provider: types.EmailProviderNylas,
@@ -95,6 +107,11 @@ func newMailboxFixture(t *testing.T) (*mailboxFixture, context.Context) {
 	require.NoError(t, f.logs.Create(ctx, f.email))
 
 	return f, ctx
+}
+
+// useNylas points the fixture's mailboxes at client.
+func (f *mailboxFixture) useNylas(client *nylas.Client) {
+	f.svc.Mailboxes = nylas.NewMailboxService(client, f.conns, f.svc.DB, f.svc.EncryptionService, f.svc.Config, f.svc.Logger)
 }
 
 // connect stores the mailbox as connected with the grant, as the locked send reads it.
@@ -203,7 +220,7 @@ func TestMailboxKeyStampedByAnotherWorkerMeansTheSendMayBeOut(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, mayHaveSent, "the first attempt under the key")
 
-	require.Empty(t, f.email.Metadata[EmailMetaKeyFirstUsed], "this worker's copy predates the stamp")
+	require.Empty(t, f.email.Metadata[nylas.EmailMetaKeyFirstUsed], "this worker's copy predates the stamp")
 	mayHaveSent, err = f.svc.noteMailboxKeyUse(ctx, f.email.ID, "conn_gone", "grant")
 	require.NoError(t, err)
 	require.True(t, mayHaveSent, "the other worker's attempt may already be out")
@@ -268,7 +285,7 @@ func TestRateLimitedMailboxEmailIsListedOnceItsMailboxIsLost(t *testing.T) {
 	}
 	require.False(t, listed(), "waiting out the rate limit on a usable mailbox")
 
-	require.NoError(t, PatchMailboxMetadata(ctx, f.svc.ServiceParams, conn,
+	require.NoError(t, f.svc.Mailboxes.PatchMetadata(ctx, conn,
 		map[string]interface{}{types.MailboxMetaSenderStatus: string(types.MailboxStatusReauthRequired)}, nil))
 	require.True(t, listed(), "the mailbox is lost, so the wait no longer applies")
 }
@@ -277,7 +294,7 @@ func TestRateLimitedMailboxEmailIsListedOnceItsMailboxIsLost(t *testing.T) {
 // files it carried; the layout around the text stays only in the stored HTML.
 func TestMailboxSendOpensTheInvoiceThreadAsWritten(t *testing.T) {
 	f, ctx := newMailboxFixture(t)
-	f.email.Metadata[EmailMetaReminderBody] = "Hi Acme,\n\nPlease pay INV-1."
+	f.email.Metadata[types.EmailMetaReminderBody] = "Hi Acme,\n\nPlease pay INV-1."
 	require.NoError(t, f.logs.Update(ctx, f.email))
 	conn := f.connect(ctx, t, "conn_gone", "grant")
 	send := &mailboxSend{conn: conn, composed: &composedEmail{
@@ -331,9 +348,9 @@ func TestResumedMailboxSendIsMarkedForItsThreadToBeRead(t *testing.T) {
 	f2, ctx2 := newMailboxFixture(t)
 	f2.connect(ctx2, t, "conn_gone", "grant")
 	client, _ := nylasServer(t, `{"data":{"id":"msg-out","thread_id":"pthread-lost"}}`)
-	f2.svc.NylasClient = client
-	f2.email.Metadata[EmailMetaKeyFirstUsed] = time.Now().UTC().Format(time.RFC3339) // an earlier attempt's stamp
-	f2.email.Metadata[EmailMetaKeyGrant] = f2.svc.EncryptionService.Hash("grant")
+	f2.useNylas(client)
+	f2.email.Metadata[nylas.EmailMetaKeyFirstUsed] = time.Now().UTC().Format(time.RFC3339) // an earlier attempt's stamp
+	f2.email.Metadata[nylas.EmailMetaKeyGrant] = f2.svc.EncryptionService.Hash("grant")
 	require.NoError(t, f2.logs.Update(ctx2, f2.email))
 	require.NoError(t, f2.svc.deliverFromMailbox(ctx2, f2.email, &composedEmail{}))
 	require.Equal(t, []string{f2.email.ID}, f2.calls.reconciled)

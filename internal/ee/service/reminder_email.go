@@ -2,42 +2,18 @@ package service
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
+	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/email/render"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 )
 
-// Metadata keys on a payment reminder email's log.
-const (
-	EmailMetaReminderBody = "reminder_body"
-	emailMetaReminderID   = "reminder_id"
-	// EmailMetaApprovedAt is when the reminder was approved (RFC 3339): a reply recorded after it stops the send.
-	EmailMetaApprovedAt = "reminder_approved_at"
-)
-
-// ReminderEmail is an approved payment reminder, frozen for sending.
-type ReminderEmail struct {
-	InvoiceID  string
-	CustomerID string
-	ReminderID string
-	Recipients []string
-	Subject    string
-	Body       string
-	ApprovedAt time.Time
-}
-
-// ReminderEmailKey is stable for one approval: a repeated approval returns its email, a later one makes a new email.
-func ReminderEmailKey(invoiceID, reminderID string, approvedAt time.Time) string {
-	return fmt.Sprintf("reminder:%s:%s:%d", invoiceID, reminderID, approvedAt.UnixMicro())
-}
-
-func (s *emailNotificationService) QueueReminderEmail(ctx context.Context, r ReminderEmail) (*emaillog.EmailLog, error) {
-	key := ReminderEmailKey(r.InvoiceID, r.ReminderID, r.ApprovedAt)
+func (s *emailNotificationService) QueueReminderEmail(ctx context.Context, r types.ReminderEmail) (*emaillog.EmailLog, error) {
+	key := types.ReminderEmailKey(r.InvoiceID, r.ReminderID, r.ApprovedAt)
 	existing, err := s.EmailLogRepo.GetByIdempotencyKey(ctx, key)
 	if err == nil && existing.TemplateKey != types.EmailTemplateInvoicePaymentReminder {
 		// The key space is shared with emails whose keys clients choose; another email holding it is not this one.
@@ -63,7 +39,7 @@ func (s *emailNotificationService) QueueReminderEmail(ctx context.Context, r Rem
 	if err != nil {
 		return nil, err
 	}
-	mailbox, err := DefaultNylasSender(scopedCtx, s.ServiceParams)
+	mailbox, err := s.Mailboxes.DefaultSender(scopedCtx)
 	if err != nil {
 		return nil, err
 	}
@@ -81,9 +57,9 @@ func (s *emailNotificationService) QueueReminderEmail(ctx context.Context, r Rem
 		idempotencyKey: &key,
 		bodyText:       r.Body,
 		metadata: types.Metadata{
-			EmailMetaReminderBody: r.Body,
-			emailMetaReminderID:   r.ReminderID,
-			EmailMetaApprovedAt:   r.ApprovedAt.UTC().Format(time.RFC3339Nano),
+			types.EmailMetaReminderBody: r.Body,
+			types.EmailMetaReminderID:   r.ReminderID,
+			types.EmailMetaApprovedAt:   r.ApprovedAt.UTC().Format(time.RFC3339Nano),
 		},
 	})
 }
@@ -126,7 +102,7 @@ func (s *emailNotificationService) CancelReminderEmail(ctx context.Context, key 
 
 // composeReminderEmail lays the text frozen at approval into the shared layout; it never rewrites the text.
 func (s *emailNotificationService) composeReminderEmail(ctx context.Context, e *emaillog.EmailLog, linkPDF bool) (*composedEmail, error) {
-	body := e.Metadata[EmailMetaReminderBody]
+	body := e.Metadata[types.EmailMetaReminderBody]
 	if body == "" {
 		return nil, ierr.NewError("reminder email has no text").
 			WithHint("The approved reminder text is missing from this email").
@@ -147,8 +123,7 @@ func (s *emailNotificationService) composeReminderEmail(ctx context.Context, e *
 	if err := s.replyStopsReminder(ctx, e); err != nil {
 		return nil, err
 	}
-	viewURL, payable, err := InvoiceButton(ctx, s.ServiceParams, inv)
-	if err != nil {
+	if err := invoiceSvc.WithHostedInvoiceURLs(ctx, inv); err != nil {
 		return nil, err
 	}
 	merchant, err := invoiceMerchant(ctx, s.ServiceParams, &inv.Invoice)
@@ -156,7 +131,7 @@ func (s *emailNotificationService) composeReminderEmail(ctx context.Context, e *
 		return nil, err
 	}
 
-	view := render.Invoice{Number: invoiceNumber(&inv.Invoice), ViewURL: viewURL}
+	view := render.Invoice{Number: invoiceNumber(&inv.Invoice), ViewURL: inv.HostedInvoiceURL}
 	composed := &composedEmail{metadata: map[string]string{}}
 	if err := s.attachInvoiceFile(ctx, e, invoiceSvc, inv, &view, composed, true, linkPDF); err != nil {
 		return nil, err
@@ -167,7 +142,6 @@ func (s *emailNotificationService) composeReminderEmail(ctx context.Context, e *
 		ContactEmail: merchant.BillingDetails.ReplyToEmail(),
 		Body:         body,
 		ViewURL:      view.ViewURL,
-		Payable:      payable,
 		PDFAttached:  view.PDFAttached,
 		PDFURL:       view.PDFURL,
 	})
@@ -179,9 +153,7 @@ func invoiceStillOwed(status types.InvoiceStatus, payment types.PaymentStatus, h
 	return status == types.InvoiceStatusFinalized && payment != types.PaymentStatusSucceeded && hasBalance
 }
 
-// replyStopsReminder refuses a reminder the customer replied to after it was approved: the invoice is in Replies for
-// an answer, and the reminder would talk past the customer. A reminder approved after the reply was a deliberate
-// choice and still goes.
+// replyStopsReminder lets a reminder approved after the reply go: that was a deliberate choice.
 func (s *emailNotificationService) replyStopsReminder(ctx context.Context, e *emaillog.EmailLog) error {
 	if e.TemplateKey != types.EmailTemplateInvoicePaymentReminder {
 		return nil
@@ -189,10 +161,14 @@ func (s *emailNotificationService) replyStopsReminder(ctx context.Context, e *em
 	// Measured from the approval, not the queueing just after it. Emails queued before this was stored fall back to
 	// their creation time.
 	since := e.CreatedAt
-	if at, err := time.Parse(time.RFC3339Nano, e.Metadata[EmailMetaApprovedAt]); err == nil {
+	if at, err := time.Parse(time.RFC3339Nano, e.Metadata[types.EmailMetaApprovedAt]); err == nil {
 		since = at
 	}
-	awaiting, err := s.collections().AwaitingReplySince(ctx, e.EntityID, since)
+	if s.Collections == nil {
+		return nil
+	}
+
+	awaiting, err := s.Collections.AwaitingReplySince(ctx, e.EntityID, since)
 	if err != nil {
 		return err
 	}
@@ -222,25 +198,22 @@ func (s *emailNotificationService) lockForSend(ctx context.Context, id string, s
 	return cur, nil
 }
 
-// InvoiceButton is the hosted invoice a reminder email links, and whether the customer can pay there, as the hosted
-// page decides it. The checks only name the button, so a failed lookup keeps the link as View invoice.
-func InvoiceButton(ctx context.Context, params ServiceParams, inv *dto.InvoiceResponse) (string, bool, error) {
-	if err := NewInvoiceService(params).WithHostedInvoiceURLs(ctx, inv); err != nil {
-		return "", false, err
-	}
-	if inv.HostedInvoiceURL == "" {
-		return "", false, nil
-	}
-	if err := NewInvoiceService(params).CheckInvoicePayable(ctx, inv); err != nil {
-		if !ierr.IsInvalidOperation(err) {
-			params.Logger.Info(ctx, "payability check failed, reminder links the invoice without Pay", "error", err, "invoice_id", inv.ID)
-		}
-		return inv.HostedInvoiceURL, false, nil
-	}
-	_, payable, err := paymentLinkGateway(ctx, params, inv)
+func (s *emailNotificationService) ReminderEmailExtras(ctx context.Context, invoiceID string) (*dto.ReminderEmailExtras, error) {
+	cfg, err := GetSettingFor[settings.EmailNotificationConfig](ctx, s.ServiceParams, types.SettingKeyEmailNotificationConfig)
 	if err != nil {
-		params.Logger.Info(ctx, "payment gateway lookup failed, reminder links the invoice without Pay", "error", err, "invoice_id", inv.ID)
-		return inv.HostedInvoiceURL, false, nil
+		return nil, err
 	}
-	return inv.HostedInvoiceURL, payable, nil
+
+	invoiceSvc := NewInvoiceService(s.ServiceParams)
+
+	inv, err := invoiceSvc.GetInvoice(ctx, invoiceID)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := invoiceSvc.WithHostedInvoiceURLs(ctx, inv); err != nil {
+		return nil, err
+	}
+
+	return &dto.ReminderEmailExtras{InvoiceID: invoiceID, InvoiceURL: inv.HostedInvoiceURL, AttachPDF: cfg.AttachInvoicePDF}, nil
 }

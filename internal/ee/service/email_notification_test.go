@@ -15,8 +15,8 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/tenant"
 	"github.com/flexprice/flexprice/internal/email"
 	"github.com/flexprice/flexprice/internal/email/local"
-	"github.com/flexprice/flexprice/internal/email/nylas"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/nylas"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -241,9 +241,9 @@ func TestMailboxFailureMarks(t *testing.T) {
 	_, rateLimited := client.Send(context.Background(), "g", email.OutboundEmail{To: []string{"a@b.c"}, Text: "x"}, "")
 	require.True(t, nylas.IsRateLimited(rateLimited))
 
-	cur := &emaillog.EmailLog{Metadata: types.Metadata{EmailMetaSendAttempt: "2", EmailMetaKeyFirstUsed: time.Now().UTC().Format(time.RFC3339)}}
+	cur := &emaillog.EmailLog{Metadata: types.Metadata{nylas.EmailMetaSendAttempt: "2", nylas.EmailMetaKeyFirstUsed: time.Now().UTC().Format(time.RFC3339)}}
 	marks, retryAt := mailboxFailureMarks(cur, rateLimited)
-	assert.Equal(t, "3", marks[EmailMetaSendAttempt], "a 429 sent nothing: the next attempt gets a new key")
+	assert.Equal(t, "3", marks[nylas.EmailMetaSendAttempt], "a 429 sent nothing: the next attempt gets a new key")
 	require.NotNil(t, retryAt)
 	assert.WithinDuration(t, time.Now().Add(2*time.Hour), *retryAt, time.Minute, "Nylas's full Retry-After, not capped")
 	after429 := &emaillog.EmailLog{Metadata: lo.Assign(types.Metadata{}, cur.Metadata, marks)}
@@ -258,11 +258,11 @@ func TestMailboxFailureMarks(t *testing.T) {
 
 func TestMailboxKeyExpired(t *testing.T) {
 	at := func(d time.Duration) *emaillog.EmailLog {
-		return &emaillog.EmailLog{Metadata: types.Metadata{EmailMetaKeyFirstUsed: time.Now().Add(-d).UTC().Format(time.RFC3339)}}
+		return &emaillog.EmailLog{Metadata: types.Metadata{nylas.EmailMetaKeyFirstUsed: time.Now().Add(-d).UTC().Format(time.RFC3339)}}
 	}
 	assert.False(t, mailboxKeyExpired(at(10*time.Minute)), "Nylas still deduplicates the key")
 	assert.True(t, mailboxKeyExpired(at(55*time.Minute)), "too close to Nylas forgetting the key")
-	assert.False(t, mailboxKeyExpired(&emaillog.EmailLog{Metadata: types.Metadata{EmailMetaKeyFirstUsed: ""}}), "a new key after a 429")
+	assert.False(t, mailboxKeyExpired(&emaillog.EmailLog{Metadata: types.Metadata{nylas.EmailMetaKeyFirstUsed: ""}}), "a new key after a 429")
 }
 
 // directionLogs stores an outbound reminder and an inbound customer message of one invoice, both queued with an

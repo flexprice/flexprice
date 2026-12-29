@@ -11,7 +11,7 @@ DO $$
 BEGIN
   IF to_regclass('email_threads') IS NOT NULL THEN
     ALTER TABLE "email_threads"
-      ADD COLUMN IF NOT EXISTS "reply_count"   integer     NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS "reply_count"   bigint      NOT NULL DEFAULT 0,
       ADD COLUMN IF NOT EXISTS "last_reply_at" timestamptz NULL;
   END IF;
 END $$;

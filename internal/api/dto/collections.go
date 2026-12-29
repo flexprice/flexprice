@@ -286,8 +286,6 @@ type ReminderEmailExtras struct {
 	InvoiceID string `json:"invoice_id"`
 	// InvoiceURL is the hosted invoice the email's button opens; empty when this deployment serves none.
 	InvoiceURL string `json:"invoice_url,omitempty"`
-	// Payable labels that button Pay invoice instead of View invoice.
-	Payable bool `json:"payable"`
 	// AttachPDF is the environment's setting; a PDF that cannot be produced when sending is left out.
 	AttachPDF bool `json:"attach_pdf"`
 }

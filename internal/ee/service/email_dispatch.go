@@ -54,7 +54,9 @@ const (
 func (s *emailNotificationService) DispatchEmails(ctx context.Context) (*EmailDispatchResult, error) {
 	res := &EmailDispatchResult{}
 	// Mailbox threads not read yet and console replies that stopped mid-send; none for most runs.
-	s.collections().SweepMailboxReplies(ctx)
+	if s.Collections != nil {
+		s.Collections.SweepMailboxReplies(ctx)
+	}
 
 	if !s.Config.Email.IsProviderConfigured() {
 		return res, nil

@@ -16,9 +16,9 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/email"
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
-	"github.com/flexprice/flexprice/internal/email/nylas"
 	"github.com/flexprice/flexprice/internal/email/render"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/nylas"
 	pubsubRouter "github.com/flexprice/flexprice/internal/pubsub/router"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
@@ -57,11 +57,15 @@ type EmailNotificationService interface {
 
 	// QueueReminderEmail queues the email of an approved payment reminder with its text frozen at approval.
 	// It fails when emails are off for the deployment or environment, or the tenant has no reply-to email.
-	QueueReminderEmail(ctx context.Context, reminder ReminderEmail) (*emaillog.EmailLog, error)
+	QueueReminderEmail(ctx context.Context, reminder types.ReminderEmail) (*emaillog.EmailLog, error)
 
 	// CancelReminderEmail withdraws the email of a reminder approval being undone. An email that already went
 	// out cannot be withdrawn and returns a version conflict.
 	CancelReminderEmail(ctx context.Context, key string) error
+
+	RequireCustomerEmailsEnabled(ctx context.Context) error
+
+	ReminderEmailExtras(ctx context.Context, invoiceID string) (*dto.ReminderEmailExtras, error)
 
 	// RegisterHandler registers the email-events consumer that auto-sends emails for finalized invoices.
 	RegisterHandler(router *pubsubRouter.Router, cfg *config.Configuration)
@@ -286,15 +290,14 @@ func (s *emailNotificationService) ListEmails(ctx context.Context, filter *types
 	return &resp, nil
 }
 
-// RequireCustomerEmailsEnabled refuses any customer email while the deployment or the environment has them off.
-// Every send honours it, including replies sent straight from a connected mailbox.
-func RequireCustomerEmailsEnabled(ctx context.Context, p ServiceParams) error {
-	if !p.Config.Email.IsProviderConfigured() {
+// RequireCustomerEmailsEnabled is honoured by every send, including replies sent straight from a connected mailbox.
+func (s *emailNotificationService) RequireCustomerEmailsEnabled(ctx context.Context) error {
+	if !s.Config.Email.IsProviderConfigured() {
 		return ierr.NewError("customer emails are disabled").
 			WithHint("Emails to customers are not enabled in this deployment").
 			Mark(ierr.ErrInvalidOperation)
 	}
-	cfg, err := GetSetting[settings.EmailNotificationConfig](NewSettingsService(p).(*settingsService), ctx, types.SettingKeyEmailNotificationConfig)
+	cfg, err := GetSetting[settings.EmailNotificationConfig](NewSettingsService(s.ServiceParams).(*settingsService), ctx, types.SettingKeyEmailNotificationConfig)
 	if err != nil {
 		return err
 	}
@@ -310,7 +313,7 @@ func RequireCustomerEmailsEnabled(ctx context.Context, p ServiceParams) error {
 // An automatic email that cannot be sent is recorded as skipped, with the reason; one with no
 // Reply-To is not recorded at all and returns a nil email.
 func (s *emailNotificationService) queue(ctx context.Context, out outgoingEmail) (*emaillog.EmailLog, error) {
-	if err := RequireCustomerEmailsEnabled(ctx, s.ServiceParams); err != nil {
+	if err := s.RequireCustomerEmailsEnabled(ctx); err != nil {
 		return nil, err
 	}
 

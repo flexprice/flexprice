@@ -157,8 +157,7 @@ func connectionFilterFn(ctx context.Context, c *connection.Connection, filter in
 		return false
 	}
 
-	// Only published connections, unless the filter asks for any status
-	if !f.AnyStatus && c.Status != types.StatusPublished {
+	if !f.FiltersStatus() && c.Status != types.StatusPublished {
 		return false
 	}
 
@@ -295,16 +294,28 @@ func (s *InMemoryConnectionStore) GetForUpdate(ctx context.Context, id string) (
 // connectionMatchesConditions applies the id conditions services use: in and not_in.
 func connectionMatchesConditions(c *connection.Connection, conditions []*types.FilterCondition) bool {
 	for _, cond := range conditions {
-		if cond == nil || lo.FromPtr(cond.Field) != "id" || cond.Value == nil {
+		if cond == nil || cond.Value == nil {
 			continue
 		}
+
+		var value string
+
+		switch lo.FromPtr(cond.Field) {
+		case "id":
+			value = c.ID
+		case "status":
+			value = string(c.Status)
+		default:
+			continue
+		}
+
 		switch lo.FromPtr(cond.Operator) {
 		case types.IN:
-			if !lo.Contains(cond.Value.Array, c.ID) {
+			if !lo.Contains(cond.Value.Array, value) {
 				return false
 			}
 		case types.NOT_IN:
-			if lo.Contains(cond.Value.Array, c.ID) {
+			if lo.Contains(cond.Value.Array, value) {
 				return false
 			}
 		}

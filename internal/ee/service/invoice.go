@@ -2650,7 +2650,7 @@ func (s *invoiceService) UpdatePaymentStatus(ctx context.Context, id string, sta
 		if err := s.InvoiceRepo.Update(txCtx, inv); err != nil {
 			return err
 		}
-		return s.collections().CloseSettledInvoiceThreads(txCtx, inv)
+		return closeSettledInvoiceThreads(txCtx, s.ServiceParams, inv)
 	})
 	if err != nil {
 		return err
@@ -2787,7 +2787,7 @@ func (s *invoiceService) ReconcilePaymentStatus(ctx context.Context, req dto.Rec
 		if err := s.InvoiceRepo.Update(txCtx, inv); err != nil {
 			return err
 		}
-		return s.collections().CloseSettledInvoiceThreads(txCtx, inv)
+		return closeSettledInvoiceThreads(txCtx, s.ServiceParams, inv)
 	})
 	if err != nil {
 		return err
@@ -6603,4 +6603,12 @@ func (s *invoiceService) shouldAllowToPayInvoice(ctx context.Context, inv *dto.I
 			"subscription_status": sub.SubscriptionStatus,
 		}).
 		Mark(ierr.ErrInvalidOperation)
+}
+
+func closeSettledInvoiceThreads(ctx context.Context, p ServiceParams, inv *invoice.Invoice) error {
+	if p.Collections == nil {
+		return nil
+	}
+
+	return p.Collections.CloseSettledInvoiceThreads(ctx, inv)
 }

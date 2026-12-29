@@ -10,7 +10,6 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
-	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -19,7 +18,7 @@ import (
 )
 
 type repliesFixture struct {
-	p       service.ServiceParams
+	p       *conversationService
 	threads *testutil.InMemoryEmailThreadStore
 	logs    *testutil.InMemoryEmailLogStore
 	conns   *testutil.InMemoryConnectionStore
@@ -34,7 +33,7 @@ func newRepliesFixture(t *testing.T) *repliesFixture {
 		threads: testutil.NewInMemoryEmailThreadStore(nil), logs: testutil.NewInMemoryEmailLogStore(),
 		conns: testutil.NewInMemoryConnectionStore(), base: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC),
 	}
-	f.p = service.ServiceParams{Logger: log, DB: testutil.NewMockPostgresClient(log), EmailThreadRepo: f.threads, EmailLogRepo: f.logs, ConnectionRepo: f.conns}
+	f.p = &conversationService{Params{Logger: log, DB: testutil.NewMockPostgresClient(log), EmailThreadRepo: f.threads, EmailLogRepo: f.logs, ConnectionRepo: f.conns}}
 
 	return f
 }
@@ -114,7 +113,7 @@ func TestAwaitingReplySince_NewestExchangeDecides(t *testing.T) {
 	reply("t4_live", "inv4")
 
 	for invoiceID, want := range map[string]bool{"inv1": false, "inv2": true, "inv3": false, "inv4": true} {
-		got, err := awaitingReplySince(ctx, f.p, invoiceID, since)
+		got, err := f.p.awaitingReplySince(ctx, invoiceID, since)
 		require.NoError(t, err)
 		require.Equal(t, want, got, invoiceID)
 	}
@@ -131,7 +130,7 @@ func TestAwaitingReplySince_CountsCustomerRepliesRecordedAfterSince(t *testing.T
 	check := func(want bool, label string) {
 		t.Helper()
 
-		got, err := awaitingReplySince(ctx, f.p, "inv1", since)
+		got, err := f.p.awaitingReplySince(ctx, "inv1", since)
 		require.NoError(t, err)
 		require.Equal(t, want, got, label)
 	}
@@ -148,7 +147,7 @@ func TestAwaitingReplySince_CountsCustomerRepliesRecordedAfterSince(t *testing.T
 	check(true, "written before since but recorded after it")
 
 	other := reminderCtxFor("tenant_b", "env_a")
-	got, err := awaitingReplySince(other, f.p, "inv1", since)
+	got, err := f.p.awaitingReplySince(other, "inv1", since)
 	require.NoError(t, err)
 	require.False(t, got, "another tenant reads none of it")
 }
@@ -171,7 +170,7 @@ func TestAttachReplies_CountsEachInvoicesCustomerReplies(t *testing.T) {
 	f.message(other, t, "t_iso", "inv2", "ap@acme.test", f.at(5), f.at(5))
 
 	rows := []collectionsdomain.InvoiceWithReminder{{InvoiceID: "inv1"}, {InvoiceID: "inv2"}, {InvoiceID: "inv3"}}
-	require.NoError(t, attachReplies(ctx, f.p, rows))
+	require.NoError(t, f.p.attachReplies(ctx, rows))
 	require.Equal(t, 2, rows[0].ReplyCount)
 	require.Equal(t, f.at(7), lo.FromPtr(rows[0].LastReplyAt))
 	require.Zero(t, rows[1].ReplyCount, "an archived reply and another environment's thread do not count")

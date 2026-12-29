@@ -46,6 +46,7 @@ import (
 	integrationevents "github.com/flexprice/flexprice/internal/integration/events"
 	"github.com/flexprice/flexprice/internal/kafka"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/nylas"
 	"github.com/flexprice/flexprice/internal/pdf"
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/publisher"
@@ -308,7 +309,8 @@ func main() {
 			provideStorageResolver,
 			// Customer email provider (resend or log), chosen by email.provider.
 			email.NewProvider,
-			email.NewNylasClient,
+			nylas.NewClientFromConfig,
+			nylas.NewMailboxService,
 			syncExport.NewExportService,
 			fx.Annotate(service.NewServiceParams, fx.ResultTags(`name:"base"`)),
 			service.NewOAuthService,
@@ -351,7 +353,9 @@ func main() {
 			service.NewARRService,
 			service.NewAccountingEventsConsumer,
 			collections.NewReminderService,
-			collections.NewEmailSenderService,
+			nylas.NewEmailSenderService,
+			provideConnectionService,
+			newCollectionsParams,
 			service.NewEntitlementService,
 			service.NewEntitlementGrantService,
 			service.NewPaymentService,
@@ -476,7 +480,7 @@ func provideHandlers(
 	activityService service.ActivityService,
 	collectionsService collections.CollectionsService,
 	reminderService collections.ReminderService,
-	emailSenderService collections.EmailSenderService,
+	emailSenderService nylas.EmailSenderService,
 	entitlementService service.EntitlementService,
 	paymentService service.PaymentService,
 	paymentProcessorService service.PaymentProcessorService,
@@ -1114,8 +1118,36 @@ func enrichServiceParams(base service.ServiceParams, revenueFacts interfaces.Rev
 	base.RevenueFacts = revenueFacts
 	base.SelfBilling = selfBilling
 	base.RBAC = rbacService
-	// Last, so the collections hooks run with every other dependency in place.
-	return collections.WithHooks(base)
+	// Last, so the collections hooks run with every other dependency in place. The hooks never queue reminder emails,
+	// so the engine services they are given here need not carry the hooks themselves.
+	base.Collections = collections.NewHooks(newCollectionsParams(base, service.NewSettingsService(base), service.NewEmailNotificationService(base)))
+
+	return base
+}
+
+// newCollectionsParams is what the collections services run on, from the ServiceParams the app consumes.
+func newCollectionsParams(p service.ServiceParams, settings service.SettingsService, emails service.EmailNotificationService) collections.Params {
+	return collections.Params{
+		Logger:              p.Logger,
+		Config:              p.Config,
+		DB:                  p.DB,
+		EncryptionService:   p.EncryptionService,
+		Mailboxes:           p.Mailboxes,
+		CollectionsRepo:     p.CollectionsRepo,
+		InvoiceReminderRepo: p.InvoiceReminderRepo,
+		ConnectionRepo:      p.ConnectionRepo,
+		CustomerRepo:        p.CustomerRepo,
+		EmailLogRepo:        p.EmailLogRepo,
+		EmailThreadRepo:     p.EmailThreadRepo,
+		InvoiceRepo:         p.InvoiceRepo,
+		TenantRepo:          p.TenantRepo,
+		FeatureFlags:        settings,
+		ReminderEmail:       emails,
+	}
+}
+
+func provideConnectionService(s service.ConnectionService) interfaces.ConnectionService {
+	return s
 }
 
 func provideBillingEntityScope(s service.BillingEntityService) interfaces.BillingEntityScope {

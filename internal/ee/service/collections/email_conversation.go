@@ -9,54 +9,48 @@ import (
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
-	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
 	"github.com/samber/lo"
 )
 
-// The dunning conversation is composed here from the thread and email log repositories' CRUD. Writes run in the
-// caller's transaction after lockInvoiceConversation, except closeEntityThreads. A thread's messages are its email
-// logs that were sent or received (sent_at set); queued console replies share the thread but are not messages yet.
+// conversationService writes run in the caller's transaction after lockInvoiceConversation, except
+// closeEntityThreads. Queued console replies share a thread but are not messages until sent.
+type conversationService struct {
+	Params
+}
 
-// threadWithMessages is a thread and its live messages, oldest first.
 type threadWithMessages struct {
 	thread   *emailthread.EmailThread
 	messages []*emaillog.EmailLog
 }
 
-// latestMessage is a thread's newest message other than recorded console replies, for settling a held answer.
 type latestMessage struct {
-	id        string
-	direction types.EmailDirection
-	// afterChain is whether it was recorded, or last updated, once the chain of console replies began.
+	id         string
+	direction  types.EmailDirection
 	afterChain bool
 }
 
-// threadLogFilter selects every email log of the threads, in any direction and status, without a limit.
 func threadLogFilter(threadIDs ...string) *types.EmailLogFilter {
 	return &types.EmailLogFilter{
 		QueryFilter: types.NewNoLimitQueryFilter(), AllDirections: true, AnyStatus: true, EmailThreadIDs: threadIDs,
 	}
 }
 
-// threadLogs returns every email log of the thread, archived ones included.
-func threadLogs(ctx context.Context, p service.ServiceParams, threadID string) ([]*emaillog.EmailLog, error) {
+func (p *conversationService) threadLogs(ctx context.Context, threadID string) ([]*emaillog.EmailLog, error) {
 	return p.EmailLogRepo.List(ctx, threadLogFilter(threadID))
 }
 
-// isMessage reports a live email log that was sent or received.
 func isMessage(e *emaillog.EmailLog) bool {
 	return e.Status == types.StatusPublished && e.SentAt != nil
 }
 
-// fromMailbox reports an inbound message claiming the mailbox as sender, which only the provider's Sent folder confirms.
+// fromMailbox is an inbound copy claiming the mailbox as sender; only the provider's Sent folder makes it the merchant's.
 func fromMailbox(e *emaillog.EmailLog, mailbox string) bool {
 	return e.Direction == types.EmailDirectionInbound && strings.EqualFold(e.FromAddress, mailbox)
 }
 
-// writtenAfter orders messages by when they were written, then by recording order.
 func writtenAfter(a, b *emaillog.EmailLog) bool {
 	as, bs := lo.FromPtr(a.SentAt), lo.FromPtr(b.SentAt)
 	if !as.Equal(bs) {
@@ -70,7 +64,6 @@ func writtenAfter(a, b *emaillog.EmailLog) bool {
 	return a.ID > b.ID
 }
 
-// latestWritten returns the message written last among logs that keep accepts, or nil.
 func latestWritten(logs []*emaillog.EmailLog, keep func(*emaillog.EmailLog) bool) *emaillog.EmailLog {
 	var latest *emaillog.EmailLog
 	for _, e := range logs {
@@ -82,7 +75,6 @@ func latestWritten(logs []*emaillog.EmailLog, keep func(*emaillog.EmailLog) bool
 	return latest
 }
 
-// coverAtLeast reports whether the point (sentAt, createdAt) is at or after the message m.
 func coverAtLeast(sentAt, createdAt time.Time, m *emaillog.EmailLog) bool {
 	ms := lo.FromPtr(m.SentAt)
 	if !sentAt.Equal(ms) {
@@ -92,8 +84,7 @@ func coverAtLeast(sentAt, createdAt time.Time, m *emaillog.EmailLog) bool {
 	return !createdAt.Before(m.CreatedAt)
 }
 
-// threadInvoiceID returns the invoice an invoice thread belongs to, archived or not; ErrNotFound otherwise.
-func threadInvoiceID(ctx context.Context, p service.ServiceParams, threadID string) (string, error) {
+func (p *conversationService) threadInvoiceID(ctx context.Context, threadID string) (string, error) {
 	t, err := p.EmailThreadRepo.Get(ctx, threadID)
 	if err != nil {
 		return "", err
@@ -106,10 +97,9 @@ func threadInvoiceID(ctx context.Context, p service.ServiceParams, threadID stri
 	return t.EntityID, nil
 }
 
-// upsertProviderThread returns the id of the live thread for t's connection and provider thread, creating it from t
-// when new. An existing thread only moves its last_message_at forward; its reply and thread status are left alone,
-// so a reminder never clears awaiting_reply and a closed thread stays closed.
-func upsertProviderThread(ctx context.Context, p service.ServiceParams, t *emailthread.EmailThread) (string, error) {
+// upsertProviderThread only moves an existing thread's last_message_at forward, so a reminder never clears
+// awaiting_reply and a closed thread stays closed.
+func (p *conversationService) upsertProviderThread(ctx context.Context, t *emailthread.EmailThread) (string, error) {
 	at := lo.FromPtr(t.LastMessageAt)
 	if t.ConnectionID != nil {
 		existing, err := p.EmailThreadRepo.List(ctx, &types.EmailThreadFilter{
@@ -121,7 +111,7 @@ func upsertProviderThread(ctx context.Context, p service.ServiceParams, t *email
 		}
 
 		if len(existing) > 0 {
-			return existing[0].ID, touchThread(ctx, p, existing[0].ID, at)
+			return existing[0].ID, p.touchThread(ctx, existing[0].ID, at)
 		}
 	}
 
@@ -136,9 +126,7 @@ func upsertProviderThread(ctx context.Context, p service.ServiceParams, t *email
 	return t.ID, nil
 }
 
-// touchThread moves the thread's activity time forward to at, for a message newly placed in it; ErrNotFound when
-// there is no such thread.
-func touchThread(ctx context.Context, p service.ServiceParams, threadID string, at time.Time) error {
+func (p *conversationService) touchThread(ctx context.Context, threadID string, at time.Time) error {
 	t, err := p.EmailThreadRepo.GetForUpdate(ctx, threadID)
 	if err != nil {
 		return err
@@ -153,10 +141,9 @@ func touchThread(ctx context.Context, p service.ServiceParams, threadID string, 
 	return p.EmailThreadRepo.Update(ctx, t)
 }
 
-// closeEntityThreads closes the entity's live threads; closing a closed thread does nothing. It runs without the
-// conversation lock: thread_status is read by no conversation write, and the payment paths calling it must not wait
-// on a send. Each thread row is locked before it is written, so a concurrent conversation write is not lost.
-func closeEntityThreads(ctx context.Context, p service.ServiceParams, entityType types.SystemEntityType, entityID string) error {
+// closeEntityThreads skips the conversation lock so payment paths never wait on a send; no conversation write reads
+// thread_status, and each row is locked before it is written.
+func (p *conversationService) closeEntityThreads(ctx context.Context, entityType types.SystemEntityType, entityID string) error {
 	threads, err := p.EmailThreadRepo.List(ctx, &types.EmailThreadFilter{
 		QueryFilter: types.NewNoLimitQueryFilter(), EntityType: entityType, EntityIDs: []string{entityID},
 	})
@@ -187,19 +174,15 @@ func closeEntityThreads(ctx context.Context, p service.ServiceParams, entityType
 	return nil
 }
 
-// replyState is what a thread's messages say about the customer waiting for an answer.
 type replyState struct {
-	awaiting bool
-	at       *time.Time
-	// replies counts the customer's messages, and lastReply is when the latest was written.
+	awaiting  bool
+	at        *time.Time
 	replies   int
 	lastReply *time.Time
 }
 
-// computeReplyState reads the reply state from a thread's email logs. A mailbox answer covers the customer's messages
-// written up to it, one held for a console reply aside; a sent console reply covers those written up to the message
-// it answered. The customer awaits an answer while their latest message not from mailbox is covered by neither.
-// Until the customer writes there is no exchange: a merchant follow-up alone answers nothing.
+// computeReplyState: a mailbox answer (unless held for a console reply) covers the customer's messages up to it; a
+// sent console reply covers up to the message it answered. A merchant follow-up before any customer message answers nothing.
 func computeReplyState(logs []*emaillog.EmailLog, mailbox string) replyState {
 	sent := make(map[string]*emaillog.EmailLog, len(logs))
 	for _, e := range logs {
@@ -236,8 +219,6 @@ func computeReplyState(logs []*emaillog.EmailLog, mailbox string) replyState {
 	return state
 }
 
-// answerCovers returns the message up to which m answers the customer, or nil when m answers nothing: a mailbox
-// answer covers itself, and a sent console reply the message it answered.
 func answerCovers(m *emaillog.EmailLog, sent map[string]*emaillog.EmailLog) *emaillog.EmailLog {
 	if !isMessage(m) {
 		return nil
@@ -255,15 +236,13 @@ func answerCovers(m *emaillog.EmailLog, sent map[string]*emaillog.EmailLog) *ema
 	return nil
 }
 
-// recomputeReplyState saves the thread's reply state from its messages, under the thread's row lock; an unchanged
-// state is not written. ErrNotFound when there is no such thread.
-func recomputeReplyState(ctx context.Context, p service.ServiceParams, threadID, mailbox string) error {
+func (p *conversationService) recomputeReplyState(ctx context.Context, threadID, mailbox string) error {
 	t, err := p.EmailThreadRepo.GetForUpdate(ctx, threadID)
 	if err != nil {
 		return err
 	}
 
-	logs, err := threadLogs(ctx, p, threadID)
+	logs, err := p.threadLogs(ctx, threadID)
 	if err != nil {
 		return err
 	}
@@ -280,8 +259,7 @@ func recomputeReplyState(ctx context.Context, p service.ServiceParams, threadID,
 	return p.EmailThreadRepo.Update(ctx, t)
 }
 
-// listInvoiceThreads returns the invoice's live threads, most recently active first, each with its live messages.
-func listInvoiceThreads(ctx context.Context, p service.ServiceParams, invoiceID string) ([]*threadWithMessages, error) {
+func (p *conversationService) listInvoiceThreads(ctx context.Context, invoiceID string) ([]*threadWithMessages, error) {
 	threads, err := p.EmailThreadRepo.List(ctx, &types.EmailThreadFilter{
 		QueryFilter: types.NewNoLimitQueryFilter(), EntityType: types.SystemEntityTypeInvoice, EntityIDs: []string{invoiceID},
 	})
@@ -321,9 +299,8 @@ func listInvoiceThreads(ctx context.Context, p service.ServiceParams, invoiceID 
 	return out, nil
 }
 
-// replyTarget returns the invoice's live thread and its latest live message, skipping an inbound one claiming the
-// thread's mailbox as sender: its recipients were chosen by whoever forged it. ErrNotFound when there is neither.
-func replyTarget(ctx context.Context, p service.ServiceParams, invoiceID, threadID string) (*emailthread.EmailThread, *emaillog.EmailLog, error) {
+// replyTarget skips an inbound message claiming the thread's mailbox as sender: whoever forged it chose its recipients.
+func (p *conversationService) replyTarget(ctx context.Context, invoiceID, threadID string) (*emailthread.EmailThread, *emaillog.EmailLog, error) {
 	notFound := ierr.NewError("email thread not found").WithHint("This invoice has no matching email thread").Mark(ierr.ErrNotFound)
 
 	t, err := p.EmailThreadRepo.Get(ctx, threadID)
@@ -352,7 +329,7 @@ func replyTarget(ctx context.Context, p service.ServiceParams, invoiceID, thread
 		}
 	}
 
-	logs, err := threadLogs(ctx, p, threadID)
+	logs, err := p.threadLogs(ctx, threadID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -365,10 +342,9 @@ func replyTarget(ctx context.Context, p service.ServiceParams, invoiceID, thread
 	return t, latest, nil
 }
 
-// inboundSince reports whether the thread has a live inbound message not from mailbox written after the message
-// answeredID (by sent_at, then recording order), or any such message when answeredID is not in the thread.
-func inboundSince(ctx context.Context, p service.ServiceParams, threadID, answeredID, mailbox string) (bool, error) {
-	logs, err := threadLogs(ctx, p, threadID)
+// inboundSince counts any customer message when answeredID is not in the thread.
+func (p *conversationService) inboundSince(ctx context.Context, threadID, answeredID, mailbox string) (bool, error) {
+	logs, err := p.threadLogs(ctx, threadID)
 	if err != nil {
 		return false, err
 	}
@@ -387,7 +363,6 @@ func inboundSince(ctx context.Context, p service.ServiceParams, threadID, answer
 	return false, nil
 }
 
-// chainReply reports a console reply that holds a chain: queued, or ended either way.
 func chainReply(l *emaillog.EmailLog) bool {
 	if l.Status != types.StatusPublished || l.TemplateKey != types.EmailTemplateDunningReply {
 		return false
@@ -401,8 +376,7 @@ func chainReply(l *emaillog.EmailLog) bool {
 	return false
 }
 
-// consoleReplyChainStart walks back from queuedAt through the thread's console replies, each queued within window of
-// the next, and returns when the first of them was queued.
+// consoleReplyChainStart walks back through console replies each queued within window of the next.
 func consoleReplyChainStart(logs []*emaillog.EmailLog, queuedAt time.Time, window time.Duration) time.Time {
 	replies := lo.Filter(logs, func(l *emaillog.EmailLog, _ int) bool { return chainReply(l) })
 
@@ -423,11 +397,10 @@ func consoleReplyChainStart(logs []*emaillog.EmailLog, queuedAt time.Time, windo
 	}
 }
 
-// latestUnrecordedMessage returns the thread's newest live message from outside Flexprice (the customer's, or one sent
-// from the mailbox itself; never a console reply or reminder), with whether it was recorded after the chain of console
-// replies ending at queuedAt began, or nil when there is none. An inbound copy claiming mailbox as sender never counts.
-func latestUnrecordedMessage(ctx context.Context, p service.ServiceParams, threadID, mailbox string, queuedAt time.Time, window time.Duration) (*latestMessage, error) {
-	logs, err := threadLogs(ctx, p, threadID)
+// latestUnrecordedMessage is the newest message not sent through Flexprice; an inbound copy claiming the mailbox
+// as sender never counts.
+func (p *conversationService) latestUnrecordedMessage(ctx context.Context, threadID, mailbox string, queuedAt time.Time, window time.Duration) (*latestMessage, error) {
+	logs, err := p.threadLogs(ctx, threadID)
 	if err != nil {
 		return nil, err
 	}
@@ -449,9 +422,7 @@ func latestUnrecordedMessage(ctx context.Context, p service.ServiceParams, threa
 	return &latestMessage{id: m.ID, direction: m.Direction, afterChain: !recorded.Before(start)}, nil
 }
 
-// recentConsoleReplies returns the invoice thread's console replies created within window with the given delivery
-// status, latest first.
-func recentConsoleReplies(ctx context.Context, p service.ServiceParams, threadID string, window time.Duration, status types.EmailDeliveryStatus) ([]*emaillog.EmailLog, error) {
+func (p *conversationService) recentConsoleReplies(ctx context.Context, threadID string, window time.Duration, status types.EmailDeliveryStatus) ([]*emaillog.EmailLog, error) {
 	t, err := p.EmailThreadRepo.Get(ctx, threadID)
 	if ierr.IsNotFound(err) || (err == nil && t.EntityType != types.SystemEntityTypeInvoice) {
 		return nil, nil
@@ -471,10 +442,9 @@ func recentConsoleReplies(ctx context.Context, p service.ServiceParams, threadID
 	return p.EmailLogRepo.List(ctx, filter)
 }
 
-// recordThreadMessage stores e, an email received in its thread or sent from the mailbox outside Flexprice, unless
-// the thread holds its provider message already: then it returns that row's id and false, or an empty id when the
-// provider message is stored outside the thread. Under the conversation lock no other write races it in the thread.
-func recordThreadMessage(ctx context.Context, p service.ServiceParams, e *emaillog.EmailLog) (string, bool, error) {
+// recordThreadMessage returns the stored row's id and false for a repeat, or "" when the provider message is stored
+// outside the thread.
+func (p *conversationService) recordThreadMessage(ctx context.Context, e *emaillog.EmailLog) (string, bool, error) {
 	providerMessageID := lo.FromPtr(e.ProviderMessageID)
 	if providerMessageID != "" {
 		filter := threadLogFilter(lo.FromPtr(e.EmailThreadID))
@@ -518,9 +488,9 @@ func recordThreadMessage(ctx context.Context, p service.ServiceParams, e *emaill
 	return row.ID, true, nil
 }
 
-// markMessageSent replaces the thread's stored inbound copy of a provider message, taken for the customer's, with the merchant's own mailbox message: the copy is archived with its provider id freed and a new
-// row recorded, since a log's template and trigger never change. It returns the new row's id, or "" when none.
-func markMessageSent(ctx context.Context, p service.ServiceParams, threadID, providerMessageID, mailbox string) (string, error) {
+// markMessageSent archives the inbound copy and records a new outbound row, since a log's template and trigger
+// never change.
+func (p *conversationService) markMessageSent(ctx context.Context, threadID, providerMessageID, mailbox string) (string, error) {
 	filter := threadLogFilter(threadID)
 	filter.ProviderMessageIDs = []string{providerMessageID}
 
@@ -546,14 +516,14 @@ func markMessageSent(ctx context.Context, p service.ServiceParams, threadID, pro
 	next := *copyLog
 	next.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_LOG)
 	asMailboxMessage(&next, mailbox)
-	id, _, err := recordThreadMessage(ctx, p, &next)
+	id, _, err := p.recordThreadMessage(ctx, &next)
 
 	return id, err
 }
 
-// supersedeMailboxCopy archives the thread's copy of a provider message from mailbox, recorded from the mailbox before
-// the email log that sent it was placed in the thread, and frees its provider id for that log.
-func supersedeMailboxCopy(ctx context.Context, p service.ServiceParams, threadID, providerMessageID, mailbox string) error {
+// supersedeMailboxCopy archives a copy recorded from the mailbox before the log that sent it reached the thread,
+// freeing its provider id for that log.
+func (p *conversationService) supersedeMailboxCopy(ctx context.Context, threadID, providerMessageID, mailbox string) error {
 	if providerMessageID == "" {
 		return nil
 	}
@@ -582,9 +552,7 @@ func supersedeMailboxCopy(ctx context.Context, p service.ServiceParams, threadID
 	return nil
 }
 
-// setAnswerHeld marks the thread's message id as a mailbox answer held for a console reply, or releases it;
-// ErrNotFound when the thread has no email id.
-func setAnswerHeld(ctx context.Context, p service.ServiceParams, threadID, id string, held bool) error {
+func (p *conversationService) setAnswerHeld(ctx context.Context, threadID, id string, held bool) error {
 	e, err := p.EmailLogRepo.Get(ctx, id)
 	if err == nil && lo.FromPtr(e.EmailThreadID) != threadID {
 		err = ierr.NewError("email not in thread").WithHint("Email was not found in the thread").Mark(ierr.ErrNotFound)

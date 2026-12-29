@@ -26,7 +26,7 @@ func boardFixture(t *testing.T) (CollectionsService, *reminderFixture, context.C
 	f := newReminderFixture(t, ctx)
 	f.customer(t, ctx, "cust_1", "Acme", "ap@acme.example")
 
-	return NewCollectionsService(f.params(f.reminders)), f, ctx
+	return NewCollectionsService(paramsOf(f.params(f.reminders))), f, ctx
 }
 
 // notDue adds an open invoice due at noon UTC daysAhead days from today.

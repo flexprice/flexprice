@@ -20,12 +20,11 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/hostedinvoicetoken"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/settings"
-	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/domain/tenant"
 	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
-	"github.com/flexprice/flexprice/internal/email/nylas"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/nylas"
 	"github.com/flexprice/flexprice/internal/security"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -120,8 +119,8 @@ func TestReminderEmail_ApproveOnlyQueuesTheFrozenText(t *testing.T) {
 	require.Equal(t, "billing@flex.test", e.ReplyTo)
 	require.Equal(t, types.EmailDeliveryStatusQueued, e.DeliveryStatus)
 	require.Equal(t, "Custom subject", e.Subject)
-	require.Equal(t, "Custom body", e.Metadata[service.EmailMetaReminderBody])
-	require.Equal(t, service.ReminderEmailKey("a1", f.reminders.All(ctx)[0].ID, *approved.ApprovedAt), lo.FromPtr(e.IdempotencyKey))
+	require.Equal(t, "Custom body", e.Metadata[types.EmailMetaReminderBody])
+	require.Equal(t, types.ReminderEmailKey("a1", f.reminders.All(ctx)[0].ID, *approved.ApprovedAt), lo.FromPtr(e.IdempotencyKey))
 	require.Equal(t, &dto.ReminderEmailStatus{Status: types.EmailDeliveryStatusQueued, To: []string{"ap@acme.test"}}, approved.Email)
 
 	_, err = f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
@@ -410,66 +409,35 @@ func TestReminderEmail_PDFLinkStillAccompaniesTheEmail(t *testing.T) {
 	require.Contains(t, f.sent.all()[0].Text, "https://files.test/a1.pdf")
 }
 
-func TestReminderEmail_LinksTheHostedInvoiceAndSaysPayOnlyWhereTheCustomerCanPay(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		stripe bool
-		// activationPending makes the invoice the first of a subscription still incomplete, which the page refuses.
-		activationPending bool
-		payable           bool
-		button, other     string
-	}{
-		{name: "no gateway makes payment links", button: "View invoice: https://pay.test/hit_1.", other: "Pay invoice"},
-		{name: "stripe is connected", stripe: true, payable: true, button: "Pay invoice: https://pay.test/hit_1.", other: "View invoice"},
-		{name: "the page cannot take payment for the invoice", stripe: true, activationPending: true,
-			button: "View invoice: https://pay.test/hit_1.", other: "Pay invoice"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f, ctx := emailFixture(t, emailsOn)
-			f.hostedURL = "https://pay.test"
-			require.NoError(t, f.tokens.Create(ctx, &hostedinvoicetoken.HostedInvoiceToken{
-				ID: "hit_1", InvoiceID: "a1", EnvironmentID: types.GetEnvironmentID(ctx),
-				ExpiresAt: clock.Now().Add(30 * day), BaseModel: types.GetDefaultBaseModel(ctx),
-			}))
+func TestReminderEmail_AlwaysLinksTheHostedInvoiceAsViewInvoice(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	f.hostedURL = "https://pay.test"
+	require.NoError(t, f.tokens.Create(ctx, &hostedinvoicetoken.HostedInvoiceToken{
+		ID: "hit_1", InvoiceID: "a1", EnvironmentID: types.GetEnvironmentID(ctx),
+		ExpiresAt: clock.Now().Add(30 * day), BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+	require.NoError(t, f.conns.Create(ctx, &connection.Connection{
+		ID: "conn_stripe", ProviderType: types.SecretProviderStripe,
+		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+	f.withEmail(t, ctx, emailsOn)
 
-			if tc.stripe {
-				require.NoError(t, f.conns.Create(ctx, &connection.Connection{
-					ID: "conn_stripe", ProviderType: types.SecretProviderStripe,
-					EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
-				}))
-			}
+	got, err := f.svc.Get(ctx, "a1")
+	require.NoError(t, err)
+	require.Len(t, got.EmailExtras, 1)
 
-			if tc.activationPending {
-				require.NoError(t, f.subs.Create(ctx, &subscription.Subscription{
-					ID: "sub_1", CustomerID: "cust_1", SubscriptionStatus: types.SubscriptionStatusIncomplete,
-					EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
-				}))
-				inv, err := f.invoices.Get(ctx, "a1")
-				require.NoError(t, err)
+	extras := got.EmailExtras[0]
+	require.Equal(t, "a1", extras.InvoiceID)
+	require.True(t, strings.HasPrefix(extras.InvoiceURL, "https://pay.test/hit_1."), extras.InvoiceURL)
 
-				inv.SubscriptionID, inv.BillingReason = lo.ToPtr("sub_1"), string(types.InvoiceBillingReasonSubscriptionCreate)
-				require.NoError(t, f.invoices.Update(ctx, inv))
-			}
+	_, err = f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
+	require.NoError(t, err)
+	f.dispatch(ctx, t)
+	require.Len(t, f.sent.all(), 1)
 
-			f.withEmail(t, ctx, emailsOn)
-
-			got, err := f.svc.Get(ctx, "a1")
-			require.NoError(t, err)
-			require.Len(t, got.EmailExtras, 1)
-			extras := got.EmailExtras[0]
-			require.Equal(t, "a1", extras.InvoiceID)
-			require.True(t, strings.HasPrefix(extras.InvoiceURL, "https://pay.test/hit_1."), extras.InvoiceURL)
-			require.Equal(t, tc.payable, extras.Payable, "the reminder shows the button its email will carry")
-
-			_, err = f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
-			require.NoError(t, err)
-			f.dispatch(ctx, t)
-			require.Len(t, f.sent.all(), 1)
-			text := f.sent.all()[0].Text
-			require.Contains(t, text, tc.button)
-			require.NotContains(t, text, tc.other)
-		})
-	}
+	text := f.sent.all()[0].Text
+	require.Contains(t, text, "View invoice: https://pay.test/hit_1.", "a payable invoice still says View invoice")
+	require.NotContains(t, text, "Pay invoice")
 }
 
 func TestReminderEmail_WithoutThePDFSettingNothingIsRecordedAboutIt(t *testing.T) {
@@ -619,9 +587,9 @@ func TestReminderEmail_ReplyBetweenApprovalAndQueueingStopsTheReminder(t *testin
 	_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
 	require.NoError(t, err)
 	e := f.emails(t, ctx, "a1")[0]
-	require.NotEmpty(t, e.Metadata[service.EmailMetaApprovedAt], "the approval time travels with the email")
+	require.NotEmpty(t, e.Metadata[types.EmailMetaApprovedAt], "the approval time travels with the email")
 	// Widen the gap between approval and queueing so the reply lands inside it.
-	e.Metadata[service.EmailMetaApprovedAt] = e.CreatedAt.Add(-time.Minute).UTC().Format(time.RFC3339Nano)
+	e.Metadata[types.EmailMetaApprovedAt] = e.CreatedAt.Add(-time.Minute).UTC().Format(time.RFC3339Nano)
 	require.NoError(t, f.logs.Update(ctx, e))
 	f.customerReplied(ctx, t, "a1", e.CreatedAt.Add(-30*time.Second))
 
@@ -659,7 +627,7 @@ func TestReplyToThread_NeedsAWebhookSecretToReceiveTheAnswer(t *testing.T) {
 	f, ctx := emailFixture(t, emailsOn)
 	p := f.params(f.reminders)
 	p.Config.Email.Nylas.WebhookSecret = ""
-	svc := &reminderService{ServiceParams: p}
+	svc := newReminderService(paramsOf(p))
 
 	_, err := svc.ReplyToThread(ctx, "inv_1", "thr_1", "key-1", &dto.SendEmailThreadReplyRequest{BodyText: "We will look into it."})
 	require.True(t, ierr.IsInvalidOperation(err), "refused before the thread is read: %v", err)
@@ -682,7 +650,7 @@ func TestReplyToThread_IsNotSentFromARemovedMailbox(t *testing.T) {
 	require.NoError(t, err)
 
 	p := f.params(f.reminders)
-	svc := &reminderService{ServiceParams: p}
+	svc := newReminderService(paramsOf(p))
 	conn := liveMailbox(ctx, t, f, p.EncryptionService, "conn_ar", "grant")
 	email := emailtypes.OutboundEmail{IdempotencyKey: "reply:1", From: "ar@flex.test", To: []string{"ap@acme.test"}, Text: "Thanks"}
 
@@ -705,7 +673,7 @@ func TestReplyToThread_SendsAreBoundedPerProcess(t *testing.T) {
 	f, ctx := emailFixture(t, emailsOn)
 	p := f.params(f.reminders)
 	p.Config.Email.Nylas.WebhookSecret = "secret"
-	svc := &reminderService{ServiceParams: p}
+	svc := newReminderService(paramsOf(p))
 	wait := replySendWait
 	replySendWait = time.Millisecond
 
@@ -749,7 +717,7 @@ func TestReplyToThread_ReplyThatMayHaveGoneOutIsNotOfferedAgain(t *testing.T) {
 	require.NoError(t, err)
 
 	p := f.params(f.reminders)
-	svc := &reminderService{ServiceParams: p}
+	svc := newReminderService(paramsOf(p))
 	conn := liveMailbox(ctx, t, f, p.EncryptionService, "conn_ar", "grant")
 
 	_, reached, sendErr := svc.sendThreadReply(ctx, client, conn.ID, "grant", emailtypes.OutboundEmail{IdempotencyKey: "reply:1"}, "")
@@ -795,7 +763,7 @@ func TestEmailIdempotencyKeysAreNotSharedAcrossEmailKinds(t *testing.T) {
 	f, ctx := emailFixture(t, emailsOn)
 	p := f.params(f.reminders)
 	notifications := service.NewEmailNotificationService(p)
-	replies := &reminderService{ServiceParams: p}
+	replies := newReminderService(paramsOf(p))
 	held := func(id string, template types.EmailTemplateKey, key string, status types.EmailDeliveryStatus) {
 		require.NoError(t, f.logs.Create(ctx, &emaillog.EmailLog{
 			ID: id, EnvironmentID: types.GetEnvironmentID(ctx), EntityType: types.SystemEntityTypeInvoice, EntityID: "inv_1",
@@ -815,10 +783,10 @@ func TestEmailIdempotencyKeysAreNotSharedAcrossEmailKinds(t *testing.T) {
 	require.True(t, ierr.IsVersionConflict(err), "an invoice email is not replayed as a reply: %v", err)
 
 	approvedAt := time.Now()
-	reminderKey := service.ReminderEmailKey("inv_1", "rem_1", approvedAt)
+	reminderKey := types.ReminderEmailKey("inv_1", "rem_1", approvedAt)
 	held("elog_claimed", types.EmailTemplateInvoiceFinalized, reminderKey, types.EmailDeliveryStatusQueued)
 
-	_, err = notifications.QueueReminderEmail(ctx, service.ReminderEmail{InvoiceID: "inv_1", ReminderID: "rem_1", ApprovedAt: approvedAt})
+	_, err = notifications.QueueReminderEmail(ctx, types.ReminderEmail{InvoiceID: "inv_1", ReminderID: "rem_1", ApprovedAt: approvedAt})
 	require.True(t, ierr.IsAlreadyExists(err), "an invoice email is not returned as the reminder: %v", err)
 	require.NoError(t, notifications.CancelReminderEmail(ctx, reminderKey))
 	got, err := f.logs.Get(ctx, "elog_claimed")
