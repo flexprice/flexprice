@@ -26761,10 +26761,11 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "recognition": {
-                    "description": "Recognition is straight_line (over ServiceDuration, or from ServiceStart to ServiceEnd) or point_in_time\n(on DeliveryDate).",
+                    "description": "Recognition is straight_line (over ServiceDuration, or from ServiceStart to ServiceEnd), point_in_time\n(on DeliveryDate) or as_invoiced (each invoice's amount on its date, with no dates of its own).",
                     "enum": [
                         "straight_line",
-                        "point_in_time"
+                        "point_in_time",
+                        "as_invoiced"
                     ],
                     "allOf": [
                         {
@@ -44240,9 +44241,9 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                3600000000000,
                 604800000000000,
-                7200000000000
+                7200000000000,
+                3600000000000
             ],
             "properties": {
                 "unit": {
@@ -44253,9 +44254,9 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "EntitlementGrantMinDuration",
                 "CollectionsPaidWindow",
-                "ExportWorkflowTimeout"
+                "ExportWorkflowTimeout",
+                "EntitlementGrantMinDuration"
             ]
         },
         "types.DurationUnit": {
@@ -46432,12 +46433,14 @@ const docTemplate = `{
             "enum": [
                 "point_in_time",
                 "straight_line",
-                "as_consumed"
+                "as_consumed",
+                "as_invoiced"
             ],
             "x-enum-varnames": [
                 "RecognitionMethodPointInTime",
                 "RecognitionMethodStraightLine",
-                "RecognitionMethodAsConsumed"
+                "RecognitionMethodAsConsumed",
+                "RecognitionMethodAsInvoiced"
             ]
         },
         "types.RecurringPaymentStatus": {

@@ -221,6 +221,11 @@ func TestSaveReviewStep_RevenueKeepsOnlyChanges(t *testing.T) {
 			wantStored: map[string]dto.ContractReviewPromise{"charges[0]": {Source: "charges[0]", Recognition: "straight_line", ServiceStart: "2026-11-01", ServiceEnd: "2027-04-30"}}},
 		{name: "only the amount changed", change: func(p *dto.ContractReviewPromise) { p.Value = "100000" }, wantValue: "100000",
 			wantStored: map[string]dto.ContractReviewPromise{"charges[0]": {Source: "charges[0]", Kind: types.ContractPromiseKindFixed, Value: "100000"}}},
+		{name: "as invoiced drops the dates and the amount", wantValue: "200000",
+			change: func(p *dto.ContractReviewPromise) {
+				p.Recognition, p.Value = types.RecognitionMethodAsInvoiced, "100000"
+			},
+			wantStored: map[string]dto.ContractReviewPromise{"charges[0]": {Source: "charges[0]", Recognition: types.RecognitionMethodAsInvoiced}}},
 		{name: "amount cleared", change: func(p *dto.ContractReviewPromise) { p.Value = "" }, wantValue: "",
 			wantStored: map[string]dto.ContractReviewPromise{"charges[0]": {Source: "charges[0]", Kind: types.ContractPromiseKindFixed}}},
 	}

@@ -614,12 +614,15 @@ func TestCompleteDraft_AttachesDraftSubscriptionAndPOBs(t *testing.T) {
 func TestCompleteDraft_AnyFixedRecognition(t *testing.T) {
 	onDelivery := platformPOB(0)
 	onDelivery.RecognitionMethod = types.RecognitionMethodPointInTime
+	asInvoiced := platformPOB(0)
+	asInvoiced.RecognitionMethod = types.RecognitionMethodAsInvoiced
 	tests := []struct {
 		name   string
 		charge dto.CreateContractChargeRequest
 		pob    dto.CreatePOBRequest
 	}{
 		{name: "monthly charge on delivery", charge: platformCharge("1200", types.BILLING_PERIOD_MONTHLY, 1, recurringRemainder()), pob: onDelivery},
+		{name: "monthly charge as invoiced", charge: platformCharge("1200", types.BILLING_PERIOD_MONTHLY, 1, recurringRemainder()), pob: asInvoiced},
 		{name: "one-time fee evenly", charge: platformCharge("500", "", 0, onceFixed("500")), pob: platformPOB(0)},
 	}
 	for _, tt := range tests {

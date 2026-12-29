@@ -416,6 +416,13 @@ func TestGetReviewValidations(t *testing.T) {
 			want: []string{"revenue invalid charges[0]"},
 		},
 		{
+			name:      "as invoiced needs no dates",
+			extracted: func(r *extraction.Result) { r.Charges[0].ServiceStart.Confidence = 60 },
+			saves: []reviewSave{changeRevenue(func(p *dto.ContractReviewPromise) {
+				p.Recognition, p.ServiceStart, p.ServiceEnd = types.RecognitionMethodAsInvoiced, "", ""
+			})},
+		},
+		{
 			name:      "unsure service start",
 			extracted: func(r *extraction.Result) { r.Charges[0].ServiceStart.Confidence = 60 },
 			want:      []string{"revenue needs_review charges[0].service_start"},

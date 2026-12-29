@@ -559,7 +559,8 @@ func (c *contractIngestService) applyRevenue(extracted *extraction.Result, doc *
 		value, _ := decimal.NewFromString(line.Value)
 		price, priceErr := decimal.NewFromString(product.Value)
 		sameAmount := line.Value == product.Value || (line.Value != "" && priceErr == nil && value.Equal(price))
-		if (line.Value != "" || line.Kind != "") && !sameAmount {
+		// An as-invoiced line earns what is invoiced, so its amount always follows the product.
+		if (line.Value != "" || line.Kind != "") && !sameAmount && line.Recognition != types.RecognitionMethodAsInvoiced {
 			change.Kind, change.Value = types.ContractPromiseKindFixed, line.Value
 		}
 		if change.Kind != "" || change.Recognition != "" {
@@ -570,10 +571,11 @@ func (c *contractIngestService) applyRevenue(extracted *extraction.Result, doc *
 	return nil
 }
 
-// revenueTiming is only the timing of a line: a delivery date, a duration, or a service period.
+// revenueTiming is only the timing of a line: a delivery date, a duration, a service period, or none when as-invoiced.
 func (c *contractIngestService) revenueTiming(line dto.ContractReviewPromise) dto.ContractReviewPromise {
 	timing := dto.ContractReviewPromise{Recognition: line.Recognition}
 	switch {
+	case line.Recognition == types.RecognitionMethodAsInvoiced:
 	case line.Recognition == types.RecognitionMethodPointInTime:
 		timing.DeliveryDate = line.DeliveryDate
 	case line.ServiceDurationUnit != "":
@@ -599,8 +601,11 @@ func (c *contractIngestService) validRevenueTiming(path string, timing dto.Contr
 }
 
 // validPromiseDates checks a point-in-time promise has only a delivery date, and a straight-line one either
-// a duration in months or a start and an end on or after it, never both.
+// a duration in months or a start and an end on or after it, never both. An as-invoiced one needs no dates.
 func (c *contractIngestService) validPromiseDates(path string, p dto.ContractReviewPromise) error {
+	if p.Recognition == types.RecognitionMethodAsInvoiced {
+		return nil
+	}
 	if p.Recognition != types.RecognitionMethodStraightLine {
 		if _, ok := c.parseDate(p.DeliveryDate); !ok {
 			return c.invalidValue(path+"."+deliveryDateField, p.DeliveryDate)
