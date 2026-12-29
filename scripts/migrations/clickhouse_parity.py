@@ -7,15 +7,29 @@ SETS = {
 }
 
 
-def strip_comments(s):
-    return re.sub(r"--[^\n]*", "", s)
+# Match quoted strings before interpreting comments or statement boundaries.
+LITERAL = r"'(?:[^'\\]|\\.|'')*'"
+SQL_TOKEN = re.compile(f"({LITERAL}|--[^\\n]*|;|')", re.S)
 
 
-def up_section(s, dbmate):
-    if not dbmate:
-        return s
-    m = re.search(r"-- migrate:up(.*?)(?:-- migrate:down|\Z)", s, re.S)
-    return m.group(1) if m else ""
+def statements(sql, dbmate):
+    active = not dbmate
+    parts = []
+    for token in SQL_TOKEN.split(sql):
+        if token.startswith("--"):
+            if dbmate and token.startswith("-- migrate:up"):
+                active = True
+            elif dbmate and token.startswith("-- migrate:down"):
+                break
+        elif token == "'":
+            sys.exit("unterminated SQL string")
+        elif active and token == ";":
+            yield "".join(parts)
+            parts.clear()
+        elif active:
+            parts.append(token)
+    if parts:
+        yield "".join(parts)
 
 
 def split_top(s, sep=","):
@@ -43,7 +57,10 @@ def split_top(s, sep=","):
 
 
 def norm(s):
-    return re.sub(r"\s+", " ", s.replace("`", "")).strip()
+    parts = re.split(f"({LITERAL})", s, flags=re.S)
+    for i in range(0, len(parts), 2):
+        parts[i] = re.sub(r"\s+", " ", parts[i].replace("`", ""))
+    return "".join(parts).strip()
 
 
 def balanced(s, start):
@@ -97,17 +114,21 @@ def load(path, dbmate):
     tables = {}
     for f in sorted(glob.glob(os.path.join(path, "*.sql"))):
         with open(f) as source:
-            body = strip_comments(up_section(source.read(), dbmate))
-        for stmt in body.split(";"):
+            body = source.read()
+        for stmt in statements(body, dbmate):
             stmt = stmt.strip()
             if not stmt:
                 continue
             # Check the full target and SELECT, ignoring the replicated cluster clause.
             view = re.fullmatch(
                 r"CREATE MATERIALIZED VIEW (?:IF NOT EXISTS )?flexprice\.(\w+)"
-                r"(?: ON CLUSTER '[^']*')? (TO flexprice\.\w+ AS SELECT .+)", norm(stmt), re.I)
+                r"(?: ON CLUSTER '[^']*')? (TO flexprice\.\w+ AS SELECT .+)", norm(stmt), re.I | re.S)
             if view:
-                tables.setdefault(view.group(1), new_table())["view"] = view.group(2)
+                name, definition = view.groups()
+                if name in tables:
+                    sys.exit(f"duplicate materialized view {name} in {f}")
+                tables[name] = new_table()
+                tables[name]["view"] = definition
                 continue
             m = re.match(r"CREATE TABLE\s+(?:IF NOT EXISTS\s+)?flexprice\.(\w+)", stmt, re.I)
             if m:
