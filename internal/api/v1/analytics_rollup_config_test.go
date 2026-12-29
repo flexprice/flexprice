@@ -33,10 +33,13 @@ func TestAnalyticsRollupConfigHTTP(t *testing.T) {
 		return w.Body.String()
 	}
 	request("prod", "POST", `{"tenant_id":"other","environment_id":"test","property_slots":{"property_1":"project"}}`, 201)
+	const mapping = `{"property_slots":{"property_1":"project"}}`
+	request("prod", "POST", mapping, 200)
 	request("test", "GET", "", 404)
 	require.Contains(t, request("prod", "GET", "", 200), `"environment_id":"prod"`)
 	request("prod", "PUT", `{"version":1,"property_slots":{"property_1":"project"}}`, 404)
 	request("prod", "POST", `{"property_slots":{"property_1":"project","property_2":"team"}}`, 409)
 	request("prod", "DELETE", "", 204)
 	request("prod", "GET", "", 404)
+	request("prod", "POST", mapping, 200)
 }

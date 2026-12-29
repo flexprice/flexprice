@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/cache"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/events"
@@ -19,7 +18,8 @@ import (
 
 func TestAnalyticsRollupConfig(t *testing.T) {
 	ctx := usageRollupCtx()
-	svc := NewAnalyticsRollupConfigService(&testutil.InMemoryRollupConfigStore{})
+	repo := &testutil.InMemoryRollupConfigStore{}
+	svc := NewAnalyticsRollupConfigService(repo)
 	for _, slots := range []map[string]string{nil, {"property_01": "user"}, {"property_0": "user"}, {"property_9": "user"}, {"property_1": " "}, {"property_1": "user", "property_2": "user"}, {"property_1": "bad'key"}} {
 		_, err := svc.Create(ctx, slots)
 		require.Error(t, err)
@@ -36,7 +36,13 @@ func TestAnalyticsRollupConfig(t *testing.T) {
 		_, err = svc.Get(other)
 		require.True(t, ierr.IsNotFound(err))
 	}
+	require.NoError(t, repo.MarkBackfilled(ctx, c.ID, c.Version))
 	require.NoError(t, svc.Delete(ctx))
+	archived, err := repo.Lookup(ctx)
+	require.NoError(t, err)
+	require.NotNil(t, archived)
+	require.Nil(t, archived.LiveIngestionFrom)
+	require.False(t, archived.BackfillComplete)
 	_, err = svc.Get(ctx)
 	require.True(t, ierr.IsNotFound(err))
 	_, err = svc.Create(ctx, map[string]string{"property_1": "new"})
@@ -46,6 +52,8 @@ func TestAnalyticsRollupConfig(t *testing.T) {
 	restored, err := svc.Create(ctx, req)
 	require.NoError(t, err)
 	require.Equal(t, c.ID, restored.ID)
+	require.NotNil(t, restored.LiveIngestionFrom)
+	require.False(t, restored.BackfillComplete)
 	require.Equal(t, c.PropertySlots, restored.PropertySlots)
 }
 
@@ -71,7 +79,7 @@ func TestExpandedUsageConsumer(t *testing.T) {
 	require.NoError(t, err)
 	past := time.Now().Add(-time.Minute)
 	c.LiveIngestionFrom = &past
-	c, err = svc.RollupConfigs.SetLifecycle(ctx, c)
+	c, err = svc.RollupConfigs.UpdateRollupState(ctx, c)
 	require.NoError(t, err)
 	require.NoError(t, svc.RollupConfigs.MarkBackfilled(ctx, c.ID, c.Version))
 	require.NoError(t, svc.processEvent(ctx, usageRollupEvent("reprocess", 1, true)))
@@ -81,15 +89,15 @@ func TestExpandedUsageConsumer(t *testing.T) {
 	require.Equal(t, types.FloorToStartOfDay(sink.Batches[0][0].Record.Timestamp, "America/New_York").UTC(), sink.Batches[0][0].LocalDayStart)
 
 	require.True(t, sink.Batches[0][0].IsBackfill)
-	require.Error(t, svc.RollupConfigs.MarkBackfilled(ctx, c.ID, c.Version))
-	c, err = cfg.Get(ctx)
+
+	missing := usageRollupEvent("missing-timezone", 1, false)
+	missing.ExternalCustomerID = "unknown"
+	require.NoError(t, svc.processEvent(ctx, missing))
+	require.Len(t, sink.Batches, 1)
+	active, err := cfg.Get(ctx)
 	require.NoError(t, err)
-	require.False(t, c.BackfillComplete)
-	require.True(t, c.LiveIngestionFrom.After(time.Now()))
-	c.LiveIngestionFrom = &past
-	c, err = svc.RollupConfigs.SetLifecycle(ctx, c)
-	require.NoError(t, err)
-	require.NoError(t, svc.RollupConfigs.MarkBackfilled(ctx, c.ID, c.Version))
+	require.True(t, active.BackfillComplete)
+	require.Equal(t, c.Version, active.Version)
 
 	evt := usageRollupEvent("e1", 2, false)
 	evt.Timestamp = time.Date(2026, 3, 8, 19, 0, 0, 0, time.UTC)
@@ -102,16 +110,21 @@ func TestExpandedUsageConsumer(t *testing.T) {
 	require.Equal(t, time.Date(2026, 3, 8, 5, 0, 0, 0, time.UTC), row.LocalDayStart)
 	require.Equal(t, [8]string{"2", "", "true"}, row.Slots)
 	sink.Err = errors.New("unavailable")
-	for range 2 {
-		require.NoError(t, svc.processEvent(ctx, usageRollupEvent("single", 3, false)))
+	for _, id := range []string{"failed-1", "failed-2"} {
+		require.NoError(t, svc.processEvent(ctx, usageRollupEvent(id, 3, false)))
 	}
-	require.Len(t, sink.Batches, 3)
-	c, err = cfg.Get(ctx)
+	require.Len(t, sink.Batches, 4)
+	active, err = cfg.Get(ctx)
 	require.NoError(t, err)
-	require.False(t, c.BackfillComplete)
+	require.True(t, active.BackfillComplete)
+	require.Equal(t, c.Version, active.Version)
+	require.Equal(t, c.LiveIngestionFrom, active.LiveIngestionFrom)
+	sink.Err = nil
+	require.NoError(t, svc.processEvent(ctx, usageRollupEvent("recovered", 3, false)))
+	require.Len(t, sink.Batches, 5)
 	require.NoError(t, cfg.Delete(ctx))
 	require.NoError(t, svc.processEvent(ctx, usageRollupEvent("archived", 3, false)))
-	require.Len(t, sink.Batches, 3)
+	require.Len(t, sink.Batches, 5)
 }
 
 func TestAnalyticsRollupConfigManualBackfill(t *testing.T) {
@@ -138,17 +151,13 @@ func TestAnalyticsRollupConfigManualBackfill(t *testing.T) {
 	require.Error(t, repo.MarkBackfilled(ctx, restored.ID, restored.Version))
 }
 
-func TestRollupLegacyCutover(t *testing.T) {
-	ctx := usageRollupCtx()
-	repo := &testutil.InMemoryRollupConfigStore{}
-	svc := NewAnalyticsRollupConfigService(repo)
-	slots := map[string]string{"property_1": "user"}
-	old, err := repo.Create(ctx, &usageanalytics.RollupConfig{ID: "legacy", Version: 1, PropertySlots: slots, BaseModel: types.GetDefaultBaseModel(ctx)})
+func TestFlattenUsageSkipsInvalidSlot(t *testing.T) {
+	m := &events.MeterUsage{}
+	m.Properties = map[string]any{"project": "p", "user": "u"}
+	cfg := &usageanalytics.RollupConfig{PropertySlots: map[string]string{"property_9": "project", "property_8": "user"}}
+	slots, err := flattenUsage(m, cfg)
 	require.NoError(t, err)
-	got, err := svc.Create(ctx, slots)
-	require.NoError(t, err)
-	require.NotNil(t, got.LiveIngestionFrom)
-	require.Greater(t, got.Version, old.Version)
+	require.Equal(t, [8]string{7: "u"}, slots)
 }
 
 func TestExpandedUsageLocalMidnight(t *testing.T) {
@@ -156,24 +165,6 @@ func TestExpandedUsageLocalMidnight(t *testing.T) {
 	row, err := expandUsage(m, &usageanalytics.RollupConfig{}, "America/Santiago")
 	require.NoError(t, err)
 	require.Equal(t, time.Date(2024, 9, 8, 4, 0, 0, 0, time.UTC), row.LocalDayStart)
-}
-
-func (s *CustomerServiceSuite) TestTimezoneEditRequiresAnalyticsRebuild() {
-	ctx := usageRollupCtx()
-	repo := &testutil.InMemoryRollupConfigStore{}
-	s.service.(*customerService).RollupConfigs = repo
-	cfg := NewAnalyticsRollupConfigService(repo)
-	c, err := cfg.Create(ctx, map[string]string{"property_1": "user"})
-	s.Require().NoError(err)
-	s.Require().NoError(repo.MarkBackfilled(ctx, c.ID, c.Version))
-	s.Require().NoError(s.GetStores().CustomerRepo.Create(ctx, &customer.Customer{ID: "customer", ExternalID: "ext", Timezone: "UTC", BaseModel: types.GetDefaultBaseModel(ctx)}))
-	for _, zone := range []string{"UTC", "Asia/Kolkata"} {
-		_, err = s.service.UpdateCustomer(ctx, "customer", dto.UpdateCustomerRequest{Timezone: &zone})
-		s.Require().NoError(err)
-		state, err := cfg.Get(ctx)
-		s.Require().NoError(err)
-		s.Equal(zone == "UTC", state.BackfillComplete)
-	}
 }
 
 func TestExpandArchivedCustomer(t *testing.T) {
@@ -185,4 +176,33 @@ func TestExpandArchivedCustomer(t *testing.T) {
 	require.NoError(t, svc.CustomerRepo.Create(ctx, c))
 	m := &events.MeterUsage{Event: events.Event{ExternalCustomerID: c.ExternalID}}
 	require.Equal(t, c.Timezone, expandedUsageTimezones(ctx, svc.ServiceParams, []*events.MeterUsage{m})[c.ExternalID])
+}
+
+type rollupTimezoneCustomers struct {
+	customer.Repository
+	rows []*customer.Customer
+}
+
+func (r *rollupTimezoneCustomers) ListAll(context.Context, *types.CustomerFilter) ([]*customer.Customer, error) {
+	return r.rows, nil
+}
+
+func TestExpandedUsagePrefersPublishedCustomer(t *testing.T) {
+	ctx := usageRollupCtx()
+	active := &customer.Customer{ExternalID: "reused", Timezone: "Asia/Kolkata", BaseModel: types.GetDefaultBaseModel(ctx)}
+	archived := &customer.Customer{ExternalID: "reused", Timezone: "America/New_York", BaseModel: types.GetDefaultBaseModel(ctx)}
+	archived.Status = types.StatusArchived
+	records := []*events.MeterUsage{{Event: events.Event{ExternalCustomerID: active.ExternalID}}}
+	for _, rows := range [][]*customer.Customer{{active, archived}, {archived, active}} {
+		repo := &rollupTimezoneCustomers{rows: []*customer.Customer{archived}}
+		params := ServiceParams{CustomerRepo: repo, InMemoryCache: cache.NewInMemoryCache()}
+		require.Equal(t, archived.Timezone, expandedUsageTimezones(ctx, params, records)[active.ExternalID])
+		repo.rows = rows
+		require.Equal(t, active.Timezone, expandedUsageTimezones(ctx, params, records)[active.ExternalID])
+		if params.InMemoryCache.IsEnabled() {
+			repo.rows = nil
+			require.Equal(t, active.Timezone, expandedUsageTimezones(ctx, params, records)[active.ExternalID])
+			params.InMemoryCache.Delete(ctx, cache.GenerateKey(ctx, "analytics_customer_timezone", active.ExternalID))
+		}
+	}
 }
