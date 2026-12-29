@@ -7,6 +7,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	domainCheckout "github.com/flexprice/flexprice/internal/domain/checkout"
 	"github.com/flexprice/flexprice/internal/domain/wallet"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -628,4 +629,33 @@ func (s *InvoiceServiceSuite) TestCreateOneOffInvoice_Checkout_SessionCreateFail
 	s.Require().NoError(err)
 	s.True(restored.CreditBalance.Equal(seeded),
 		"credits debited at compute must be returned: started %s, ended %s", seeded, restored.CreditBalance)
+}
+
+func (s *InvoiceServiceSuite) TestPayFirstCheckout_LosingRequestLeavesTheSharedDraftPayable() {
+	provider := s.stubCheckoutProvider()
+	ctx := s.GetContext()
+	walletID, _ := s.seedPrepaidWallet(decimal.NewFromInt(30))
+	winner, err := s.service.CreateOneOffInvoice(ctx, s.gatedUsageInvoiceRequest(decimal.NewFromInt(100)))
+	s.Require().NoError(err)
+	draft, err := s.GetStores().InvoiceRepo.Get(ctx, winner.ID)
+	s.Require().NoError(err)
+	debited, err := s.GetStores().WalletRepo.GetWalletByID(ctx, walletID)
+	s.Require().NoError(err)
+
+	_, err = s.checkoutServiceWith(provider).StartPayFirstCheckoutSession(ctx, &dto.PayFirstCheckoutRequest{
+		CustomerID:    s.testData.customer.ID,
+		Action:        types.CheckoutActionPayInvoice,
+		Configuration: types.CheckoutConfiguration{PayInvoiceParams: &types.PayInvoiceParams{InvoiceID: draft.ID}},
+		DraftInvoice:  draft,
+		Checkout:      s.gatedUsageInvoiceRequest(decimal.NewFromInt(100)).Checkout,
+	})
+	s.Require().True(ierr.IsAlreadyExists(err), "error: %v", err)
+
+	unchanged, err := s.GetStores().InvoiceRepo.Get(ctx, draft.ID)
+	s.Require().NoError(err)
+	s.Equal(types.StatusPublished, unchanged.Status, "the draft being paid must not be archived")
+	s.Equal(draft.InvoiceStatus, unchanged.InvoiceStatus)
+	after, err := s.GetStores().WalletRepo.GetWalletByID(ctx, walletID)
+	s.Require().NoError(err)
+	s.True(after.CreditBalance.Equal(debited.CreditBalance), "credits applied to the live draft must stay applied")
 }
