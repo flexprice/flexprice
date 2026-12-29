@@ -300,6 +300,12 @@ func (f *fakeCloud) handler(t *testing.T) http.Handler {
 			if subID, ok := body["subscription_id"].(string); ok {
 				items = lo.Filter(items, func(inv map[string]any, _ int) bool { return inv["subscription_id"] == subID })
 			}
+			if statuses, ok := body["invoice_status"].([]any); ok {
+				items = lo.Filter(items, func(inv map[string]any, _ int) bool { return lo.Contains(statuses, inv["invoice_status"]) })
+			}
+			if limit, ok := body["limit"].(float64); ok {
+				items = items[:min(len(items), int(limit))]
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"items": items})
 
 		case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/invoices/") && strings.HasSuffix(r.URL.Path, "/void"):
@@ -1017,6 +1023,26 @@ func TestRemoteClient_SummaryInvoices(t *testing.T) {
 			assert.Equal(t, "0.001", lo.FromPtr(got.usage.Features[0].Feature.ReportingUnit.ConversionRate).String())
 		})
 	}
+}
+
+// Newer drafts and voided invoices neither show up nor use up the page limit.
+func TestRemoteClient_SummaryReturnsOnlyFinalizedInvoices(t *testing.T) {
+	f := newFakeCloud(map[string]string{"in:t1": "cust_1"})
+	for i := range summaryInvoiceLimit {
+		f.invoices = append(f.invoices, map[string]any{
+			"id":             fmt.Sprintf("inv_unbilled_%d", i),
+			"invoice_status": lo.Ternary(i%2 == 0, "DRAFT", "VOIDED"),
+			"total":          "10",
+		})
+	}
+	f.invoices = append(f.invoices, map[string]any{"id": "inv_finalized", "invoice_status": "FINALIZED", "total": "10"})
+	c := newTestRemoteClient(t, f)
+
+	got, err := c.Summary(context.Background(), "in:t1")
+	require.NoError(t, err)
+
+	ids := lo.Map(got.invoices, func(inv remoteInvoice, _ int) string { return inv.id })
+	assert.Equal(t, []string{"inv_finalized"}, ids)
 }
 
 func TestRemoteClient_IngestBulk(t *testing.T) {
