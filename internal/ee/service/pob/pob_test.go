@@ -290,7 +290,7 @@ func TestEarnedToDate(t *testing.T) {
 	// A 100 credit note on usage on Apr 20, more than it earned, then its void on Apr 25.
 	for i, eventType := range []types.JournalEventType{types.JournalEventCreditNoteFinalized, types.JournalEventCreditNoteVoided} {
 		require.NoError(t, journals.CreateWithLines(ctx, domainJournal.NewBuilder(nil).WithID("je_cn_"+string(eventType)).
-			WithEventType(eventType).WithSource(types.RevRecEntityTypeCreditNote, "cn_1").WithEntryStatus(types.JournalEntryStatusDraft).WithBusinessDate(lo.Ternary(i == 0, at(4, 20), at(4, 25))).WithCurrency("usd").
+			WithEventType(eventType).WithSource(types.RevRecEntityTypeCreditNote, "cn_1").WithContractID(c.ID()).WithEntryStatus(types.JournalEntryStatusDraft).WithBusinessDate(lo.Ternary(i == 0, at(4, 20), at(4, 25))).WithCurrency("usd").
 			WithLines([]*domainJournal.Line{
 				domainJournal.NewLineBuilder(nil).WithID("jl_d_" + string(eventType)).WithAccount(types.LedgerAccountDeferredRevenue).
 					WithDirection(lo.Ternary(i == 0, types.JournalDirectionDebit, types.JournalDirectionCredit)).WithAmount(decimal.NewFromInt(100)).WithPOBID("pob_sli_usage").Build(),
@@ -323,7 +323,7 @@ func TestEarnedToDate(t *testing.T) {
 
 	// On Jun 1 the asOf ends May, not a preview: a credit note posted that day belongs to June.
 	require.NoError(t, journals.CreateWithLines(ctx, domainJournal.NewBuilder(nil).WithID("je_cn_jun1").
-		WithEventType(types.JournalEventCreditNoteFinalized).WithSource(types.RevRecEntityTypeCreditNote, "cn_2").WithEntryStatus(types.JournalEntryStatusDraft).WithBusinessDate(at(6, 1)).WithCurrency("usd").
+		WithEventType(types.JournalEventCreditNoteFinalized).WithSource(types.RevRecEntityTypeCreditNote, "cn_2").WithContractID(c.ID()).WithEntryStatus(types.JournalEntryStatusDraft).WithBusinessDate(at(6, 1)).WithCurrency("usd").
 		WithLines([]*domainJournal.Line{
 			domainJournal.NewLineBuilder(nil).WithID("jl_d_jun1").WithAccount(types.LedgerAccountDeferredRevenue).
 				WithDirection(types.JournalDirectionDebit).WithAmount(decimal.NewFromInt(10)).WithPOBID("pob_sli_usage").Build(),

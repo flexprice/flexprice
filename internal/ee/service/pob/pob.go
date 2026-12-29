@@ -288,9 +288,8 @@ func (s *performanceObligationService) EarnedToDate(ctx context.Context, req dto
 	}
 	cnEntries, err := s.journals.List(ctx, &journalRepo.Filter{
 		QueryFilter: types.NewNoLimitQueryFilter(),
-		POBIDs:      lo.Map(pobs, func(p *domainPOB.PerformanceObligation, _ int) string { return p.ID() }),
+		ContractIDs: []string{req.ContractID},
 		EventTypes:  []types.JournalEventType{types.JournalEventCreditNoteFinalized, types.JournalEventCreditNoteVoided},
-		Accounts:    []types.LedgerAccountKey{types.LedgerAccountDeferredRevenue},
 	})
 	if err != nil || len(cnEntries) == 0 {
 		return earned, err
