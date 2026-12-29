@@ -978,25 +978,34 @@ func TestRemoteClient_PortalSession(t *testing.T) {
 
 func TestRemoteClient_SummaryInvoices(t *testing.T) {
 	tests := []struct {
-		name      string
-		total     string
-		wantTotal string
-		wantErr   bool
+		name             string
+		newerUnfinalized int // drafts and voided invoices listed before the finalized one
+		total            string
+		wantTotal        string
+		wantErr          bool
 	}{
-		{"valid_total_parsed", "12.50", "12.5", false},
-		{"empty_total_is_zero", "", "0", false},
-		{"malformed_total_fails", "12,50", "", true},
+		{"valid_total_parsed", 0, "12.50", "12.5", false},
+		{"empty_total_is_zero", 0, "", "0", false},
+		{"malformed_total_fails", 0, "12,50", "", true},
+		{"unfinalized_neither_listed_nor_counted_in_limit", summaryInvoiceLimit, "12.50", "12.5", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newFakeCloud(map[string]string{"in:t1": "cust_1"})
-			f.invoices = []map[string]any{{
+			for i := range tt.newerUnfinalized {
+				f.invoices = append(f.invoices, map[string]any{
+					"id":             fmt.Sprintf("inv_unfinalized_%d", i),
+					"total":          "99",
+					"invoice_status": lo.Ternary(i%2 == 0, "DRAFT", "VOIDED"),
+				})
+			}
+			f.invoices = append(f.invoices, map[string]any{
 				"id":             "inv_1",
 				"total":          tt.total,
 				"currency":       "USD",
 				"invoice_status": "FINALIZED",
 				"payment_status": "PENDING",
-			}}
+			})
 			c := newTestRemoteClient(t, f)
 
 			got, err := c.Summary(context.Background(), "in:t1")
@@ -1009,6 +1018,7 @@ func TestRemoteClient_SummaryInvoices(t *testing.T) {
 
 			require.NoError(t, err)
 			require.Len(t, got.invoices, 1)
+			assert.Equal(t, "inv_1", got.invoices[0].id)
 			assert.Equal(t, tt.wantTotal, got.invoices[0].total.String())
 			assert.Equal(t, types.InvoiceStatusFinalized, got.invoices[0].status)
 			assert.Equal(t, types.PaymentStatusPending, got.invoices[0].paymentStatus)
@@ -1023,26 +1033,6 @@ func TestRemoteClient_SummaryInvoices(t *testing.T) {
 			assert.Equal(t, "0.001", lo.FromPtr(got.usage.Features[0].Feature.ReportingUnit.ConversionRate).String())
 		})
 	}
-}
-
-// Newer drafts and voided invoices neither show up nor use up the page limit.
-func TestRemoteClient_SummaryReturnsOnlyFinalizedInvoices(t *testing.T) {
-	f := newFakeCloud(map[string]string{"in:t1": "cust_1"})
-	for i := range summaryInvoiceLimit {
-		f.invoices = append(f.invoices, map[string]any{
-			"id":             fmt.Sprintf("inv_unbilled_%d", i),
-			"invoice_status": lo.Ternary(i%2 == 0, "DRAFT", "VOIDED"),
-			"total":          "10",
-		})
-	}
-	f.invoices = append(f.invoices, map[string]any{"id": "inv_finalized", "invoice_status": "FINALIZED", "total": "10"})
-	c := newTestRemoteClient(t, f)
-
-	got, err := c.Summary(context.Background(), "in:t1")
-	require.NoError(t, err)
-
-	ids := lo.Map(got.invoices, func(inv remoteInvoice, _ int) string { return inv.id })
-	assert.Equal(t, []string{"inv_finalized"}, ids)
 }
 
 func TestRemoteClient_IngestBulk(t *testing.T) {
