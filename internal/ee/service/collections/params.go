@@ -9,6 +9,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/tenant"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/postgres"
@@ -20,7 +21,7 @@ type Params struct {
 	Config            *config.Configuration
 	DB                postgres.IClient
 	EncryptionService security.EncryptionService
-	Mailboxes         interfaces.MailboxService
+	Mailboxes         service.MailboxService
 
 	CollectionsRepo     collectionsdomain.CollectionsRepository
 	InvoiceReminderRepo collectionsdomain.InvoiceReminderRepository
