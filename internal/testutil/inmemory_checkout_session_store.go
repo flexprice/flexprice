@@ -224,7 +224,9 @@ func checkoutSessionFilterFn(ctx context.Context, session *domainCheckout.Checko
 			matchesAddAddon := lo.ContainsBy(sessionCfg.AddAddonEntries(), func(p *types.AddAddonParams) bool {
 				return p.SubscriptionID == cfg.SubscriptionID
 			})
-			if !matchesModify && !matchesAddAddon {
+			matchesChangePlan := sessionCfg.ChangePlanParams != nil &&
+				sessionCfg.ChangePlanParams.SubscriptionID == cfg.SubscriptionID
+			if !matchesModify && !matchesAddAddon && !matchesChangePlan {
 				return false
 			}
 		}

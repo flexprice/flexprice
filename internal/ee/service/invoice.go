@@ -41,7 +41,6 @@ import (
 	"github.com/flexprice/flexprice/internal/integration/zoho"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/metrics"
-	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/storage"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
@@ -721,7 +720,6 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 
 	// 2. Compute the request OUTSIDE the lock (expensive for subscription invoices).
 	var applyReq *dto.InvoiceComputeRequest
-	var subInvReq *dto.CreateInvoiceRequest
 	var periodLineItems []*subscription.SubscriptionLineItem
 
 	if inv.InvoiceType == types.InvoiceTypeSubscription && inv.SubscriptionID != nil {
@@ -761,7 +759,7 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 				params.OpeningInvoiceAdjustmentAmount = req.OpeningInvoiceAdjustmentAmount
 			}
 		}
-		subInvReq, err = billingService.PrepareSubscriptionInvoiceRequest(ctx, params)
+		subInvReq, err := billingService.PrepareSubscriptionInvoiceRequest(ctx, params)
 		if err != nil {
 			return nil, false, err
 		}
@@ -769,6 +767,9 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 		// computed normally so line item structure is accurate, then forced to zero.
 		// Instalments wait for the first invoice after the trial, so they are dropped.
 		zeroTrialStartInvoiceRequest(types.InvoiceBillingReason(inv.BillingReason), subInvReq)
+		computeReq := subInvReq.ToComputeRequest()
+		applyReq = &computeReq
+		applyReq.OpeningInvoiceAdjustmentAmount = params.OpeningInvoiceAdjustmentAmount
 	} else if req != nil {
 		// One-off or credit: line items and amounts come from the caller's request
 		applyReq = req
@@ -778,14 +779,6 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 	var computed bool
 	var skipped, wasSkipped bool
 	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		// Invoices of one subscription computed together must see each other's rounding. A caller's transaction may
-		// already hold rows, and waiting here with those held could deadlock, so it goes without the lock.
-		if subInvReq != nil && s.DB.TxFromContext(ctx) == nil {
-			if err := s.DB.LockWithWait(txCtx, postgres.LockRequest{Key: "round_off:" + *inv.SubscriptionID}); err != nil {
-				return err
-			}
-		}
-
 		var lockErr error
 		inv, lockErr = s.InvoiceRepo.GetForUpdate(txCtx, invoiceID)
 		if lockErr != nil {
@@ -820,21 +813,6 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 		// The math below runs in the denomination; credits applied at expiry must survive recompute.
 		inv.RestoreFromDenomination()
 		creditsAppliedToDraft := inv.TotalPrepaidCreditsApplied
-
-		if subInvReq != nil {
-			roundedReq, err := NewBillingService(s.ServiceParams).CollectRoundOff(txCtx, &dto.CollectRoundOffParams{
-				Invoice:          subInvReq,
-				ExcludeInvoiceID: inv.ID,
-			})
-			if err != nil {
-				return err
-			}
-			computeReq := roundedReq.ToComputeRequest()
-			applyReq = &computeReq
-			if req != nil {
-				applyReq.OpeningInvoiceAdjustmentAmount = req.OpeningInvoiceAdjustmentAmount
-			}
-		}
 
 		// Populate invoice from the computed request (uniform for all invoice types)
 		if applyReq != nil {
@@ -3065,13 +3043,6 @@ func (s *invoiceService) GetPreviewInvoice(ctx context.Context, req dto.GetPrevi
 	if err != nil {
 		return nil, err
 	}
-	invReq, err = billingService.CollectRoundOff(ctx, &dto.CollectRoundOffParams{
-		Invoice:         invReq,
-		EarlierPreviews: req.EarlierPreviews,
-	})
-	if err != nil {
-		return nil, err
-	}
 
 	s.Logger.Info(ctx, "prepared invoice request for preview", "invoice_request", invReq)
 
@@ -3148,10 +3119,6 @@ func (s *invoiceService) GetInternalPreviewInvoice(ctx context.Context, req dto.
 		PeriodEnd:      *req.PeriodEnd,
 		ReferencePoint: types.ReferencePointInternalPreview,
 	})
-	if err != nil {
-		return nil, err
-	}
-	invReq, err = billingService.CollectRoundOff(ctx, &dto.CollectRoundOffParams{Invoice: invReq})
 	if err != nil {
 		return nil, err
 	}
@@ -4874,19 +4841,6 @@ func (s *invoiceService) RecalculateInvoiceV2(ctx context.Context, id string, fi
 			return err
 		}
 		zeroTrialStartInvoiceRequest(types.InvoiceBillingReason(inv.BillingReason), newInvoiceReq)
-
-		if s.DB.TxFromContext(ctx) == nil {
-			if err := s.DB.LockWithWait(txCtx, postgres.LockRequest{Key: "round_off:" + sub.ID}); err != nil {
-				return err
-			}
-		}
-		newInvoiceReq, err = billingService.CollectRoundOff(txCtx, &dto.CollectRoundOffParams{
-			Invoice:          newInvoiceReq,
-			ExcludeInvoiceID: inv.ID,
-		})
-		if err != nil {
-			return err
-		}
 
 		// STEP 3: Update invoice totals, metadata, and customer ID
 		// Use invoicing customer ID from the new invoice request (which uses sub.GetInvoicingCustomerID())

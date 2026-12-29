@@ -12,7 +12,7 @@
 2. **Entitlement derivation** aligns feature access snapshots against plan + addon overlays (`EntitlementService` synergy).
 3. **Trial / paused / resumed** nuances encoded in specialized types (`types/pause_mode.go`, subscription schema mixins).
 4. **Renewal ticks** orchestrated primarily through Temporal workflows & schedules — HTTP cron endpoints exist but are secondary helpers.
-5. **Amendments** route through layered services (change vs modification vs schedules) emphasizing non-breaking migration of billing anchors.
+5. **Amendments** route through layered services (change vs modification vs schedules) emphasizing non-breaking migration of billing anchors. A plan change may execute pay-first: a positive net charge raises one draft proration invoice and a checkout session, and the plan changes only once that invoice is paid. Pay-first supports fixed charges billed in advance on an unchanged billing period; usage stays on the period-end invoice. A payment that arrives after the subscription changed plan or renewed fails the session instead of applying. While the checkout is open, other plan changes, their preview and prorated immediate cancellations are refused with a conflict; a plan change already scheduled still runs.
 6. **Cancellation & dunning semantics** interplay with alerting (`alert_logs`) and wallets where credits applied.
 
 Dominant hotspot: **`internal/ee/service/subscription.go`** (multi-thousand-line orchestrator—see hotspots doc).

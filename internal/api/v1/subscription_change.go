@@ -42,6 +42,7 @@ func NewSubscriptionChangeHandler(
 // @Success 200 {object} dto.SubscriptionChangePreviewResponse
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request"
 // @Failure 404 {object} ierr.ErrorResponse "Resource not found"
+// @Failure 409 {object} ierr.ErrorResponse "A checkout is already open for this subscription"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /subscriptions/{id}/change/preview [post]
 func (h *SubscriptionChangeHandler) PreviewSubscriptionChange(c *gin.Context) {
@@ -100,6 +101,7 @@ func (h *SubscriptionChangeHandler) PreviewSubscriptionChange(c *gin.Context) {
 // @Success 200 {object} dto.SubscriptionChangeExecuteResponse
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request"
 // @Failure 404 {object} ierr.ErrorResponse "Resource not found"
+// @Failure 409 {object} ierr.ErrorResponse "A checkout is already open for this subscription"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /subscriptions/{id}/change/execute [post]
 func (h *SubscriptionChangeHandler) ExecuteSubscriptionChange(c *gin.Context) {

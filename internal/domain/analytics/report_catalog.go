@@ -44,6 +44,18 @@ var reportCatalog = []ReportCatalogEntry{
 		SupportsCompare: true,
 	},
 	{
+		Key:             types.MetricProductBilling,
+		Name:            "Billing by product",
+		Description:     "Finalized invoice lines by issue date, after discounts and before added tax and credits",
+		Category:        types.ReportCategoryBilling,
+		Kind:            types.ReportKindFlow,
+		ValueType:       types.ReportValueTypeMoney,
+		Improvement:     types.ImprovementHigher,
+		DefaultShape:    types.ShapeBreakdown,
+		Grains:          []types.Grain{types.GrainDay, types.GrainWeek, types.GrainMonth},
+		SupportsCompare: true,
+	},
+	{
 		Key:          types.MetricTotalReceivables,
 		Name:         "Total receivables",
 		Description:  "Outstanding amount on finalized invoices right now",
@@ -240,6 +252,7 @@ var reportCatalog = []ReportCatalogEntry{
 
 var dimensionLabels = map[string]string{
 	"customer_id":          "Customer",
+	"product_id":           "Product",
 	"invoice_type":         "Invoice type",
 	"aging_bucket":         "Aging bucket",
 	"transaction_reason":   "Reason",

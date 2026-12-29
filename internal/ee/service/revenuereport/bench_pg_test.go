@@ -18,6 +18,7 @@ import (
 	"github.com/flexprice/flexprice/internal/cache"
 	"github.com/flexprice/flexprice/internal/config"
 	accountingperiodsvc "github.com/flexprice/flexprice/internal/ee/service/accountingperiod"
+	billingsvc "github.com/flexprice/flexprice/internal/ee/service/billing"
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
 	journalsvc "github.com/flexprice/flexprice/internal/ee/service/journal"
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
@@ -60,11 +61,12 @@ func TestReportsAtScale(t *testing.T) {
 	periods := accountingperiodsvc.NewAccountingPeriodService(accountingPeriodRepo.NewRepository(client, log))
 	journal := journalsvc.NewJournalService(journals, periods)
 	creditNotes := entRepo.NewCreditNoteRepository(client, log, redis)
-	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, subs, invoices, creditNotes, taxes, prices, settingsStore, journal)
+	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, prices, settingsStore, journal)
 	customers := entRepo.NewCustomerRepository(client, log, redis)
-	cRec := revrecsvc.NewContractRecognizer(contracts, pobService, periods, journal, subs, customers)
-	recService := revrecsvc.NewRevenueRecognitionService(client, journal, contractsvc.NewContractService(contracts), pobService, periods,
-		contracts, invoices, creditNotes, taxes, subs, customers, settingsStore, nil, nil)
+	billing := billingsvc.NewBillingAccountingService(invoices, creditNotes, entRepo.NewPaymentRepository(client, log), entRepo.NewRefundRepository(client, log), taxes, subs, customers, contracts, pobService)
+	cRec := revrecsvc.NewContractRecognizer(contracts, pobService, periods, journal, subs, customers, billing)
+	recService := revrecsvc.NewRevenueRecognitionService(client, journal, contractsvc.NewContractService(contracts), pobService, billing, periods,
+		contracts, subs, customers, settingsStore, nil, nil)
 	reports := NewRevenueReportService(journal, recService, contracts, subs, invoices, nil, nil)
 
 	n, err := contracts.Count(ctx, &contractRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter()})

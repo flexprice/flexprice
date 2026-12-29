@@ -26,7 +26,6 @@ func (s *ContractExtractionService) eachTerm(r *extraction.Result, visit termVis
 	visit("customer.address_state", &c.State, nil)
 	visit("customer.address_postal_code", &c.PostalCode, nil)
 	visit("customer.address_country", &c.Country, nil)
-	visit("customer.billing_address", &c.BillingAddress, nil)
 	visit("customer.primary_contact", &c.PrimaryContact, nil)
 	visit("customer.billing_email", &c.BillingEmail, nil)
 
@@ -92,7 +91,6 @@ func (s *ContractExtractionService) sanitize(r *extraction.Result) {
 			pt.Confidence, pt.Page, pt.Quote, pt.Boxes = 0, 0, "", nil
 		}
 	}
-	s.joinAddress(&r.Customer)
 	if country := &r.Customer.Country; country.Value != "" {
 		// The code must be one that customer creation accepts.
 		region, err := language.ParseRegion(country.Value)

@@ -154,7 +154,7 @@ func newTestStack(t *testing.T, ctx context.Context, src testSources) *testStack
 	creditNotes := testutil.NewInMemoryCreditNoteStore()
 	settingsStore := testutil.NewInMemorySettingsStore()
 	journal := journalsvc.NewJournalService(store, periods)
-	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, subs, invoices, creditNotes, taxes, prices, settingsStore, journal)
+	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, prices, settingsStore, journal)
 	payments := testutil.NewInMemoryPaymentStore()
 	refunds := testutil.NewInMemoryRefundStore()
 	billing := billingsvc.NewBillingAccountingService(invoices, creditNotes, payments, refunds, taxes, subs, customers, contracts, pobService)
@@ -162,8 +162,8 @@ func newTestStack(t *testing.T, ctx context.Context, src testSources) *testStack
 	if src.wrapSubs != nil {
 		subRepo = src.wrapSubs(subs)
 	}
-	svc := revrec.NewRevenueRecognitionService(testutil.NewMockPostgresClient(nil), journal, contractsvc.NewContractService(contracts), pobService, periods,
-		contracts, invoices, creditNotes, taxes, subRepo, customers, settingsStore, nil, nil)
+	svc := revrec.NewRevenueRecognitionService(testutil.NewMockPostgresClient(nil), journal, contractsvc.NewContractService(contracts), pobService, billing, periods,
+		contracts, subRepo, customers, settingsStore, nil, nil)
 	revenue := &asOfRevenue{RevenueRecognitionService: svc}
 	accounting := testAccounting{billing: billing,
 		AccountingService: accountingsvc.NewAccountingService(testutil.NewMockPostgresClient(nil), journal, billing, revenue)}
@@ -185,8 +185,8 @@ func newTestStack(t *testing.T, ctx context.Context, src testSources) *testStack
 		customers:     customers,
 		settingsStore: settingsStore,
 		pobService:    pobService,
-		contractRec:   revrec.NewContractRecognizer(contracts, pobService, periods, journal, subs, customers),
-		invoiceRec:    revrec.NewInvoiceRecognizer(invoices, creditNotes, taxes, contracts, journal, periods, subs, customers),
+		contractRec:   revrec.NewContractRecognizer(contracts, pobService, periods, journal, subs, customers, billing),
+		invoiceRec:    revrec.NewInvoiceRecognizer(billing, journal, periods),
 	}
 }
 
