@@ -27,7 +27,7 @@ func TestRollupConfigIngestionCache(t *testing.T) {
 
 	created, err := repo.Create(ctx, &usageanalytics.RollupConfig{
 		ID:        types.GenerateUUIDWithPrefix(types.UUIDPrefixAnalyticsRollupConfig),
-		BaseModel: types.GetDefaultBaseModel(ctx), PropertySlots: map[string]string{"f1": "project"},
+		BaseModel: types.GetDefaultBaseModel(ctx), PropertySlots: map[string]string{"property_1": "project"},
 	})
 	require.NoError(t, err)
 	active, err := repo.LookupForIngestion(ctx)
@@ -78,7 +78,7 @@ func TestRollupConfigSharedCache(t *testing.T) {
 	require.Nil(t, missing)
 	created, err := api.Create(ctx, &usageanalytics.RollupConfig{
 		ID: types.GenerateUUIDWithPrefix(types.UUIDPrefixAnalyticsRollupConfig), BaseModel: types.GetDefaultBaseModel(ctx),
-		LiveIngestionFrom: &cut, PropertySlots: map[string]string{"f1": "project"},
+		LiveIngestionFrom: &cut, PropertySlots: map[string]string{"property_1": "project"},
 	})
 	require.NoError(t, err)
 	for range 2 {

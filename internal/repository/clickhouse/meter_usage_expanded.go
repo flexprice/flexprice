@@ -24,7 +24,7 @@ func (r *meterUsageExpandedRepository) BulkInsert(ctx context.Context, rows []us
 	tenant, env := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
 	batch, err := r.store.GetConn().PrepareBatch(ctx, `INSERT INTO meter_usage_expanded
  (tenant_id,environment_id,external_customer_id,timestamp,meter_id,id,ingested_at,
- local_day_start,qty_total,is_backfill,f1,f2,f3,f4,f5,f6,f7,f8)`)
+ local_day_start,qty_total,is_backfill,property_1,property_2,property_3,property_4,property_5,property_6,property_7,property_8)`)
 	if err != nil {
 		SetSpanError(span, err)
 		return ierr.WithError(err).WithHint("Failed to prepare expanded usage").Mark(ierr.ErrDatabase)
