@@ -2632,12 +2632,23 @@ func (s *walletService) processWalletOperation(ctx context.Context, req *wallet.
 		return err
 	}
 
-	// Publish webhook event after transaction commits
-	s.publishInternalTransactionWebhookEvent(ctx, types.WebhookEventWalletTransactionCreated, tx.ID)
+	// A caller's transaction is still open here. A query failing in the balance check would abort it and lose this
+	// operation, so notifications wait for its commit and run off it.
+	notifyCtx := types.WithoutDBTransaction(ctx)
+	notify := func() { s.notifyWalletOperation(notifyCtx, w, tx.ID, newCreditBalance) }
+	if !types.RegisterPostCommit(ctx, notify) {
+		notify()
+	}
 
-	// Log credit balance alert after wallet operation
+	return nil
+}
+
+// notifyWalletOperation sends the webhook and alerts for a committed wallet operation. Failures are logged only, as
+// the operation already stands.
+func (s *walletService) notifyWalletOperation(ctx context.Context, w *wallet.Wallet, transactionID string, newCreditBalance decimal.Decimal) {
+	s.publishInternalTransactionWebhookEvent(ctx, types.WebhookEventWalletTransactionCreated, transactionID)
+
 	if err := s.logCreditBalanceAlert(ctx, w, newCreditBalance); err != nil {
-		// Don't fail the transaction if alert logging fails
 		s.Logger.Error(ctx, "failed to log credit balance alert after wallet operation",
 			"error", err,
 			"wallet_id", w.ID,
@@ -2649,12 +2660,10 @@ func (s *walletService) processWalletOperation(ctx context.Context, req *wallet.
 	if err := s.EvaluateAlertsForWallet(ctx, w, NewAlertLogsService(s.ServiceParams), ""); err != nil {
 		s.Logger.Error(ctx, "failed to evaluate wallet alerts after wallet operation",
 			"error", err,
-			"wallet_id", req.WalletID,
+			"wallet_id", w.ID,
 			"customer_id", w.CustomerID,
 		)
 	}
-
-	return nil
 }
 
 // ExpireCredits expires credits for a given transaction
@@ -3748,7 +3757,8 @@ func (s *walletService) EvaluateAlertsForWallet(ctx context.Context, w *wallet.W
 		}
 	}
 
-	if autoTopupEnabled {
+	// w may have been closed since it was read. A closed wallet always reads as empty, so it would top up forever.
+	if autoTopupEnabled && balance.WalletStatus == types.WalletStatusActive {
 		autoTopupKey := ""
 		if autoTopupIdempotencySeed != "" {
 			autoTopupKey = autoTopupIdempotencySeed + "-topup-" + w.ID
