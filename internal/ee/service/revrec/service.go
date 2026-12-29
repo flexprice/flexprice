@@ -307,6 +307,7 @@ func forEachPage[T any](list func(page *types.QueryFilter) ([]T, error), fn func
 	for offset := 0; ; offset += pageSize {
 		page := types.NewDefaultQueryFilter()
 		page.Limit, page.Offset = lo.ToPtr(pageSize), lo.ToPtr(offset)
+		page.Sort, page.Order = lo.ToPtr("id"), lo.ToPtr("asc")
 		items, err := list(page)
 		if err != nil {
 			return errors.Join(append(errs, err)...)
