@@ -3,6 +3,8 @@ package pob
 import (
 	"time"
 
+	"github.com/flexprice/flexprice/internal/domain/contract"
+	"github.com/flexprice/flexprice/internal/domain/journal"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"
 )
@@ -114,6 +116,54 @@ func (p *PerformanceObligation) UpdatedAt() time.Time {
 		return time.Time{}
 	}
 	return p.updatedAt
+}
+
+// Earned posts what the journal is missing for the POB on day. earned is its earned-to-date rounded to the currency,
+// billed what billing has put in deferred, recognized the revenue already posted, offset the deferred already moved out.
+// e.g. a $1,200 annual prepaid from Jan 1, on Jan 31: earned 100, billed 1,200 → Dr deferred 100 / Cr revenue 100.
+func (p *PerformanceObligation) Earned(c *contract.Contract, day time.Time, status types.JournalEntryStatus, earned, billed, recognized, offset decimal.Decimal) []*journal.Entry {
+	// Recognition posts only what the journal is missing.
+	toRecognize := earned.Sub(recognized)
+	// What is both billed and earned sits in deferred and unbilled at once; earlier offsets removed part of it.
+	toOffset := decimal.Min(billed, earned).Sub(offset)
+
+	entry := func(eventType types.JournalEventType, from, to types.LedgerAccountKey, amount decimal.Decimal) *journal.Entry {
+		return journal.NewBuilder(nil).
+			WithEventType(eventType).
+			WithSource(types.RevRecEntityTypePOB, p.id).
+			WithBusinessDate(day).
+			WithCustomerID(c.CustomerID()).
+			WithContractID(p.contractID).
+			WithCurrency(c.Currency()).
+			WithEntryStatus(status).
+			WithLines(journal.LinesFrom([]journal.Posting{
+				{Account: from, Amount: amount.Neg(), POBID: p.id, ProductID: p.productID},
+				{Account: to, Amount: amount, POBID: p.id, ProductID: p.productID},
+			})).
+			Build()
+	}
+
+	// e.g. arrears Feb 28: [revenue_earned Dr unbilled 250 / Cr revenue 250, revenue_offset Dr deferred 300 / Cr unbilled 300]
+	entries := []*journal.Entry{
+		entry(types.JournalEventRevenueEarned, types.LedgerAccountUnbilledReceivable, types.LedgerAccountRevenue, toRecognize),
+		entry(types.JournalEventRevenueOffset, types.LedgerAccountDeferredRevenue, types.LedgerAccountUnbilledReceivable, toOffset),
+	}
+	// Billed ahead and fully earned with nothing in unbilled: unbilled would rise and fall by the same amount, so one
+	// entry instead. e.g. prepaid Jan 31: revenue_earned Dr deferred 100 / Cr revenue 100
+	if toOffset.Equal(toRecognize) && recognized.Equal(offset) {
+		entries = []*journal.Entry{
+			entry(types.JournalEventRevenueEarned, types.LedgerAccountDeferredRevenue, types.LedgerAccountRevenue, toRecognize),
+		}
+	}
+
+	// Zero amounts leave no lines.
+	var posted []*journal.Entry
+	for _, e := range entries {
+		if len(e.Lines()) > 0 {
+			posted = append(posted, e)
+		}
+	}
+	return posted
 }
 
 // Builder copies an existing performance obligation and applies field updates to the copy.

@@ -14,7 +14,9 @@ import (
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	accountingperiodsvc "github.com/flexprice/flexprice/internal/ee/service/accountingperiod"
+	billingsvc "github.com/flexprice/flexprice/internal/ee/service/billing"
 	journalsvc "github.com/flexprice/flexprice/internal/ee/service/journal"
+	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -120,7 +122,7 @@ func TestInvoiceRecognizerUnits(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	r := NewInvoiceRecognizer(invoices, nil, testutil.NewInMemoryTaxAppliedStore(), contracts, journal, periods, subs, testutil.NewInMemoryCustomerStore())
+	r := NewInvoiceRecognizer(testBilling(invoices, contracts, subs), journal, periods)
 	weekAgo := asOf.AddDate(0, 0, -7)
 	tests := []struct {
 		name  string
@@ -155,7 +157,7 @@ func TestContractRecognizerUnitsScope(t *testing.T) {
 		require.NoError(t, contracts.Create(ctx, domainContract.NewBuilder(nil).WithDocument(&types.ContractDocument{Key: "contract.pdf"}).WithID(id).WithCustomerID(customerID).
 			WithContractStatus(types.ContractStatusActive).WithStatus(types.StatusPublished).Build()))
 	}
-	r := NewContractRecognizer(contracts, nil, nil, nil, nil, nil)
+	r := NewContractRecognizer(contracts, nil, nil, nil, nil, nil, nil)
 
 	due, err := r.Units(ctx, scopeFilter(domainJournal.Scope{ContractID: "contract_c"}, time.Time{}, time.Now()))
 	require.NoError(t, err)
@@ -254,8 +256,8 @@ func TestInvoiceRecognizer_AmortizationConfig(t *testing.T) {
 					})).Build()})
 				require.NoError(t, err)
 			}
-			r := NewInvoiceRecognizer(invoices, nil, testutil.NewInMemoryTaxAppliedStore(), testutil.NewInMemoryContractStore(),
-				journalsvc.NewJournalService(store, periods), periods, subs, testutil.NewInMemoryCustomerStore())
+			r := NewInvoiceRecognizer(testBilling(invoices, testutil.NewInMemoryContractStore(), subs),
+				journalsvc.NewJournalService(store, periods), periods)
 
 			entries, err := r.Recognize(ctx, inv.ID, d(2026, 5, 1), RecognizeOptions{Amortization: tt.configured})
 			if tt.unbilled {
@@ -311,8 +313,8 @@ func TestRecognizerUnitsFilter(t *testing.T) {
 		billInvoice(ctx, t, journal, inv, 100, 0, types.JournalEntryStatusDraft)
 	}
 
-	cRec := NewContractRecognizer(contracts, nil, nil, nil, subs, nil)
-	iRec := NewInvoiceRecognizer(invoices, nil, testutil.NewInMemoryTaxAppliedStore(), contracts, journal, nil, subs, nil)
+	cRec := NewContractRecognizer(contracts, nil, nil, nil, subs, nil, nil)
+	iRec := NewInvoiceRecognizer(testBilling(invoices, contracts, subs), journal, nil)
 
 	require.Equal(t, RecognizerKindContract, cRec.Kind())
 	require.Equal(t, RecognizerKindInvoice, iRec.Kind())
@@ -370,4 +372,9 @@ func billInvoice(ctx context.Context, t *testing.T, journal journalsvc.JournalSe
 			{Account: types.LedgerAccountRevenue, Amount: decimal.NewFromInt(earned)},
 		})
 	}
+}
+
+func testBilling(invoices invoice.Repository, contracts contractRepo.Repository, subs subscription.Repository) billingsvc.BillingAccountingService {
+	return billingsvc.NewBillingAccountingService(invoices, testutil.NewInMemoryCreditNoteStore(), testutil.NewInMemoryPaymentStore(), testutil.NewInMemoryRefundStore(),
+		testutil.NewInMemoryTaxAppliedStore(), subs, testutil.NewInMemoryCustomerStore(), contracts, nil)
 }
