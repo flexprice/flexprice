@@ -602,11 +602,10 @@ func TestMessageClaimingTheMailboxDoesNotStopAnApprovedReminder(t *testing.T) {
 	threadID, replied := f.threadState(t)
 	require.True(t, replied())
 
-	var (
-		invoiceID  string
-		approvedAt time.Time
-	)
-	require.NoError(t, f.raw.QueryRow(`SELECT entity_id, clock_timestamp() FROM email_threads WHERE id = $1`, threadID).Scan(&invoiceID, &approvedAt))
+	// Approved by the app's clock, which also stamps when a reply was recorded.
+	var invoiceID string
+	require.NoError(t, f.raw.QueryRow(`SELECT entity_id FROM email_threads WHERE id = $1`, threadID).Scan(&invoiceID))
+	approvedAt := time.Now()
 
 	claim := f.reply("pthread-lost")
 	claim.From, claim.To = []nylas.Address{{Email: "AR@flex.test"}}, []nylas.Address{{Email: "ap@acme.test"}}
