@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"fmt"
 	"testing"
 	"time"
@@ -588,6 +589,97 @@ func (s *SubscriptionTrialProrationSuite) TestTrialEndPublishesStatusEvents() {
 				stored, err := st.SubscriptionRepo.Get(ctx, id)
 				s.Require().NoError(err)
 				s.Equal(stored.SubscriptionStatus == types.SubscriptionStatusActive, stored.ActivatedAt != nil, id)
+			}
+		})
+	}
+}
+
+// limitedTrialPages fails a trial-end run that lists more than maxPages, so a run that never ends fails instead of hanging.
+type limitedTrialPages struct {
+	subscription.Repository
+	maxPages int
+}
+
+func (r *limitedTrialPages) GetSubscriptionsForBillingPeriodUpdate(ctx context.Context, filter *types.SubscriptionFilter) ([]*subscription.Subscription, error) {
+	if r.maxPages == 0 {
+		return nil, ierr.NewError("trial end run listed too many pages").Mark(ierr.ErrSystem)
+	}
+	r.maxPages--
+	return r.Repository.GetSubscriptionsForBillingPeriodUpdate(ctx, filter)
+}
+
+// Trials that stay trialing fill the first page, yet a run still reaches the due trials behind them.
+func (s *SubscriptionTrialProrationSuite) TestProcessTrialEndDueReachesTrialsBehindAFullPage() {
+	const stayingTrials = 100
+	cases := []struct {
+		name       string
+		staying    subscription.Subscription
+		wantFailed int
+	}{
+		{name: "trials whose conversion fails", wantFailed: stayingTrials,
+			staying: subscription.Subscription{SubscriptionType: types.SubscriptionTypeStandalone, BillingPeriod: "unknown"}},
+		{name: "inherited trials that wait for their parent",
+			staying: subscription.Subscription{SubscriptionType: types.SubscriptionTypeInherited, BillingPeriod: types.BILLING_PERIOD_MONTHLY}},
+	}
+	for i, tc := range cases {
+		s.Run(tc.name, func() {
+			s.SetupTest()
+			ctx := s.GetContext()
+			st := s.GetStores()
+			id := fmt.Sprintf("trial_due_%d", i)
+			s.Require().NoError(st.CustomerRepo.Create(ctx, &customer.Customer{
+				ID: "cust_" + id, ExternalID: "ext_" + id, Name: id, BaseModel: types.GetDefaultBaseModel(ctx),
+			}))
+			s.Require().NoError(st.PlanRepo.Create(ctx, &plan.Plan{ID: "plan_" + id, Name: id, BaseModel: types.GetDefaultBaseModel(ctx)}))
+			s.Require().NoError(st.PriceRepo.Create(ctx, &price.Price{
+				ID: "price_" + id, Amount: decimal.NewFromInt(31), Currency: "usd",
+				EntityType: types.PRICE_ENTITY_TYPE_PLAN, EntityID: "plan_" + id, Type: types.PRICE_TYPE_FIXED,
+				BillingCadence: types.BILLING_CADENCE_RECURRING, BillingPeriod: types.BILLING_PERIOD_MONTHLY,
+				BillingPeriodCount: 1, BillingModel: types.BILLING_MODEL_FLAT_FEE, InvoiceCadence: types.InvoiceCadenceAdvance,
+				BaseModel: types.GetDefaultBaseModel(ctx),
+			}))
+			due, err := s.subSvc.CreateSubscription(ctx, dto.CreateSubscriptionRequest{
+				CustomerID: "cust_" + id, PlanID: "plan_" + id, Currency: "usd", StartDate: lo.ToPtr(time.Now().UTC().AddDate(0, 0, -20)),
+				BillingCadence: types.BILLING_CADENCE_RECURRING, BillingPeriod: types.BILLING_PERIOD_MONTHLY,
+				BillingPeriodCount: 1, BillingCycle: types.BillingCycleAnniversary,
+				SubscriptionCreationConfig: dto.SubscriptionCreationConfig{TrialPeriodDays: lo.ToPtr(14)},
+			})
+			s.Require().NoError(err)
+			s.Require().Equal(types.SubscriptionStatusTrialing, due.SubscriptionStatus)
+
+			// Its conversion shortens the list by one, so an offset would skip a trial.
+			converting, err := st.SubscriptionRepo.Get(ctx, due.ID)
+			s.Require().NoError(err)
+			converting.ID = "subs_00_converting"
+			converting.LineItems = nil
+			converting.CreatedAt = due.CreatedAt.Add(time.Hour)
+			s.Require().NoError(st.SubscriptionRepo.Create(ctx, converting))
+
+			// Newer rows with lower IDs come before the due trial in either order.
+			for n := range stayingTrials {
+				staying := tc.staying
+				staying.ID = fmt.Sprintf("subs_00_staying_%03d", n)
+				staying.SubscriptionStatus = types.SubscriptionStatusTrialing
+				staying.TrialStart, staying.TrialEnd = due.TrialStart, due.TrialEnd
+				staying.EnvironmentID = "env_other"
+				staying.BaseModel = types.GetDefaultBaseModel(ctx)
+				staying.TenantID = "tenant_other"
+				staying.CreatedAt = due.CreatedAt.Add(time.Hour)
+				s.Require().NoError(st.SubscriptionRepo.Create(ctx, &staying))
+			}
+
+			params := s.params
+			params.SubRepo = &limitedTrialPages{Repository: st.SubscriptionRepo, maxPages: 3}
+			run, err := NewSubscriptionService(params).ProcessTrialEndDue(ctx)
+
+			s.Require().NoError(err)
+			s.Equal(stayingTrials+2, len(run.Items), "each due trial is tried once")
+			s.Equal(tc.wantFailed, run.TotalFailed)
+			for _, convertedID := range []string{converting.ID, due.ID} {
+				converted, err := st.SubscriptionRepo.Get(ctx, convertedID)
+				s.Require().NoError(err)
+				s.NotEqual(types.SubscriptionStatusTrialing, converted.SubscriptionStatus, convertedID)
+				s.True(converted.CurrentPeriodStart.Equal(*due.TrialEnd), "first paid period of %s starts at trial end", convertedID)
 			}
 		})
 	}

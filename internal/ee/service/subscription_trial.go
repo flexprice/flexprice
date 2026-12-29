@@ -63,8 +63,6 @@ func setCreateSubscriptionTrialWindow(req *dto.CreateSubscriptionRequest, sub *s
 // ProcessTrialEndDue picks up trialing subs past trial end, moves them to the first real period, and creates
 // the trial-end invoice. Safe to run repeatedly for the same subscription.
 func (s *subscriptionService) ProcessTrialEndDue(ctx context.Context) (*dto.SubscriptionUpdatePeriodResponse, error) {
-	// Re-query with offset 0 each time: processSubscriptionTrialEnd flips trialing → incomplete, so
-	// offset pagination would skip rows that slide into the first page after earlier rows are updated.
 	const batchSize = 100
 	now := clock.Now()
 	listCtx := ctx
@@ -80,15 +78,20 @@ func (s *subscriptionService) ProcessTrialEndDue(ctx context.Context) (*dto.Subs
 
 	invoiceService := NewInvoiceService(s.ServiceParams)
 
+	// Page by ID so a run tries each due trial once. Converted trials leave the filter, which would make an offset
+	// skip rows, and failed or deferred ones stay in it, which would make a repeated first page never end.
+	lastID := ""
 	for {
 		filter := &types.SubscriptionFilter{
 			QueryFilter: &types.QueryFilter{
 				Limit:  lo.ToPtr(batchSize),
-				Offset: lo.ToPtr(0),
 				Status: lo.ToPtr(types.StatusPublished),
+				Sort:   lo.ToPtr("id"),
+				Order:  lo.ToPtr("asc"),
 			},
 			SubscriptionStatus: []types.SubscriptionStatus{types.SubscriptionStatusTrialing},
 			TrialEndDueLTE:     &now,
+			IDAfter:            lastID,
 		}
 
 		subs, err := s.SubRepo.GetSubscriptionsForBillingPeriodUpdate(listCtx, filter)
@@ -129,6 +132,7 @@ func (s *subscriptionService) ProcessTrialEndDue(ctx context.Context) (*dto.Subs
 		if len(subs) < batchSize {
 			break
 		}
+		lastID = subs[len(subs)-1].ID
 	}
 
 	return response, nil
