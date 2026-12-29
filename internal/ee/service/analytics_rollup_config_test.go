@@ -20,17 +20,17 @@ import (
 func TestAnalyticsRollupConfig(t *testing.T) {
 	ctx := usageRollupCtx()
 	svc := NewAnalyticsRollupConfigService(&testutil.InMemoryRollupConfigStore{})
-	for _, slots := range []map[string]string{nil, {"f0": "user"}, {"f9": "user"}, {"f1": " "}, {"f1": "user", "f2": "user"}, {"f1": "bad'key"}} {
+	for _, slots := range []map[string]string{nil, {"property_01": "user"}, {"property_0": "user"}, {"property_9": "user"}, {"property_1": " "}, {"property_1": "user", "property_2": "user"}, {"property_1": "bad'key"}} {
 		_, err := svc.Create(ctx, slots)
 		require.Error(t, err)
 	}
-	req := map[string]string{"f1": "user"}
+	req := map[string]string{"property_1": "user"}
 	c, err := svc.Create(ctx, req)
 	require.NoError(t, err)
 	retry, err := svc.Create(ctx, req)
 	require.NoError(t, err)
 	require.Equal(t, c.ID, retry.ID)
-	_, err = svc.Create(ctx, map[string]string{"f1": "other"})
+	_, err = svc.Create(ctx, map[string]string{"property_1": "other"})
 	require.True(t, ierr.IsAlreadyExists(err))
 	for _, other := range []context.Context{types.SetEnvironmentID(ctx, "other"), context.WithValue(ctx, types.CtxTenantID, "other")} {
 		_, err = svc.Get(other)
@@ -39,9 +39,9 @@ func TestAnalyticsRollupConfig(t *testing.T) {
 	require.NoError(t, svc.Delete(ctx))
 	_, err = svc.Get(ctx)
 	require.True(t, ierr.IsNotFound(err))
-	_, err = svc.Create(ctx, map[string]string{"f1": "new"})
+	_, err = svc.Create(ctx, map[string]string{"property_1": "new"})
 	require.Error(t, err)
-	_, err = svc.Create(ctx, map[string]string{"f1": "user", "f8": "project"})
+	_, err = svc.Create(ctx, map[string]string{"property_1": "user", "property_8": "project"})
 	require.True(t, ierr.IsValidation(err))
 	restored, err := svc.Create(ctx, req)
 	require.NoError(t, err)
@@ -63,7 +63,7 @@ func TestExpandedUsageConsumer(t *testing.T) {
 	require.NoError(t, svc.CustomerRepo.Create(ctx, &customer.Customer{ID: "c", ExternalID: "cust_1", Timezone: "America/New_York", BaseModel: types.GetDefaultBaseModel(ctx)}))
 	require.NoError(t, svc.processEvent(ctx, usageRollupEvent("absent", 2, false)))
 	require.Empty(t, sink.Batches)
-	_, err := cfg.Create(ctx, map[string]string{"f1": "tokens", "f3": "flag", "f8": "absent"})
+	_, err := cfg.Create(ctx, map[string]string{"property_1": "tokens", "property_3": "flag", "property_8": "absent"})
 	require.NoError(t, err)
 	require.NoError(t, svc.processEvent(ctx, usageRollupEvent("before-cutover", 1, false)))
 	require.Empty(t, sink.Batches)
@@ -118,7 +118,7 @@ func TestAnalyticsRollupConfigManualBackfill(t *testing.T) {
 	ctx := usageRollupCtx()
 	repo := &testutil.InMemoryRollupConfigStore{}
 	svc := NewAnalyticsRollupConfigService(repo)
-	req := map[string]string{"f1": "project"}
+	req := map[string]string{"property_1": "project"}
 	pending, err := svc.Create(ctx, req)
 	require.NoError(t, err)
 	require.False(t, pending.BackfillComplete)
@@ -142,7 +142,7 @@ func TestRollupLegacyCutover(t *testing.T) {
 	ctx := usageRollupCtx()
 	repo := &testutil.InMemoryRollupConfigStore{}
 	svc := NewAnalyticsRollupConfigService(repo)
-	slots := map[string]string{"f1": "user"}
+	slots := map[string]string{"property_1": "user"}
 	old, err := repo.Create(ctx, &usageanalytics.RollupConfig{ID: "legacy", Version: 1, PropertySlots: slots, BaseModel: types.GetDefaultBaseModel(ctx)})
 	require.NoError(t, err)
 	got, err := svc.Create(ctx, slots)
@@ -163,7 +163,7 @@ func (s *CustomerServiceSuite) TestTimezoneEditRequiresAnalyticsRebuild() {
 	repo := &testutil.InMemoryRollupConfigStore{}
 	s.service.(*customerService).RollupConfigs = repo
 	cfg := NewAnalyticsRollupConfigService(repo)
-	c, err := cfg.Create(ctx, map[string]string{"f1": "user"})
+	c, err := cfg.Create(ctx, map[string]string{"property_1": "user"})
 	s.Require().NoError(err)
 	s.Require().NoError(repo.MarkBackfilled(ctx, c.ID, c.Version))
 	s.Require().NoError(s.GetStores().CustomerRepo.Create(ctx, &customer.Customer{ID: "customer", ExternalID: "ext", Timezone: "UTC", BaseModel: types.GetDefaultBaseModel(ctx)}))

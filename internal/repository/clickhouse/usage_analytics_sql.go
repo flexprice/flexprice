@@ -124,7 +124,7 @@ func (b *breakdownSQLBuilder) keyExpr(k usageanalytics.Key, stamp string) string
 	switch k.Kind {
 	case usageanalytics.KeyProperty:
 		if read := b.params.Rollup; read != nil {
-			return fmt.Sprintf("toString(mu.f%d)", read.Slots[k.Property])
+			return fmt.Sprintf("toString(mu.property_%d)", read.Slots[k.Property])
 		}
 		// JSONExtractString returns '' for numbers, so non-strings are read raw.
 		name := sqlStringLiteral(k.Property)

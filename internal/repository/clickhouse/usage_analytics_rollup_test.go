@@ -36,6 +36,7 @@ func TestUsageRollupSources(t *testing.T) {
 	p := rollupParams(start, end, ny)
 	sql := buildBreakdownSQL(p).query
 	require.Contains(t, sql, "FROM analytics_rollup_daily")
+	require.Contains(t, sql, "mu.property_1")
 	require.NotContains(t, sql, "meter_usage_expanded")
 	require.NotContains(t, sql, " FINAL")
 	require.NotContains(t, sql, "UNION ALL")
@@ -64,6 +65,7 @@ func TestColumnBreakdownPricesDailyRowsDirectly(t *testing.T) {
 	p := rollupParams(oct1, nov1.Add(time.Hour), time.UTC)
 	p.Query.Columns = &keyApp
 	sql := buildBreakdownSQL(p).query
+	require.Contains(t, sql, "mu.property_8")
 	require.Contains(t, sql, "mu.quantity AS qty")
 	require.Contains(t, sql, "toUInt64(mu.event_count) AS events")
 	require.Contains(t, sql, "sum(toDecimal128(mu.qty_total, 15)) AS qty")
@@ -145,7 +147,7 @@ func TestUsageRollupReference_Integration(t *testing.T) {
 	repo := NewUsageAnalyticsRepository(store, log)
 	ctx := context.Background()
 	require.NoError(t, store.GetConn().Exec(ctx, `INSERT INTO meter_usage_expanded
- (tenant_id,environment_id,external_customer_id,timestamp,meter_id,id,ingested_at,local_day_start,qty_total,f1,f2,f3)
+ (tenant_id,environment_id,external_customer_id,timestamp,meter_id,id,ingested_at,local_day_start,qty_total,property_1,property_2,property_3)
  SELECT tenant_id,environment_id,external_customer_id,timestamp,meter_id,id,ingested_at,
  if(external_customer_id='child',toStartOfDay(timestamp,'Asia/Kolkata'),toStartOfDay(timestamp,'UTC')),qty_total,
  if(JSONType(properties,'user')='String', JSONExtractString(properties,'user'), JSONExtractRaw(properties,'user')),

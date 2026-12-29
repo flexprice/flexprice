@@ -37,7 +37,7 @@ func TestExpandedUsageDaily_Integration(t *testing.T) {
 	var sum, maximum decimal.Decimal
 	var count int64
 	require.NoError(t, store.GetConn().QueryRow(ctx, `SELECT sum(quantity),sum(event_count),max(max_qty)
- FROM analytics_rollup_daily WHERE tenant_id = ? AND environment_id = ? AND bucket_start = ? AND f1 = 'project'`, tenant, "env", day).Scan(&sum, &count, &maximum))
+ FROM analytics_rollup_daily WHERE tenant_id = ? AND environment_id = ? AND bucket_start = ? AND property_1 = 'project'`, tenant, "env", day).Scan(&sum, &count, &maximum))
 	require.Equal(t, "100000000003.375000000000001", sum.String())
 	require.Equal(t, int64(3), count)
 	require.Equal(t, "100000000000.500000000000001", maximum.String())

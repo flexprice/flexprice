@@ -746,7 +746,7 @@ func (s *UsageAnalyticsSuite) TestRollupConfiguration() {
 	repo := &testutil.InMemoryRollupConfigStore{}
 	cfg := NewAnalyticsRollupConfigService(repo)
 	s.svc = NewUsageAnalyticsService(s.params, repo)
-	req := map[string]string{"f3": "user"}
+	req := map[string]string{"property_3": "user"}
 	_, err := cfg.Create(ctx, req)
 	s.Require().NoError(err)
 	s.Require().NoError(cfg.Delete(ctx))

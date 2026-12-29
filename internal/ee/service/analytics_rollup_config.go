@@ -33,14 +33,23 @@ func validateRollupScope(ctx context.Context) error {
 	return nil
 }
 
+// rollupSlotNumber returns the one-based column number, or zero for an invalid slot.
+func rollupSlotNumber(slot string) int {
+	digit, ok := strings.CutPrefix(slot, "property_")
+	if !ok || len(digit) != 1 || digit[0] < '1' || digit[0] > '8' {
+		return 0
+	}
+	return int(digit[0] - '0')
+}
+
 func validateRollupSlots(slots map[string]string) error {
 	if len(slots) > 8 || slots == nil {
 		return ierr.Validationf("provide property_slots with up to eight mappings")
 	}
 	seen := make(map[string]bool, len(slots))
 	for slot, name := range slots {
-		if len(slot) != 2 || slot[0] != 'f' || slot[1] < '1' || slot[1] > '8' {
-			return ierr.Validationf("property slots must be f1 through f8")
+		if rollupSlotNumber(slot) == 0 {
+			return ierr.Validationf("property slots must be property_1 through property_8")
 		}
 		if strings.TrimSpace(name) == "" || seen[name] {
 			return ierr.Validationf("property names must be non-empty and distinct")
