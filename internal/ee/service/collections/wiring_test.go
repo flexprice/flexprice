@@ -17,24 +17,8 @@ func wire(sp service.ServiceParams, client *nylas.Client) service.ServiceParams 
 }
 
 // paramsOf is the collections side of engine params, with the engine services collections calls.
-func paramsOf(sp service.ServiceParams) Params {
-	return Params{
-		Logger:              sp.Logger,
-		Config:              sp.Config,
-		DB:                  sp.DB,
-		EncryptionService:   sp.EncryptionService,
-		Mailboxes:           sp.Mailboxes,
-		CollectionsRepo:     sp.CollectionsRepo,
-		InvoiceReminderRepo: sp.InvoiceReminderRepo,
-		ConnectionRepo:      sp.ConnectionRepo,
-		CustomerRepo:        sp.CustomerRepo,
-		EmailLogRepo:        sp.EmailLogRepo,
-		EmailThreadRepo:     sp.EmailThreadRepo,
-		InvoiceRepo:         sp.InvoiceRepo,
-		TenantRepo:          sp.TenantRepo,
-		FeatureFlags:        service.NewSettingsService(sp),
-		ReminderEmail:       service.NewEmailNotificationService(sp),
-	}
+func paramsOf(sp service.ServiceParams) ServiceParams {
+	return NewServiceParams(sp, service.NewSettingsService(sp), service.NewEmailNotificationService(sp))
 }
 
 func testNylasClient(t *testing.T, baseURL string) *nylas.Client {

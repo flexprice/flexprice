@@ -27,11 +27,11 @@ type CollectionsService interface {
 }
 
 type collectionsService struct {
-	Params
+	ServiceParams
 }
 
-func NewCollectionsService(params Params) CollectionsService {
-	return &collectionsService{Params: params}
+func NewCollectionsService(params ServiceParams) CollectionsService {
+	return &collectionsService{ServiceParams: params}
 }
 
 type boardColumnMeta struct {
@@ -58,7 +58,7 @@ func boardQuery(asOf time.Time, req *dto.CollectionsBoardRequest) collectionsdom
 }
 
 // requireCollectionsEnabled refuses Collections requests in an environment where it is not turned on.
-func (params Params) requireCollectionsEnabled(ctx context.Context) error {
+func (params ServiceParams) requireCollectionsEnabled(ctx context.Context) error {
 	enabled, err := params.FeatureFlags.IsFeatureEnabled(ctx, types.FeatureFlagDunning)
 	if err != nil {
 		return err
