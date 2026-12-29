@@ -124,6 +124,26 @@ func (_u *MeterUpdate) AppendFilters(v []schema.MeterFilter) *MeterUpdate {
 	return _u
 }
 
+// SetFilterExpression sets the "filter_expression" field.
+func (_u *MeterUpdate) SetFilterExpression(v string) *MeterUpdate {
+	_u.mutation.SetFilterExpression(v)
+	return _u
+}
+
+// SetNillableFilterExpression sets the "filter_expression" field if the given value is not nil.
+func (_u *MeterUpdate) SetNillableFilterExpression(v *string) *MeterUpdate {
+	if v != nil {
+		_u.SetFilterExpression(*v)
+	}
+	return _u
+}
+
+// ClearFilterExpression clears the value of the "filter_expression" field.
+func (_u *MeterUpdate) ClearFilterExpression() *MeterUpdate {
+	_u.mutation.ClearFilterExpression()
+	return _u
+}
+
 // SetResetUsage sets the "reset_usage" field.
 func (_u *MeterUpdate) SetResetUsage(v string) *MeterUpdate {
 	_u.mutation.SetResetUsage(v)
@@ -241,6 +261,12 @@ func (_u *MeterUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 			sqljson.Append(u, meter.FieldFilters, value)
 		})
 	}
+	if value, ok := _u.mutation.FilterExpression(); ok {
+		_spec.SetField(meter.FieldFilterExpression, field.TypeString, value)
+	}
+	if _u.mutation.FilterExpressionCleared() {
+		_spec.ClearField(meter.FieldFilterExpression, field.TypeString)
+	}
 	if value, ok := _u.mutation.ResetUsage(); ok {
 		_spec.SetField(meter.FieldResetUsage, field.TypeString, value)
 	}
@@ -355,6 +381,26 @@ func (_u *MeterUpdateOne) SetFilters(v []schema.MeterFilter) *MeterUpdateOne {
 // AppendFilters appends value to the "filters" field.
 func (_u *MeterUpdateOne) AppendFilters(v []schema.MeterFilter) *MeterUpdateOne {
 	_u.mutation.AppendFilters(v)
+	return _u
+}
+
+// SetFilterExpression sets the "filter_expression" field.
+func (_u *MeterUpdateOne) SetFilterExpression(v string) *MeterUpdateOne {
+	_u.mutation.SetFilterExpression(v)
+	return _u
+}
+
+// SetNillableFilterExpression sets the "filter_expression" field if the given value is not nil.
+func (_u *MeterUpdateOne) SetNillableFilterExpression(v *string) *MeterUpdateOne {
+	if v != nil {
+		_u.SetFilterExpression(*v)
+	}
+	return _u
+}
+
+// ClearFilterExpression clears the value of the "filter_expression" field.
+func (_u *MeterUpdateOne) ClearFilterExpression() *MeterUpdateOne {
+	_u.mutation.ClearFilterExpression()
 	return _u
 }
 
@@ -504,6 +550,12 @@ func (_u *MeterUpdateOne) sqlSave(ctx context.Context) (_node *Meter, err error)
 		_spec.AddModifier(func(u *sql.UpdateBuilder) {
 			sqljson.Append(u, meter.FieldFilters, value)
 		})
+	}
+	if value, ok := _u.mutation.FilterExpression(); ok {
+		_spec.SetField(meter.FieldFilterExpression, field.TypeString, value)
+	}
+	if _u.mutation.FilterExpressionCleared() {
+		_spec.ClearField(meter.FieldFilterExpression, field.TypeString)
 	}
 	if value, ok := _u.mutation.ResetUsage(); ok {
 		_spec.SetField(meter.FieldResetUsage, field.TypeString, value)

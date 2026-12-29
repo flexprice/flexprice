@@ -30,6 +30,7 @@ func (*usage) Requires() []e2eprobe.Trait { return []e2eprobe.Trait{e2eprobe.Tra
 func registerUsage(cat *scenario.Catalog) {
 	for _, r := range []registration{
 		entry("usage", e2eprobe.KindProbe, 15*time.Minute, func(d scenario.Deps) scenario.Scenario { return newUsage(d) }, e2eprobe.TraitEvents).covers(e2eprobe.AreaUsage).checks("every meter's total over the last full hour equals what the ledger sent, read through events/analytics"),
+		entry("event-freshness", e2eprobe.KindPulse, 5*time.Minute, func(d scenario.Deps) scenario.Scenario { return newEventFreshness(d) }, e2eprobe.TraitSubscription).ingests(1).covers(e2eprobe.AreaUsage).checks("one event sent through POST /events is readable as usage within two minutes"),
 		entry("analytics-hourly", e2eprobe.KindProbe, time.Hour, func(d scenario.Deps) scenario.Scenario { return newAnalyticsHourly(d) }, e2eprobe.TraitEvents).covers(e2eprobe.AreaUsage).checks("every hourly analytics window over the last three closed hours equals the oracle for each unbucketed meter"),
 	} {
 		cat.Register(r.info, r.build)

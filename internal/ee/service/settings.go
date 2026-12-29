@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	stderrors "errors"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/settings"
@@ -10,6 +11,7 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
 	"github.com/samber/lo"
+	"go.temporal.io/api/serviceerror"
 )
 
 type SettingsService interface {
@@ -43,6 +45,8 @@ type SettingsService interface {
 	DeleteSettingByKey(ctx context.Context, key types.SettingKey) error
 
 	IsFeatureEnabled(ctx context.Context, flag types.FeatureFlag) (bool, error)
+
+	ListEnabledEnvironments(ctx context.Context, flag types.FeatureFlag) ([]types.TenantEnvironment, error)
 }
 
 type settingsService struct {
@@ -146,7 +150,7 @@ func apiImmutableSettingFields(key types.SettingKey) []string {
 		return []string{"active"}
 	}
 	if key == types.SettingKeyUsageAlertConfig {
-		return []string{types.UsageAlertConfigFieldScheduleDelaySeconds, types.UsageAlertConfigFieldStaleAfterSeconds}
+		return []string{settings.UsageAlertConfigFieldScheduleDelaySeconds, settings.UsageAlertConfigFieldStaleAfterSeconds}
 	}
 	return nil
 }
@@ -194,7 +198,7 @@ func (s *settingsService) fetchSetting(ctx context.Context, key types.SettingKey
 func getDefaultValue[T any](key types.SettingKey) (T, error) {
 	var zero T
 
-	defaults, err := types.GetDefaultSettings()
+	defaults, err := settings.GetDefaults()
 	if err != nil {
 		return zero, err
 	}
@@ -273,7 +277,7 @@ func GetSetting[T any](s *settingsService, ctx context.Context, key types.Settin
 }
 
 // resolveSubscriptionConfig applies each override's set fields onto the environment config; later overrides win.
-func resolveSubscriptionConfig(config types.SubscriptionConfig, overrides ...*types.SettingsOverride) types.SubscriptionConfig {
+func resolveSubscriptionConfig(config settings.SubscriptionConfig, overrides ...*types.SettingsOverride) settings.SubscriptionConfig {
 	for _, o := range overrides {
 		if o == nil || o.SubscriptionConfig == nil {
 			continue
@@ -379,17 +383,17 @@ func (s *settingsService) GetSettingByKeyUnchecked(ctx context.Context, key type
 	case types.SettingKeyInvoiceConfig:
 		return getSettingByKey[types.InvoiceConfig](s, ctx, key)
 	case types.SettingKeySubscriptionConfig:
-		return getSettingByKey[types.SubscriptionConfig](s, ctx, key)
+		return getSettingByKey[settings.SubscriptionConfig](s, ctx, key)
 	case types.SettingKeyInvoicePDFConfig:
-		return getSettingByKey[types.InvoicePDFConfig](s, ctx, key)
+		return getSettingByKey[settings.InvoicePDFConfig](s, ctx, key)
 	case types.SettingKeyTenantConfig:
-		return getSettingByKey[types.TenantConfig](s, ctx, key)
+		return getSettingByKey[settings.TenantConfig](s, ctx, key)
 	case types.SettingKeyCustomerOnboarding:
 		return getSettingByKey[*workflowModels.WorkflowConfig](s, ctx, key)
 	case types.SettingKeyPrepareProcessedEvents:
 		return getSettingByKey[*workflowModels.WorkflowConfig](s, ctx, key)
 	case types.SettingKeyCustomAnalytics:
-		return getSettingByKey[types.CustomAnalyticsConfig](s, ctx, key)
+		return getSettingByKey[settings.CustomAnalyticsConfig](s, ctx, key)
 	case types.SettingKeyWalletBalanceAlertConfig:
 		return getSettingByKey[types.AlertSettings](s, ctx, key)
 	case types.SettingKeySubscriptionAlertConfig, types.SettingKeyEntitlementAlertConfig:
@@ -397,39 +401,39 @@ func (s *settingsService) GetSettingByKeyUnchecked(ctx context.Context, key type
 	case types.SettingKeyCustomerPortalConfig:
 		return getSettingByKey[settings.CustomerPortalConfig](s, ctx, key)
 	case types.SettingKeyEventIngestionFilter:
-		return getSettingByKey[types.EventIngestionFilterConfig](s, ctx, key)
+		return getSettingByKey[settings.EventIngestionFilterConfig](s, ctx, key)
 	case types.SettingKeyPaymentMandateLimits:
-		return getSettingByKey[types.PaymentMandateLimits](s, ctx, key)
+		return getSettingByKey[settings.PaymentMandateLimits](s, ctx, key)
 	case types.SettingKeyBonusCreditsTopupConfig:
-		return getSettingByKey[types.BonusCreditsTopupConfig](s, ctx, key)
+		return getSettingByKey[settings.BonusCreditsTopupConfig](s, ctx, key)
 	case types.SettingKeyDraftInvoiceRecomputeConfig:
-		return getSettingByKey[types.DraftInvoiceRecomputeConfig](s, ctx, key)
+		return getSettingByKey[settings.DraftInvoiceRecomputeConfig](s, ctx, key)
 	case types.SettingKeyUsageAlertConfig:
-		return getSettingByKey[types.UsageAlertConfig](s, ctx, key)
+		return getSettingByKey[settings.UsageAlertConfig](s, ctx, key)
 	case types.SettingKeySAMLConfig:
-		return getSettingByKey[types.SAMLConfig](s, ctx, key)
+		return getSettingByKey[settings.SAMLConfig](s, ctx, key)
 	case types.SettingKeyWalletTopupConfig:
-		return getSettingByKey[types.WalletTopupConfig](s, ctx, key)
+		return getSettingByKey[settings.WalletTopupConfig](s, ctx, key)
 	case types.SettingKeyWalletBalanceConfig:
-		return getSettingByKey[types.WalletBalanceConfig](s, ctx, key)
+		return getSettingByKey[settings.WalletBalanceConfig](s, ctx, key)
 	case types.SettingKeyCustomCurrencyConfig:
 		return getSettingByKey[types.CustomCurrencyConfig](s, ctx, key)
 	case types.SettingKeyTaxConfig:
 		return getSettingByKey[types.TaxConfig](s, ctx, key)
 	case types.SettingKeyRevenueRecognitionConfig:
-		return getSettingByKey[types.RevenueRecognitionConfig](s, ctx, key)
+		return getSettingByKey[settings.RevenueRecognitionConfig](s, ctx, key)
 	case types.SettingKeyRevenueAnalyticsConfig:
-		return getSettingByKey[types.RevenueAnalyticsConfig](s, ctx, key)
+		return getSettingByKey[settings.RevenueAnalyticsConfig](s, ctx, key)
 	case types.SettingKeyBillingEntityConfig:
-		return getSettingByKey[types.BillingEntityConfig](s, ctx, key)
+		return getSettingByKey[settings.BillingEntityConfig](s, ctx, key)
 	case types.SettingKeyEmailNotificationConfig:
-		return getSettingByKey[types.EmailNotificationConfig](s, ctx, key)
+		return getSettingByKey[settings.EmailNotificationConfig](s, ctx, key)
 	case types.SettingKeyCollectionsConfig:
-		return getSettingByKey[types.CollectionsConfig](s, ctx, key)
+		return getSettingByKey[settings.CollectionsConfig](s, ctx, key)
 	case types.SettingKeyTransactionsConfig:
-		return getSettingByKey[types.TransactionsConfig](s, ctx, key)
+		return getSettingByKey[settings.TransactionsConfig](s, ctx, key)
 	case types.SettingKeyARRConfig:
-		return getSettingByKey[types.ARRConfig](s, ctx, key)
+		return getSettingByKey[settings.ARRConfig](s, ctx, key)
 	case types.SettingKeyFeatureConfigs:
 		return s.getFeatureConfigs(ctx)
 	case types.SettingKeyBrandingConfig:
@@ -485,18 +489,25 @@ func (s *settingsService) UpdateSettingByKeyUnchecked(ctx context.Context, key t
 		if err := s.refuseEmailsOffWhileCollectionsOn(ctx, req); err != nil {
 			return nil, err
 		}
-		return updateSettingByKey[types.EmailNotificationConfig](s, ctx, key, req)
+		return updateSettingByKey[settings.EmailNotificationConfig](s, ctx, key, req)
 	case types.SettingKeyCollectionsConfig:
 		if err := s.requireEmailsForCollections(ctx, req); err != nil {
 			return nil, err
 		}
-		return updateSettingByKey[types.CollectionsConfig](s, ctx, key, req)
+		return updateSettingByKey[settings.CollectionsConfig](s, ctx, key, req)
 	case types.SettingKeyARRConfig:
-		resp, err := updateSettingByKey[types.ARRConfig](s, ctx, key, req)
+		resp, err := updateSettingByKey[settings.ARRConfig](s, ctx, key, req)
 		if err != nil {
 			return nil, err
 		}
 		StartARRBackfillIfEnabled(ctx, s.ServiceParams)
+		return resp, nil
+	case types.SettingKeyRevenueRecognitionConfig:
+		resp, err := updateSettingByKey[settings.RevenueRecognitionConfig](s, ctx, key, req)
+		if err != nil {
+			return nil, err
+		}
+		StartRevenueRecognitionBackfillIfEnabled(ctx, s.ServiceParams)
 		return resp, nil
 	default:
 		return s.updateTypedSettingByKey(ctx, key, req)
@@ -508,43 +519,41 @@ func (s *settingsService) UpdateSettingByKeyUnchecked(ctx context.Context, key t
 func (s *settingsService) updateTypedSettingByKey(ctx context.Context, key types.SettingKey, req *dto.UpdateSettingRequest) (*dto.SettingResponse, error) {
 	switch key {
 	case types.SettingKeySubscriptionConfig:
-		return updateSettingByKey[types.SubscriptionConfig](s, ctx, key, req)
+		return updateSettingByKey[settings.SubscriptionConfig](s, ctx, key, req)
 	case types.SettingKeyInvoicePDFConfig:
-		return updateSettingByKey[types.InvoicePDFConfig](s, ctx, key, req)
+		return updateSettingByKey[settings.InvoicePDFConfig](s, ctx, key, req)
 	case types.SettingKeyTenantConfig:
-		return updateSettingByKey[types.TenantConfig](s, ctx, key, req)
+		return updateSettingByKey[settings.TenantConfig](s, ctx, key, req)
 	case types.SettingKeyCustomerOnboarding:
 		return updateSettingByKey[*workflowModels.WorkflowConfig](s, ctx, key, req)
 	case types.SettingKeyPrepareProcessedEvents:
 		return updateSettingByKey[*workflowModels.WorkflowConfig](s, ctx, key, req)
 	case types.SettingKeyCustomAnalytics:
-		return updateSettingByKey[types.CustomAnalyticsConfig](s, ctx, key, req)
+		return updateSettingByKey[settings.CustomAnalyticsConfig](s, ctx, key, req)
 	case types.SettingKeyWalletBalanceAlertConfig:
 		return updateSettingByKey[*types.AlertSettings](s, ctx, key, req)
 	case types.SettingKeySubscriptionAlertConfig, types.SettingKeyEntitlementAlertConfig:
 		return updateSettingByKey[*types.AlertToggleConfig](s, ctx, key, req)
 	case types.SettingKeyEventIngestionFilter:
-		return updateSettingByKey[types.EventIngestionFilterConfig](s, ctx, key, req)
+		return updateSettingByKey[settings.EventIngestionFilterConfig](s, ctx, key, req)
 	case types.SettingKeyPaymentMandateLimits:
-		return updateSettingByKey[types.PaymentMandateLimits](s, ctx, key, req)
+		return updateSettingByKey[settings.PaymentMandateLimits](s, ctx, key, req)
 	case types.SettingKeyBonusCreditsTopupConfig:
-		return updateSettingByKey[types.BonusCreditsTopupConfig](s, ctx, key, req)
+		return updateSettingByKey[settings.BonusCreditsTopupConfig](s, ctx, key, req)
 	case types.SettingKeyDraftInvoiceRecomputeConfig:
-		return updateSettingByKey[types.DraftInvoiceRecomputeConfig](s, ctx, key, req)
+		return updateSettingByKey[settings.DraftInvoiceRecomputeConfig](s, ctx, key, req)
 	case types.SettingKeyUsageAlertConfig:
-		return updateSettingByKey[types.UsageAlertConfig](s, ctx, key, req)
+		return updateSettingByKey[settings.UsageAlertConfig](s, ctx, key, req)
 	case types.SettingKeySAMLConfig:
-		return updateSettingByKey[types.SAMLConfig](s, ctx, key, req)
+		return updateSettingByKey[settings.SAMLConfig](s, ctx, key, req)
 	case types.SettingKeyWalletTopupConfig:
-		return updateSettingByKey[types.WalletTopupConfig](s, ctx, key, req)
+		return updateSettingByKey[settings.WalletTopupConfig](s, ctx, key, req)
 	case types.SettingKeyWalletBalanceConfig:
-		return updateSettingByKey[types.WalletBalanceConfig](s, ctx, key, req)
+		return updateSettingByKey[settings.WalletBalanceConfig](s, ctx, key, req)
 	case types.SettingKeyCustomCurrencyConfig:
 		return updateSettingByKey[*types.CustomCurrencyConfig](s, ctx, key, req)
-	case types.SettingKeyRevenueRecognitionConfig:
-		return updateSettingByKey[types.RevenueRecognitionConfig](s, ctx, key, req)
 	case types.SettingKeyTransactionsConfig:
-		return updateSettingByKey[types.TransactionsConfig](s, ctx, key, req)
+		return updateSettingByKey[settings.TransactionsConfig](s, ctx, key, req)
 	default:
 		return nil, ierr.NewErrorf("unknown setting key: %s", key).
 			WithHintf("Unknown setting key: %s", key).
@@ -574,6 +583,41 @@ func StartARRBackfillIfEnabled(ctx context.Context, params ServiceParams) {
 		} else {
 			params.Logger.Info(runCtx, "skipped ARR backfill", "workflow_id", wfID)
 		}
+	}
+	if !types.RegisterPostCommit(ctx, run) {
+		run()
+	}
+}
+
+// StartRevenueRecognitionBackfillIfEnabled starts the environment's rebuild after commit when revenue recognition is on there.
+func StartRevenueRecognitionBackfillIfEnabled(ctx context.Context, params ServiceParams) {
+	runCtx := types.WithoutDBTransaction(ctx)
+	run := func() {
+		enabled, err := NewSettingsService(params).IsFeatureEnabled(runCtx, types.FeatureFlagRevRec)
+		if err != nil {
+			params.Logger.Error(runCtx, "failed to check the revenue recognition flag before starting its backfill", "error", err)
+			return
+		}
+		temporalSvc := arrTemporalService()
+		if !enabled || temporalSvc == nil {
+			return
+		}
+
+		in := workflowModels.RevenueRecognitionBackfillInput{TenantID: types.GetTenantID(runCtx), EnvironmentID: types.GetEnvironmentID(runCtx)}
+		_, err = temporalSvc.StartWorkflow(runCtx, workflowModels.StartWorkflowOptions{
+			ID:                                       in.WorkflowID(),
+			TaskQueue:                                types.TemporalRevenueRecognitionBackfillWorkflow.TaskQueueName(),
+			WorkflowExecutionErrorWhenAlreadyStarted: true,
+		}, types.TemporalRevenueRecognitionBackfillWorkflow, in)
+		if _, running := stderrors.AsType[*serviceerror.WorkflowExecutionAlreadyStarted](err); running || ierr.IsAlreadyExists(err) {
+			params.Logger.Info(runCtx, "revenue recognition backfill is already running", "workflow_id", in.WorkflowID())
+			return
+		}
+		if err != nil {
+			params.Logger.Error(runCtx, "failed to start the revenue recognition backfill", "workflow_id", in.WorkflowID(), "error", err)
+			return
+		}
+		params.Logger.Info(runCtx, "started the revenue recognition backfill", "workflow_id", in.WorkflowID())
 	}
 	if !types.RegisterPostCommit(ctx, run) {
 		run()
@@ -688,7 +732,7 @@ func updateSettingByKey[T types.SettingConfig](s *settingsService, ctx context.C
 
 	// Validate the full merged value, so a request carrying only the fields it
 	// changes is not rejected for required fields it left out
-	if err := types.ValidateSettingValue(key, currentMap); err != nil {
+	if err := settings.ValidateValue(key, currentMap); err != nil {
 		return nil, err
 	}
 
@@ -734,7 +778,7 @@ func errCollectionsNeedEmails() error {
 
 // requireEmailsForCollections refuses to turn Collections on while this environment's emails are off.
 func (s *settingsService) requireEmailsForCollections(ctx context.Context, req *dto.UpdateSettingRequest) error {
-	cfg, err := utils.ToStruct[types.CollectionsConfig](req.Value)
+	cfg, err := utils.ToStruct[settings.CollectionsConfig](req.Value)
 	if err != nil {
 		return err
 	}
@@ -743,7 +787,7 @@ func (s *settingsService) requireEmailsForCollections(ctx context.Context, req *
 		return nil
 	}
 
-	emails, err := GetSetting[types.EmailNotificationConfig](s, ctx, types.SettingKeyEmailNotificationConfig)
+	emails, err := GetSetting[settings.EmailNotificationConfig](s, ctx, types.SettingKeyEmailNotificationConfig)
 	if err != nil {
 		return err
 	}
@@ -802,7 +846,7 @@ func (s *settingsService) requirePortalPlansExist(ctx context.Context, req *dto.
 
 // refuseEmailsOffWhileCollectionsOn refuses an email setting change that leaves emails off while Collections is on.
 func (s *settingsService) refuseEmailsOffWhileCollectionsOn(ctx context.Context, req *dto.UpdateSettingRequest) error {
-	emails, err := GetSetting[types.EmailNotificationConfig](s, ctx, types.SettingKeyEmailNotificationConfig)
+	emails, err := GetSetting[settings.EmailNotificationConfig](s, ctx, types.SettingKeyEmailNotificationConfig)
 	if err != nil {
 		return err
 	}
@@ -830,7 +874,7 @@ func (s *settingsService) refuseEmailsOffWhileCollectionsOn(ctx context.Context,
 
 // requireReplyToForEmails refuses to turn on emails while the tenant has no email customers can reply to.
 func (s *settingsService) requireReplyToForEmails(ctx context.Context, req *dto.UpdateSettingRequest) error {
-	cfg, err := utils.ToStruct[types.EmailNotificationConfig](req.Value)
+	cfg, err := utils.ToStruct[settings.EmailNotificationConfig](req.Value)
 	if err != nil {
 		return err
 	}

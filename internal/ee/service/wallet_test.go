@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"sync"
@@ -27,6 +28,7 @@ import (
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
+	webhookDto "github.com/flexprice/flexprice/internal/webhook/dto"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
@@ -1454,7 +1456,7 @@ func (s *WalletServiceSuite) TestGetWalletBalanceV2_UnpaidInvoicesBranchingByAll
 		s.Run(tt.name, func() {
 			// The exclusion is an environment setting, read at computation time: every
 			// case writes it explicitly so subtests cannot leak it into each other.
-			s.NoError(UpdateSetting(settingsSvc, ctx, types.SettingKeyWalletBalanceConfig, types.WalletBalanceConfig{
+			s.NoError(UpdateSetting(settingsSvc, ctx, types.SettingKeyWalletBalanceConfig, settings.WalletBalanceConfig{
 				ExcludeInvoicedOverdraftAmount: tt.excludeInvoicedOverdraftAmount,
 			}))
 
@@ -3513,6 +3515,43 @@ func (s *CheckWalletBalanceAlertSuite) TestWalletAlerts_BalanceAboveCritical_NoL
 	s.Equal(types.AlertStateOk, updated.AlertState, "wallet alert state must be set to OK")
 }
 
+// The dropped webhook must carry the settings the alert was evaluated with,
+// whether they come from the environment or from the wallet itself.
+func (s *CheckWalletBalanceAlertSuite) TestWalletAlerts_WebhookCarriesAlertInfo() {
+	ctx := s.GetContext()
+	s.setTenantWalletAlertConfig(*s.enabledAlertSettings(decimal.NewFromInt(50)))
+
+	envWallet := s.makeWallet("wallet_env_settings", decimal.NewFromInt(20), nil, nil)
+	ownWallet := s.makeWallet("wallet_own_settings", decimal.NewFromInt(20),
+		s.enabledAlertSettings(decimal.NewFromInt(80)), nil)
+
+	s.Require().NoError(s.service.CheckWalletBalanceAlert(ctx, s.makeEvent()))
+
+	alerts := map[string]*webhookDto.WalletAlertInfo{}
+	for _, event := range s.GetWebhookPublisher().(*testutil.InMemoryWebhookPublisher).Events() {
+		if event.EventName != types.WebhookEventWalletOngoingBalanceDropped {
+			continue
+		}
+		var payload webhookDto.InternalWalletEvent
+		s.Require().NoError(json.Unmarshal(event.Payload, &payload))
+		alerts[payload.WalletID] = payload.Alert
+	}
+
+	for walletID, wantThreshold := range map[string]int64{envWallet.ID: 50, ownWallet.ID: 80} {
+		alert := alerts[walletID]
+		s.Require().NotNil(alert, "webhook for %s must include alert info", walletID)
+		s.Equal(string(types.AlertStateInAlarm), alert.State)
+		s.Equal(string(types.AlertTypeLowOngoingBalance), alert.AlertType)
+		s.True(alert.CurrentBalance.Equal(decimal.NewFromInt(20)))
+		s.True(alert.CreditBalance.Equal(decimal.NewFromInt(20)))
+		s.True(alert.AlertSettings.Critical.Threshold.Equal(decimal.NewFromInt(wantThreshold)))
+	}
+
+	stored, err := s.GetStores().WalletRepo.GetWalletByID(ctx, envWallet.ID)
+	s.Require().NoError(err)
+	s.Nil(stored.AlertSettings, "environment settings must not be saved on the wallet")
+}
+
 // ---------------------------------------------------------------------------
 // Test 4b – alarm recovery: balance rises above threshold → OK log created
 // ---------------------------------------------------------------------------
@@ -4072,28 +4111,28 @@ func (s *CheckWalletBalanceAlertSuite) TestPercentageAlerts_ZeroBase_SkipsEvalua
 
 // --- 8.2 Unit tests: findBonusSlab / resolveBonusValue (pure functions) ---
 
-func bonusSlabsForTest() []types.BonusCreditsSlab {
-	return []types.BonusCreditsSlab{
-		{Threshold: decimal.NewFromInt(5000), Operator: types.GREATER_THAN_EQUAL, Bonus: types.BonusValue{Type: types.BonusValueTypeFlat, Value: decimal.NewFromInt(750)}},
-		{Threshold: decimal.NewFromInt(1000), Operator: types.GREATER_THAN_EQUAL, Bonus: types.BonusValue{Type: types.BonusValueTypePercentage, Value: decimal.NewFromInt(10)}},
-		{Threshold: decimal.Zero, Operator: types.GREATER_THAN_EQUAL, Bonus: types.BonusValue{Type: types.BonusValueTypeFlat, Value: decimal.Zero}},
+func bonusSlabsForTest() []settings.BonusCreditsSlab {
+	return []settings.BonusCreditsSlab{
+		{Threshold: decimal.NewFromInt(5000), Operator: types.GREATER_THAN_EQUAL, Bonus: settings.BonusValue{Type: types.BonusValueTypeFlat, Value: decimal.NewFromInt(750)}},
+		{Threshold: decimal.NewFromInt(1000), Operator: types.GREATER_THAN_EQUAL, Bonus: settings.BonusValue{Type: types.BonusValueTypePercentage, Value: decimal.NewFromInt(10)}},
+		{Threshold: decimal.Zero, Operator: types.GREATER_THAN_EQUAL, Bonus: settings.BonusValue{Type: types.BonusValueTypeFlat, Value: decimal.Zero}},
 	}
 }
 
 func TestFindBonusSlab(t *testing.T) {
 	slabsNoZeroCatchAll := bonusSlabsForTest()[:2] // only 5000, 1000 — no 0 catch-all
-	slabsWithNonGteHighest := []types.BonusCreditsSlab{
-		{Threshold: decimal.NewFromInt(5000), Operator: types.GREATER_THAN, Bonus: types.BonusValue{Type: types.BonusValueTypeFlat, Value: decimal.NewFromInt(750)}},
-		{Threshold: decimal.NewFromInt(1000), Operator: types.GREATER_THAN_EQUAL, Bonus: types.BonusValue{Type: types.BonusValueTypePercentage, Value: decimal.NewFromInt(10)}},
+	slabsWithNonGteHighest := []settings.BonusCreditsSlab{
+		{Threshold: decimal.NewFromInt(5000), Operator: types.GREATER_THAN, Bonus: settings.BonusValue{Type: types.BonusValueTypeFlat, Value: decimal.NewFromInt(750)}},
+		{Threshold: decimal.NewFromInt(1000), Operator: types.GREATER_THAN_EQUAL, Bonus: settings.BonusValue{Type: types.BonusValueTypePercentage, Value: decimal.NewFromInt(10)}},
 	}
-	slabsAllNonGte := []types.BonusCreditsSlab{
-		{Threshold: decimal.NewFromInt(5000), Operator: types.GREATER_THAN, Bonus: types.BonusValue{Type: types.BonusValueTypeFlat, Value: decimal.NewFromInt(750)}},
-		{Threshold: decimal.NewFromInt(1000), Operator: types.EQUAL, Bonus: types.BonusValue{Type: types.BonusValueTypePercentage, Value: decimal.NewFromInt(10)}},
+	slabsAllNonGte := []settings.BonusCreditsSlab{
+		{Threshold: decimal.NewFromInt(5000), Operator: types.GREATER_THAN, Bonus: settings.BonusValue{Type: types.BonusValueTypeFlat, Value: decimal.NewFromInt(750)}},
+		{Threshold: decimal.NewFromInt(1000), Operator: types.EQUAL, Bonus: settings.BonusValue{Type: types.BonusValueTypePercentage, Value: decimal.NewFromInt(10)}},
 	}
 
 	tests := []struct {
 		name    string
-		slabs   []types.BonusCreditsSlab
+		slabs   []settings.BonusCreditsSlab
 		credits decimal.Decimal
 		wantNil bool
 		wantThr decimal.Decimal
@@ -4102,7 +4141,7 @@ func TestFindBonusSlab(t *testing.T) {
 		{"exact threshold match", bonusSlabsForTest(), decimal.NewFromInt(1000), false, decimal.NewFromInt(1000)},
 		{"falls in middle bracket", bonusSlabsForTest(), decimal.NewFromInt(3000), false, decimal.NewFromInt(1000)},
 		{"highest bracket", bonusSlabsForTest(), decimal.NewFromInt(10000), false, decimal.NewFromInt(5000)},
-		{"empty slabs", []types.BonusCreditsSlab{}, decimal.NewFromInt(100), true, decimal.Decimal{}},
+		{"empty slabs", []settings.BonusCreditsSlab{}, decimal.NewFromInt(100), true, decimal.Decimal{}},
 		{"zero credits with catch-all", bonusSlabsForTest(), decimal.Zero, false, decimal.Zero},
 		{"zero credits without catch-all", slabsNoZeroCatchAll, decimal.Zero, true, decimal.Decimal{}},
 		{"skips non-gte highest, matches next gte", slabsWithNonGteHighest, decimal.NewFromInt(10000), false, decimal.NewFromInt(1000)},
@@ -4124,8 +4163,8 @@ func TestFindBonusSlab(t *testing.T) {
 }
 
 func TestResolveBonusValue(t *testing.T) {
-	flatSlab := &types.BonusCreditsSlab{Threshold: decimal.NewFromInt(5000), Operator: types.GREATER_THAN_EQUAL, Bonus: types.BonusValue{Type: types.BonusValueTypeFlat, Value: decimal.NewFromInt(750)}}
-	pctSlab := &types.BonusCreditsSlab{Threshold: decimal.NewFromInt(1000), Operator: types.GREATER_THAN_EQUAL, Bonus: types.BonusValue{Type: types.BonusValueTypePercentage, Value: decimal.NewFromInt(10)}}
+	flatSlab := &settings.BonusCreditsSlab{Threshold: decimal.NewFromInt(5000), Operator: types.GREATER_THAN_EQUAL, Bonus: settings.BonusValue{Type: types.BonusValueTypeFlat, Value: decimal.NewFromInt(750)}}
+	pctSlab := &settings.BonusCreditsSlab{Threshold: decimal.NewFromInt(1000), Operator: types.GREATER_THAN_EQUAL, Bonus: settings.BonusValue{Type: types.BonusValueTypePercentage, Value: decimal.NewFromInt(10)}}
 
 	got := resolveBonusCredits(flatSlab, decimal.NewFromInt(6000))
 	assert.True(t, decimal.NewFromInt(750).Equal(got), "flat bonus should be 750, got %s", got)
@@ -4136,7 +4175,7 @@ func TestResolveBonusValue(t *testing.T) {
 
 // --- helpers shared by 8.3-8.5 ---
 
-func (s *WalletServiceSuite) seedBonusConfig(cfg types.BonusCreditsTopupConfig) {
+func (s *WalletServiceSuite) seedBonusConfig(cfg settings.BonusCreditsTopupConfig) {
 	svc := &settingsService{ServiceParams: s.service.(*walletService).ServiceParams}
 	s.NoError(UpdateSetting(svc, s.GetContext(), types.SettingKeyBonusCreditsTopupConfig, cfg))
 }
@@ -4175,13 +4214,13 @@ func (s *WalletServiceSuite) TestBonusCreditsTopupConfig_APIDispatch() {
 
 func (s *WalletServiceSuite) seedFreeCreditLimit(limit decimal.Decimal) {
 	svc := NewSettingsService(s.service.(*walletService).ServiceParams).(*settingsService)
-	s.NoError(UpdateSetting(svc, s.GetContext(), types.SettingKeyWalletTopupConfig, types.WalletTopupConfig{
+	s.NoError(UpdateSetting(svc, s.GetContext(), types.SettingKeyWalletTopupConfig, settings.WalletTopupConfig{
 		FreeCreditLimitPerTransaction: limit,
 	}))
 }
 
 // TestWalletTopupConfig_APIDispatch covers the three separate switches a new setting key has to
-// be registered in — types.ValidateSettingValue plus the service's Get/Update dispatchers — none
+// be registered in — settings.ValidateValue plus the service's Get/Update dispatchers — none
 // of which the generic GetSetting/UpdateSetting helpers exercise.
 func (s *WalletServiceSuite) TestWalletTopupConfig_APIDispatch() {
 	svc := NewSettingsService(s.service.(*walletService).ServiceParams)
@@ -4207,7 +4246,7 @@ func (s *WalletServiceSuite) TestWalletTopupConfig_RejectsNegativeLimit() {
 }
 
 // TestWalletBalanceConfig_APIDispatch covers the three separate switches a new setting key has to
-// be registered in — types.ValidateSettingValue plus the service's Get/Update dispatchers — none
+// be registered in — settings.ValidateValue plus the service's Get/Update dispatchers — none
 // of which the generic GetSetting/UpdateSetting helpers exercise.
 func (s *WalletServiceSuite) TestWalletBalanceConfig_APIDispatch() {
 	svc := NewSettingsService(s.service.(*walletService).ServiceParams)
@@ -4283,7 +4322,7 @@ func (s *WalletServiceSuite) TestWalletBalanceConfig_ExcludeAppliesToExistingWal
 		"expected 950 before enabling, got %s", lo.FromPtr(before.RealTimeBalance))
 
 	svc := NewSettingsService(s.service.(*walletService).ServiceParams).(*settingsService)
-	s.NoError(UpdateSetting(svc, ctx, types.SettingKeyWalletBalanceConfig, types.WalletBalanceConfig{
+	s.NoError(UpdateSetting(svc, ctx, types.SettingKeyWalletBalanceConfig, settings.WalletBalanceConfig{
 		ExcludeInvoicedOverdraftAmount: true,
 	}))
 
@@ -4347,9 +4386,9 @@ func (s *WalletServiceSuite) bonusTxByParent(parentID string) *wallet.Transactio
 // --- 8.3 TopUpWallet resolution ---
 
 func (s *WalletServiceSuite) TestBonusCreditsResolution_ExplicitOverrideWins() {
-	s.seedBonusConfig(types.BonusCreditsTopupConfig{
+	s.seedBonusConfig(settings.BonusCreditsTopupConfig{
 		Enabled: true,
-		Slabs:   []types.BonusCreditsSlab{{Threshold: decimal.NewFromInt(5000), Operator: types.GREATER_THAN_EQUAL, Bonus: types.BonusValue{Type: types.BonusValueTypeFlat, Value: decimal.NewFromInt(750)}}},
+		Slabs:   []settings.BonusCreditsSlab{{Threshold: decimal.NewFromInt(5000), Operator: types.GREATER_THAN_EQUAL, Bonus: settings.BonusValue{Type: types.BonusValueTypeFlat, Value: decimal.NewFromInt(750)}}},
 	})
 
 	req := &dto.TopUpWalletRequest{
@@ -4371,9 +4410,9 @@ func (s *WalletServiceSuite) TestBonusCreditsResolution_ExplicitOverrideWins() {
 func (s *WalletServiceSuite) TestBonusCreditsResolution_ExplicitZeroIsRejected() {
 	// bonus_credits_to_add must be omitted to grant no bonus; 0 (or negative) is now a
 	// validation error rather than an "opt out" signal.
-	s.seedBonusConfig(types.BonusCreditsTopupConfig{
+	s.seedBonusConfig(settings.BonusCreditsTopupConfig{
 		Enabled: true,
-		Slabs:   []types.BonusCreditsSlab{{Threshold: decimal.NewFromInt(5000), Operator: types.GREATER_THAN_EQUAL, Bonus: types.BonusValue{Type: types.BonusValueTypeFlat, Value: decimal.NewFromInt(750)}}},
+		Slabs:   []settings.BonusCreditsSlab{{Threshold: decimal.NewFromInt(5000), Operator: types.GREATER_THAN_EQUAL, Bonus: settings.BonusValue{Type: types.BonusValueTypeFlat, Value: decimal.NewFromInt(750)}}},
 	})
 
 	req := &dto.TopUpWalletRequest{
@@ -4388,7 +4427,7 @@ func (s *WalletServiceSuite) TestBonusCreditsResolution_ExplicitZeroIsRejected()
 }
 
 func (s *WalletServiceSuite) TestBonusCreditsResolution_NilConfigDisabled() {
-	s.seedBonusConfig(types.BonusCreditsTopupConfig{Enabled: false, Slabs: []types.BonusCreditsSlab{}})
+	s.seedBonusConfig(settings.BonusCreditsTopupConfig{Enabled: false, Slabs: []settings.BonusCreditsSlab{}})
 
 	req := &dto.TopUpWalletRequest{
 		CreditsToAdd:      decimal.NewFromInt(6000),
@@ -4403,9 +4442,9 @@ func (s *WalletServiceSuite) TestBonusCreditsResolution_NilConfigDisabled() {
 }
 
 func (s *WalletServiceSuite) TestBonusCreditsResolution_NilConfigEnabledSlabMatches() {
-	s.seedBonusConfig(types.BonusCreditsTopupConfig{
+	s.seedBonusConfig(settings.BonusCreditsTopupConfig{
 		Enabled: true,
-		Slabs:   []types.BonusCreditsSlab{{Threshold: decimal.NewFromInt(5000), Operator: types.GREATER_THAN_EQUAL, Bonus: types.BonusValue{Type: types.BonusValueTypeFlat, Value: decimal.NewFromInt(750)}}},
+		Slabs:   []settings.BonusCreditsSlab{{Threshold: decimal.NewFromInt(5000), Operator: types.GREATER_THAN_EQUAL, Bonus: settings.BonusValue{Type: types.BonusValueTypeFlat, Value: decimal.NewFromInt(750)}}},
 	})
 
 	req := &dto.TopUpWalletRequest{
@@ -4423,9 +4462,9 @@ func (s *WalletServiceSuite) TestBonusCreditsResolution_NilConfigEnabledSlabMatc
 }
 
 func (s *WalletServiceSuite) TestBonusCreditsResolution_NilConfigEnabledNoSlabMatches() {
-	s.seedBonusConfig(types.BonusCreditsTopupConfig{
+	s.seedBonusConfig(settings.BonusCreditsTopupConfig{
 		Enabled: true,
-		Slabs:   []types.BonusCreditsSlab{{Threshold: decimal.NewFromInt(5000), Operator: types.GREATER_THAN_EQUAL, Bonus: types.BonusValue{Type: types.BonusValueTypeFlat, Value: decimal.NewFromInt(750)}}},
+		Slabs:   []settings.BonusCreditsSlab{{Threshold: decimal.NewFromInt(5000), Operator: types.GREATER_THAN_EQUAL, Bonus: settings.BonusValue{Type: types.BonusValueTypeFlat, Value: decimal.NewFromInt(750)}}},
 	})
 
 	req := &dto.TopUpWalletRequest{

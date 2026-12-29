@@ -9,31 +9,20 @@ import (
 
 // ===================== MarketplaceUsageSnapshot (Cron A, every 6h) =====================
 
-// MarketplaceUsageSnapshotWorkflowInput is the input for the snapshot cron. It is empty: the
-// reporting window is derived inside the workflow from the run's scheduled time.
+// MarketplaceUsageSnapshotWorkflowInput is empty because Temporal supplies the schedule.
 type MarketplaceUsageSnapshotWorkflowInput struct{}
 
-// MarketplaceUsageSnapshotActivityInput carries the reporting window computed by the workflow.
+// MarketplaceUsageSnapshotActivityInput anchors all policy windows to the same run.
 type MarketplaceUsageSnapshotActivityInput struct {
-	PeriodStart time.Time `json:"period_start"`
-	PeriodEnd   time.Time `json:"period_end"`
+	ScheduledTime time.Time `json:"scheduled_time"`
 }
 
-// MarketplaceUsageSnapshotWorkflowResult captures outcome metrics. Total counts distinct
-// subscriptions walked; Succeeded counts those that now have a usage record for the window (whether
-// this run wrote it or found one already there); Failed counts those that could not be snapshotted.
-// The window is echoed back so a run's output is self-describing in the Temporal UI without having
-// to cross-reference the schedule's fire time.
-//
-// Counts only, no id lists: a run walks every marketplace subscription in the deployment, so naming
-// them would write an unbounded list into Temporal's workflow history. The per-subscription detail
-// lives in the logs, keyed by subscription_id.
+// MarketplaceUsageSnapshotWorkflowResult summarizes a run across different reporting windows.
 type MarketplaceUsageSnapshotWorkflowResult struct {
-	Total       int       `json:"total"`
-	Succeeded   int       `json:"succeeded"`
-	Failed      int       `json:"failed"`
-	PeriodStart time.Time `json:"period_start"`
-	PeriodEnd   time.Time `json:"period_end"`
+	Total         int       `json:"total"`
+	Succeeded     int       `json:"succeeded"`
+	Failed        int       `json:"failed"`
+	ScheduledTime time.Time `json:"scheduled_time"`
 }
 
 // MarketplaceUsageReportWorkflowInput is the input for MarketplaceUsageReportWorkflow. It is
@@ -77,6 +66,7 @@ type MarketplaceSubscriptionFinalUsageFlushWorkflowInput struct {
 // MarketplaceSubscriptionFinalUsageFlushActivityInput mirrors the workflow input; kept as a separate type so
 // the activity signature doesn't change if the workflow input grows fields the activity doesn't need.
 type MarketplaceSubscriptionFinalUsageFlushActivityInput struct {
+	AllowDelay     bool      `json:"allow_delay,omitempty"`
 	SubscriptionID string    `json:"subscription_id"`
 	CancelAt       time.Time `json:"cancel_at"`
 	TenantID       string    `json:"tenant_id"`
@@ -85,7 +75,9 @@ type MarketplaceSubscriptionFinalUsageFlushActivityInput struct {
 
 // MarketplaceSubscriptionFinalUsageFlushWorkflowResult captures what one flush did.
 type MarketplaceSubscriptionFinalUsageFlushWorkflowResult struct {
-	SubscriptionID string `json:"subscription_id"`
+	// Only returned by the initial activity before any usage has been read or sent.
+	DeferUntil     *time.Time `json:"defer_until,omitempty"`
+	SubscriptionID string     `json:"subscription_id"`
 
 	// The final usage record covering the span up to cancellation, whether this run created it or
 	// found one an earlier attempt had already written. PeriodEnd is the true cancellation instant;

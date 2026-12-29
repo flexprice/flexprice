@@ -77,15 +77,17 @@ const (
 	RecognitionMethodStraightLine RecognitionMethod = "straight_line"
 	// RecognitionMethodAsConsumed recognizes as usage is delivered.
 	RecognitionMethodAsConsumed RecognitionMethod = "as_consumed"
+	// RecognitionMethodAsInvoiced recognizes each invoice line in full on the invoice's date.
+	RecognitionMethodAsInvoiced RecognitionMethod = "as_invoiced"
 )
 
 func (m RecognitionMethod) Validate() error {
 	switch m {
-	case RecognitionMethodPointInTime, RecognitionMethodStraightLine, RecognitionMethodAsConsumed:
+	case RecognitionMethodPointInTime, RecognitionMethodStraightLine, RecognitionMethodAsConsumed, RecognitionMethodAsInvoiced:
 		return nil
 	default:
 		return ierr.NewErrorf("invalid recognition method %q", m).
-			WithHint("recognition_method must be one of: point_in_time, straight_line, as_consumed").
+			WithHint("recognition_method must be one of: point_in_time, straight_line, as_consumed, as_invoiced").
 			Mark(ierr.ErrValidation)
 	}
 }

@@ -1,6 +1,8 @@
 package v1
 
 import (
+	"errors"
+	"io"
 	"mime"
 	"net/http"
 
@@ -9,6 +11,7 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
+	"github.com/flexprice/flexprice/internal/types"
 	"github.com/gin-gonic/gin"
 )
 
@@ -160,16 +163,62 @@ func (h *ContractHandler) GetContractReview(c *gin.Context) {
 	c.JSON(http.StatusOK, resp)
 }
 
+// @Summary Get contract validations
+// @ID getContractValidations
+// @Description Use to list what still stops an uploaded contract from being created from its saved review, for every stage at once. Empty when it can be created, and once it is.
+// @Tags Contracts
+// @Produce json
+// @Security ApiKeyAuth
+// @x-scope "read"
+// @Param id path string true "Contract ID"
+// @Success 200 {object} dto.ContractValidationsResponse
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 404 {object} ierr.ErrorResponse "Resource not found"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /contracts/{id}/validations [get]
+func (h *ContractHandler) GetContractValidations(c *gin.Context) {
+	resp, err := h.ingest.GetReviewValidations(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+
+	c.JSON(http.StatusOK, resp)
+}
+
+// @Summary Get contract schedules
+// @ID getContractSchedules
+// @Description Use to show what an uploaded contract will invoice, recognize as revenue and add to ARR, by month and by product, from its saved review. Empty while its term, prices or invoice frequencies are missing or don't fit. Amounts exclude tax.
+// @Tags Contracts
+// @Produce json
+// @Security ApiKeyAuth
+// @x-scope "read"
+// @Param id path string true "Contract ID"
+// @Success 200 {object} dto.ContractSchedulesResponse
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 404 {object} ierr.ErrorResponse "Resource not found"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /contracts/{id}/schedules [get]
+func (h *ContractHandler) GetContractSchedules(c *gin.Context) {
+	resp, err := h.ingest.GetReviewSchedules(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+
+	c.JSON(http.StatusOK, resp)
+}
+
 // @Summary Save contract review step
 // @ID saveContractReviewStep
-// @Description Use to save one review step (overview, customer, charges, promises or terms) of an uploaded contract: edited term values, confirmed terms, on the customer step the customer decision, on the charges step added and removed charges, and on the promises step the performance obligations.
+// @Description Use to save one review step (overview, products, invoicing or revenue) of an uploaded contract: edited term values, confirmed terms, on overview the customer decision, on products the product decisions and added and removed charges, and on revenue the performance obligations. Refused once the contract is created.
 // @Tags Contracts
 // @Accept json
 // @Produce json
 // @Security ApiKeyAuth
 // @x-scope "write"
 // @Param id path string true "Contract ID"
-// @Param step path string true "Review step" Enums(overview, customer, charges, promises, terms)
+// @Param step path string true "Review step" Enums(overview, products, invoicing, revenue)
 // @Param request body dto.SaveContractReviewRequest true "Step edits"
 // @Success 200 {object} dto.ContractReviewResponse
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request"
@@ -185,7 +234,7 @@ func (h *ContractHandler) SaveContractReviewStep(c *gin.Context) {
 		return
 	}
 
-	resp, err := h.ingest.SaveReviewStep(c.Request.Context(), c.Param("id"), c.Param("step"), &req)
+	resp, err := h.ingest.SaveReviewStep(c.Request.Context(), c.Param("id"), types.ContractReviewStep(c.Param("step")), &req)
 	if err != nil {
 		c.Error(err)
 		return
@@ -196,29 +245,32 @@ func (h *ContractHandler) SaveContractReviewStep(c *gin.Context) {
 
 // @Summary Complete draft contract
 // @ID completeContractDraft
-// @Description Use after reviewing a draft contract. Creates its subscription from the charges, and the given performance obligations, as drafts. With activate true, then activates the contract and its subscription; if activation fails the contract stays a completed draft to activate again. With revenue recognition on, its performance obligations follow asynchronously: active, or satisfied once their service has ended.
+// @Description Use after reviewing a draft contract. Without a body, creates and activates an uploaded contract from its saved review, and is refused with the validations left in details while there are any. With one, creates its subscription from the charges, and the given performance obligations, as drafts. With activate true, then activates the contract and its subscription; if activation fails the contract stays a completed draft to activate again. With revenue recognition on, its performance obligations follow asynchronously: active, or satisfied once their service has ended.
 // @Tags Contracts
 // @Accept json
 // @Produce json
 // @Security ApiKeyAuth
 // @x-scope "write"
 // @Param id path string true "Contract ID"
-// @Param request body dto.CompleteDraftRequest true "Customer, products, charges, performance obligations and activation"
+// @Param request body dto.CompleteDraftRequest false "Customer, products, charges, performance obligations and activation. Omit to use the saved review"
 // @Success 200 {object} dto.ContractResponse
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request"
 // @Failure 404 {object} ierr.ErrorResponse "Resource not found"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /contracts/{id}/complete-draft [post]
 func (h *ContractHandler) CompleteDraft(c *gin.Context) {
-	var req dto.CompleteDraftRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
+	req := &dto.CompleteDraftRequest{}
+	err := c.ShouldBindJSON(req)
+	if errors.Is(err, io.EOF) {
+		req = nil
+	} else if err != nil {
 		c.Error(ierr.WithError(err).
 			WithHint("Invalid request body").
 			Mark(ierr.ErrValidation))
 		return
 	}
 
-	resp, err := h.ingest.CompleteDraft(c.Request.Context(), c.Param("id"), &req)
+	resp, err := h.ingest.CompleteDraft(c.Request.Context(), c.Param("id"), req)
 	if err != nil {
 		c.Error(err)
 		return

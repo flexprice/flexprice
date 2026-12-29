@@ -8,12 +8,15 @@ import (
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 
+	"github.com/flexprice/flexprice/internal/api/dto"
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
 	domainPOB "github.com/flexprice/flexprice/internal/domain/pob"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	accountingperiodsvc "github.com/flexprice/flexprice/internal/ee/service/accountingperiod"
+	billingsvc "github.com/flexprice/flexprice/internal/ee/service/billing"
+	journalsvc "github.com/flexprice/flexprice/internal/ee/service/journal"
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
@@ -25,30 +28,29 @@ import (
 
 type contractRecognizer struct {
 	contractRepo  contractRepo.Repository
-	pobRepo       pobRepo.Repository
 	pobService    pobsvc.PerformanceObligationService
 	periodService accountingperiodsvc.AccountingPeriodService
-	journalRepo   journalRepo.Repository
+	journals      journalsvc.JournalService
 	timezones     timezones
+	billing       billingsvc.BillingAccountingService
 }
 
-// NewContractRecognizer recognizes uploaded contracts, per performance obligation.
 func NewContractRecognizer(
 	contractRepo contractRepo.Repository,
-	pobRepo pobRepo.Repository,
 	pobService pobsvc.PerformanceObligationService,
 	periodService accountingperiodsvc.AccountingPeriodService,
-	journalRepo journalRepo.Repository,
+	journals journalsvc.JournalService,
 	subRepo subscription.Repository,
 	customerRepo customer.Repository,
+	billing billingsvc.BillingAccountingService,
 ) Recognizer {
 	return &contractRecognizer{
 		contractRepo:  contractRepo,
-		pobRepo:       pobRepo,
 		pobService:    pobService,
 		periodService: periodService,
-		journalRepo:   journalRepo,
+		journals:      journals,
 		timezones:     timezones{subRepo: subRepo, customerRepo: customerRepo},
+		billing:       billing,
 	}
 }
 
@@ -56,14 +58,13 @@ func (r *contractRecognizer) Kind() RecognizerKind {
 	return RecognizerKindContract
 }
 
-// Units is the filter's active and ended contracts. With Since and no contract or customer, it is every active
-// contract, every contract ended in the last two months (it may still owe its last month), and every contract with
-// journal entries posted since then, whatever billing source posted them.
+// Units is the filter's active, ended and cancelled contracts; with Since, those active, ended in the last two months or posted to since.
 func (r *contractRecognizer) Units(ctx context.Context, filter UnitFilter) ([]string, error) {
-	if len(filter.SubscriptionIDs) > 0 {
+	if len(filter.SubscriptionIDs) > 0 || len(filter.InvoiceIDs) > 0 {
 		return nil, nil
 	}
-	recognized := []types.ContractStatus{types.ContractStatusActive, types.ContractStatusEnded}
+	// A cancelled contract is visited so its old revenue entries are removed.
+	recognized := []types.ContractStatus{types.ContractStatusActive, types.ContractStatusEnded, types.ContractStatusCancelled}
 	list := func(f *contractRepo.Filter) ([]*domainContract.Contract, error) {
 		f.QueryFilter = types.NewNoLimitQueryFilter()
 		return r.contractRepo.List(ctx, f)
@@ -88,7 +89,7 @@ func (r *contractRecognizer) Units(ctx context.Context, filter UnitFilter) ([]st
 	if err != nil {
 		return nil, err
 	}
-	postedIDs, err := r.journalRepo.ContractIDsPostedSince(ctx, filter.Since)
+	postedIDs, err := r.journals.ContractIDsPostedSince(ctx, filter.Since)
 	if err != nil {
 		return nil, err
 	}
@@ -102,7 +103,6 @@ func (r *contractRecognizer) Units(ctx context.Context, filter UnitFilter) ([]st
 	return contractIDs(append(append(active, ended...), posted...), filter.Currency), nil
 }
 
-// contractIDs is the sorted, unique IDs of the contracts in the currency, or in any currency when it is empty.
 func contractIDs(contracts []*domainContract.Contract, currency string) []string {
 	var ids []string
 	for _, c := range contracts {
@@ -115,10 +115,7 @@ func contractIDs(contracts []*domainContract.Contract, currency string) []string
 	return ids
 }
 
-// Recognize is, for each month of the contract's active and satisfied POBs, the recognition and offset each POB is
-// missing.
-// e.g. a $1,200 annual prepaid from Jan 1, as of Feb 1: Dr deferred 100 / Cr revenue 100, dated Jan 31; usage billed
-// $90 for January that a credit note later cuts to $80 gives −10 for January.
+// e.g. a $1,200 annual prepaid from Jan 1, as of Feb 1: Dr deferred 100 / Cr revenue 100, dated Jan 31.
 func (r *contractRecognizer) Recognize(ctx context.Context, id string, asOf time.Time, opts RecognizeOptions) ([]*domainJournal.Entry, error) {
 	c, err := r.contractRepo.GetByID(ctx, id)
 	if err != nil {
@@ -128,7 +125,7 @@ func (r *contractRecognizer) Recognize(ctx context.Context, id string, asOf time
 	if c.ContractStatus() != types.ContractStatusActive && c.ContractStatus() != types.ContractStatusEnded {
 		return nil, nil
 	}
-	pobs, err := r.pobRepo.List(ctx, &pobRepo.Filter{
+	pobs, err := r.pobService.List(ctx, &pobRepo.Filter{
 		QueryFilter: types.NewNoLimitQueryFilter(),
 		ContractIDs: []string{id},
 		POBStatuses: []types.PerformanceObligationStatus{types.PerformanceObligationStatusActive, types.PerformanceObligationStatusSatisfied},
@@ -143,28 +140,15 @@ func (r *contractRecognizer) Recognize(ctx context.Context, id string, asOf time
 	}
 	sub, _ := lo.Find(sources, func(a *domainContract.Association) bool { return a.EntityType() == types.RevRecEntityTypeSubscription })
 	loc, err := r.timezones.of(ctx, c.CustomerID(), sub.EntityID())
-	// An archived subscription is not found; its contract is not recognized yet.
+	// An archived subscription is not found; its contract has no revenue, so its entries are removed.
 	if ierr.IsNotFound(err) {
-		return nil, errUnitSkipped
+		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
 
-	today := utils.LocalDay(asOf, loc)
-	openMonthStart := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC)
-	first := utils.LocalDay(lo.Earliest(lo.Map(pobs, func(p *domainPOB.PerformanceObligation, _ int) time.Time { return p.ServiceStart() })...), loc)
-	ends, err := r.periodService.PeriodEnds(ctx, first, today, opts.OpenMonth)
-	if err != nil || len(ends) == 0 {
-		return nil, err
-	}
-
-	earned, err := r.pobService.EarnedToDate(ctx, id, lo.Map(ends, func(m time.Time, _ int) time.Time { return localMidnight(m, loc) }))
-	if err != nil {
-		return nil, err
-	}
-
-	sums, err := r.journalRepo.SumEntryLines(ctx, &journalRepo.EntrySumFilter{
+	sums, err := r.journals.SumEntryLines(ctx, &journalRepo.EntrySumFilter{
 		POBIDs: lo.Map(pobs, func(p *domainPOB.PerformanceObligation, _ int) string { return p.ID() }),
 	})
 	if err != nil {
@@ -175,104 +159,113 @@ func (r *contractRecognizer) Recognize(ctx context.Context, id string, asOf time
 	})
 	sumsByPOB := lo.GroupBy(sums, func(s *journalRepo.EntryLineSum) string { return s.POBID })
 
-	precision := types.GetCurrencyPrecision(c.Currency())
+	today := utils.LocalDay(asOf, loc)
+	invoiced, pobs := lo.FilterReject(pobs, func(p *domainPOB.PerformanceObligation, _ int) bool {
+		return p.RecognitionMethod() == types.RecognitionMethodAsInvoiced
+	})
 	var missing []*domainJournal.Entry
+	for _, p := range invoiced {
+		missing = append(missing, recognizeAsInvoiced(c, p, sumsByPOB[p.ID()], today)...)
+	}
+	if len(pobs) == 0 {
+		return missing, nil
+	}
+
+	openMonthStart := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC)
+	first := utils.LocalDay(lo.Earliest(lo.Map(pobs, func(p *domainPOB.PerformanceObligation, _ int) time.Time { return p.ServiceStart() })...), loc)
+	ends, err := r.periodService.PeriodEnds(ctx, first, today, true)
+	if err != nil || len(ends) == 0 {
+		return missing, err
+	}
+
+	earned, err := r.earnedToDate(ctx, dto.EarnedToDateRequest{
+		ContractID: id,
+		AsOfs:      lo.Map(ends, func(m time.Time, _ int) time.Time { return localMidnight(m, loc) }),
+		Today:      today,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	precision := types.GetCurrencyPrecision(c.Currency())
 	for _, p := range pobs {
 		// The sums come oldest first, so each month adds the ones dated up to its last day to the running position.
 		pobSums := sumsByPOB[p.ID()]
 		var pos pobPosition
 		next := 0
 
-		entry := func(eventType types.JournalEventType, lastDay time.Time, status types.JournalEntryStatus, postings []domainJournal.Posting) *domainJournal.Entry {
-			return domainJournal.NewBuilder(nil).
-				WithEventType(eventType).
-				WithSource(types.RevRecEntityTypePOB, p.ID()).
-				WithBusinessDate(lastDay).
-				WithCustomerID(c.CustomerID()).
-				WithContractID(c.ID()).
-				WithCurrency(c.Currency()).
-				WithEntryStatus(status).
-				WithLines(domainJournal.LinesFrom(postings)).
-				Build()
-		}
-
 		for i, monthEnd := range ends {
 			lastDay := monthEnd.AddDate(0, 0, -1)
-			status := entryStatusForDate(lastDay, openMonthStart)
-			for ; next < len(pobSums) && !pobSums[next].BusinessDate.After(lastDay); next++ {
-				pos.add(pobSums[next])
+			status := types.JournalEntryStatusDraft
+			if !lastDay.Before(openMonthStart) {
+				status = types.JournalEntryStatusPreview
 			}
-			toRecognize, toOffset := computeMonth(pos, earned[i][p.ID()].Round(precision))
+			// The open month's preview counts billing posted today, so a void or credit note shows at once.
+			billingBy := lastDay
+			if status == types.JournalEntryStatusPreview {
+				billingBy = today
+			}
+			for ; next < len(pobSums) && !pobSums[next].BusinessDate.After(billingBy); next++ {
+				pos.add(pobSums[next].EventType, pobSums[next].Account, pobSums[next].Net)
+			}
+			month := p.Earned(c, lastDay, status, earned[i][p.ID()].Round(precision), pos.billed, pos.revenue, pos.offset)
+			missing = append(missing, month...)
 
-			// e.g. arrears Feb 28: [revenue_earned Dr unbilled 250, revenue_offset Dr deferred 300 / Cr unbilled 300]
-			month := []*domainJournal.Entry{
-				entry(types.JournalEventRevenueEarned, lastDay, status, []domainJournal.Posting{
-					{Account: types.LedgerAccountUnbilledReceivable, Amount: toRecognize.Neg(), POBID: p.ID()},
-					{Account: types.LedgerAccountRevenue, Amount: toRecognize, POBID: p.ID()},
-				}),
-				entry(types.JournalEventRevenueOffset, lastDay, status, []domainJournal.Posting{
-					{Account: types.LedgerAccountDeferredRevenue, Amount: toOffset.Neg(), POBID: p.ID()},
-					{Account: types.LedgerAccountUnbilledReceivable, Amount: toOffset, POBID: p.ID()},
-				}),
-			}
-			// Billed ahead and fully earned with nothing in unbilled: unbilled would rise and fall by the same amount, so
-			// one entry instead. e.g. prepaid Jan 31: revenue_earned Dr deferred 100 / Cr revenue 100
-			if toOffset.Equal(toRecognize) && pos.revenue.Equal(pos.offset) {
-				month = []*domainJournal.Entry{
-					entry(types.JournalEventRevenueEarned, lastDay, status, []domainJournal.Posting{
-						{Account: types.LedgerAccountDeferredRevenue, Amount: toRecognize.Neg(), POBID: p.ID()},
-						{Account: types.LedgerAccountRevenue, Amount: toRecognize, POBID: p.ID()},
-					}),
+			// The month's own postings count toward the next month.
+			for _, e := range month {
+				for _, l := range e.Lines() {
+					pos.add(e.EventType(), l.Account(), l.Net())
 				}
 			}
-
-			// Zero amounts leave no lines. The month's own postings count toward the next month; the prepaid single entry
-			// moves the same amounts, since its offset equals its recognition.
-			month = lo.Filter(month, func(e *domainJournal.Entry, _ int) bool { return len(e.Lines()) > 0 })
-			missing = append(missing, month...)
-			pos.revenue = pos.revenue.Add(toRecognize)
-			pos.offset = pos.offset.Add(toOffset)
 		}
 	}
 	return missing, nil
 }
 
-// pobPosition is a POB's journal sums over entries dated on or before a month's last day.
+// recognizeAsInvoiced earns whatever billing left in deferred, on the day it was billed.
+// e.g. December usage of 90 invoiced on Jan 1 and voided on Feb 3: revenue 90 dated Jan 1, then -90 dated Feb 3.
+func recognizeAsInvoiced(c *domainContract.Contract, p *domainPOB.PerformanceObligation, sums []*journalRepo.EntryLineSum, today time.Time) []*domainJournal.Entry {
+	var days []time.Time
+	deferredByDay := map[time.Time]decimal.Decimal{}
+	for _, s := range sums {
+		if s.Account != types.LedgerAccountDeferredRevenue || s.BusinessDate.After(today) {
+			continue
+		}
+		days = append(days, s.BusinessDate)
+		deferredByDay[s.BusinessDate] = deferredByDay[s.BusinessDate].Add(s.Net)
+	}
+
+	var entries []*domainJournal.Entry
+	for _, day := range lo.Uniq(days) {
+		// Billed and earned on the same day, so it goes from deferred straight to revenue.
+		amount := deferredByDay[day]
+		entries = append(entries, p.Earned(c, day, types.JournalEntryStatusDraft, amount, amount, decimal.Zero, decimal.Zero)...)
+	}
+	return entries
+}
+
 type pobPosition struct {
 	billed  decimal.Decimal // deferred credits − debits on billing entries
 	revenue decimal.Decimal // revenue credits − debits on revenue_earned entries
 	offset  decimal.Decimal // deferred debits − credits on recognition entries (offsets and prepaid single entries)
 }
 
-// add counts one entry's net on one of the POB's accounts.
 // e.g. a Jan 1 invoice crediting deferred 1,200 and a Jan 31 offset debiting it 100 → billed 1,200, offset 100.
-func (p *pobPosition) add(s *journalRepo.EntryLineSum) {
+func (p *pobPosition) add(eventType types.JournalEventType, account types.LedgerAccountKey, net decimal.Decimal) {
 	switch {
-	case s.EventType.IsRecognitionEvent():
+	case eventType.IsRecognitionEvent():
 		// A prepaid month's single entry debits deferred directly, so it counts as offset too.
-		switch s.Account {
+		switch account {
 		case types.LedgerAccountRevenue:
-			p.revenue = p.revenue.Add(s.Net)
+			p.revenue = p.revenue.Add(net)
 		case types.LedgerAccountDeferredRevenue:
-			p.offset = p.offset.Sub(s.Net)
+			p.offset = p.offset.Sub(net)
 		}
-	case s.EventType == types.JournalEventInvoiceVoided && s.Account == types.LedgerAccountUnbilledReceivable:
-		p.billed = p.billed.Add(s.Net)
-		p.offset = p.offset.Add(s.Net)
-	case s.Account == types.LedgerAccountDeferredRevenue:
-		p.billed = p.billed.Add(s.Net)
+	// Billing puts in unbilled what deferred no longer held, e.g. a void of revenue already earned.
+	case account == types.LedgerAccountUnbilledReceivable:
+		p.billed = p.billed.Add(net)
+		p.offset = p.offset.Add(net)
+	case account == types.LedgerAccountDeferredRevenue:
+		p.billed = p.billed.Add(net)
 	}
-}
-
-// computeMonth is the month's recognition δ and offset given the position and the rounded earned-to-date at its end.
-// e.g. Example 1 January: earned 100, position{billed: 1,200} → δ 100, offset 100; a rerun gives 0, 0.
-func computeMonth(pos pobPosition, earned decimal.Decimal) (delta, offset decimal.Decimal) {
-	// Recognition posts only what the journal is missing.
-	delta = earned.Sub(pos.revenue)
-
-	// What is both billed and earned sits in deferred and unbilled at once; earlier offsets removed part of it.
-	billedAndEarned := decimal.Min(pos.billed, earned)
-	offset = billedAndEarned.Sub(pos.offset)
-
-	return delta, offset
 }

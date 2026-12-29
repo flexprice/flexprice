@@ -1620,6 +1620,32 @@ func (s *SubscriptionServiceSuite) TestGetUsageBySubscription() {
 	}
 }
 
+func (s *SubscriptionServiceSuite) TestGetUsageBySubscription_KeepsUsageCountedBeforeAFilterWasAdded() {
+	ctx := s.GetContext()
+	storage := s.testData.meters.storage
+	s.Require().NoError(s.GetStores().MeterRepo.UpdateMeter(ctx, storage.ID, storage.Filters, lo.ToPtr("event.hour >= 0")))
+
+	event := events.NewEvent(storage.EventName, types.GetTenantID(ctx), s.testData.customer.ExternalID,
+		map[string]interface{}{"region": "eu-west-1"}, s.testData.now.Add(-time.Hour), "counted_before_region_filter", "", "", types.GetEnvironmentID(ctx))
+	s.Require().NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, []*events.MeterUsage{
+		{Event: *event, MeterID: storage.ID, QtyTotal: decimal.NewFromInt(40)},
+	}))
+
+	usage, err := s.service.GetUsageBySubscription(ctx, &dto.GetUsageBySubscriptionRequest{
+		SubscriptionID: s.testData.subscription.ID,
+		StartTime:      s.testData.now.Add(-48 * time.Hour),
+		EndTime:        s.testData.now,
+	})
+	s.Require().NoError(err)
+
+	quantities := make(map[string]float64)
+	for _, charge := range usage.Charges {
+		quantities[charge.MeterID] = charge.Quantity
+	}
+	s.Equal(float64(40), quantities[storage.ID])
+	s.Equal(float64(300), quantities[s.testData.meters.storageArchive.ID])
+}
+
 func (s *SubscriptionServiceSuite) TestGetUsageBySubscription_IncludesHistoricalUsageLineItemAfterSubscriptionAdvanced() {
 	ctx := s.GetContext()
 	oldStart := s.testData.subscription.CurrentPeriodStart
@@ -1907,6 +1933,7 @@ func (s *SubscriptionServiceSuite) TestCreateSubscription() {
 				s.Equal(s.testData.customer.ID, resp.CustomerID)
 			}
 			s.Equal(tc.input.PlanID, resp.PlanID)
+			s.Equal(resp.SubscriptionStatus == types.SubscriptionStatusActive, resp.ActivatedAt != nil)
 
 			// Verify collection method behavior
 			if tc.input.CollectionMethod != nil {
@@ -9077,6 +9104,9 @@ func (s *SubscriptionServiceSuite) TestActivateDraftSubscription_WithAddons_Date
 		StartDate: lo.ToPtr(t1),
 	})
 	s.Require().NoError(err)
+	activated, err := s.GetStores().SubscriptionRepo.Get(ctx, resp.ID)
+	s.Require().NoError(err)
+	s.Equal(activated.SubscriptionStatus == types.SubscriptionStatusActive, activated.ActivatedAt != nil)
 
 	// Addon line item StartDate must equal T1
 	liFilter := types.NewNoLimitSubscriptionLineItemFilter()
@@ -11287,6 +11317,132 @@ func (s *SubscriptionServiceSuite) createOverdueTestSubscription(ctx context.Con
 	return sub
 }
 
+func (s *SubscriptionServiceSuite) TestActivatedAtSetOnlyWhenSubscriptionBecomesActive() {
+	ctx := s.GetContext()
+	svc := s.service.(*subscriptionService)
+	processor := &subscriptionPaymentProcessor{ServiceParams: &svc.ServiceParams}
+	viaUpdate := func(sub *subscription.Subscription) error {
+		_, err := svc.UpdateSubscription(ctx, sub.ID, dto.UpdateSubscriptionRequest{Status: types.SubscriptionStatusActive})
+		return err
+	}
+	viaProcessor := func(sub *subscription.Subscription) error {
+		return processor.saveStatus(ctx, sub, types.SubscriptionStatusActive, types.InvoiceFlowManual)
+	}
+
+	tests := []struct {
+		name     string
+		activate func(*subscription.Subscription) error
+	}{
+		{"update api", viaUpdate},
+		{"payment processor", viaProcessor},
+		{"first invoice paid", func(sub *subscription.Subscription) error { return svc.activateIncompleteSubscription(ctx, sub) }},
+		{"trial conversion", func(sub *subscription.Subscription) error { return svc.completeTrialConversionToActive(ctx, sub) }},
+	}
+	reload := func(id string) *subscription.Subscription {
+		sub, err := s.GetStores().SubscriptionRepo.Get(ctx, id)
+		s.Require().NoError(err)
+		s.Require().Equal(types.SubscriptionStatusActive, sub.SubscriptionStatus)
+		return sub
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			sub := s.createOverdueTestSubscription(ctx, types.PaymentBehaviorAllowIncomplete, types.SubscriptionStatusIncomplete)
+			s.Require().NoError(tt.activate(sub))
+			sub = reload(sub.ID)
+			s.Require().NotNil(sub.ActivatedAt)
+
+			first := *sub.ActivatedAt
+			sub.SubscriptionStatus = types.SubscriptionStatusIncomplete
+			s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+			s.Require().NoError(tt.activate(sub))
+			s.Equal(first, *reload(sub.ID).ActivatedAt, "a recovered renewal keeps the first date")
+		})
+	}
+
+	freePlan := &plan.Plan{ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PLAN), Name: "Free Plan", BaseModel: types.GetDefaultBaseModel(ctx)}
+	s.Require().NoError(s.GetStores().PlanRepo.Create(ctx, freePlan))
+	s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, &price.Price{
+		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE), Amount: decimal.Zero, Currency: "usd",
+		EntityType: types.PRICE_ENTITY_TYPE_PLAN, EntityID: freePlan.ID, Type: types.PRICE_TYPE_FIXED,
+		BillingPeriod: types.BILLING_PERIOD_MONTHLY, BillingPeriodCount: 1, BillingModel: types.BILLING_MODEL_FLAT_FEE,
+		BillingCadence: types.BILLING_CADENCE_RECURRING, InvoiceCadence: types.InvoiceCadenceAdvance, BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+	createReq := dto.CreateSubscriptionRequest{
+		CustomerID: s.testData.customer.ID, PlanID: freePlan.ID, StartDate: lo.ToPtr(s.testData.now), Currency: "usd",
+		BillingPeriod: types.BILLING_PERIOD_MONTHLY, BillingPeriodCount: 1, BillingCycle: types.BillingCycleAnniversary,
+		CollectionMethod: lo.ToPtr(types.CollectionMethodChargeAutomatically), PaymentBehavior: lo.ToPtr(types.PaymentBehaviorAllowIncomplete),
+	}
+	s.Run("created incomplete with nothing due", func() {
+		resp, err := svc.CreateSubscription(ctx, createReq)
+		s.Require().NoError(err)
+		s.NotNil(reload(resp.ID).ActivatedAt)
+	})
+	s.Run("draft activated with nothing due", func() {
+		req := createReq
+		req.SubscriptionStatus = types.SubscriptionStatusDraft
+		resp, err := svc.CreateSubscription(ctx, req)
+		s.Require().NoError(err)
+		s.Require().Nil(resp.ActivatedAt)
+		_, err = svc.ActivateDraftSubscription(ctx, resp.ID, dto.ActivateDraftSubscriptionRequest{StartDate: req.StartDate})
+		s.Require().NoError(err)
+		s.NotNil(reload(resp.ID).ActivatedAt)
+	})
+	funded := &wallet.Wallet{
+		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_WALLET), CustomerID: s.testData.customer.ID, Currency: "usd",
+		Balance: decimal.NewFromInt(100), CreditBalance: decimal.NewFromInt(100), ConversionRate: decimal.NewFromInt(1),
+		WalletStatus: types.WalletStatusActive, WalletType: types.WalletTypePostPaid, BaseModel: types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.GetStores().WalletRepo.CreateWallet(ctx, funded))
+	s.Require().NoError(s.GetStores().WalletRepo.CreateTransaction(ctx, &wallet.Transaction{
+		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_WALLET_TRANSACTION), WalletID: funded.ID, Type: types.TransactionTypeCredit,
+		Amount: funded.Balance, CreditAmount: funded.CreditBalance, CreditsAvailable: funded.CreditBalance,
+		TxStatus: types.TransactionStatusCompleted, BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+	for _, behavior := range []types.PaymentBehavior{types.PaymentBehaviorAllowIncomplete, types.PaymentBehaviorErrorIfIncomplete} {
+		s.Run("create response carries the date: "+string(behavior), func() {
+			req := createReq
+			req.PlanID, req.PaymentBehavior = s.testData.plan.ID, &behavior
+			resp, err := svc.CreateSubscription(ctx, req)
+			s.Require().NoError(err)
+			s.Equal(reload(resp.ID).ActivatedAt, resp.ActivatedAt)
+			s.NotNil(resp.ActivatedAt)
+		})
+	}
+	nothingLeft := &dto.InvoiceResponse{}
+	s.Run("default active hands back the saved date", func() {
+		sub := s.createOverdueTestSubscription(ctx, types.PaymentBehaviorDefaultActive, types.SubscriptionStatusDraft)
+		s.Require().NoError(processor.attemptPaymentDefaultActive(ctx, sub, nothingLeft, types.InvoiceFlowSubscriptionCreation))
+		s.Require().NotNil(sub.ActivatedAt)
+		s.Equal(reload(sub.ID).ActivatedAt, sub.ActivatedAt)
+	})
+	s.Run("paid creation survives a failed read", func() {
+		unreadable := &subscription.Subscription{ID: "sub_unreadable"}
+		s.Require().NoError(processor.attemptPaymentErrorIfIncomplete(ctx, unreadable, nothingLeft, types.InvoiceFlowSubscriptionCreation))
+		s.Equal(types.SubscriptionStatusActive, unreadable.SubscriptionStatus)
+	})
+	s.Run("trial conversion dates inherited children", func() {
+		parent := s.createOverdueTestSubscription(ctx, types.PaymentBehaviorAllowIncomplete, types.SubscriptionStatusIncomplete)
+		parent.SubscriptionType = types.SubscriptionTypeParent
+		s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, parent))
+		child := s.createOverdueTestSubscription(ctx, types.PaymentBehaviorAllowIncomplete, types.SubscriptionStatusTrialing)
+		child.SubscriptionType = types.SubscriptionTypeInherited
+		child.ParentSubscriptionID = &parent.ID
+		s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, child))
+		s.Require().NoError(svc.completeTrialConversionToActive(ctx, parent))
+		s.NotNil(reload(child.ID).ActivatedAt)
+	})
+
+	for name, save := range map[string]func(*subscription.Subscription) error{"update api": viaUpdate, "payment processor": viaProcessor} {
+		s.Run("already active stays undated: "+name, func() {
+			sub := s.createOverdueTestSubscription(ctx, types.PaymentBehaviorAllowIncomplete, types.SubscriptionStatusIncomplete)
+			sub.SubscriptionStatus = types.SubscriptionStatusActive
+			s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+			s.Require().NoError(save(sub))
+			s.Nil(reload(sub.ID).ActivatedAt)
+		})
+	}
+}
+
 func (s *SubscriptionServiceSuite) createOverdueTestInvoice(ctx context.Context, subscriptionID string, status types.InvoiceStatus, reason types.InvoiceBillingReason, amountRemaining decimal.Decimal, dueDate time.Time) {
 	s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, &invoice.Invoice{
 		ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE),
@@ -12105,7 +12261,7 @@ func (s *SubscriptionServiceSuite) TestEarlyCycleInvoice() {
 			ctx := s.GetContext()
 			params := s.service.(*subscriptionService).ServiceParams
 			settingsSvc := NewSettingsService(params).(*settingsService)
-			s.Require().NoError(UpdateSetting(settingsSvc, ctx, types.SettingKeySubscriptionConfig, types.SubscriptionConfig{
+			s.Require().NoError(UpdateSetting(settingsSvc, ctx, types.SettingKeySubscriptionConfig, settings.SubscriptionConfig{
 				GracePeriodDays:        3,
 				RenewalInvoiceLeadDays: tt.leadDays,
 			}))
@@ -12117,7 +12273,7 @@ func (s *SubscriptionServiceSuite) TestEarlyCycleInvoice() {
 			if tt.otherEnv {
 				s.WithEnvironment("env_early_cycle_off")
 				ctx = s.GetContext()
-				s.Require().NoError(UpdateSetting(settingsSvc, ctx, types.SettingKeySubscriptionConfig, types.SubscriptionConfig{GracePeriodDays: 3}))
+				s.Require().NoError(UpdateSetting(settingsSvc, ctx, types.SettingKeySubscriptionConfig, settings.SubscriptionConfig{GracePeriodDays: 3}))
 			}
 
 			cadences := lo.Ternary(len(tt.cadences) > 0, tt.cadences, []types.InvoiceCadence{types.InvoiceCadenceAdvance})
@@ -12224,7 +12380,7 @@ func (s *SubscriptionServiceSuite) TestListEarlyCycleEnvironments() {
 	leadDaysByEnvironment := map[string]int{"env_early_cycle_on": 5, "env_early_cycle_off": 0}
 	for environmentID, leadDays := range leadDaysByEnvironment {
 		s.WithEnvironment(environmentID)
-		s.Require().NoError(UpdateSetting(settingsSvc, s.GetContext(), types.SettingKeySubscriptionConfig, types.SubscriptionConfig{
+		s.Require().NoError(UpdateSetting(settingsSvc, s.GetContext(), types.SettingKeySubscriptionConfig, settings.SubscriptionConfig{
 			GracePeriodDays:        3,
 			RenewalInvoiceLeadDays: leadDays,
 		}))

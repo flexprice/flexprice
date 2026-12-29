@@ -36,6 +36,8 @@ const (
 	FieldAggregation = "aggregation"
 	// FieldFilters holds the string denoting the filters field in the database.
 	FieldFilters = "filters"
+	// FieldFilterExpression holds the string denoting the filter_expression field in the database.
+	FieldFilterExpression = "filter_expression"
 	// FieldResetUsage holds the string denoting the reset_usage field in the database.
 	FieldResetUsage = "reset_usage"
 	// Table holds the table name of the meter in the database.
@@ -56,6 +58,7 @@ var Columns = []string{
 	FieldName,
 	FieldAggregation,
 	FieldFilters,
+	FieldFilterExpression,
 	FieldResetUsage,
 }
 
@@ -145,6 +148,11 @@ func ByEventName(opts ...sql.OrderTermOption) OrderOption {
 // ByName orders the results by the name field.
 func ByName(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldName, opts...).ToFunc()
+}
+
+// ByFilterExpression orders the results by the filter_expression field.
+func ByFilterExpression(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldFilterExpression, opts...).ToFunc()
 }
 
 // ByResetUsage orders the results by the reset_usage field.

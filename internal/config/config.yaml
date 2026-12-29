@@ -241,7 +241,7 @@ redis:
 #
 # Production env vars to set in ECS task definition (per-service):
 #   FLEXPRICE_OTEL_ENABLED=true
-#   FLEXPRICE_OTEL_SERVICE_NAME=flexprice-api   # or flexprice-consumer / flexprice-temporal-worker
+#   FLEXPRICE_OTEL_SERVICE_NAME is optional: defaults to flexprice-<deployment.mode>
 #   ENVIRONMENT=production                       # maps to deployment.environment resource attr
 #
 #   FLEXPRICE_OTEL_TRACES_ENABLED=true
@@ -332,8 +332,7 @@ dynamodb:
 logging:
   level: "debug"
   db_level: "error"
-  # Service identity — override via SERVICE_NAME and ENVIRONMENT env vars
-  service_name: "" # e.g., "flexprice-api"
+  # Deployment identity — override via ENVIRONMENT; service.name comes from otel.service_name
   environment: "" # e.g., "production", "staging"
   # DEPRECATED: configure OTLP log export under `otel.logs.*` (top of file).
   # The following keys are still read for back-compat and will be removed in a
@@ -693,6 +692,16 @@ email:
   resend:
     api_key: "" # FLEXPRICE_EMAIL_RESEND_API_KEY
     webhook_secret: "" # Signing secret of this region's Resend webhook (FLEXPRICE_EMAIL_RESEND_WEBHOOK_SECRET)
+  nylas:
+    api_key: "" # FLEXPRICE_EMAIL_NYLAS_API_KEY
+    client_id: "" # FLEXPRICE_EMAIL_NYLAS_CLIENT_ID
+    client_secret: "" # FLEXPRICE_EMAIL_NYLAS_CLIENT_SECRET
+    # FLEXPRICE_EMAIL_NYLAS_WEBHOOK_SECRET. Signing secret of the Nylas webhook that posts to /v1/webhooks/email/nylas.
+    # The webhook must subscribe to message.created and message.updated (Outbox-to-Sent moves arrive as updates and
+    # resume cases), plus grant.expired and grant.deleted. Without the secret, mailbox sending stays off.
+    webhook_secret: ""
+    base_url: "https://api.us.nylas.com" # Nylas regional v3 API base URL
+    redirect_url: "http://localhost:3000/integrations" # FLEXPRICE_EMAIL_NYLAS_REDIRECT_URL; the console's Integrations page (e.g. https://admin.flexprice.io/integrations), registered exactly as the Nylas app's callback URI
   sender_domain: "mail.flexprice.io"
   sender_local_part: "invoices"
   region_tag: "" # us | ca | in | staging; delivery events tagged with another region are dropped
@@ -765,6 +774,11 @@ arr_events:
   enabled: true
   consumer_group: "arr-events-consumer"
   rate_limit: 50
+
+# Posts journal entries and syncs contracts from billing events on webhook.topic; when off, contracts stop syncing and only the daily run posts.
+accounting_events:
+  enabled: true
+  consumer_group: "accounting-events-consumer"
 
 onboarding_events:
   enabled: true

@@ -7,6 +7,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
+	"github.com/flexprice/flexprice/internal/domain/settings"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/metrics"
 	"github.com/flexprice/flexprice/internal/types"
@@ -103,7 +104,7 @@ func (s *emailNotificationService) DispatchEmails(ctx context.Context) (*EmailDi
 // dispatchOne sends one queued email, skips it once the environment has turned emails off, gives up on
 // it past the send deadline, or leaves it queued.
 func (s *emailNotificationService) dispatchOne(ctx context.Context, e *emaillog.EmailLog) deliveryOutcome {
-	cfg, err := GetSetting[types.EmailNotificationConfig](NewSettingsService(s.ServiceParams).(*settingsService), ctx, types.SettingKeyEmailNotificationConfig)
+	cfg, err := GetSetting[settings.EmailNotificationConfig](NewSettingsService(s.ServiceParams).(*settingsService), ctx, types.SettingKeyEmailNotificationConfig)
 	if err != nil {
 		s.Logger.Error(ctx, "failed to read email settings", "error", err, "email_log_id", e.ID)
 		return deliveryDeferred

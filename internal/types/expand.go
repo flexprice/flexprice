@@ -46,6 +46,10 @@ const (
 	ExpandPayment                   ExpandableField = "payment"
 	ExpandSummary                   ExpandableField = "summary"
 	ExpandWorkflowDefinition        ExpandableField = "workflow_definition"
+	ExpandReferenceCounts           ExpandableField = "reference_counts"
+	ExpandReferences                ExpandableField = "references"
+	ExpandOverrideCount             ExpandableField = "override_count"
+	ExpandPriceCount                ExpandableField = "price_count"
 )
 
 // ExpandConfig defines which fields can be expanded and their nested expansions
@@ -73,14 +77,15 @@ var (
 
 	// PriceExpandConfig defines what can be expanded on a price
 	PriceExpandConfig = ExpandConfig{
-		AllowedFields: []ExpandableField{ExpandMeters, ExpandPriceUnit, ExpandPlan, ExpandAddons, ExpandGroups, ExpandFeatures},
+		AllowedFields: []ExpandableField{ExpandMeters, ExpandPriceUnit, ExpandPlan, ExpandAddons, ExpandGroups, ExpandFeatures, ExpandOverrideCount},
 		NestedExpands: map[ExpandableField][]ExpandableField{
-			ExpandMeters:    {},
-			ExpandPriceUnit: {},
-			ExpandGroups:    {},
-			ExpandPlan:      {},
-			ExpandAddons:    {},
-			ExpandFeatures:  {},
+			ExpandOverrideCount: {},
+			ExpandMeters:        {},
+			ExpandPriceUnit:     {},
+			ExpandGroups:        {},
+			ExpandPlan:          {},
+			ExpandAddons:        {},
+			ExpandFeatures:      {},
 		},
 	}
 

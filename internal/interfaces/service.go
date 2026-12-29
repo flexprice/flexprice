@@ -11,6 +11,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/wallet"
 	"github.com/flexprice/flexprice/internal/postgres"
 	productRepo "github.com/flexprice/flexprice/internal/repository/product"
+	"github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/types"
 	webhookDto "github.com/flexprice/flexprice/internal/webhook/dto"
 	"github.com/flexprice/flexprice/internal/webhook/publisher"
@@ -51,10 +52,16 @@ type CustomerService interface {
 // ProductService owns product validation and the delete guard.
 type ProductService interface {
 	CreateProduct(ctx context.Context, req dto.CreateProductRequest) (*dto.ProductResponse, error)
-	GetProduct(ctx context.Context, id string) (*dto.ProductResponse, error)
+	GetProduct(ctx context.Context, id string, expand types.Expand) (*dto.ProductResponse, error)
 	GetProducts(ctx context.Context, filter *productRepo.Filter) (*dto.ListProductsResponse, error)
-	UpdateProduct(ctx context.Context, id string, req dto.UpdateProductRequest) (*dto.ProductResponse, error)
+	UpdateProduct(ctx context.Context, req dto.UpdateProductRequest) (*dto.ProductResponse, error)
 	DeleteProduct(ctx context.Context, id string) error
+	ValidateProduct(ctx context.Context, productID string) error
+	// AssignProduct gives the product to items that have none; ChangeProduct moves one item that has another.
+	AssignProduct(ctx context.Context, req dto.ProductItemsRequest) (*dto.ProductItemsResponse, error)
+	ChangeProduct(ctx context.Context, req dto.ProductItemsRequest) (*dto.ProductItemsResponse, error)
+	// MoveProduct carries the items' saved product to their prices, past invoice lines and journal lines.
+	MoveProduct(ctx context.Context, in models.ProductMoveWorkflowInput) error
 }
 
 // PaymentService defines the interface for payment operations

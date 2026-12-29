@@ -5,17 +5,20 @@ import (
 	"testing"
 	"time"
 
+	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
+	"github.com/stretchr/testify/require"
+
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	accountingperiodsvc "github.com/flexprice/flexprice/internal/ee/service/accountingperiod"
+	billingsvc "github.com/flexprice/flexprice/internal/ee/service/billing"
 	journalsvc "github.com/flexprice/flexprice/internal/ee/service/journal"
+	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/samber/lo"
-	"github.com/shopspring/decimal"
-	"github.com/stretchr/testify/require"
 )
 
 func TestInvoiceRecognizerUnits(t *testing.T) {
@@ -24,7 +27,7 @@ func TestInvoiceRecognizerUnits(t *testing.T) {
 	invoices := testutil.NewInMemoryInvoiceStore()
 	subs := testutil.NewInMemorySubscriptionStore()
 	contracts := testutil.NewInMemoryContractStore()
-	journal, store, periods := newBillingJournal()
+	journal, _, periods := newBillingJournal()
 
 	for _, id := range []string{"subs_standalone", "subs_contract"} {
 		require.NoError(t, subs.Create(ctx, &subscription.Subscription{SubscriptionStatus: types.SubscriptionStatusActive, ID: id, BaseModel: types.GetDefaultBaseModel(ctx)}))
@@ -48,20 +51,28 @@ func TestInvoiceRecognizerUnits(t *testing.T) {
 		newInvoice("inv_standalone", "subs_standalone", "cust_1", asOf),
 		newInvoice("inv_archived", "subs_archived", "cust_1", asOf),
 		newInvoice("inv_contract", "subs_contract", "cust_1", asOf),
-		// Ended long ago and unchanged since the run's window: due only for a customer run.
-		newInvoice("inv_old", "subs_standalone", "cust_1", asOf.AddDate(-1, 0, 0)),
+		// Its own period ended a year ago, but a yearly line on it still earns. No preview: the run on the 1st leaves none.
+		newInvoice("inv_yearly_line", "subs_standalone", "cust_2", asOf.AddDate(-1, 0, 0)),
 		newInvoice("inv_other_customer", "subs_standalone", "cust_2", asOf),
 		late,
 	} {
 		require.NoError(t, invoices.CreateWithLineItems(ctx, inv))
 		billInvoice(ctx, t, journal, inv, 100, 0, types.JournalEntryStatusDraft)
 	}
+	// Ended long ago, unchanged since the run's window and fully earned: due only for a customer run.
+	old := newInvoice("inv_old", "subs_standalone", "cust_1", asOf.AddDate(-1, 0, 0))
+	require.NoError(t, invoices.CreateWithLineItems(ctx, old))
+	billInvoice(ctx, t, journal, old, 100, 100, types.JournalEntryStatusDraft)
+	// Ended long ago, and rounding each month took more than was billed: the last month still has to take it back.
+	overEarned := newInvoice("inv_over_earned", "subs_standalone", "cust_2", asOf.AddDate(-1, 0, 0))
+	require.NoError(t, invoices.CreateWithLineItems(ctx, overEarned))
+	billInvoice(ctx, t, journal, overEarned, 100, 101, types.JournalEntryStatusDraft)
 	// Recent, but billing posted nothing for it (every amount zero) or it has earned all it billed, in a closed month:
 	// nothing to recognize.
 	require.NoError(t, invoices.CreateWithLineItems(ctx, newInvoice("inv_zero", "subs_standalone", "cust_1", asOf)))
 	earned := newInvoice("inv_earned", "subs_standalone", "cust_1", asOf)
 	require.NoError(t, invoices.CreateWithLineItems(ctx, earned))
-	billInvoice(ctx, t, journal, earned, 100, 100, types.JournalEntryStatusFinalized)
+	billInvoice(ctx, t, journal, earned, 100, 100, types.JournalEntryStatusDraft)
 	// Billed Jan 31 and voided: in February, January's share is still recognized and then reversed; in January, nothing,
 	// though a preview the run saved before the void still has to be replaced.
 	feb10, jan31 := time.Date(2026, 2, 10, 0, 0, 0, 0, time.UTC), time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC)
@@ -74,24 +85,24 @@ func TestInvoiceRecognizerUnits(t *testing.T) {
 		voided := newInvoice(id, "subs_standalone", "cust_2", asOf)
 		require.NoError(t, invoices.CreateWithLineItems(ctx, voided))
 		billInvoice(ctx, t, journal, voided, 100, 0, types.JournalEntryStatusDraft)
-		_, err := journal.Post(ctx, domainJournal.NewBuilder(nil).
+		err := journal.Post(ctx, testutil.NoJournalEntries, []*domainJournal.Entry{domainJournal.NewBuilder(nil).
 			WithEventType(types.JournalEventInvoiceVoided).WithSource(types.RevRecEntityTypeInvoice, id).WithEntryStatus(types.JournalEntryStatusDraft).
 			WithBusinessDate(voidedOn).WithCustomerID(voided.CustomerID).WithCurrency(voided.Currency).
 			WithLines(domainJournal.LinesFrom([]domainJournal.Posting{
 				{Account: types.LedgerAccountReceivable, Amount: decimal.NewFromInt(100)},
 				{Account: types.LedgerAccountDeferredRevenue, Amount: decimal.NewFromInt(-100)},
-			})).Build())
+			})).Build()})
 		require.NoError(t, err)
 		if !v.previewed {
 			continue
 		}
-		_, err = journal.Post(ctx, domainJournal.NewBuilder(nil).
+		err = journal.Post(ctx, testutil.NoJournalEntries, []*domainJournal.Entry{domainJournal.NewBuilder(nil).
 			WithEventType(types.JournalEventRevenueEarned).WithSource(types.RevRecEntityTypeInvoice, id).WithEntryStatus(types.JournalEntryStatusPreview).
 			WithBusinessDate(jan31).WithCustomerID(voided.CustomerID).WithCurrency(voided.Currency).
 			WithLines(domainJournal.LinesFrom([]domainJournal.Posting{
 				{Account: types.LedgerAccountDeferredRevenue, Amount: decimal.NewFromInt(-40)},
 				{Account: types.LedgerAccountRevenue, Amount: decimal.NewFromInt(40)},
-			})).Build())
+			})).Build()})
 		require.NoError(t, err)
 	}
 
@@ -112,38 +123,39 @@ func TestInvoiceRecognizerUnits(t *testing.T) {
 			{Account: types.LedgerAccountRevenue, Amount: decimal.NewFromInt(100)},
 		}},
 	} {
-		_, err := journal.Post(ctx, domainJournal.NewBuilder(nil).
+		err := journal.Post(ctx, testutil.NoJournalEntries, []*domainJournal.Entry{domainJournal.NewBuilder(nil).
 			WithEventType(e.eventType).WithSource(types.RevRecEntityTypeInvoice, offsetting.ID).WithEntryStatus(types.JournalEntryStatusDraft).
 			WithBusinessDate(jan31).WithCustomerID(offsetting.CustomerID).WithCurrency(offsetting.Currency).
-			WithLines(domainJournal.LinesFrom(e.postings)).Build())
+			WithLines(domainJournal.LinesFrom(e.postings)).Build()})
 		require.NoError(t, err)
 	}
 
-	r := NewInvoiceRecognizer(invoices, nil, testutil.NewInMemoryTaxAppliedStore(), contracts, store, periods, subs, testutil.NewInMemoryCustomerStore())
+	r := NewInvoiceRecognizer(testBilling(invoices, contracts, subs), journal, periods)
 	weekAgo := asOf.AddDate(0, 0, -7)
 	tests := []struct {
-		name           string
-		since          time.Time
-		scope          domainJournal.Scope
-		replacesDrafts bool
-		want           []string
+		name  string
+		since time.Time
+		scope domainJournal.Scope
+		want  []string
 	}{
-		{name: "environment: recent standalone invoices and those changed since last month; not a contract's, an unreadable subscription's, a $0 one, a fully earned one or one voided the month it was billed with no preview",
-			since: weekAgo, want: []string{"inv_late", "inv_offsetting", "inv_other_customer", "inv_standalone", "inv_voided_later", "inv_voided_previewed"}},
-		{name: "customer: all of the customer's standalone invoices with revenue left to earn", since: weekAgo, scope: domainJournal.Scope{CustomerID: "cust_1"}, want: []string{"inv_late", "inv_old", "inv_standalone"}},
-		{name: "recalculation: also a fully earned invoice, since it rebuilds revenue under the current settings", scope: domainJournal.Scope{CustomerID: "cust_1"}, replacesDrafts: true,
+		{name: "environment: recent standalone invoices and those changed since last month, also a fully earned one; not a contract's, an unreadable subscription's, a $0 one or one voided the month it was billed with no preview",
+			since: weekAgo, want: []string{"inv_earned", "inv_late", "inv_offsetting", "inv_other_customer", "inv_over_earned", "inv_standalone", "inv_voided_later", "inv_voided_previewed", "inv_yearly_line"}},
+		{name: "customer: all of the customer's standalone invoices, also a fully earned one", since: weekAgo, scope: domainJournal.Scope{CustomerID: "cust_1"}, want: []string{"inv_earned", "inv_late", "inv_old", "inv_standalone"}},
+		{name: "recalculation: also a fully earned invoice, since it rebuilds revenue under the current settings", scope: domainJournal.Scope{CustomerID: "cust_1"},
 			want: []string{"inv_earned", "inv_late", "inv_old", "inv_standalone"}},
 		{name: "contract: no standalone invoices", scope: domainJournal.Scope{ContractID: "contract_1"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			filter := scopeFilter(tt.scope, tt.since, asOf)
-			filter.ReplacesDrafts = tt.replacesDrafts
-			due, err := r.Units(ctx, filter)
+			due, err := r.Units(ctx, scopeFilter(tt.scope, tt.since, asOf))
 			require.NoError(t, err)
 			require.Equal(t, tt.want, due)
 		})
 	}
+
+	rebuild, err := r.Units(ctx, scopeFilter(domainJournal.Scope{EnvironmentID: "env_1"}, time.Time{}, asOf))
+	require.NoError(t, err)
+	require.Contains(t, rebuild, "inv_earned", "a full rebuild also visits a fully earned invoice")
 }
 
 func TestContractRecognizerUnitsScope(t *testing.T) {
@@ -166,6 +178,12 @@ func TestContractRecognizerUnitsScope(t *testing.T) {
 	due, err = r.Units(ctx, scopeFilter(domainJournal.Scope{}, time.Time{}, time.Now()))
 	require.NoError(t, err)
 	require.Equal(t, []string{"contract_a", "contract_b", "contract_c"}, due, "every active contract")
+
+	require.NoError(t, contracts.Create(ctx, domainContract.NewBuilder(nil).WithDocument(&types.ContractDocument{Key: "contract.pdf"}).WithID("contract_d").WithCustomerID("cust_3").
+		WithContractStatus(types.ContractStatusCancelled).WithStatus(types.StatusPublished).Build()))
+	due, err = r.Units(ctx, scopeFilter(domainJournal.Scope{ContractID: "contract_d"}, time.Time{}, time.Now()))
+	require.NoError(t, err)
+	require.Equal(t, []string{"contract_d"}, due, "a cancelled contract is visited, so its old revenue entries are removed")
 }
 
 func TestInvoiceRecognizer_AmortizationConfig(t *testing.T) {
@@ -237,17 +255,17 @@ func TestInvoiceRecognizer_AmortizationConfig(t *testing.T) {
 			periods := accountingperiodsvc.NewAccountingPeriodService(periodStore)
 			store := testutil.NewInMemoryJournalStore(periodStore)
 			if !tt.unbilled {
-				_, err := journalsvc.NewJournalService(store, periods).Post(ctx, domainJournal.NewBuilder(nil).
+				err := journalsvc.NewJournalService(store, periods).Post(ctx, testutil.NoJournalEntries, []*domainJournal.Entry{domainJournal.NewBuilder(nil).
 					WithEventType(types.JournalEventInvoiceFinalized).WithSource(types.RevRecEntityTypeInvoice, inv.ID).WithEntryStatus(types.JournalEntryStatusDraft).
 					WithBusinessDate(d(2026, 1, 15)).WithCustomerID(inv.CustomerID).WithCurrency(inv.Currency).
 					WithLines(domainJournal.LinesFrom([]domainJournal.Posting{
 						{Account: types.LedgerAccountReceivable, Amount: decimal.NewFromInt(-300)},
 						{Account: types.LedgerAccountDeferredRevenue, Amount: decimal.NewFromInt(300)},
-					})).Build())
+					})).Build()})
 				require.NoError(t, err)
 			}
-			r := NewInvoiceRecognizer(invoices, nil, testutil.NewInMemoryTaxAppliedStore(), testutil.NewInMemoryContractStore(),
-				store, periods, subs, testutil.NewInMemoryCustomerStore())
+			r := NewInvoiceRecognizer(testBilling(invoices, testutil.NewInMemoryContractStore(), subs),
+				journalsvc.NewJournalService(store, periods), periods)
 
 			entries, err := r.Recognize(ctx, inv.ID, d(2026, 5, 1), RecognizeOptions{Amortization: tt.configured})
 			if tt.unbilled {
@@ -276,7 +294,7 @@ func TestRecognizerUnitsFilter(t *testing.T) {
 	invoices := testutil.NewInMemoryInvoiceStore()
 	subs := testutil.NewInMemorySubscriptionStore()
 	contracts := testutil.NewInMemoryContractStore()
-	journal, store, _ := newBillingJournal()
+	journal, _, _ := newBillingJournal()
 
 	for _, id := range []string{"subs_standalone", "subs_other", "subs_contract"} {
 		require.NoError(t, subs.Create(ctx, &subscription.Subscription{SubscriptionStatus: types.SubscriptionStatusActive, ID: id, BaseModel: types.GetDefaultBaseModel(ctx)}))
@@ -303,8 +321,8 @@ func TestRecognizerUnitsFilter(t *testing.T) {
 		billInvoice(ctx, t, journal, inv, 100, 0, types.JournalEntryStatusDraft)
 	}
 
-	cRec := NewContractRecognizer(contracts, nil, nil, nil, nil, subs, nil)
-	iRec := NewInvoiceRecognizer(invoices, nil, testutil.NewInMemoryTaxAppliedStore(), contracts, store, nil, subs, nil)
+	cRec := NewContractRecognizer(contracts, nil, nil, nil, subs, nil, nil)
+	iRec := NewInvoiceRecognizer(testBilling(invoices, contracts, subs), journal, nil)
 
 	require.Equal(t, RecognizerKindContract, cRec.Kind())
 	require.Equal(t, RecognizerKindInvoice, iRec.Kind())
@@ -346,10 +364,10 @@ func newBillingJournal() (journalsvc.JournalService, *testutil.InMemoryJournalSt
 func billInvoice(ctx context.Context, t *testing.T, journal journalsvc.JournalService, inv *invoice.Invoice, billed, earned int64, status types.JournalEntryStatus) {
 	date := time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC)
 	post := func(eventType types.JournalEventType, postings []domainJournal.Posting) {
-		_, err := journal.Post(ctx, domainJournal.NewBuilder(nil).
+		err := journal.Post(ctx, testutil.NoJournalEntries, []*domainJournal.Entry{domainJournal.NewBuilder(nil).
 			WithEventType(eventType).WithSource(types.RevRecEntityTypeInvoice, inv.ID).WithEntryStatus(status).
 			WithBusinessDate(date).WithCustomerID(inv.CustomerID).WithCurrency(inv.Currency).
-			WithLines(domainJournal.LinesFrom(postings)).Build())
+			WithLines(domainJournal.LinesFrom(postings)).Build()})
 		require.NoError(t, err)
 	}
 	post(types.JournalEventInvoiceFinalized, []domainJournal.Posting{
@@ -362,4 +380,9 @@ func billInvoice(ctx context.Context, t *testing.T, journal journalsvc.JournalSe
 			{Account: types.LedgerAccountRevenue, Amount: decimal.NewFromInt(earned)},
 		})
 	}
+}
+
+func testBilling(invoices invoice.Repository, contracts contractRepo.Repository, subs subscription.Repository) billingsvc.BillingAccountingService {
+	return billingsvc.NewBillingAccountingService(invoices, testutil.NewInMemoryCreditNoteStore(), testutil.NewInMemoryPaymentStore(), testutil.NewInMemoryRefundStore(),
+		testutil.NewInMemoryTaxAppliedStore(), subs, testutil.NewInMemoryCustomerStore(), contracts, nil)
 }

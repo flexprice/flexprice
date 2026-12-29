@@ -9,6 +9,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/domain/connection"
 
+	"github.com/flexprice/flexprice/internal/activity"
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
@@ -334,8 +335,7 @@ func TestProcess_StoresExtraction(t *testing.T) {
 	require.Equal(t, "test/model", got.Model)
 	require.Equal(t, 4, got.Usage.Pages)
 	require.Equal(t, "Northwind Health, Inc.", got.Result.Customer.LegalName.Value)
-	require.Equal(t, &extraction.ToCheck{Total: 9, Customer: 0, Charges: 9}, got.Result.ToCheck)
-	require.Equal(t, &extraction.CustomerMatch{Status: CustomerMatchPending}, got.Result.CustomerMatch)
+	require.Equal(t, &extraction.CustomerMatch{Status: types.ContractCustomerMatchPending}, got.Result.CustomerMatch)
 	require.Equal(t, "2027-10-31", got.Result.Derived.EndDate.Value)
 
 	require.NoError(t, f.svc.Process(ctx, c.ID()))
@@ -441,6 +441,7 @@ type fakeCatalogServices struct {
 	interfaces.CustomerService
 	interfaces.ProductService
 	customers []dto.CreateCustomerRequest
+	timezone  string
 }
 
 // fakePlans keeps the plans it creates, so a lookup finds them.
@@ -469,15 +470,15 @@ func (f *fakeCatalogServices) CreateCustomer(_ context.Context, req dto.CreateCu
 	return &dto.CustomerResponse{Customer: &customer.Customer{ID: "cust_" + req.ExternalID, Timezone: req.Timezone}}, nil
 }
 
-func (*fakeCatalogServices) GetCustomer(_ context.Context, id string) (*dto.CustomerResponse, error) {
-	return &dto.CustomerResponse{Customer: &customer.Customer{ID: id, Timezone: "Asia/Kolkata"}}, nil
+func (f *fakeCatalogServices) GetCustomer(_ context.Context, id string) (*dto.CustomerResponse, error) {
+	return &dto.CustomerResponse{Customer: &customer.Customer{ID: id, Timezone: lo.CoalesceOrEmpty(f.timezone, "Asia/Kolkata")}}, nil
 }
 
 func (*fakeCatalogServices) CreateProduct(_ context.Context, req dto.CreateProductRequest) (*dto.ProductResponse, error) {
 	return &dto.ProductResponse{ID: "prod_" + req.LookupKey, LookupKey: req.LookupKey}, nil
 }
 
-func (*fakeCatalogServices) GetProduct(_ context.Context, id string) (*dto.ProductResponse, error) {
+func (*fakeCatalogServices) GetProduct(_ context.Context, id string, _ types.Expand) (*dto.ProductResponse, error) {
 	if id != "prod_platform" {
 		return nil, ierr.NewError("product not found").Mark(ierr.ErrNotFound)
 	}
@@ -508,7 +509,7 @@ func newCompleteFixture(t *testing.T, ctx context.Context, contract *domainContr
 	require.NoError(t, contracts.Create(ctx, contract.WithID("contract_1").WithStatus(types.StatusPublished).Build()))
 
 	aliases := testutil.NewInMemoryAliasStore()
-	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, nil, nil, nil, nil, nil, nil)
+	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, nil, nil, nil)
 	svc := NewContractIngestService(contracts, testutil.NewMockPostgresClient(nil), subs, NewContractService(contracts), pobService,
 		nil, nil, nil, aliases, catalog, catalog, plans, &config.Configuration{}, logger.NewNoopLogger()).(*contractIngestService)
 	return &completeFixture{svc: svc, aliases: aliases, pobs: pobs, subs: subs, plans: plans, catalog: catalog}
@@ -608,6 +609,37 @@ func TestCompleteDraft_AttachesDraftSubscriptionAndPOBs(t *testing.T) {
 	require.Equal(t, "prod_platform", pobs[0].ProductID())
 	require.Equal(t, "120", pobs[0].AllocatedAmount().String())
 	require.Equal(t, types.PerformanceObligationStatusDraft, pobs[0].POBStatus())
+}
+
+func TestCompleteDraft_AnyFixedRecognition(t *testing.T) {
+	onDelivery := platformPOB(0)
+	onDelivery.RecognitionMethod = types.RecognitionMethodPointInTime
+	asInvoiced := platformPOB(0)
+	asInvoiced.RecognitionMethod = types.RecognitionMethodAsInvoiced
+	tests := []struct {
+		name   string
+		charge dto.CreateContractChargeRequest
+		pob    dto.CreatePOBRequest
+	}{
+		{name: "monthly charge on delivery", charge: platformCharge("1200", types.BILLING_PERIOD_MONTHLY, 1, recurringRemainder()), pob: onDelivery},
+		{name: "monthly charge as invoiced", charge: platformCharge("1200", types.BILLING_PERIOD_MONTHLY, 1, recurringRemainder()), pob: asInvoiced},
+		{name: "one-time fee evenly", charge: platformCharge("500", "", 0, onceFixed("500")), pob: platformPOB(0)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := testutil.SetupContext()
+			f := newCompleteFixture(t, ctx, draftContract())
+			req := completeRequest(false, tt.pob)
+			req.Charges = []dto.CreateContractChargeRequest{tt.charge}
+
+			_, err := f.svc.CompleteDraft(ctx, "contract_1", req)
+			require.NoError(t, err)
+			created, err := f.pobs.List(ctx, nil)
+			require.NoError(t, err)
+			require.Len(t, created, 1)
+			require.Equal(t, tt.pob.RecognitionMethod, created[0].RecognitionMethod())
+		})
+	}
 }
 
 func TestCompleteDraft_OmittedTimezone(t *testing.T) {
@@ -784,7 +816,7 @@ func TestCompleteDraft_Rejects(t *testing.T) {
 			r.ContractValue = decimal.NewFromInt(120)
 		}},
 		{name: "charge without a performance obligation", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
-			r.Charges = append(r.Charges, platformCharge("500", "", 0, onceFixed("500")))
+			r.PerformanceObligations = nil
 		}},
 		{name: "monthly charge with only an as-consumed POB", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
 			p := platformPOB(0)
@@ -873,8 +905,11 @@ func TestChargeLineItems(t *testing.T) {
 			want: []wantItem{{types.BILLING_PERIOD_MONTHLY, 2, "200", termStart, &termEnd}}},
 		{name: "annual", charge: platformCharge("1200", types.BILLING_PERIOD_ANNUAL, 1, recurringRemainder()),
 			want: []wantItem{{types.BILLING_PERIOD_ANNUAL, 1, "1200", termStart, &termEnd}}},
-		{name: "remainder rounds to the currency", charge: platformCharge("1000", types.BILLING_PERIOD_MONTHLY, 1, recurringRemainder()),
-			want: []wantItem{{types.BILLING_PERIOD_MONTHLY, 1, "83.33", termStart, &termEnd}}},
+		{name: "remainder keeps the exact share", charge: platformCharge("100000", types.BILLING_PERIOD_MONTHLY, 1, recurringRemainder()),
+			want: []wantItem{{types.BILLING_PERIOD_MONTHLY, 1, "8333.3333333333333333", termStart, &termEnd}}},
+		{name: "fixed term keeps the exact share", charge: platformCharge("100000", types.BILLING_PERIOD_MONTHLY, 1, dto.BillingTermInput{Kind: types.BillingTermKindRecurring,
+			ValueType: types.BillingTermValueFixed, Value: lo.ToPtr(decimal.NewFromInt(100000)), InvoiceCadence: lo.ToPtr(types.InvoiceCadenceArrear)}),
+			want: []wantItem{{types.BILLING_PERIOD_MONTHLY, 1, "8333.3333333333333333", termStart, &termEnd}}},
 		{name: "quarterly from april", charge: platformCharge("900", types.BILLING_PERIOD_QUARTER, 1, func() dto.BillingTermInput {
 			term := recurringRemainder()
 			term.StartDate = lo.ToPtr(apr)
@@ -974,6 +1009,29 @@ func TestContractPlanID_CreatesThePlanOnce(t *testing.T) {
 	require.Equal(t, first, second)
 	require.Len(t, f.plans.created, 1)
 	require.Equal(t, contractPlanLookupKey, f.plans.created[0].LookupKey)
+}
+
+func TestDraftingIsLoggedOnce(t *testing.T) {
+	ctx := testutil.SetupContext()
+	f := newIngestFixture()
+	logged := &loggedContracts{Repository: f.contracts}
+	f.svc.contracts = logged
+
+	id := extractedContract(t, ctx, f)
+	_, err := f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_name": "Northwind MSA"}})
+	require.NoError(t, err)
+	require.Equal(t, []activity.Action{activity.ContractDrafted}, logged.actions)
+}
+
+func TestCompleteDraft_LogsOnlyTheActivation(t *testing.T) {
+	ctx := testutil.SetupContext()
+	f := newCompleteFixture(t, ctx, draftContract())
+	logged := &loggedContracts{Repository: f.svc.contracts}
+	f.svc.contracts = logged
+
+	_, err := f.svc.CompleteDraft(ctx, "contract_1", completeRequest(true))
+	require.NoError(t, err)
+	require.Equal(t, []activity.Action{activity.ContractActivated}, logged.actions)
 }
 
 func TestActivate(t *testing.T) {
