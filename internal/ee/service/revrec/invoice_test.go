@@ -49,18 +49,18 @@ func TestInvoiceRecognizerUnits(t *testing.T) {
 		newInvoice("inv_standalone", "subs_standalone", "cust_1", asOf),
 		newInvoice("inv_archived", "subs_archived", "cust_1", asOf),
 		newInvoice("inv_contract", "subs_contract", "cust_1", asOf),
-		// Ended long ago and unchanged since the run's window: due only for a customer run.
-		newInvoice("inv_old", "subs_standalone", "cust_1", asOf.AddDate(-1, 0, 0)),
+		// Its own period ended a year ago, but a yearly line on it still earns. No preview: the run on the 1st leaves none.
+		newInvoice("inv_yearly_line", "subs_standalone", "cust_2", asOf.AddDate(-1, 0, 0)),
 		newInvoice("inv_other_customer", "subs_standalone", "cust_2", asOf),
 		late,
 	} {
 		require.NoError(t, invoices.CreateWithLineItems(ctx, inv))
 		billInvoice(ctx, t, journal, inv, 100, 0, types.JournalEntryStatusDraft)
 	}
-	// Its own period ended a year ago, but a yearly line on it still earns: the last run left this month's preview.
-	yearlyLine := newInvoice("inv_yearly_line", "subs_standalone", "cust_2", asOf.AddDate(-1, 0, 0))
-	require.NoError(t, invoices.CreateWithLineItems(ctx, yearlyLine))
-	billInvoice(ctx, t, journal, yearlyLine, 1200, 100, types.JournalEntryStatusPreview)
+	// Ended long ago, unchanged since the run's window and fully earned: due only for a customer run.
+	old := newInvoice("inv_old", "subs_standalone", "cust_1", asOf.AddDate(-1, 0, 0))
+	require.NoError(t, invoices.CreateWithLineItems(ctx, old))
+	billInvoice(ctx, t, journal, old, 100, 100, types.JournalEntryStatusDraft)
 	// Recent, but billing posted nothing for it (every amount zero) or it has earned all it billed, in a closed month:
 	// nothing to recognize.
 	require.NoError(t, invoices.CreateWithLineItems(ctx, newInvoice("inv_zero", "subs_standalone", "cust_1", asOf)))
