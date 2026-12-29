@@ -91,6 +91,7 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 	result, reached, sendErr := s.sendThreadReply(ctx, client, conn.ID, grantID, emailtypes.OutboundEmail{
 		IdempotencyKey: idempotencyKey, From: log.FromAddress, ReplyTo: log.ReplyTo,
 		To: []string{thread.recipient}, Subject: thread.subject, Text: bodyText,
+		Headers: map[string]string{consoleReplyHeader: log.ID},
 	}, thread.replyToMessageID)
 	if sendErr != nil {
 		s.abandonThreadReply(ctx, log, threadID, reached, sendErr)
@@ -238,6 +239,9 @@ func validateThreadReply(threadID, idempotencyKey string, req *dto.SendEmailThre
 
 	return bodyText, "reply:" + threadID + ":" + hex.EncodeToString(sum[:16]), nil
 }
+
+// consoleReplyHeader carries a console reply's email log id, so its Sent copy is known by it rather than by its text.
+const consoleReplyHeader = "X-Flexprice-Reply-Id"
 
 const replyMayHaveSentReason = "the reply may have been sent"
 

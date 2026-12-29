@@ -446,6 +446,10 @@ func (p *conversationService) recordThreadMessage(ctx context.Context, e *emaill
 	row.FromName, row.BodyText = lo.EmptyableToPtr(lo.FromPtr(e.FromName)), lo.EmptyableToPtr(lo.FromPtr(e.BodyText))
 
 	row.Metadata = types.Metadata{}
+	if replyID := e.Metadata[emaillog.MetaConsoleReplyID]; replyID != "" {
+		row.Metadata[emaillog.MetaConsoleReplyID] = replyID
+	}
+
 	if len(e.Attachments) == 0 {
 		row.Attachments = nil
 	}
@@ -459,9 +463,9 @@ func (p *conversationService) recordThreadMessage(ctx context.Context, e *emaill
 
 // markMessageSent archives the inbound copy and records a new outbound row, since a log's template and trigger
 // never change.
-func (p *conversationService) markMessageSent(ctx context.Context, threadID, providerMessageID, mailbox string) (string, error) {
-	filter := threadLogFilter(threadID)
-	filter.ProviderMessageIDs = []string{providerMessageID}
+func (p *conversationService) markMessageSent(ctx context.Context, sent *emaillog.EmailLog, mailbox string) (string, error) {
+	filter := threadLogFilter(lo.FromPtr(sent.EmailThreadID))
+	filter.ProviderMessageIDs = []string{lo.FromPtr(sent.ProviderMessageID)}
 
 	logs, err := p.EmailLogRepo.List(ctx, filter)
 	if err != nil {
@@ -483,7 +487,7 @@ func (p *conversationService) markMessageSent(ctx context.Context, threadID, pro
 	}
 
 	next := *copyLog
-	next.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_LOG)
+	next.ID, next.Metadata = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_LOG), sent.Metadata
 	asMailboxMessage(&next, mailbox)
 	id, _, err := p.recordThreadMessage(ctx, &next)
 

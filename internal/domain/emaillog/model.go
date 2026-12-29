@@ -12,6 +12,9 @@ import (
 // state leaves it out until a settlement releases it.
 const MetaHeldForConsoleReply = "held_for_console_reply"
 
+// MetaConsoleReplyID is the console reply whose id a mailbox's Sent message carried in its header: that reply's copy.
+const MetaConsoleReplyID = "console_reply_id"
+
 // EmailLog records one email sent to a customer and its delivery status, or one received from a customer in a dunning
 // thread. Rows with EmailThreadID and SentAt set are that thread's messages.
 type EmailLog struct {

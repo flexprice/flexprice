@@ -87,6 +87,7 @@ func TestSendBuildsReplyAndMapsErrors(t *testing.T) {
 		IdempotencyKey: "email_1", From: "Acme Billing <billing@acme.com>", ReplyTo: "billing@acme.com",
 		To: []string{"ap@customer.com"}, Subject: "Re: Invoice", Text: "Line one\nLine <two>",
 		Attachments: []emailtypes.Attachment{{Filename: "invoice.pdf", Content: []byte("%PDF-1.4")}},
+		Headers:     map[string]string{"X-B": "2", "X-A": "1"},
 	}, "msg_1")
 	require.NoError(t, err)
 
@@ -98,6 +99,7 @@ func TestSendBuildsReplyAndMapsErrors(t *testing.T) {
 	assert.Equal(t, "<div>Line one<br>Line &lt;two&gt;</div>", got.Body, "plain text is escaped into HTML")
 	require.Len(t, got.Attachments, 1)
 	assert.Equal(t, "application/pdf", got.Attachments[0].ContentType)
+	assert.Equal(t, []Header{{Name: "X-A", Value: "1"}, {Name: "X-B", Value: "2"}}, got.CustomHeaders, "headers go out as custom headers")
 
 	for status, check := range map[int]func(error) bool{
 		http.StatusBadRequest:          ierr.IsValidation,
@@ -333,6 +335,24 @@ func TestListThreadMessagesPageReadsFromTheGivenCursor(t *testing.T) {
 	require.Equal(t, "m2", last.Messages[0].ID)
 	require.Empty(t, last.NextCursor, "the last page")
 	require.Equal(t, []string{"", "page-2"}, tokens)
+}
+
+// A fetched message carries its headers, so a header set at send time can be read back from its Sent copy.
+func TestGetMessageReadsItsHeaders(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "/v3/grants/grant/messages/m1", r.URL.Path)
+		require.Equal(t, "include_headers", r.URL.Query().Get("fields"))
+		_, _ = w.Write([]byte(`{"data":{"id":"m1","headers":[{"name":"Received","value":"x"},{"name":"x-flexprice-reply-id","value":" elog_1 "}]}}`))
+	}))
+	defer srv.Close()
+	c, err := New(Config{APIKey: "key", BaseURL: srv.URL})
+	require.NoError(t, err)
+
+	msg, err := c.GetMessage(context.Background(), "grant", "m1")
+	require.NoError(t, err)
+	require.Equal(t, "elog_1", msg.Header("X-Flexprice-Reply-Id"), "names match in any case and values are trimmed")
+	require.Empty(t, msg.Header("X-Missing"))
+	require.Nil(t, (&Message{}).Headers, "a message read without headers says so")
 }
 
 // The code exchange carries the API key as the client secret in the body, never as a bearer header; the grant lookup

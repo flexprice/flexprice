@@ -75,8 +75,26 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 		return err
 	}
 
+	if sent && msg.Headers == nil {
+		// A notification carries no headers; they are read only while a console reply's copy may be this message.
+		awaits, err := s.awaitsReplyCopy(ctx, match.ThreadID)
+		if err != nil {
+			return err
+		}
+
+		if awaits {
+			if msg, err = client.GetMessage(ctx, grantID, msg.ID); err != nil {
+				return err
+			}
+		}
+	}
+
 	if sent {
 		asMailboxMessage(messageLog, match.MailboxAddress)
+
+		if replyID := msg.Header(consoleReplyHeader); replyID != "" {
+			messageLog.Metadata = types.Metadata{emaillog.MetaConsoleReplyID: replyID}
+		}
 	}
 
 	if !sent && claimsMailbox(msg, match.MailboxAddress) {
@@ -98,7 +116,7 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 // storeNylasMessage skips a grant the mailbox no longer holds; its shared lock keeps it from changing until stored.
 func (s *reminderService) storeNylasMessage(ctx context.Context, messageLog *emaillog.EmailLog, grantID, mailbox string) (bool, error) {
 	recorded := false
-	threadID, providerMessageID := lo.FromPtr(messageLog.EmailThreadID), lo.FromPtr(messageLog.ProviderMessageID)
+	threadID := lo.FromPtr(messageLog.EmailThreadID)
 	outbound := messageLog.Direction == types.EmailDirectionOutbound
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		live, err := s.Mailboxes.HoldsGrant(txCtx, lo.FromPtr(messageLog.ConnectionID), s.EncryptionService.Hash(grantID), false)
@@ -129,7 +147,7 @@ func (s *reminderService) storeNylasMessage(ctx context.Context, messageLog *ema
 
 		if !recorded && outbound {
 			// Seen before, outside Sent; now filed there, it is the merchant's answer after all.
-			sentID, err := s.markMessageSent(txCtx, threadID, providerMessageID, mailbox)
+			sentID, err := s.markMessageSent(txCtx, messageLog, mailbox)
 			if err != nil {
 				return err
 			}
@@ -284,6 +302,21 @@ func (s *reminderService) findNylasThread(ctx context.Context, grantID, provider
 
 const consoleReplyWindow = 10 * time.Minute
 
+// awaitsReplyCopy reports a console reply in the thread that is sending or may have been sent, whose Sent copy is
+// still to be recorded.
+func (p *conversationService) awaitsReplyCopy(ctx context.Context, threadID string) (bool, error) {
+	filter := threadLogFilter(threadID)
+	filter.AnyStatus = false
+	filter.TemplateKeys = []types.EmailTemplateKey{types.EmailTemplateDunningReply}
+	filter.DeliveryStatuses = []types.EmailDeliveryStatus{types.EmailDeliveryStatusQueued, types.EmailDeliveryStatusFailed}
+
+	logs, err := p.EmailLogRepo.List(types.WithForceWriter(ctx), filter)
+
+	return lo.ContainsBy(logs, func(l *emaillog.EmailLog) bool {
+		return l.DeliveryStatus == types.EmailDeliveryStatusQueued || replyMayHaveSent(l)
+	}), err
+}
+
 func (p *conversationService) consoleAnswerHeld(ctx context.Context, threadID string) (bool, error) {
 	inFlight, err := p.recentConsoleReplies(ctx, threadID, consoleReplyWindow)
 
@@ -335,20 +368,28 @@ func (p *conversationService) recordConsoleReplyCopies(ctx context.Context, thre
 	return nil
 }
 
-// copyOfReply matches the mailbox's Sent message to the console reply by recipient and the text Flexprice sent; a
-// signature the provider appends still matches.
+// copyOfReply matches the mailbox's Sent message to the console reply by the reply id the send put in its header.
+// A message without one, from a mailbox that does not return custom headers (IMAP, EWS) or written in the mailbox,
+// matches only by recipient and exactly the text Flexprice sent, quoted lines left out of both as intake stores it.
 func copyOfReply(m, reply *emaillog.EmailLog, mailbox string) bool {
 	if !isMessage(m) || m.Direction != types.EmailDirectionOutbound || m.Trigger != types.EmailTriggerExternal ||
-		lo.FromPtr(m.ProviderMessageID) == "" || !strings.EqualFold(m.FromAddress, mailbox) ||
-		m.CreatedAt.Before(reply.CreatedAt) || len(reply.ToAddresses) == 0 ||
+		lo.FromPtr(m.ProviderMessageID) == "" || !strings.EqualFold(m.FromAddress, mailbox) {
+		return false
+	}
+
+	if replyID := m.Metadata[emaillog.MetaConsoleReplyID]; replyID != "" {
+		return replyID == reply.ID
+	}
+
+	if m.CreatedAt.Before(reply.CreatedAt) || len(reply.ToAddresses) == 0 ||
 		!lo.ContainsBy(m.ToAddresses, func(a string) bool { return strings.EqualFold(a, reply.ToAddresses[0]) }) {
 		return false
 	}
 
-	want := strings.Join(strings.Fields(lo.FromPtr(reply.BodyText)), " ")
-	got := strings.Join(strings.Fields(lo.FromPtr(m.BodyText)), " ")
+	sentText, _ := nylas.SplitQuoted(lo.FromPtr(reply.BodyText))
+	want := strings.Join(strings.Fields(sentText), " ")
 
-	return want != "" && (got == want || strings.HasPrefix(got, want+" "))
+	return want != "" && strings.Join(strings.Fields(lo.FromPtr(m.BodyText)), " ") == want
 }
 
 func (p *conversationService) settleAnswerHeldForConsoleReply(ctx context.Context, threadID, mailbox string, queuedAt time.Time) error {

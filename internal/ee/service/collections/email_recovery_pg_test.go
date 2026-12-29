@@ -45,8 +45,12 @@ type recoveryFixture struct {
 	tokens []string
 	// revokes counts the grant revocations Nylas received.
 	revokes int
-	engine  service.ServiceParams
-	client  *nylas.Client
+	// messages are what the fake Nylas serves when a message is fetched, found by their current id, with the headers
+	// set for that id.
+	messages []*nylas.Message
+	headers  map[string][]nylas.Header
+	engine   service.ServiceParams
+	client   *nylas.Client
 }
 
 const (
@@ -62,7 +66,10 @@ func (f *recoveryFixture) mailboxes(repo connection.Repository) service.MailboxS
 func newRecoveryFixture(t *testing.T) *recoveryFixture {
 	t.Helper()
 	raw, db, log := realPostgres(t)
-	f := &recoveryFixture{raw: raw, tenantID: types.GenerateUUIDWithPrefix("tenant"), connID: types.GenerateUUIDWithPrefix("conn")}
+	f := &recoveryFixture{
+		raw: raw, tenantID: types.GenerateUUIDWithPrefix("tenant"), connID: types.GenerateUUIDWithPrefix("conn"),
+		headers: map[string][]nylas.Header{},
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v3/grants/" + recoveryGrant + "/messages/msg-out":
@@ -106,7 +113,16 @@ func newRecoveryFixture(t *testing.T) *recoveryFixture {
 
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"email": "ar@flex.test", "name": "AR"}})
 		default:
-			http.NotFound(w, r)
+			id, _ := strings.CutPrefix(r.URL.Path, "/v3/grants/"+recoveryGrant+"/messages/")
+			msg, ok := lo.Find(f.messages, func(m *nylas.Message) bool { return m.ID == id })
+			if !ok {
+				http.NotFound(w, r)
+				return
+			}
+
+			served := *msg
+			served.Headers = append([]nylas.Header{}, f.headers[id]...)
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": served})
 		}
 	}))
 	t.Cleanup(srv.Close)
@@ -189,11 +205,14 @@ func (f *recoveryFixture) emailLog(t *testing.T, status types.EmailDeliveryStatu
 }
 
 func (f *recoveryFixture) reply(threadID string) *nylas.Message {
-	return &nylas.Message{
+	m := &nylas.Message{
 		ID: types.GenerateUUIDWithPrefix("msg"), GrantID: recoveryGrant, ThreadID: threadID, Subject: "Re: Invoice INV-1 is past due",
 		From: []nylas.Address{{Email: "ap@acme.test"}}, To: []nylas.Address{{Email: "ar@flex.test"}},
 		Body: "We will pay on Friday.", Date: time.Now().Unix(),
 	}
+	f.messages = append(f.messages, m)
+
+	return m
 }
 
 // A reply to a sent mailbox email whose thread could not be recorded records the thread, the sent email and the
@@ -1449,12 +1468,14 @@ func (f *recoveryFixture) consoleReplyLog(ctx context.Context, t *testing.T, thr
 	return log
 }
 
-// copyOf is the mailbox's Sent copy of a console reply, as the provider files the body Flexprice sent.
+// copyOf is the mailbox's Sent copy of a console reply, as the provider files the body Flexprice sent: fetched, it
+// carries the reply's header; the notification of it carries no headers.
 func (f *recoveryFixture) copyOf(log *emaillog.EmailLog) *nylas.Message {
 	m := f.reply("pthread-lost")
 	m.ID = types.GenerateUUIDWithPrefix("msg-copy")
 	m.From, m.To, m.Folders = []nylas.Address{{Email: "ar@flex.test"}}, []nylas.Address{{Email: log.ToAddresses[0]}}, []string{"SENT"}
 	m.Body = nylas.TextToHTML(lo.FromPtr(log.BodyText))
+	f.headers[m.ID] = []nylas.Header{{Name: "Received", Value: "by mail"}, {Name: consoleReplyHeader, Value: log.ID}}
 
 	return m
 }
@@ -1508,8 +1529,82 @@ func TestMailboxAnswerAfterAnUncertainConsoleReplyAnswersTheCustomer(t *testing.
 
 	answer := f.copyOf(log)
 	answer.Body = "<div>Friday works, thank you.</div>"
+	delete(f.headers, answer.ID) // written in the mailbox, so it carries no console reply's header
 	require.NoError(t, f.svc.recordNylasMessage(ctx, answer, false, false))
 	require.False(t, awaiting(), "the merchant answered the newer message from the mailbox")
+}
+
+// A mailbox answer that starts with the words of a console reply that may have been sent is not that reply's copy:
+// it answers the customer's newer message, and the console reply stays unconfirmed.
+func TestMailboxAnswerStartingWithAnUncertainConsoleReplyIsNotItsCopy(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := context.Background()
+	sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{pendingThreadColumn: "pthread-lost"})
+	answered := f.reply("pthread-lost")
+	answered.Date = time.Now().Add(-time.Hour).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, answered, false, false))
+	threadID, awaiting := f.threadState(t)
+	log := f.consoleReplyLog(sctx, t, threadID, answered.ID)
+	f.svc.abandonThreadReply(sctx, log, threadID, true, context.DeadlineExceeded)
+
+	again := f.reply("pthread-lost")
+	again.Date = time.Now().Add(-time.Minute).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, again, false, false))
+	require.True(t, awaiting())
+
+	answer := f.copyOf(log)
+	answer.Body = nylas.TextToHTML(lo.FromPtr(log.BodyText) + "\nPlease pay the revised amount.")
+	delete(f.headers, answer.ID) // written in the mailbox, so it carries no console reply's header
+	require.NoError(t, f.svc.recordNylasMessage(ctx, answer, false, false))
+	require.False(t, awaiting(), "the merchant answered the newer message from the mailbox")
+
+	got, err := f.svc.EmailLogRepo.Get(sctx, log.ID)
+	require.NoError(t, err)
+	require.Equal(t, types.EmailDeliveryStatusFailed, got.DeliveryStatus, "the answer does not confirm the console reply")
+	require.Empty(t, lo.FromPtr(got.ProviderMessageID))
+}
+
+// The copy of a console reply that quoted the customer is still that reply's copy, though its stored text leaves the
+// quoted lines out: it answers only the message the reply answered. The reply's header identifies the copy even with
+// a signature the provider added; a mailbox that returns no custom headers is matched by the reply's text without its
+// quoted lines.
+func TestCopyOfAnUncertainConsoleReplyWithQuotedLinesIsItsCopy(t *testing.T) {
+	for _, headersReturned := range []bool{true, false} {
+		t.Run(fmt.Sprintf("headers returned %v", headersReturned), func(t *testing.T) {
+			f := newRecoveryFixture(t)
+			ctx := context.Background()
+			sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
+			f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{pendingThreadColumn: "pthread-lost"})
+			answered := f.reply("pthread-lost")
+			answered.Date = time.Now().Add(-time.Hour).Unix()
+			require.NoError(t, f.svc.recordNylasMessage(ctx, answered, false, false))
+			threadID, awaiting := f.threadState(t)
+			log := f.consoleReplyLog(sctx, t, threadID, answered.ID)
+			log.BodyText = lo.ToPtr("Yes.\n> Can we pay on Friday?\nFriday works for us.")
+			require.NoError(t, f.svc.EmailLogRepo.Update(sctx, log))
+			f.svc.abandonThreadReply(sctx, log, threadID, true, context.DeadlineExceeded)
+
+			next := f.reply("pthread-lost") // written after the answered message, before the copy
+			next.Date = time.Now().Add(-30 * time.Second).Unix()
+			require.NoError(t, f.svc.recordNylasMessage(ctx, next, false, false))
+
+			copied := f.copyOf(log)
+			if headersReturned {
+				copied.Body = nylas.TextToHTML(lo.FromPtr(log.BodyText) + "\n--\nAR team, Flex")
+			} else {
+				delete(f.headers, copied.ID)
+			}
+
+			require.NoError(t, f.svc.recordNylasMessage(ctx, copied, false, false))
+			require.True(t, awaiting(), "the customer's next message is unanswered")
+
+			got, err := f.svc.EmailLogRepo.Get(sctx, log.ID)
+			require.NoError(t, err)
+			require.Equal(t, types.EmailDeliveryStatusSent, got.DeliveryStatus, "the copy confirms the reply went out")
+			require.Equal(t, copied.ID, lo.FromPtr(got.ProviderMessageID))
+		})
+	}
 }
 
 // The copy of a console reply that may have been sent records the reply, which answers only the message it answered:

@@ -12,12 +12,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"mime"
 	"net"
 	"net/http"
 	"net/mail"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -124,6 +126,12 @@ type sendAttachment struct {
 	Content     string `json:"content"`
 }
 
+// Header is one message header, as Nylas sends custom headers and returns a fetched message's headers.
+type Header struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
 type sendRequest struct {
 	From             []Address        `json:"from,omitempty"`
 	To               []Address        `json:"to"`
@@ -133,6 +141,7 @@ type sendRequest struct {
 	Body             string           `json:"body"`
 	ReplyToMessageID string           `json:"reply_to_message_id,omitempty"`
 	Attachments      []sendAttachment `json:"attachments,omitempty"`
+	CustomHeaders    []Header         `json:"custom_headers,omitempty"`
 }
 
 // Message is the part of a Nylas message object the dunning inbox reads.
@@ -150,6 +159,20 @@ type Message struct {
 	Snippet  string    `json:"snippet"`
 	// Folders are the message's folder (Microsoft, IMAP) or label (Google) ids; Google's sent label is "SENT".
 	Folders []string `json:"folders"`
+	// Headers is nil unless the message was fetched with its headers. IMAP and EWS mailboxes return only the headers
+	// Nylas generates, so a custom header set at send time may be missing.
+	Headers []Header `json:"headers"`
+}
+
+// Header is the trimmed value of the message's first header with the name, in any case.
+func (m *Message) Header(name string) string {
+	for _, h := range m.Headers {
+		if strings.EqualFold(h.Name, name) {
+			return strings.TrimSpace(h.Value)
+		}
+	}
+
+	return ""
 }
 
 // InFolders reports whether the message is filed in any of the folder ids.
@@ -308,6 +331,10 @@ func newSendRequest(msg emailtypes.OutboundEmail, replyToMessageID string) (send
 		ReplyToMessageID: replyToMessageID,
 	}
 
+	for _, name := range slices.Sorted(maps.Keys(msg.Headers)) {
+		req.CustomHeaders = append(req.CustomHeaders, Header{Name: name, Value: msg.Headers[name]})
+	}
+
 	if req.Body == "" {
 		req.Body = TextToHTML(msg.Text)
 	}
@@ -383,13 +410,14 @@ func (c *Client) Send(ctx context.Context, grantID string, msg emailtypes.Outbou
 	return emailtypes.SendResult{ProviderMessageID: result.Data.ID, ProviderThreadID: result.Data.ThreadID}, nil
 }
 
-// GetMessage reads one message of a grant, used when a webhook only carries a truncated message.
+// GetMessage reads one message of a grant with its headers, used when a webhook carries a truncated message or no
+// headers.
 func (c *Client) GetMessage(ctx context.Context, grantID, messageID string) (*Message, error) {
 	var result struct {
 		Data Message `json:"data"`
 	}
 
-	path := "/v3/grants/" + url.PathEscape(grantID) + "/messages/" + url.PathEscape(messageID)
+	path := "/v3/grants/" + url.PathEscape(grantID) + "/messages/" + url.PathEscape(messageID) + "?fields=include_headers"
 	if err := c.do(ctx, http.MethodGet, path, nil, nil, &result); err != nil {
 		return nil, err
 	}
