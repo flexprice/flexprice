@@ -166,6 +166,12 @@ type WalletService interface {
 // timeout as the original error.
 const walletBalanceComputeTimeout = 8 * time.Second
 
+const (
+	autoTopupLockTTL           = time.Minute
+	autoTopupLockAttempts      = 60
+	autoTopupLockRetryInterval = 500 * time.Millisecond
+)
+
 type walletService struct {
 	ServiceParams
 	idempGen *idempotency.Generator
@@ -2633,18 +2639,22 @@ func (s *walletService) processWalletOperation(ctx context.Context, req *wallet.
 	}
 
 	// A caller's transaction is still open here. A query failing in the balance check would abort it and lose this
-	// operation, so notifications wait for its commit and run off it.
-	notifyCtx := types.WithoutDBTransaction(ctx)
-	notify := func() { s.notifyWalletOperation(notifyCtx, w, tx.ID, newCreditBalance) }
-	if !types.RegisterPostCommit(ctx, notify) {
-		notify()
+	// operation, so notifications wait for its commit and run off it. What they write is not part of the declared action.
+	notifyCtx := activity.WithoutActions(types.WithoutDBTransaction(ctx))
+	deferred := types.RegisterPostCommit(ctx, func() {
+		s.notifyWalletOperation(notifyCtx, w, tx.ID, newCreditBalance)
+		s.evaluateAlertsInTurn(notifyCtx, w)
+	})
+	if !deferred {
+		s.notifyWalletOperation(notifyCtx, w, tx.ID, newCreditBalance)
+		s.evaluateAlerts(notifyCtx, w)
 	}
 
 	return nil
 }
 
-// notifyWalletOperation sends the webhook and alerts for a committed wallet operation. Failures are logged only, as
-// the operation already stands.
+// notifyWalletOperation sends the webhook and the credit balance alert for a committed wallet operation. Failures are
+// logged only, as the operation already stands.
 func (s *walletService) notifyWalletOperation(ctx context.Context, w *wallet.Wallet, transactionID string, newCreditBalance decimal.Decimal) {
 	s.publishInternalTransactionWebhookEvent(ctx, types.WebhookEventWalletTransactionCreated, transactionID)
 
@@ -2654,7 +2664,40 @@ func (s *walletService) notifyWalletOperation(ctx context.Context, w *wallet.Wal
 			"wallet_id", w.ID,
 		)
 	}
+}
 
+// evaluateAlertsInTurn evaluates alerts once no other operation is doing so for the wallet. The caller's commit has
+// released the wallet lock, so two operations could otherwise both find the wallet low and both top it up. Without the
+// lock it skips: a later evaluation can still top up, but a second charge cannot be taken back.
+func (s *walletService) evaluateAlertsInTurn(ctx context.Context, w *wallet.Wallet) {
+	if w.AutoTopup == nil || !lo.FromPtr(w.AutoTopup.Enabled) {
+		s.evaluateAlerts(ctx, w)
+		return
+	}
+
+	lockKey := cache.GenerateKey(ctx, cache.PrefixWalletAutoTopupLock, w.ID)
+	lock, err := cache.AcquireLockWithRetry(ctx, s.Locker, lockKey,
+		autoTopupLockTTL, autoTopupLockAttempts, autoTopupLockRetryInterval)
+	if err != nil {
+		s.Logger.Error(ctx, "failed to acquire auto top-up lock, skipping wallet alerts", "error", err, "wallet_id", w.ID)
+		return
+	}
+	if lock != nil {
+		if !lock.AcquiredSuccessfully() {
+			s.Logger.Info(ctx, "timed out waiting for auto top-up lock, skipping wallet alerts", "wallet_id", w.ID)
+			return
+		}
+		defer func() {
+			if err := lock.Release(ctx); err != nil {
+				s.Logger.Error(ctx, "failed to release auto top-up lock", "error", err, "wallet_id", w.ID)
+			}
+		}()
+	}
+
+	s.evaluateAlerts(ctx, w)
+}
+
+func (s *walletService) evaluateAlerts(ctx context.Context, w *wallet.Wallet) {
 	// Only the wallet we just changed can have moved its alert state, so drive
 	// the per-wallet path directly instead of fanning out to every customer wallet.
 	if err := s.EvaluateAlertsForWallet(ctx, w, NewAlertLogsService(s.ServiceParams), ""); err != nil {
