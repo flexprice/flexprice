@@ -40,31 +40,34 @@ flowchart TD
 ## 2. Invoice suggestion
 
 `invoice.InvoiceSuggestionService.Suggest`. Rules only, batched. It works over the customer's open invoices, sorted
-oldest first. The classification is set by the bank service (section 3).
+oldest first: earliest due date (finalized or created date when there is none), so the most overdue invoice comes
+first and invoices not yet due come after every overdue one; a tie on the date goes to the lower invoice id. When
+several invoices or sets fit equally, it still suggests the most overdue one, marked `ambiguous`, so a person
+confirms or changes the pick. The classification is set by the bank service (section 3).
 
 ```mermaid
 flowchart TD
     A["open invoices, oldest first"] --> B{"any open?"}
     B -- no --> N1["no pick: No open invoice"]
     B -- yes --> C{"one narration number names<br/>two invoices?"}
-    C -- yes --> N2["no pick, ambiguous"]
-    C -- no --> D{"a referenced invoice is<br/>in another currency?"}
+    C -- "yes, one in the currency" --> A1["ambiguous, 40<br/>the most overdue named invoice"]
+    C -- "no, or none in the currency" --> D{"a referenced invoice is<br/>in another currency?"}
     D -- yes --> N3["no pick, currency_mismatch"]
     D -- no --> E{"reference fits what it owes?<br/>a digits-only one loses to another exact amount"}
     E -- "by number" --> S1["reference, 95"]
     E -- "by digits" --> S2["digits_reference, 80"]
     E -- no --> F{"open invoices with the exact amount"}
     F -- one --> S3["exact_amount, 70"]
-    F -- several --> N4["no pick, ambiguous"]
+    F -- several --> A2["ambiguous, 40<br/>the most overdue of them"]
     F -- none --> G{"any open invoice in the payment currency?"}
     G -- no --> N5["no pick, currency_mismatch"]
     G -- yes --> H{"20 or fewer: exact sets of 2 to 5"}
     H -- one --> S4["exact_subset, 75"]
-    H -- several --> N6["no pick, ambiguous"]
+    H -- several --> A3["ambiguous, 40<br/>the set found first: the most overdue invoices"]
     H -- "none or over 20" --> I{"referenced invoices?"}
     I -- yes --> S5["oldest_first, 50<br/>named invoices first, then the oldest"]
     I -- no --> S6["oldest_first, 50"]
-    S1 & S2 & S3 & S4 & S5 & S6 --> U["apply the amount in order;<br/>the rest is unapplied_amount"]
+    S1 & S2 & S3 & S4 & S5 & S6 & A1 & A2 & A3 --> U["apply the amount in order;<br/>the rest is unapplied_amount"]
 ```
 
 | Path | Signal | Reason, as stored |
@@ -76,9 +79,9 @@ flowchart TD
 | Named first, then oldest | `oldest_first` | "INV-01 from the narration first, then the oldest open invoices" |
 | Oldest first | `oldest_first` | "Pays the oldest open invoices first: INV-1, INV-3" |
 | Money left over (any split) | same | adds "; the payment is more than they owe, 250 stays unapplied" |
-| Two invoices, one number | `ambiguous` | "More than one invoice has the number in the narration" |
-| Two exact amounts | `ambiguous` | "More than one open invoice has the exact amount" |
-| Two exact sets | `ambiguous` | "More than one set of invoices adds up to the payment" |
+| Two invoices, one number | `ambiguous` | "More than one invoice has the number in the narration; BILL-12345 is the most overdue" |
+| Two exact amounts | `ambiguous` | "More than one open invoice has the exact amount; INV-2 is the most overdue" |
+| Two exact sets | `ambiguous` | "More than one set of invoices adds up to the payment; INV-1, INV-2 are the most overdue" |
 | Referenced invoice in another currency | `currency_mismatch` | "The invoice in the narration is in another currency" |
 | No invoice in the currency | `currency_mismatch` | "No open invoice in USD" |
 | Nothing open | none | "No open invoice" |
@@ -106,8 +109,8 @@ flowchart TD
 
 | Invoice suggestion | classification |
 |---|---|
+| `ambiguous` (with its most overdue pick) | `ambiguous_match` |
 | no invoices, `currency_mismatch` | `currency_mismatch` |
-| no invoices, `ambiguous` | `ambiguous_match` |
 | no invoices, otherwise | `no_matching_invoice` |
 | `unapplied_amount` above 0 | `overpayment` |
 | an invoice gets less than it owes | `partial_payment` |

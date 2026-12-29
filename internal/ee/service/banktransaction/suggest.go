@@ -285,15 +285,15 @@ func (s *bankTransactionService) suggestInvoices(ctx context.Context, lines []*b
 // classification names what the suggested split does with the payment.
 func (s *bankTransactionService) classification(sug *suggestiondomain.InvoiceSuggestion, invoices []*invoicesuggestion.InvoiceRecord) types.MatchClassification {
 	signals := sug.Evidence.Signals
+	// An ambiguous suggestion names the most overdue of several equal fits; a person still picks.
+	if lo.Contains(signals, invoicesuggestion.SignalAmbiguous) {
+		return types.MatchClassificationAmbiguousMatch
+	}
 	if len(sug.Invoices) == 0 {
-		switch {
-		case lo.Contains(signals, invoicesuggestion.SignalCurrencyMismatch):
+		if lo.Contains(signals, invoicesuggestion.SignalCurrencyMismatch) {
 			return types.MatchClassificationCurrencyMismatch
-		case lo.Contains(signals, invoicesuggestion.SignalAmbiguous):
-			return types.MatchClassificationAmbiguousMatch
-		default:
-			return types.MatchClassificationNoMatchingInvoice
 		}
+		return types.MatchClassificationNoMatchingInvoice
 	}
 
 	remaining := lo.SliceToMap(invoices, func(inv *invoicesuggestion.InvoiceRecord) (string, decimal.Decimal) { return inv.ID, inv.Remaining })

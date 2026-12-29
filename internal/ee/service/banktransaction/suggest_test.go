@@ -113,8 +113,8 @@ func (s *SuggestSuite) TestClassify() {
 	s.invoice("cust_gamma", "G-1", 200, "usd", 1)
 	s.invoice("cust_gamma", "G-2", 300, "usd", 2)
 	s.invoice("cust_delta", "D-1", 100, "usd", 1)
-	s.invoice("cust_eps", "E-1", 250, "usd", 1)
-	s.invoice("cust_eps", "E-2", 250, "usd", 2)
+	s.invoice("cust_eps", "E-1", 250, "usd", 2)
+	s.invoice("cust_eps", "E-2", 250, "usd", 1)
 	s.invoice("cust_zeta", "Z-7001", 100, "eur", 1)
 	s.invoice("cust_iota", "IOTA-55501", 300, "usd", 1)
 	s.invoice("cust_iota", "IOTA-2", 200, "usd", 2)
@@ -141,7 +141,7 @@ func (s *SuggestSuite) TestClassify() {
 		{line: &bankline.BankTransaction{ID: "btxn_over", PayerName: "DELTA RETAIL", Amount: decimal.NewFromInt(400)},
 			classification: types.MatchClassificationOverpayment, customerID: "cust_delta", split: map[string]int64{"inv_D-1": 100}, unapplied: 300},
 		{line: &bankline.BankTransaction{ID: "btxn_ambiguous", PayerName: "EPSILON LTD", Amount: decimal.NewFromInt(250)},
-			classification: types.MatchClassificationAmbiguousMatch, customerID: "cust_eps"},
+			classification: types.MatchClassificationAmbiguousMatch, customerID: "cust_eps", split: map[string]int64{"inv_E-2": 250}},
 		{line: &bankline.BankTransaction{ID: "btxn_currency", PayerName: "ZETA SYSTEMS", Narration: "INV Z-7001", Amount: decimal.NewFromInt(100)},
 			classification: types.MatchClassificationCurrencyMismatch, customerID: "cust_zeta"},
 		{line: &bankline.BankTransaction{ID: "btxn_noinvoice", PayerName: "ETA MEDIA", Amount: decimal.NewFromInt(100)},
