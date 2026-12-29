@@ -48,3 +48,30 @@ class MaterializedViewParityTest(unittest.TestCase):
             Path(directory, "view.sql").write_text(sql)
             view = parity.load(directory, True)["mv"]["view"]
             self.assertEqual(view, "TO flexprice.daily AS SELECT 'a;-- migrate:down' FROM flexprice.usage")
+
+    def test_quoted_identifiers_in_views(self):
+        self.assertEqual(self.load_view(), self.load_view(aggregate="`sum`"))
+        for quote in ('"', "`"):
+            for name in ("a--x", "a  b", "O'Brien", "a;/*b*/", "a" + quote * 2 + "--b"):
+                identifier = quote + name + quote
+                with self.subTest(identifier=identifier):
+                    view = self.load_view(aggregate=f"sum({identifier}) + sum")
+                    self.assertIn(identifier, view)
+                    self.assertTrue(view.endswith("FROM flexprice.usage"))
+
+    def test_dbmate_preamble_and_block_comments(self):
+        sql = """/* Company's migrations */
+            -- migrate:up
+            SELECT/* don't split; -- migrate:down */1
+            -- migrate:down
+            DROP VIEW flexprice.mv;
+        """
+        self.assertEqual([s.strip() for s in parity.statements(sql, True)], ["SELECT 1"])
+
+    def test_escaped_quotes_do_not_hide_columns(self):
+        for default in (r"'a--\'b'", r"'a\'b),c'", "'a''b),c'"):
+            with self.subTest(default=default), tempfile.TemporaryDirectory() as directory:
+                Path(directory, "table.sql").write_text(
+                    f"CREATE TABLE flexprice.t (a String DEFAULT {default}, b String);"
+                )
+                self.assertEqual(parity.load(directory, False)["t"]["cols"], {"a", "b"})

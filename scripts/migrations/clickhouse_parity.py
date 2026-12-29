@@ -7,71 +7,76 @@ SETS = {
 }
 
 
-# Match quoted strings before interpreting comments or statement boundaries.
-LITERAL = r"'(?:[^'\\]|\\.|'')*'"
-SQL_TOKEN = re.compile(f"({LITERAL}|--[^\\n]*|;|')", re.S)
+# Keep strings and identifiers opaque to comment, delimiter and whitespace handling.
+SQL_TOKEN = re.compile(
+    r"('(?:[^'\\]|\\.|'')*'"    # string literal
+    r'|"(?:[^"\\]|\\.|"")*"'   # double-quoted identifier
+    r"|`(?:[^`\\]|\\.|``)*`"   # backtick-quoted identifier
+    r"|--[^\n]*|/\*.*?\*/"      # comments
+    r"""|/\*|['"`;(),]|\s+)""", re.S
+)
 
 
 def statements(sql, dbmate):
-    active = not dbmate
+    if dbmate:
+        marker = re.search(r"(?m)^[ \t]*-- migrate:up\b", sql)
+        if not marker:
+            return
+        sql = sql[marker.end():]
     parts = []
     for token in SQL_TOKEN.split(sql):
-        if token.startswith("--"):
-            if dbmate and token.startswith("-- migrate:up"):
-                active = True
-            elif dbmate and token.startswith("-- migrate:down"):
-                break
-        elif token == "'":
-            sys.exit("unterminated SQL string")
-        elif active and token == ";":
+        if dbmate and token.startswith("-- migrate:down"):
+            break
+        if token in ("'", '"', "`", "/*"):
+            sys.exit("unterminated SQL quote or comment")
+        if token == ";":
             yield "".join(parts)
             parts.clear()
-        elif active:
+        elif token.startswith(("--", "/*")):
+            parts.append(" ")
+        else:
             parts.append(token)
     if parts:
         yield "".join(parts)
 
 
 def split_top(s, sep=","):
-    parts, depth, cur, quote = [], 0, "", None
-    for ch in s:
-        if quote:
-            cur += ch
-            if ch == quote:
-                quote = None
-            continue
-        if ch in "'\"`":
-            quote = ch
-        elif ch == "(":
+    parts, depth, start = [], 0, 0
+    for match in SQL_TOKEN.finditer(s):
+        token = match.group()
+        if token == "(":
             depth += 1
-        elif ch == ")":
+        elif token == ")":
             depth -= 1
-        elif ch == sep and depth == 0:
-            parts.append(cur)
-            cur = ""
-            continue
-        cur += ch
-    if cur.strip():
-        parts.append(cur)
+        elif token == sep and depth == 0:
+            parts.append(s[start:match.start()])
+            start = match.end()
+    if s[start:].strip():
+        parts.append(s[start:])
     return parts
 
 
 def norm(s):
-    parts = re.split(f"({LITERAL})", s, flags=re.S)
-    for i in range(0, len(parts), 2):
-        parts[i] = re.sub(r"\s+", " ", parts[i].replace("`", ""))
-    return "".join(parts).strip()
+    def normalize(match):
+        token = match.group()
+        if token.isspace():
+            return " "
+        if re.fullmatch(r"`[A-Za-z_][A-Za-z_0-9]*`", token):
+            return token[1:-1]
+        return token
+
+    return SQL_TOKEN.sub(normalize, s).strip()
 
 
 def balanced(s, start):
     depth = 0
-    for i in range(start, len(s)):
-        if s[i] == "(":
+    for match in SQL_TOKEN.finditer(s, start):
+        if match.group() == "(":
             depth += 1
-        elif s[i] == ")":
+        elif match.group() == ")":
             depth -= 1
             if depth == 0:
-                return i
+                return match.start()
     raise ValueError("unbalanced parens")
 
 
