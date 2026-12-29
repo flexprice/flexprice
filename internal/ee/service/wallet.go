@@ -3800,13 +3800,14 @@ func (s *walletService) EvaluateAlertsForWallet(ctx context.Context, w *wallet.W
 		}
 	}
 
-	// w may have been closed since it was read. A closed wallet always reads as empty, so it would top up forever.
+	// w may have been closed or changed since it was read, so go by the wallet read with the balance. A closed wallet
+	// always reads as empty, so it would top up forever.
 	if autoTopupEnabled && balance.WalletStatus == types.WalletStatusActive {
 		autoTopupKey := ""
 		if autoTopupIdempotencySeed != "" {
 			autoTopupKey = autoTopupIdempotencySeed + "-topup-" + w.ID
 		}
-		if err := s.triggerAutoTopup(ctx, w, ongoingBalance, autoTopupKey); err != nil {
+		if err := s.triggerAutoTopup(ctx, balance.Wallet, ongoingBalance, autoTopupKey); err != nil {
 			s.Logger.Error(ctx, "failed to trigger auto top-up", "error", err, "wallet_id", w.ID)
 		}
 	}
