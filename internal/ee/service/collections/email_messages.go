@@ -192,7 +192,7 @@ func (s *reminderService) applyMessageReplyState(ctx context.Context, messageLog
 		}
 
 		if held {
-			if err := s.setAnswerHeld(ctx, threadID, id, true); err != nil {
+			if err := s.setAnswerHeld(ctx, threadID, id, true, false); err != nil {
 				return err
 			}
 		}
@@ -353,7 +353,8 @@ func (p *conversationService) consoleAnswerHeld(ctx context.Context, threadID st
 
 // recordConsoleReplyCopies records each console reply that may have been sent by its copy in the mailbox's Sent
 // folder, however late the copy arrives, so the reply covers only the message it answered. A copy that may belong to
-// more than one reply is held, answering nothing, and returned; any other mailbox message is the merchant's own answer.
+// more than one reply is held, answering nothing, and returned; once every reply it matched is settled and no reply is
+// sending, it is released. Any other mailbox message is the merchant's own answer.
 func (p *conversationService) recordConsoleReplyCopies(ctx context.Context, threadID, mailbox string) ([]string, error) {
 	logs, err := p.threadLogs(ctx, threadID)
 	if err != nil {
@@ -394,7 +395,25 @@ func (p *conversationService) recordConsoleReplyCopies(ctx context.Context, thre
 	}
 
 	for _, id := range ambiguous {
-		if err := p.setAnswerHeld(ctx, threadID, id, true); err != nil {
+		if err := p.setAnswerHeld(ctx, threadID, id, true, true); err != nil {
+			return nil, err
+		}
+	}
+
+	resolved := lo.FilterMap(logs, func(m *emaillog.EmailLog, _ int) (string, bool) {
+		return m.ID, isMessage(m) && m.Metadata[emaillog.MetaAmbiguousReplyCopy] == "true" && !lo.Contains(ambiguous, m.ID)
+	})
+	if len(resolved) == 0 {
+		return ambiguous, nil
+	}
+
+	sending, err := p.consoleAnswerHeld(ctx, threadID)
+	if err != nil || sending {
+		return ambiguous, err
+	}
+
+	for _, id := range resolved {
+		if err := p.setAnswerHeld(ctx, threadID, id, false, false); err != nil {
 			return nil, err
 		}
 	}
@@ -403,8 +422,8 @@ func (p *conversationService) recordConsoleReplyCopies(ctx context.Context, thre
 }
 
 // consoleReplyCopies pairs replies with their copies among logs. A copy carrying a reply's header is that reply's. A
-// headerless copy is a reply's only when it matches no other reply and the reply matches no other copy; the headerless
-// copies left unpaired that match some reply are returned as ambiguous.
+// headerless copy is a reply's only when it matches no other reply, the reply matches no other copy, and it was never
+// ambiguous; the headerless copies left unpaired that match some reply are returned as ambiguous.
 func consoleReplyCopies(replies, logs []*emaillog.EmailLog, mailbox string) (map[string]*emaillog.EmailLog, []string) {
 	copies := map[string]*emaillog.EmailLog{}
 	claimed := map[string]bool{}
@@ -433,7 +452,8 @@ func consoleReplyCopies(replies, logs []*emaillog.EmailLog, mailbox string) (map
 	}
 
 	for _, r := range replies {
-		if found := copiesOf[r.ID]; len(found) == 1 && len(repliesOf[found[0].ID]) == 1 {
+		if found := copiesOf[r.ID]; len(found) == 1 && len(repliesOf[found[0].ID]) == 1 &&
+			found[0].Metadata[emaillog.MetaAmbiguousReplyCopy] != "true" {
 			copies[r.ID], claimed[found[0].ID] = found[0], true
 		}
 	}
@@ -506,16 +526,17 @@ func (p *conversationService) settleAnswerHeldForConsoleReply(ctx context.Contex
 	})
 }
 
-// releaseAnswerHeldForConsoleReply leaves held a copy that may be one of several replies'.
+// releaseAnswerHeldForConsoleReply leaves held a copy that may be one of several replies', and passes over it to the
+// newest message other than such copies.
 func (p *conversationService) releaseAnswerHeldForConsoleReply(ctx context.Context, threadID, mailbox string, queuedAt time.Time, ambiguous []string) error {
-	latest, err := p.latestUnrecordedMessage(ctx, threadID, mailbox, queuedAt, consoleReplyWindow)
+	latest, err := p.latestUnrecordedMessage(ctx, threadID, mailbox, queuedAt, consoleReplyWindow, ambiguous)
 	if err != nil {
 		return err
 	}
 
-	if latest == nil || latest.direction != types.EmailDirectionOutbound || !latest.afterChain || lo.Contains(ambiguous, latest.id) {
+	if latest == nil || latest.direction != types.EmailDirectionOutbound || !latest.afterChain {
 		return nil
 	}
 
-	return p.setAnswerHeld(ctx, threadID, latest.id, false)
+	return p.setAnswerHeld(ctx, threadID, latest.id, false, false)
 }

@@ -1728,6 +1728,83 @@ func TestHeaderlessCopyOfTwoUncertainConsoleRepliesSettlesNeither(t *testing.T) 
 	}
 }
 
+// A copy held because it may be either of two console replies' does not hide the merchant's own earlier answer: once
+// the reply sending as it arrived fails, the mailbox answer to the customer's newer message is released.
+func TestAmbiguousCopyLeavesAnEarlierMailboxAnswerToAnswer(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := context.Background()
+	sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{pendingThreadColumn: "pthread-lost"})
+	answered := f.reply("pthread-lost")
+	answered.Date = time.Now().Add(-time.Hour).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, answered, false, false))
+	threadID, awaiting := f.threadState(t)
+	first := f.consoleReplyLog(sctx, t, threadID, answered.ID)
+	f.svc.abandonThreadReply(sctx, first, threadID, true, context.DeadlineExceeded)
+	second := f.consoleReplyLog(sctx, t, threadID, answered.ID)
+
+	again := f.reply("pthread-lost")
+	again.Date = time.Now().Add(-40 * time.Second).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, again, false, false))
+
+	answer := f.copyOf(second)
+	answer.Body, answer.Date = nylas.TextToHTML("We received your note and will reply shortly."), time.Now().Add(-20*time.Second).Unix()
+	delete(f.headers, answer.ID) // written in the mailbox
+	require.NoError(t, f.svc.recordNylasMessage(ctx, answer, false, false))
+
+	copied := f.copyOf(second)
+	delete(f.headers, copied.ID) // the mailbox returns no custom headers
+	require.NoError(t, f.svc.recordNylasMessage(ctx, copied, false, false))
+	require.True(t, awaiting(), "held while the second reply is sending")
+
+	f.svc.abandonThreadReply(sctx, second, threadID, true, context.DeadlineExceeded)
+	require.False(t, awaiting(), "the merchant answered the newer message from the mailbox")
+
+	var held bool
+	require.NoError(t, f.raw.QueryRow(`SELECT metadata->>$2 = 'true' FROM email_logs WHERE id = $1`,
+		f.messageID(t, threadID, copied.ID), emaillog.MetaHeldForConsoleReply).Scan(&held))
+	require.True(t, held, "the copy may be either reply's, so it still answers nothing")
+}
+
+// A mailbox answer held because it may be either of two console replies' copies is the merchant's own once both
+// replies' copies arrive carrying their headers: it answers the customer's newer message.
+func TestMailboxAnswerHeldAsAmbiguousAnswersOnceTheRepliesCopiesArrive(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := context.Background()
+	sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{pendingThreadColumn: "pthread-lost"})
+	answered := f.reply("pthread-lost")
+	answered.Date = time.Now().Add(-time.Hour).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, answered, false, false))
+	threadID, awaiting := f.threadState(t)
+	first := f.consoleReplyLog(sctx, t, threadID, answered.ID)
+	f.svc.abandonThreadReply(sctx, first, threadID, true, context.DeadlineExceeded)
+	second := f.consoleReplyLog(sctx, t, threadID, answered.ID)
+	f.svc.abandonThreadReply(sctx, second, threadID, true, context.DeadlineExceeded)
+
+	again := f.reply("pthread-lost")
+	again.Date = time.Now().Add(-40 * time.Second).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, again, false, false))
+
+	answer := f.copyOf(second)
+	delete(f.headers, answer.ID) // written in the mailbox with the replies' text
+	require.NoError(t, f.svc.recordNylasMessage(ctx, answer, false, false))
+	require.True(t, awaiting(), "the answer may be either reply's copy")
+
+	for _, l := range []*emaillog.EmailLog{first, second} {
+		c := f.copyOf(l)
+		c.Date = time.Now().Add(-time.Minute).Unix()
+		require.NoError(t, f.svc.recordNylasMessage(ctx, c, false, false))
+
+		got, err := f.svc.EmailLogRepo.Get(sctx, l.ID)
+		require.NoError(t, err)
+		require.Equal(t, types.EmailDeliveryStatusSent, got.DeliveryStatus, "its copy confirms it went out")
+		require.Equal(t, c.ID, lo.FromPtr(got.ProviderMessageID))
+	}
+
+	require.False(t, awaiting(), "neither reply's copy is the answer, so the merchant answered the newer message")
+}
+
 // A mailbox answer with a console reply's text and recipient, sent after the window the reply could have gone out in,
 // is the merchant's own answer: it answers the customer's newer message and leaves the reply unconfirmed.
 func TestMailboxAnswerWithAnUncertainConsoleReplysTextAfterItsWindowIsNotItsCopy(t *testing.T) {

@@ -80,6 +80,15 @@ func TestConsoleReplyCopiesPairsAHeaderlessCopyOnlyWhenUnambiguous(t *testing.T)
 		require.Empty(t, ambiguous)
 	})
 
+	t.Run("copy once ambiguous, left matching one reply", func(t *testing.T) {
+		r := uncertainReply(noon, text)
+		c := mailboxCopy("msg-copy", noon.Add(5*time.Second), text, "")
+		c.Metadata[emaillog.MetaAmbiguousReplyCopy] = "true"
+		copies, ambiguous := consoleReplyCopies([]*emaillog.EmailLog{r}, []*emaillog.EmailLog{r, c}, "ar@flex.test")
+		require.Empty(t, copies, "the other reply settling by its own copy does not make this one the reply's")
+		require.Equal(t, []string{c.ID}, ambiguous)
+	})
+
 	t.Run("header copy among replies with the same text", func(t *testing.T) {
 		a, b := uncertainReply(noon, text), uncertainReply(noon.Add(time.Second), text)
 		c := mailboxCopy("msg-copy", noon.Add(5*time.Second), text, b.ID)

@@ -2,6 +2,7 @@ package collections
 
 import (
 	"context"
+	"maps"
 	"sort"
 	"strings"
 	"time"
@@ -356,16 +357,17 @@ func consoleReplyChainStart(logs []*emaillog.EmailLog, queuedAt time.Time, windo
 	}
 }
 
-// latestUnrecordedMessage is the newest message not sent through Flexprice; an inbound copy claiming the mailbox
-// as sender never counts.
-func (p *conversationService) latestUnrecordedMessage(ctx context.Context, threadID, mailbox string, queuedAt time.Time, window time.Duration) (*latestMessage, error) {
+// latestUnrecordedMessage is the newest message not sent through Flexprice, other than skipped ones; an inbound copy
+// claiming the mailbox as sender never counts.
+func (p *conversationService) latestUnrecordedMessage(ctx context.Context, threadID, mailbox string, queuedAt time.Time, window time.Duration, skipped []string) (*latestMessage, error) {
 	logs, err := p.threadLogs(ctx, threadID)
 	if err != nil {
 		return nil, err
 	}
 
 	m := latestWritten(logs, func(e *emaillog.EmailLog) bool {
-		return isMessage(e) && (e.Trigger == types.EmailTriggerInbound || e.Trigger == types.EmailTriggerExternal) && !fromMailbox(e, mailbox)
+		return isMessage(e) && (e.Trigger == types.EmailTriggerInbound || e.Trigger == types.EmailTriggerExternal) &&
+			!fromMailbox(e, mailbox) && !lo.Contains(skipped, e.ID)
 	})
 	if m == nil {
 		return nil, nil
@@ -495,7 +497,9 @@ func (p *conversationService) supersedeMailboxCopy(ctx context.Context, threadID
 	return nil
 }
 
-func (p *conversationService) setAnswerHeld(ctx context.Context, threadID, id string, held bool) error {
+// setAnswerHeld holds a mailbox answer out of the reply state, marked ambiguous when it may be any of several console
+// replies' copies, or releases it.
+func (p *conversationService) setAnswerHeld(ctx context.Context, threadID, id string, held, ambiguous bool) error {
 	e, err := p.EmailLogRepo.Get(ctx, id)
 	if err == nil && lo.FromPtr(e.EmailThreadID) != threadID {
 		err = ierr.NewError("email not in thread").WithHint("Email was not found in the thread").Mark(ierr.ErrNotFound)
@@ -505,10 +509,6 @@ func (p *conversationService) setAnswerHeld(ctx context.Context, threadID, id st
 		return err
 	}
 
-	if (e.Metadata[emaillog.MetaHeldForConsoleReply] == "true") == held {
-		return nil
-	}
-
 	next := *e
 
 	next.Metadata = lo.Assign(types.Metadata{}, e.Metadata)
@@ -516,6 +516,15 @@ func (p *conversationService) setAnswerHeld(ctx context.Context, threadID, id st
 		next.Metadata[emaillog.MetaHeldForConsoleReply] = "true"
 	} else {
 		delete(next.Metadata, emaillog.MetaHeldForConsoleReply)
+		delete(next.Metadata, emaillog.MetaAmbiguousReplyCopy)
+	}
+
+	if ambiguous {
+		next.Metadata[emaillog.MetaAmbiguousReplyCopy] = "true"
+	}
+
+	if maps.Equal(next.Metadata, e.Metadata) {
+		return nil
 	}
 
 	return p.EmailLogRepo.Update(ctx, &next)
