@@ -328,6 +328,12 @@ func (r *CreateCreditGrantRequest) Validate() error {
 		}
 	}
 
+	if r.Priority != nil && *r.Priority < 0 {
+		return errors.NewError("priority must be greater than or equal to 0").
+			WithHint("Priority must be a non-negative integer").
+			Mark(errors.ErrValidation)
+	}
+
 	return nil
 }
 
