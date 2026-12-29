@@ -762,6 +762,101 @@ func TestPostCreditNotesOnOneLine(t *testing.T) {
 	}
 }
 
+// 118 with 18 tax, 59 of it credited with 9 tax: voiding the invoice takes back both, so every account ends at zero.
+func TestVoidOfACreditedInvoice(t *testing.T) {
+	ctx := testutil.SetupContext()
+	voidInvoice := func(books *testBooks) *invoice.Invoice {
+		inv, err := books.invoices.Get(ctx, "inv_1")
+		require.NoError(t, err)
+		inv.InvoiceStatus, inv.VoidedAt, inv.UpdatedAt = types.InvoiceStatusVoided, lo.ToPtr(voidedAt), clock.Now()
+		require.NoError(t, books.invoices.Update(ctx, inv))
+		return inv
+	}
+	voidCreditNote := func(books *testBooks, at time.Time) {
+		cn, err := books.creditNotes.Get(ctx, "cn_1")
+		require.NoError(t, err)
+		cn.CreditNoteStatus, cn.VoidedAt = types.CreditNoteStatusVoided, lo.ToPtr(at)
+		require.NoError(t, handleCreditNote(ctx, books, cn))
+	}
+
+	tests := []struct {
+		name               string
+		void               func(books *testBooks)
+		wantCreditVoidedOn string
+	}{
+		{name: "the invoice alone", wantCreditVoidedOn: "2026-11-05", void: func(books *testBooks) {
+			require.NoError(t, books.Handle(ctx, billingsvc.InvoiceEvents(voidInvoice(books))))
+		}},
+		{name: "found by the daily run, though the credit note last changed a month ago", wantCreditVoidedOn: "2026-11-05", void: func(books *testBooks) {
+			voidInvoice(books)
+			require.NoError(t, books.Reconcile(ctx, clock.Now().AddDate(0, 0, -7), domainJournal.Scope{}))
+		}},
+		{name: "the invoice, then its credit note", wantCreditVoidedOn: "2026-11-05", void: func(books *testBooks) {
+			require.NoError(t, books.Handle(ctx, billingsvc.InvoiceEvents(voidInvoice(books))))
+			voidCreditNote(books, voidedAt.AddDate(0, 0, 3))
+		}},
+		{name: "the credit note, then its invoice", wantCreditVoidedOn: "2026-11-03", void: func(books *testBooks) {
+			voidCreditNote(books, voidedAt.AddDate(0, 0, -2))
+			require.NoError(t, books.Handle(ctx, billingsvc.InvoiceEvents(voidInvoice(books))))
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			base := types.GetDefaultBaseModel(ctx)
+			base.UpdatedAt = clock.Now().AddDate(0, -1, 0)
+			tax := func(id string, of types.TaxRateEntityType, entityID string, amount int64) *taxapplied.TaxApplied {
+				return &taxapplied.TaxApplied{ID: id, EntityType: of, EntityID: entityID, TaxBehavior: types.TaxBehaviorExclusive,
+					TaxAmount: decimal.NewFromInt(amount), BaseModel: base}
+			}
+			_, books, store, _ := newTestService(ctx, t, testSources{
+				taxes: []*taxapplied.TaxApplied{tax("ta_inv", types.TaxRateEntityTypeInvoice, "inv_1", 18), tax("ta_cn", types.TaxRateEntityTypeCreditNote, "cn_1", 9)},
+				invoices: []*invoice.Invoice{{ID: "inv_1", CustomerID: "cust_1", SubscriptionID: lo.ToPtr(testSubscriptionID), Currency: "usd",
+					InvoiceStatus: types.InvoiceStatusFinalized, Subtotal: decimal.NewFromInt(100), TotalTax: decimal.NewFromInt(18), Total: decimal.NewFromInt(118),
+					FinalizedAt: lo.ToPtr(finalizedAt), BaseModel: base,
+					LineItems: []*invoice.InvoiceLineItem{
+						{ID: "l_pob", SubscriptionLineItemID: lo.ToPtr("sli_1"), PriceID: linePrice(lo.ToPtr("sli_1")), Amount: decimal.NewFromInt(60), BaseModel: base},
+						{ID: "l_one_off", Amount: decimal.NewFromInt(40), BaseModel: base},
+					}}},
+				creditNotes: []*creditnote.CreditNote{{ID: "cn_1", InvoiceID: "inv_1", CustomerID: "cust_1", SubscriptionID: lo.ToPtr(testSubscriptionID),
+					CreditNoteStatus: types.CreditNoteStatusFinalized, CreditNoteType: types.CreditNoteTypeAdjustment, Currency: "usd",
+					TotalAmount: decimal.NewFromInt(59), FinalizedAt: lo.ToPtr(finalizedAt), BaseModel: base,
+					LineItems: []*creditnote.CreditNoteLineItem{
+						{ID: "cnl_pob", InvoiceLineItemID: "l_pob", Amount: decimal.NewFromInt(30), BaseModel: base},
+						{ID: "cnl_one_off", InvoiceLineItemID: "l_one_off", Amount: decimal.NewFromInt(20), BaseModel: base},
+					}}},
+			})
+			balances := func() map[types.LedgerAccountKey]string {
+				saved, err := store.InMemoryStore.List(ctx, nil, nil, nil)
+				require.NoError(t, err)
+				nets := map[types.LedgerAccountKey]decimal.Decimal{}
+				for _, e := range saved {
+					for _, l := range e.Lines() {
+						nets[l.Account()] = nets[l.Account()].Add(l.Net())
+					}
+				}
+				return lo.MapValues(nets, func(net decimal.Decimal, _ types.LedgerAccountKey) string { return net.String() })
+			}
+
+			require.NoError(t, books.Reconcile(ctx, time.Time{}, domainJournal.Scope{}))
+			require.Equal(t, map[types.LedgerAccountKey]string{
+				types.LedgerAccountReceivable: "-59", types.LedgerAccountTaxPayable: "9", types.LedgerAccountDeferredRevenue: "30",
+				types.LedgerAccountRevenue: "40", types.LedgerAccountContraRevenue: "-20",
+			}, balances(), "before the void")
+
+			tt.void(books)
+			require.Equal(t, map[types.LedgerAccountKey]string{
+				types.LedgerAccountReceivable: "0", types.LedgerAccountTaxPayable: "0", types.LedgerAccountDeferredRevenue: "0",
+				types.LedgerAccountRevenue: "0", types.LedgerAccountContraRevenue: "0",
+			}, balances())
+
+			voids, err := store.List(ctx, &journalRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter(), EventTypes: []types.JournalEventType{types.JournalEventCreditNoteVoided}})
+			require.NoError(t, err)
+			require.Len(t, voids, 1)
+			require.Equal(t, tt.wantCreditVoidedOn, voids[0].BusinessDate().Format(time.DateOnly))
+		})
+	}
+}
+
 func TestPostCreditNoteStandalone(t *testing.T) {
 	ctx := testutil.SetupContext()
 	base := types.GetDefaultBaseModel(ctx)

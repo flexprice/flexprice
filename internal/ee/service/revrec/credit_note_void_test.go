@@ -643,6 +643,7 @@ func TestHandleRecalculatesRevenue(t *testing.T) {
 		duplicateCredit  = "credit note for a duplicate on Feb 5"
 		creditNoteVoided = "credit note on Feb 5, voided on Mar 10"
 		invoiceVoided    = "invoice voided on Feb 5"
+		creditedVoided   = "credit note on Feb 5, invoice voided on Mar 10"
 		paymentAndRefund = "payment and refund on Feb 5"
 	)
 	tests := []struct {
@@ -653,6 +654,7 @@ func TestHandleRecalculatesRevenue(t *testing.T) {
 		{charge: standalone, event: creditNote, wantDeferred: "58.33", wantUnbilled: "0", wantRevenue: "11.67"},
 		{charge: standalone, event: creditNoteVoided, wantDeferred: "90", wantUnbilled: "0", wantRevenue: "30"},
 		{charge: standalone, event: invoiceVoided, wantDeferred: "0", wantUnbilled: "0", wantRevenue: "0"},
+		{charge: standalone, event: creditedVoided, wantDeferred: "0", wantUnbilled: "0", wantRevenue: "0"},
 		{charge: standalone, event: paymentAndRefund, wantDeferred: "110", wantUnbilled: "0", wantRevenue: "10"},
 		// 70 of the 120 is left, so two months earn 20 × 70/120 = 11.67.
 		{charge: fixed, event: creditNote, wantDeferred: "58.33", wantUnbilled: "0", wantRevenue: "11.67"},
@@ -660,10 +662,13 @@ func TestHandleRecalculatesRevenue(t *testing.T) {
 		{charge: fixed, event: duplicateCredit, wantDeferred: "50", wantUnbilled: "0", wantRevenue: "20"},
 		{charge: fixed, event: creditNoteVoided, wantDeferred: "90", wantUnbilled: "0", wantRevenue: "30"},
 		{charge: fixed, event: invoiceVoided, wantDeferred: "0", wantUnbilled: "20", wantRevenue: "20"},
+		// The credit goes with the invoice, so the contract earns its full 10 a month again.
+		{charge: fixed, event: creditedVoided, wantDeferred: "0", wantUnbilled: "30", wantRevenue: "30"},
 		{charge: fixed, event: paymentAndRefund, wantDeferred: "110", wantUnbilled: "0", wantRevenue: "10"},
 		{charge: usage, event: creditNote, wantDeferred: "0", wantUnbilled: "0", wantRevenue: "70"},
 		{charge: usage, event: duplicateCredit, wantDeferred: "0", wantUnbilled: "0", wantRevenue: "70"},
 		{charge: usage, event: invoiceVoided, wantDeferred: "0", wantUnbilled: "0", wantRevenue: "0"},
+		{charge: usage, event: creditedVoided, wantDeferred: "0", wantUnbilled: "0", wantRevenue: "0"},
 		// A payment starts no run, so the Feb 1 invoice is not yet set against January's unbilled 100.
 		{charge: usage, event: paymentAndRefund, wantDeferred: "100", wantUnbilled: "100", wantRevenue: "100"},
 		// The whole year is earned on Jan 1, and a credit goes to contra revenue.
@@ -671,9 +676,11 @@ func TestHandleRecalculatesRevenue(t *testing.T) {
 		{charge: fixedAsInvoiced, event: creditNote, wantDeferred: "0", wantUnbilled: "0", wantRevenue: "120", wantContra: "50"},
 		{charge: fixedAsInvoiced, event: creditNoteVoided, wantDeferred: "0", wantUnbilled: "0", wantRevenue: "120"},
 		{charge: fixedAsInvoiced, event: invoiceVoided, wantDeferred: "0", wantUnbilled: "0", wantRevenue: "0"},
+		{charge: fixedAsInvoiced, event: creditedVoided, wantDeferred: "0", wantUnbilled: "0", wantRevenue: "0"},
 		{charge: usageAsInvoiced, event: paymentAndRefund, wantDeferred: "0", wantUnbilled: "0", wantRevenue: "100"},
 		{charge: usageAsInvoiced, event: creditNote, wantDeferred: "0", wantUnbilled: "0", wantRevenue: "100", wantContra: "30"},
 		{charge: usageAsInvoiced, event: invoiceVoided, wantDeferred: "0", wantUnbilled: "0", wantRevenue: "0"},
+		{charge: usageAsInvoiced, event: creditedVoided, wantDeferred: "0", wantUnbilled: "0", wantRevenue: "0"},
 	}
 
 	for _, tt := range tests {
@@ -731,7 +738,7 @@ func TestHandleRecalculatesRevenue(t *testing.T) {
 				LineItems: []*creditnote.CreditNoteLineItem{{ID: "cnl_1", InvoiceLineItemID: inv.LineItems[0].ID, Amount: decimal.NewFromInt(credited), BaseModel: base}},
 			}
 			switch tt.event {
-			case creditNote, creditNoteVoided, duplicateCredit:
+			case creditNote, creditNoteVoided, duplicateCredit, creditedVoided:
 				if tt.event == duplicateCredit {
 					cn.Reason = types.CreditNoteReasonDuplicate
 				}
@@ -741,6 +748,11 @@ func TestHandleRecalculatesRevenue(t *testing.T) {
 					cn.CreditNoteStatus, cn.VoidedAt = types.CreditNoteStatusVoided, lo.ToPtr(mar10)
 					require.NoError(t, st.creditNotes.Update(ctx, cn))
 					handle(apr1, billingsvc.CreditNoteEvents(cn))
+				}
+				if tt.event == creditedVoided {
+					inv.InvoiceStatus, inv.VoidedAt = types.InvoiceStatusVoided, lo.ToPtr(mar10)
+					require.NoError(t, st.invoices.Update(ctx, inv))
+					handle(apr1, billingsvc.InvoiceEvents(inv))
 				}
 
 			case invoiceVoided:
