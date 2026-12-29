@@ -25,7 +25,8 @@ func NewAnalyticsRollupConfigHandler(svc service.AnalyticsRollupConfigService) *
 // @Produce json
 // @Accept json
 // @Param request body dto.CreateAnalyticsRollupConfig true "Configuration"
-// @Success 201 {object} usageanalytics.RollupConfig
+// @Success 200 {object} usageanalytics.RollupConfig "Existing or restored configuration"
+// @Success 201 {object} usageanalytics.RollupConfig "New configuration"
 // @Failure 400 {object} ierr.ErrorResponse
 // @Failure 404 {object} ierr.ErrorResponse
 // @Failure 409 {object} ierr.ErrorResponse
@@ -42,7 +43,11 @@ func (h *AnalyticsRollupConfigHandler) Create(c *gin.Context) {
 		c.Error(err)
 		return
 	}
-	c.JSON(201, res)
+	status := http.StatusOK
+	if res.Created {
+		status = http.StatusCreated
+	}
+	c.JSON(status, res.RollupConfig)
 }
 
 // @Summary Get the environment's usage rollup configuration
