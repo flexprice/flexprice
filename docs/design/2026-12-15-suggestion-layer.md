@@ -14,23 +14,31 @@ On a bank payment, a payer name is tried in each of its forms, the full normaliz
 leading whole-word rail prefix at a time: NEFT, IMPS, UPI, RTGS, NACH, ACH, WIRE, ZELLE, SEPA, SWIFT, BACS, CHAPS, FPS,
 CARD, POS, and the two-word wallets APPLE PAY and GOOGLE PAY ("NEFT CARD OPTIMALITY" is tried as "neft card
 optimality", "card optimality", "optimality"; "CARDINAL HEALTH" and "Apple Bees" have one form; a lone rail is kept).
-At each form an alias is tried, then the exact name, which compares the form with customers' normalized names. The
-full name so wins: with customers "Factory" and "Card Factory Ltd" and an alias "factory" for Factory, the payer "CARD
-FACTORY LTD" is Card Factory Ltd. A confirmed name is stored under its last form, the `AliasKey`; an alias confirmed
-before a rail joined the list ("card nw trading") still matches its longer form. One alias query serves every form of
-every item.
+At each form an alias is tried, then the exact name, which compares the form with customers' normalized names; a
+confirmed alias so beats another customer's exact name of the same form. A form several customers have, or whose
+search fills its page, stops the name there: "CARD FACTORY" with Card Factory Ltd, Card Factory LLC and Factory gets
+no pick from the name rather than Factory. The full name so wins: with customers "Factory" and "Card Factory Ltd" and an alias "factory" for Factory, the payer "CARD
+FACTORY LTD" is Card Factory Ltd. Confirming a bank line stores the payer's full normalized name, the form tried
+first, so confirming "CARD FACTORY LTD" as Card Factory Ltd stores "card factory" and a later payer "FACTORY" still
+resolves to Factory. An alias stored less a rail prefix, as confirmations did before, still matches its shorter form.
+One alias query serves every form of every item.
 
 A bank line's narration is read too, after the payer name and below it (confidence 90, signal `narration`). A name
 counts when it is a run of up to 5 whole words of the normalized narration, has at least 4 letters or digits (counted
 as characters, so "ÖBB" is short), is not made only of bank or rail words ("payment", "transfer", "ref", NEFT...), and
 is neither the payee's own name, cut out as whole words wherever and however often it appears, nor a run of its words.
 The payee is the tenant, which the bank service passes as `Payee` (with payee "Optimality Labs", "TRANSFER TO
-OPTIMALITY" names no one). Phrases are looked up as aliases in one query, and an alias counts only when its customer
-is still published, read in one bounded query, so an archived customer's alias cannot make a line ambiguous. Customers
-are searched on every one-word phrase without digits, each word once per request, so every customer a phrase names is
-seen; a narration with more than 6 such words, or a search that fills its page of 50, resolves nothing by rule.
-Exactly one customer named resolves; two ("NORTHWIND TRADERS QUILL" with customers Northwind Traders and Quill), or
-none, go on to the agent.
+OPTIMALITY" names no one). A phrase also needs a word that is neither a bank word nor holds digits, so a reference
+("INV 12", "5521") is never a name. Phrases are looked up as aliases in one query, and an alias counts only when its
+customer is still published, read in one bounded query, so an archived customer's alias cannot make a line
+ambiguous. Each line then runs one customer search, a page of 50 whose name, less its periods and ignoring case,
+contains any of the search words: each phrase's longest word other than a bank word, payee words and short words
+included. A word of a normalized name is always inside the name less its periods, so the search provably sees every
+customer any phrase names ("OPTIMALITY AI AND QUILL" finds Optimality AI as well as Quill, "ACME" finds "A.C.M.E.",
+"IBM USA" is searched on "ibm"); a rule pick is made only then. More than 6 search words, or a full page, resolves
+nothing by rule. Exactly one customer named resolves; two ("NORTHWIND TRADERS QUILL" with customers Northwind Traders
+and Quill), or none, go on to the agent. The search uses the (tenant_id, environment_id) index and filters names
+there, as the exact-name search does.
 
 ```mermaid
 flowchart TD
@@ -43,8 +51,9 @@ flowchart TD
     E -- yes --> F["exact name of the form<br/>CONTAINS search on the longest word, page of 50"]
     F --> F1{"exactly one normalized name match<br/>and the page is not full?"}
     F1 -- yes --> R2["rules, confidence 100<br/>signal exact_name"]
-    F1 -- "no, another form left" --> D
-    F1 -- "no, last form" --> N["resolveByNarration<br/>one alias.Find for every item;<br/>a CONTAINS search per eligible word, at most 6"]
+    F1 -- "no customer, another form left" --> D
+    F1 -- "several, or a full page" --> N
+    F1 -- "no customer, last form" --> N["resolveByNarration<br/>one alias.Find for every item;<br/>one search per line over its words, at most 6"]
     N --> N1{"exactly one customer's name or alias<br/>is whole words of the narration?"}
     N1 -- yes --> R4["rules, confidence 90<br/>signal narration"]
     N1 -- no --> G

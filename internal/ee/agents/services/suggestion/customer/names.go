@@ -56,16 +56,16 @@ func NormalizeName(name string) string {
 	return strings.Join(words, " ")
 }
 
-// AliasKey is the key a confirmed name is stored under as an alias. It is the normalized name, less leading
-// payment-rail prefixes of one or two whole words on a bank payment; a lone rail is kept.
+// AliasKey is the last form a name is matched under: the normalized name, less leading payment-rail prefixes of one or
+// two whole words on a bank payment; a lone rail is kept.
 func AliasKey(name string, subject types.SuggestionSubject) string {
 	forms := aliasKeyForms(name, subject)
 	return forms[len(forms)-1]
 }
 
 // aliasKeyForms is the normalized name, then each shorter form stripping rail prefixes passes through, ending with the
-// AliasKey. A name is matched in this order, so its full form wins, and an alias confirmed before a rail joined
-// bankPrefixes, stored under a longer form, still resolves.
+// AliasKey. A name is matched in this order, so its full form wins: a confirmed bank payer is stored in full, and an
+// alias stored less a rail prefix still resolves.
 func aliasKeyForms(name string, subject types.SuggestionSubject) []string {
 	words := strings.Fields(NormalizeName(name))
 	forms := []string{strings.Join(words, " ")}

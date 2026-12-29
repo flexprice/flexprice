@@ -12,7 +12,6 @@ import (
 
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/alias"
-	domainCustomer "github.com/flexprice/flexprice/internal/domain/customer"
 	suggestiondomain "github.com/flexprice/flexprice/internal/domain/suggestion"
 	"github.com/flexprice/flexprice/internal/ee/agents/providers"
 	"github.com/flexprice/flexprice/internal/ee/agents/providers/chat"
@@ -111,10 +110,12 @@ func (s *CustomerSuggestionService) resolveByName(ctx context.Context, req *Cust
 	}
 
 	records := map[string]*CustomerRecord{}
+	// An item whose form several customers have stops there: a shorter form must not hide that ambiguity.
+	stopped := make([]bool, len(formsOf))
 	for depth := 0; ; depth++ {
 		keys := make([]string, len(formsOf))
 		for i, forms := range formsOf {
-			if depth < len(forms) {
+			if depth < len(forms) && !stopped[i] {
 				keys[i] = forms[depth]
 			}
 		}
@@ -124,10 +125,15 @@ func (s *CustomerSuggestionService) resolveByName(ctx context.Context, req *Cust
 		if err := s.resolveByAlias(ctx, keys, ids, records, suggestions); err != nil {
 			return err
 		}
-		if req.Subject == types.SuggestionSubjectBankPayment {
-			if err := s.resolveByExactName(ctx, keys, suggestions); err != nil {
-				return err
-			}
+		if req.Subject != types.SuggestionSubjectBankPayment {
+			continue
+		}
+		unsure, err := s.resolveByExactName(ctx, keys, suggestions)
+		if err != nil {
+			return err
+		}
+		for i, key := range keys {
+			stopped[i] = stopped[i] || unsure[key]
 		}
 	}
 }
@@ -155,29 +161,34 @@ func (s *CustomerSuggestionService) resolveByAlias(ctx context.Context, keys []s
 	return nil
 }
 
-// resolveByExactName picks the customer when exactly one has the item's name.
-func (s *CustomerSuggestionService) resolveByExactName(ctx context.Context, keys []string, suggestions []*suggestiondomain.Suggestion) error {
+// resolveByExactName picks the customer when exactly one has the item's name. It returns the names several customers
+// have, or whose search filled its page.
+func (s *CustomerSuggestionService) resolveByExactName(ctx context.Context, keys []string, suggestions []*suggestiondomain.Suggestion) (map[string]bool, error) {
 	wanted := uniqueKeys(keys, suggestions)
 	if len(wanted) == 0 {
-		return nil
+		return nil, nil
 	}
 	resolved, err := s.resolve(ctx, wanted)
 	if err != nil {
-		return customerLookupFailed(err)
+		return nil, customerLookupFailed(err)
 	}
 
+	unsure := map[string]bool{}
 	for i, key := range keys {
-		if record := resolved[key]; record != nil && suggestions[i] == nil {
+		record, seen := resolved[key]
+		if seen && record == nil {
+			unsure[key] = true
+		}
+		if record != nil && suggestions[i] == nil {
 			suggestions[i] = s.ruleSuggestion(record, maxConfidence, SignalExactName, "The name matches one customer exactly")
 		}
 	}
-	return nil
+	return unsure, nil
 }
 
 // resolveByNarration picks the customer whose name, or a name a person confirmed for it, the narration writes out as
-// whole words, when no other customer is named there. One alias lookup serves every item; customers are searched on
-// every word of the narration that could start a name, each word once for the whole request, and a narration with
-// more than maxNarrationSearches such words, or a search that fills its page, resolves nothing.
+// whole words, when no other customer is named there. One alias lookup serves every item, and one customer search
+// each line, over a word of every phrase; more than maxNarrationSearches words, or a full page, resolves nothing.
 func (s *CustomerSuggestionService) resolveByNarration(ctx context.Context, req *CustomerRequest, suggestions []*suggestiondomain.Suggestion) error {
 	payee := AliasKey(req.Payee, types.SuggestionSubjectBankPayment)
 	phrasesOf := make([][]string, len(req.Items))
@@ -213,12 +224,11 @@ func (s *CustomerSuggestionService) resolveByNarration(ctx context.Context, req 
 		}
 	}
 
-	found := map[string][]*domainCustomer.Customer{}
 	for i, phrases := range phrasesOf {
 		if len(phrases) == 0 {
 			continue
 		}
-		record, err := s.namedInNarration(ctx, phrases, searchesOf[i], aliasIDs, aliased, found)
+		record, err := s.namedInNarration(ctx, phrases, searchesOf[i], aliasIDs, aliased)
 		if err != nil {
 			return err
 		}
@@ -231,8 +241,8 @@ func (s *CustomerSuggestionService) resolveByNarration(ctx context.Context, req 
 
 // namedInNarration is the one published customer whose name or alias is among the phrases, or nil when none or
 // several are, or when the search is incomplete: more than maxNarrationSearches words, or a page filled. aliased holds
-// the published customers aliasIDs point to; found keeps each word's search for the rest of the request.
-func (s *CustomerSuggestionService) namedInNarration(ctx context.Context, phrases, searches []string, aliasIDs map[string]string, aliased map[string]*CustomerRecord, found map[string][]*domainCustomer.Customer) (*CustomerRecord, error) {
+// the published customers aliasIDs point to.
+func (s *CustomerSuggestionService) namedInNarration(ctx context.Context, phrases, searches []string, aliasIDs map[string]string, aliased map[string]*CustomerRecord) (*CustomerRecord, error) {
 	if len(searches) > maxNarrationSearches {
 		return nil, nil
 	}
@@ -242,22 +252,20 @@ func (s *CustomerSuggestionService) namedInNarration(ctx context.Context, phrase
 			named[record.ID] = record
 		}
 	}
-	for _, word := range searches {
-		rows, read := found[word]
-		if !read {
-			var err error
-			if rows, err = s.listCustomers(ctx, "name", word, resolveLimit); err != nil {
-				return nil, customerLookupFailed(err)
-			}
-			found[word] = rows
-		}
-		if len(rows) == resolveLimit {
-			return nil, nil
-		}
-		for _, c := range rows {
-			if lo.Contains(phrases, NormalizeName(c.Name)) {
-				named[c.ID] = NewCustomerRecord(c)
-			}
+
+	q := types.NewDefaultQueryFilter()
+	q.Limit = lo.ToPtr(resolveLimit)
+	q.Status = lo.ToPtr(types.StatusPublished)
+	resp, err := s.customers.GetCustomers(ctx, &types.CustomerFilter{QueryFilter: q, NameContainsAny: searches})
+	if err != nil {
+		return nil, customerLookupFailed(err)
+	}
+	if len(resp.Items) == resolveLimit {
+		return nil, nil
+	}
+	for _, item := range resp.Items {
+		if item != nil && item.Customer != nil && isPublished(item.Customer) && lo.Contains(phrases, NormalizeName(item.Customer.Name)) {
+			named[item.Customer.ID] = NewCustomerRecord(item.Customer)
 		}
 	}
 	if len(named) != 1 {
@@ -267,9 +275,9 @@ func (s *CustomerSuggestionService) namedInNarration(ctx context.Context, phrase
 }
 
 // narrationPhrases lists the runs of up to maxNarrationWords words of the normalized narration that could be a
-// customer's name: at least minNarrationName letters or digits, not bank or rail words only, and neither the payee's
-// own name, wherever and however often it appears, nor a run of its words. It also returns the one-word phrases
-// without digits, the words to search customers on: every customer a phrase names has one of them in its name.
+// customer's name: at least minNarrationName letters or digits, a word that is neither a bank word nor holds digits,
+// and neither the payee's own name, wherever and however often it appears, nor a run of its words. It also returns
+// each phrase's longest word other than a bank word, the words to search customers on, so every phrase is covered.
 func (s *CustomerSuggestionService) narrationPhrases(narration, payee string) ([]string, []string) {
 	payeeWords := strings.Fields(payee)
 	words := []string{}
@@ -283,6 +291,7 @@ func (s *CustomerSuggestionService) narrationPhrases(narration, payee string) ([
 	bankWord := func(w string) bool {
 		return lo.Contains(narrationWords, w) || lo.Contains(bankPrefixes, strings.ToUpper(w))
 	}
+	nameWord := func(w string) bool { return !bankWord(w) && !strings.ContainsFunc(w, unicode.IsDigit) }
 
 	phrases, searches := []string{}, []string{}
 	for start := range words {
@@ -294,13 +303,17 @@ func (s *CustomerSuggestionService) narrationPhrases(narration, payee string) ([
 			phrase := strings.Join(run, " ")
 			// A run of the payee's own name ("optimality" of "optimality labs") is a shortened payee, not a customer.
 			ofPayee := payee != "" && strings.Contains(" "+payee+" ", " "+phrase+" ")
-			if utf8.RuneCountInString(strings.Join(run, "")) < minNarrationName || ofPayee || lo.EveryBy(run, bankWord) {
+			if utf8.RuneCountInString(strings.Join(run, "")) < minNarrationName || ofPayee || !lo.SomeBy(run, nameWord) {
 				continue
 			}
 			phrases = append(phrases, phrase)
-			if len(run) == 1 && !strings.ContainsFunc(phrase, unicode.IsDigit) {
-				searches = append(searches, phrase)
+			search := ""
+			for _, w := range run {
+				if !bankWord(w) && utf8.RuneCountInString(w) > utf8.RuneCountInString(search) {
+					search = w
+				}
 			}
+			searches = append(searches, search)
 		}
 	}
 	return phrases, lo.Uniq(searches)

@@ -56,7 +56,9 @@ type fakeCustomers struct {
 	*testutil.StoreCustomerService
 	aliases   *testutil.InMemoryAliasStore
 	nameCalls []string
-	err       error
+	// anyCalls holds the words of each search for any of several name words.
+	anyCalls [][]string
+	err      error
 }
 
 // learn records name as an alias of customerID, as a confirmation would.
@@ -78,16 +80,20 @@ func (f *fakeCustomers) GetCustomers(ctx context.Context, filter *types.Customer
 			f.nameCalls = append(f.nameCalls, lo.FromPtr(cond.Value.String))
 		}
 	}
+	if len(filter.NameContainsAny) > 0 {
+		f.anyCalls = append(f.anyCalls, filter.NameContainsAny)
+	}
 	if f.err != nil {
 		return nil, f.err
 	}
 	return f.StoreCustomerService.GetCustomers(ctx, filter)
 }
 
-func customers(t *testing.T) *fakeCustomers {
+// customers is the fixture, plus any extra customers a test needs.
+func customers(t *testing.T, extra ...*domainCustomer.Customer) *fakeCustomers {
 	ctx := testutil.SetupContext()
 	store := testutil.NewInMemoryCustomerStore()
-	for i, c := range []*domainCustomer.Customer{
+	for i, c := range append([]*domainCustomer.Customer{
 		{ID: "cust_supp", Name: "Suppmayer GmbH", Email: "billing@suppmayer.de", AddressCountry: "DE"},
 		{ID: "cust_supp_us", Name: "Suppmayer USA Inc", Email: "ap@suppmayer.com", AddressCountry: "US"},
 		{ID: "cust_other", Name: "Northwind Traders"},
@@ -100,8 +106,11 @@ func customers(t *testing.T) *fakeCustomers {
 		{ID: "cust_factory", Name: "Factory"},
 		{ID: "cust_quill", Name: "Quill"},
 		{ID: "cust_obb", Name: "ÖBB"},
+		{ID: "cust_optimality_ai", Name: "Optimality AI"},
+		{ID: "cust_acme_dots", Name: "A.C.M.E."},
+		{ID: "cust_ibm", Name: "IBM USA"},
 		{ID: "cust_old", Name: "Oldco", BaseModel: types.BaseModel{Status: types.StatusArchived}},
-	} {
+	}, extra...) {
 		c.TenantID, c.EnvironmentID, c.Status = types.GetTenantID(ctx), types.GetEnvironmentID(ctx), lo.CoalesceOrEmpty(c.Status, types.StatusPublished)
 		c.CreatedAt = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(-time.Duration(i) * time.Minute)
 		require.NoError(t, store.Create(ctx, c))
@@ -588,6 +597,8 @@ func TestSuggest_AliasHitSkipsTheAgent(t *testing.T) {
 		{subject: types.SuggestionSubjectBankPayment, learned: "NORTHWIND TRAD", asked: "NEFT/Northwind Trad", want: "cust_other"},
 		// Saved before CARD was a rail prefix: the stored key still has it.
 		{subject: types.SuggestionSubjectBankPayment, key: "card nw trading", asked: "NEFT CARD NW TRADING", want: "cust_other"},
+		// A person's confirmation beats another customer's exact name: Card Factory Ltd exists.
+		{subject: types.SuggestionSubjectBankPayment, key: "card factory", asked: "CARD FACTORY LTD", want: "cust_factory"},
 	} {
 		t.Run(string(tt.subject)+"/"+tt.asked, func(t *testing.T) {
 			llm := &fakeLLM{configured: true}
@@ -641,6 +652,9 @@ func TestSuggest_NarrationNamesTheCustomer(t *testing.T) {
 		{name: "short name in another script", narration: "PAYMENT FROM ÖBB"},
 		{name: "the payee's name twice", narration: "OPTIMALITY LABS OPTIMALITY LABS NORTHWIND TRADERS",
 			want: "cust_other", signal: SignalNarration},
+		{name: "a name that starts with a payee word still counts", narration: "OPTIMALITY AI AND QUILL"},
+		{name: "a punctuated name still counts", narration: "NORTHWIND TRADERS ACME"},
+		{name: "a name of short words still counts", narration: "NORTHWIND TRADERS IBM USA"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			f := customers(t)
@@ -653,6 +667,7 @@ func TestSuggest_NarrationNamesTheCustomer(t *testing.T) {
 				&CustomerRequest{Subject: types.SuggestionSubjectBankPayment, Payee: payee,
 					Items: []*CustomerQuery{{Name: tt.payer, Narration: tt.narration}}})
 			require.NoError(t, err)
+			require.LessOrEqual(t, len(f.anyCalls), 1, "one customer search for the narration")
 			c := got[0].GetCustomer()
 			require.Equal(t, tt.want, c.GetBestCustomerID())
 			if tt.want == "" {
@@ -664,6 +679,16 @@ func TestSuggest_NarrationNamesTheCustomer(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A full name several customers have stops there: the name less its rail word does not then pick Factory.
+func TestSuggest_AnAmbiguousFullNameIsNotShortened(t *testing.T) {
+	f := customers(t, &domainCustomer.Customer{ID: "cust_card_llc", Name: "Card Factory LLC"})
+
+	got, err := newService(&fakeLLM{}, f, config.CustomerMatchConfig{Model: "m"}).Suggest(testutil.SetupContext(),
+		&CustomerRequest{Subject: types.SuggestionSubjectBankPayment, Items: []*CustomerQuery{{Name: "CARD FACTORY"}}})
+	require.NoError(t, err)
+	require.Empty(t, got[0].GetCustomer().GetBestCustomerID())
 }
 
 // A contract's name never resolves by the exact-name rule: it goes to the agent even when one customer has it.

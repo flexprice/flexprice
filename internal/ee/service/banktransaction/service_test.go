@@ -526,6 +526,32 @@ func (s *BankTransactionServiceSuite) TestConfirm() {
 	s.Len(payments, 2, "a repeated confirm pays nothing more")
 }
 
+// Confirming a payer learns its full name, so a payer named by the rest of it ("FACTORY" after "CARD FACTORY LTD")
+// still resolves to its own customer.
+func (s *BankTransactionServiceSuite) TestConfirm_LearnsTheFullPayerName() {
+	ctx := s.GetContext()
+	s.seed(100)
+	base := types.GetDefaultBaseModel(ctx)
+	s.Require().NoError(s.GetStores().CustomerRepo.Create(ctx, &customer.Customer{ID: "cust_factory", Name: "Factory", ExternalID: "factory", BaseModel: base}))
+	line, next := &bankline.BankTransaction{ID: "btxn_card", PayerName: "CARD FACTORY LTD"}, &bankline.BankTransaction{ID: "btxn_factory", PayerName: "FACTORY"}
+	for _, l := range []*bankline.BankTransaction{line, next} {
+		l.IdempotencyKey, l.FileSHA256, l.FileName, l.Amount, l.Currency = "key_"+l.ID, "sha", "a.csv", decimal.NewFromInt(100), "usd"
+		l.Source, l.ReconciliationStatus, l.BaseModel = types.BankTransactionSourceStatementUpload, types.BankTransactionStatusPending, base
+	}
+	s.Require().NoError(s.GetStores().BankTransactionRepo.CreateBulk(ctx, []*bankline.BankTransaction{line, next}))
+
+	_, err := s.svc.Confirm(ctx, line.ID, "cust_acme", []bankline.Line{{InvoiceID: "inv_a", Amount: decimal.NewFromInt(100)}})
+	s.Require().NoError(err)
+	learned, err := s.GetStores().AliasRepo.Find(ctx, types.AliasEntityTypeCustomer, []string{"card factory", "factory"})
+	s.Require().NoError(err)
+	s.Equal(map[string]string{"card factory": "cust_acme"}, learned)
+
+	s.Require().NoError(s.svc.(*bankTransactionService).classify(ctx, []string{next.ID}))
+	got, err := s.GetStores().BankTransactionRepo.Get(ctx, next.ID)
+	s.Require().NoError(err)
+	s.Equal("cust_factory", suggestionOf(got, types.SuggestionTypeCustomer).GetCustomer().GetBestCustomerID())
+}
+
 func (s *BankTransactionServiceSuite) TestConfirm_Refuses() {
 	ctx := s.GetContext()
 	line, _ := s.seed(150)

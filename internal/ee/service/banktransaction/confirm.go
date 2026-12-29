@@ -89,9 +89,10 @@ func (s *bankTransactionService) Confirm(ctx context.Context, id, customerID str
 		return nil, err
 	}
 
-	// The payer's name now points at the customer, so the next line from it is suggested for them. The line stays
-	// confirmed whatever happens here.
-	if key := customersuggestion.AliasKey(out.PayerName, types.SuggestionSubjectBankPayment); key != "" {
+	// The payer's name now points at the customer, so the next line from it is suggested for them. It is stored in
+	// full, the form tried first, so "CARD FACTORY LTD" never claims the payer "FACTORY". The line stays confirmed
+	// whatever happens here.
+	if key := customersuggestion.NormalizeName(out.PayerName); key != "" {
 		err := s.AliasRepo.Create(ctx, &alias.Alias{
 			ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_ALIAS),
 			EntityID:        customerID,
