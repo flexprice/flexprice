@@ -2,9 +2,11 @@ package webhook
 
 import (
 	"context"
+	"encoding/json"
+	"testing"
+
 	"github.com/flexprice/flexprice/internal/metrics/metricstest"
 	stripeapi "github.com/stripe/stripe-go/v82"
-	"testing"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -177,4 +179,56 @@ func TestHandleWebhookEvent_UnhandledTypeCountedAsOther(t *testing.T) {
 	require.NoError(t, h.HandleWebhookEvent(types.SetEnvironmentID(types.SetTenantID(context.Background(), "ten_gw_stripe"), "env_gw"), &stripeapi.Event{Type: "attacker.chosen"}, "env_gw", nil))
 
 	assert.Equal(t, int64(1), r.Sum("gateway.webhooks", map[string]string{"tenant_id": "ten_gw_stripe", "provider": "stripe", "event_type": "other", "outcome": "ignored"}))
+}
+
+func TestHandleWebhookEvent_CheckoutSessionSettlesOnlyWhenPaid(t *testing.T) {
+	tests := []struct {
+		name          string
+		eventType     types.WebhookEventType
+		status        string
+		paymentStatus string
+		wantSettled   bool
+	}{
+		{"completed and unpaid", types.WebhookEventTypeCheckoutSessionCompleted, "complete", "unpaid", false},
+		{"completed without payment status", types.WebhookEventTypeCheckoutSessionCompleted, "complete", "", false},
+		{"paid but still open", types.WebhookEventTypeCheckoutSessionCompleted, "open", "paid", false},
+		{"paid but expired", types.WebhookEventTypeCheckoutSessionCompleted, "expired", "paid", false},
+		{"completed and paid", types.WebhookEventTypeCheckoutSessionCompleted, "complete", "paid", true},
+		{"completed with nothing to pay", types.WebhookEventTypeCheckoutSessionCompleted, "complete", "no_payment_required", true},
+		{"async payment succeeded", types.WebhookEventTypeCheckoutSessionAsyncPaymentSucceeded, "complete", "paid", true},
+		{"async payment event still unpaid", types.WebhookEventTypeCheckoutSessionAsyncPaymentSucceeded, "complete", "unpaid", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			handler := NewHandler(nil, nil, nil, nil, nil, nil, nil, nil, logger.NewNoopLogger())
+			fakeCheckout := &fakeCheckoutSessionServiceForStripe{
+				session: &dto.CheckoutSessionResponse{ID: "cs_test_session_1", CheckoutStatus: types.CheckoutStatusPending},
+			}
+			raw, err := json.Marshal(map[string]any{
+				"id":             "cs_test_stripe_1",
+				"object":         "checkout.session",
+				"status":         tt.status,
+				"payment_status": tt.paymentStatus,
+				"payment_intent": "pi_test_123",
+				"metadata":       map[string]string{"flexprice_payment_id": "pay_001"},
+			})
+			require.NoError(t, err)
+			event := &stripeapi.Event{
+				ID:   "evt_test_1",
+				Type: stripeapi.EventType(tt.eventType),
+				Data: &stripeapi.EventData{Raw: raw},
+			}
+
+			err = handler.HandleWebhookEvent(context.Background(), event, "env_test",
+				&ServiceDependencies{CheckoutSessionService: fakeCheckout})
+
+			require.NoError(t, err)
+			if tt.wantSettled {
+				assert.Equal(t, []string{"cs_test_session_1"}, fakeCheckout.completeCalls)
+			} else {
+				assert.Empty(t, fakeCheckout.completeCalls)
+			}
+		})
+	}
 }

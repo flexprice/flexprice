@@ -81,7 +81,8 @@ func (h *Handler) HandleWebhookEvent(ctx context.Context, event *stripeapi.Event
 	switch string(event.Type) {
 	case string(types.WebhookEventTypeCustomerCreated):
 		return h.handleCustomerCreated(ctx, event, environmentID, services)
-	case string(types.WebhookEventTypeCheckoutSessionCompleted):
+	case string(types.WebhookEventTypeCheckoutSessionCompleted),
+		string(types.WebhookEventTypeCheckoutSessionAsyncPaymentSucceeded):
 		return h.handleCheckoutSessionCompleted(ctx, event, environmentID, services)
 	case string(types.WebhookEventTypePaymentIntentSucceeded):
 		return h.handlePaymentIntentSucceeded(ctx, event, environmentID, services)
@@ -1020,6 +1021,18 @@ func (h *Handler) handleCheckoutSessionCompleted(ctx context.Context, event *str
 		return nil
 	}
 
+	// A delayed method (bank debit) completes the session before the money arrives;
+	// checkout.session.async_payment_succeeded carries the paid session later.
+	if !isCheckoutSessionSettled(&checkoutSession) {
+		h.logger.Info(ctx, "checkout session is not paid yet, leaving payment pending",
+			"event_id", event.ID,
+			"event_type", event.Type,
+			"flexprice_payment_id", flexpricePaymentID,
+			"session_status", checkoutSession.Status,
+			"session_payment_status", checkoutSession.PaymentStatus)
+		return nil
+	}
+
 	piID := ""
 	if checkoutSession.PaymentIntent != nil {
 		piID = checkoutSession.PaymentIntent.ID
@@ -1077,6 +1090,16 @@ func (h *Handler) handleCheckoutSessionCompleted(ctx context.Context, event *str
 	}
 
 	return nil
+}
+
+// isCheckoutSessionSettled reports whether Stripe has collected the session's money,
+// or needs none because a discount covered the whole amount.
+func isCheckoutSessionSettled(session *stripeapi.CheckoutSession) bool {
+	if session.Status != stripeapi.CheckoutSessionStatusComplete {
+		return false
+	}
+	return session.PaymentStatus == stripeapi.CheckoutSessionPaymentStatusPaid ||
+		session.PaymentStatus == stripeapi.CheckoutSessionPaymentStatusNoPaymentRequired
 }
 
 // refundLateCapturedPayment gives back a payment that landed after its checkout session
