@@ -170,6 +170,12 @@ const (
 	autoTopupLockTTL           = time.Minute
 	autoTopupLockAttempts      = 60
 	autoTopupLockRetryInterval = 500 * time.Millisecond
+
+	// autoTopupTimeout is shorter than autoTopupLockTTL, so a slow top-up rolls back before another check can start one.
+	autoTopupTimeout = 50 * time.Second
+
+	// walletAfterCommitTimeout leaves room for the wait on the lock and the top-up.
+	walletAfterCommitTimeout = 2 * time.Minute
 )
 
 type walletService struct {
@@ -2642,22 +2648,37 @@ func (s *walletService) processWalletOperation(ctx context.Context, req *wallet.
 	// operation, so notifications wait for its commit and run off it. What they write is not part of the declared action.
 	notifyCtx := activity.WithoutActions(types.WithoutDBTransaction(ctx))
 	deferred := types.RegisterPostCommit(ctx, func() {
-		s.notifyWalletOperation(notifyCtx, w, tx.ID, newCreditBalance)
-		s.evaluateAlertsInTurn(notifyCtx, w)
+		s.notifyAfterCommit(notifyCtx, w, tx.ID)
 	})
 	if !deferred {
-		s.notifyWalletOperation(notifyCtx, w, tx.ID, newCreditBalance)
+		s.publishInternalTransactionWebhookEvent(notifyCtx, types.WebhookEventWalletTransactionCreated, tx.ID)
+		s.alertOnCreditBalance(notifyCtx, w, newCreditBalance)
 		s.evaluateAlerts(notifyCtx, w)
 	}
 
 	return nil
 }
 
-// notifyWalletOperation sends the webhook and the credit balance alert for a committed wallet operation. Failures are
-// logged only, as the operation already stands.
-func (s *walletService) notifyWalletOperation(ctx context.Context, w *wallet.Wallet, transactionID string, newCreditBalance decimal.Decimal) {
+// notifyAfterCommit sends what a wallet operation held back for its caller's commit. The operation stands even if that
+// caller has gone, so this does not stop with it.
+func (s *walletService) notifyAfterCommit(ctx context.Context, w *wallet.Wallet, transactionID string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), walletAfterCommitTimeout)
+	defer cancel()
+
 	s.publishInternalTransactionWebhookEvent(ctx, types.WebhookEventWalletTransactionCreated, transactionID)
 
+	// Another operation may have changed the balance and sent its alert since the commit, so alert on the balance now.
+	current, err := s.WalletRepo.GetWalletByID(types.WithForceWriter(ctx), w.ID)
+	if err != nil {
+		s.Logger.Error(ctx, "failed to reload wallet after commit, skipping wallet alerts", "error", err, "wallet_id", w.ID)
+		return
+	}
+	s.alertOnCreditBalance(ctx, current, current.CreditBalance)
+	s.evaluateAlertsInTurn(ctx, current)
+}
+
+// alertOnCreditBalance only logs a failure, as the wallet operation already stands.
+func (s *walletService) alertOnCreditBalance(ctx context.Context, w *wallet.Wallet, newCreditBalance decimal.Decimal) {
 	if err := s.logCreditBalanceAlert(ctx, w, newCreditBalance); err != nil {
 		s.Logger.Error(ctx, "failed to log credit balance alert after wallet operation",
 			"error", err,
@@ -2693,6 +2714,9 @@ func (s *walletService) evaluateAlertsInTurn(ctx context.Context, w *wallet.Wall
 			}
 		}()
 	}
+
+	ctx, cancel := context.WithTimeout(ctx, autoTopupTimeout)
+	defer cancel()
 
 	// Another operation may have topped the wallet up during the wait, or its settings may have changed. The cache and
 	// the replica can both still hold the old wallet, so read from the writer.
