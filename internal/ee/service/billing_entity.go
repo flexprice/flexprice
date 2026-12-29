@@ -76,7 +76,7 @@ func (s *billingEntityService) mode(ctx context.Context) (types.BillingEntityMod
 	if err != nil {
 		return "", err
 	}
-	cfg, err := utils.ToStruct[types.BillingEntityConfig](stored.Value)
+	cfg, err := utils.ToStruct[settings.BillingEntityConfig](stored.Value)
 	if err != nil {
 		return "", err
 	}
@@ -85,7 +85,7 @@ func (s *billingEntityService) mode(ctx context.Context) (types.BillingEntityMod
 
 // setMode stores the request environment's mode; only enablement calls it.
 func (s *billingEntityService) setMode(ctx context.Context, mode types.BillingEntityMode) error {
-	value, err := utils.ToMap(types.BillingEntityConfig{Mode: mode})
+	value, err := utils.ToMap(settings.BillingEntityConfig{Mode: mode})
 	if err != nil {
 		return err
 	}

@@ -2868,6 +2868,23 @@ definitions:
     - term_end
     - term_start
     type: object
+  CompleteEmailSenderOAuthRequest:
+    properties:
+      code:
+        maxLength: 2048
+        type: string
+      state:
+        maxLength: 4096
+        type: string
+    required:
+    - code
+    - state
+    type: object
+  CompleteEmailSenderOAuthResponse:
+    properties:
+      result:
+        $ref: '#/definitions/types.MailboxConnectResult'
+    type: object
   ComputeInvoiceResponse:
     properties:
       invoice:
@@ -2985,15 +3002,6 @@ definitions:
       updated_at:
         type: string
     type: object
-  ContractReviewCheck:
-    properties:
-      message:
-        type: string
-      path:
-        type: string
-      step:
-        $ref: '#/definitions/types.ContractReviewStep'
-    type: object
   ContractReviewCustomer:
     properties:
       choice:
@@ -3060,11 +3068,12 @@ definitions:
         allOf:
         - $ref: '#/definitions/types.RecognitionMethod'
         description: |-
-          Recognition is straight_line (over ServiceDuration, or from ServiceStart to ServiceEnd) or point_in_time
-          (on DeliveryDate).
+          Recognition is straight_line (over ServiceDuration, or from ServiceStart to ServiceEnd), point_in_time
+          (on DeliveryDate) or as_invoiced (each invoice's amount on its date, with no dates of its own).
         enum:
         - straight_line
         - point_in_time
+        - as_invoiced
       service_duration:
         description: |-
           ServiceDuration is a straight_line duration in ServiceDurationUnit (day, month or year), counted from the
@@ -3095,11 +3104,6 @@ definitions:
     type: object
   ContractReviewResponse:
     properties:
-      checks:
-        description: Checks are what does not add up across the contract.
-        items:
-          $ref: '#/definitions/ContractReviewCheck'
-        type: array
       confirmed:
         items:
           type: string
@@ -3127,12 +3131,6 @@ definitions:
         description: 'Products holds the choices by charge path: saved, else the clear
           match, else new; an uncertain match has none.'
         type: object
-      promises:
-        description: 'Promises are the performance obligations: the saved ones, or
-          one per charge until saved.'
-        items:
-          $ref: '#/definitions/ContractReviewPromise'
-        type: array
       result:
         $ref: '#/definitions/extraction.Result'
       revenue:
@@ -5941,10 +5939,24 @@ definitions:
     type: object
   EmailLogResponse:
     properties:
+      answered_email_log_id:
+        description: AnsweredEmailLogID is the thread message a console reply answers.
+        type: string
+      attachments:
+        items:
+          type: string
+        type: array
+      body_text:
+        description: BodyText is what the sender wrote, without the quoted history.
+        type: string
       cc_addresses:
         items:
           type: string
         type: array
+      connection_id:
+        description: ConnectionID is the connected mailbox that sent or received the
+          email.
+        type: string
       created_at:
         type: string
       created_by:
@@ -5955,6 +5967,10 @@ definitions:
         type: string
       delivery_status:
         $ref: '#/definitions/types.EmailDeliveryStatus'
+      direction:
+        $ref: '#/definitions/types.EmailDirection'
+      email_thread_id:
+        type: string
       entity_id:
         type: string
       entity_type:
@@ -5963,12 +5979,25 @@ definitions:
         type: string
       from_address:
         type: string
+      from_name:
+        type: string
       id:
         type: string
       idempotency_key:
         type: string
       metadata:
         $ref: '#/definitions/types.Metadata'
+      next_attempt_at:
+        description: NextAttemptAt is when a queued email waiting out a provider rate
+          limit may be tried again.
+        type: string
+      pending_provider_thread_cursor:
+        type: string
+      pending_provider_thread_id:
+        description: |-
+          PendingProviderThreadID is the provider thread of a sent email whose thread is not yet fully recorded, and
+          PendingProviderThreadCursor the page of it to read next.
+        type: string
       provider:
         $ref: '#/definitions/types.EmailProvider'
       provider_message_id:
@@ -10406,6 +10435,22 @@ definitions:
           additional context)
         type: string
     type: object
+  StartEmailSenderOAuthRequest:
+    properties:
+      provider:
+        allOf:
+        - $ref: '#/definitions/types.MailboxProvider'
+        enum:
+        - google
+        - microsoft
+    required:
+    - provider
+    type: object
+  StartEmailSenderOAuthResponse:
+    properties:
+      authorization_url:
+        type: string
+    type: object
   StatementImportProgressResponse:
     properties:
       classifications:
@@ -14223,11 +14268,6 @@ definitions:
         $ref: '#/definitions/extraction.Term'
       address_state:
         $ref: '#/definitions/extraction.Term'
-      billing_address:
-        allOf:
-        - $ref: '#/definitions/extraction.Term'
-        description: BillingAddress is the address parts on one line, kept for the
-          portal that still reads it.
       billing_email:
         $ref: '#/definitions/extraction.Term'
       legal_name:
@@ -15794,8 +15834,8 @@ definitions:
   types.Duration:
     enum:
     - 604800000000000
-    - 7200000000000
     - 3600000000000
+    - 7200000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -15804,8 +15844,8 @@ definitions:
     type: object
     x-enum-varnames:
     - CollectionsPaidWindow
-    - ExportWorkflowTimeout
     - EntitlementGrantMinDuration
+    - ExportWorkflowTimeout
   types.DurationUnit:
     enum:
     - second
@@ -15829,6 +15869,7 @@ definitions:
     - failed
     - suppressed
     - skipped
+    - received
     type: string
     x-enum-varnames:
     - EmailDeliveryStatusQueued
@@ -15840,6 +15881,7 @@ definitions:
     - EmailDeliveryStatusFailed
     - EmailDeliveryStatusSuppressed
     - EmailDeliveryStatusSkipped
+    - EmailDeliveryStatusReceived
   types.EmailLogFilter:
     properties:
       customer_ids:
@@ -15850,6 +15892,11 @@ definitions:
         items:
           $ref: '#/definitions/types.EmailDeliveryStatus'
         type: array
+      direction:
+        allOf:
+        - $ref: '#/definitions/types.EmailDirection'
+        description: Direction selects emails sent to customers (outbound, the default)
+          or received from them (inbound).
       end_time:
         type: string
       entity_ids:
@@ -15887,26 +15934,38 @@ definitions:
     enum:
     - resend
     - local
+    - nylas
     type: string
     x-enum-varnames:
     - EmailProviderResend
     - EmailProviderLocal
+    - EmailProviderNylas
   types.EmailTemplateKey:
     enum:
     - invoice_finalized
     - invoice_payment_reminder
+    - dunning_reply
+    - customer_reply
+    - mailbox_message
     type: string
     x-enum-varnames:
     - EmailTemplateInvoiceFinalized
     - EmailTemplateInvoicePaymentReminder
+    - EmailTemplateDunningReply
+    - EmailTemplateCustomerReply
+    - EmailTemplateMailboxMessage
   types.EmailTrigger:
     enum:
     - auto
     - manual
+    - inbound
+    - external
     type: string
     x-enum-varnames:
     - EmailTriggerAuto
     - EmailTriggerManual
+    - EmailTriggerInbound
+    - EmailTriggerExternal
   types.EntitlementAggregationMode:
     enum:
     - additive
@@ -16963,6 +17022,7 @@ definitions:
     - event_count
     - events_volume
     - invoice_total
+    - product_billing
     - total_receivables
     - receivables_aging
     - days_to_pay
@@ -16985,6 +17045,7 @@ definitions:
     - MetricEventCount
     - MetricEventsVolume
     - MetricInvoiceTotal
+    - MetricProductBilling
     - MetricTotalReceivables
     - MetricReceivablesAging
     - MetricDaysToPay
@@ -17465,11 +17526,13 @@ definitions:
     - point_in_time
     - straight_line
     - as_consumed
+    - as_invoiced
     type: string
     x-enum-varnames:
     - RecognitionMethodPointInTime
     - RecognitionMethodStraightLine
     - RecognitionMethodAsConsumed
+    - RecognitionMethodAsInvoiced
   types.RecurringPaymentStatus:
     enum:
     - PENDING
@@ -17810,6 +17873,7 @@ definitions:
     - paddle
     - whop
     - tabs
+    - nylas
     - aws_marketplace
     - gcp_marketplace
     - azure_marketplace
@@ -17835,6 +17899,7 @@ definitions:
     - SecretProviderPaddle
     - SecretProviderWhop
     - SecretProviderTabs
+    - SecretProviderNylas
     - SecretProviderAWSMarketplace
     - SecretProviderGCPMarketplace
     - SecretProviderAzureMarketplace
@@ -18540,9 +18605,7 @@ definitions:
       period_end:
         type: string
       period_start:
-        description: |-
-          Exact-match on the window boundaries. Together with SubscriptionID these identify a single row:
-          they are the columns the table's unique index is built on.
+        description: A daily window may contain multiple incremental records.
         type: string
       plan_id:
         type: string
@@ -20290,26 +20353,6 @@ definitions:
     x-enum-varnames:
     - ContractReviewChoiceExisting
     - ContractReviewChoiceNew
-  types.ContractReviewStep:
-    enum:
-    - overview
-    - products
-    - invoicing
-    - revenue
-    - customer
-    - charges
-    - promises
-    - terms
-    type: string
-    x-enum-varnames:
-    - ContractReviewStepOverview
-    - ContractReviewStepProducts
-    - ContractReviewStepInvoicing
-    - ContractReviewStepRevenue
-    - ContractReviewStepCustomer
-    - ContractReviewStepCharges
-    - ContractReviewStepPromises
-    - ContractReviewStepTerms
   types.ContractServiceDurationUnit:
     enum:
     - day
@@ -20370,6 +20413,14 @@ definitions:
     - CustomerDeletionStateCompleted
     - CustomerDeletionStateFailed
     - CustomerDeletionStateCancelled
+  types.EmailDirection:
+    enum:
+    - outbound
+    - inbound
+    type: string
+    x-enum-varnames:
+    - EmailDirectionOutbound
+    - EmailDirectionInbound
   types.EmailType:
     enum:
     - invoice
@@ -20543,6 +20594,22 @@ definitions:
       pagination:
         $ref: '#/definitions/types.PaginationResponse'
     type: object
+  types.MailboxConnectResult:
+    enum:
+    - connected
+    - already_connected
+    type: string
+    x-enum-varnames:
+    - MailboxConnected
+    - MailboxAlreadyConnected
+  types.MailboxProvider:
+    enum:
+    - google
+    - microsoft
+    type: string
+    x-enum-varnames:
+    - MailboxProviderGoogle
+    - MailboxProviderMicrosoft
   types.MarketplaceFailureReason:
     enum:
     - auth_failed
@@ -21506,19 +21573,6 @@ definitions:
       usage_record:
         $ref: '#/definitions/webhookDto.MarketplaceUsageRecord'
     type: object
-  webhookDto.Meter:
-    properties:
-      aggregation:
-        $ref: '#/definitions/meter.Aggregation'
-      event_name:
-        type: string
-      id:
-        type: string
-      name:
-        type: string
-      reset_usage:
-        $ref: '#/definitions/types.ResetUsage'
-    type: object
   webhookDto.Payment:
     properties:
       amount:
@@ -21603,59 +21657,6 @@ definitions:
         $ref: '#/definitions/types.Metadata'
       name:
         type: string
-      prices:
-        items:
-          $ref: '#/definitions/webhookDto.Price'
-        type: array
-    type: object
-  webhookDto.Price:
-    properties:
-      amount:
-        type: string
-      billing_cadence:
-        $ref: '#/definitions/types.BillingCadence'
-      billing_model:
-        $ref: '#/definitions/types.BillingModel'
-      billing_period:
-        $ref: '#/definitions/types.BillingPeriod'
-      billing_period_count:
-        type: integer
-      currency:
-        type: string
-      description:
-        type: string
-      display_amount:
-        type: string
-      display_name:
-        type: string
-      display_price_unit_amount:
-        type: string
-      id:
-        type: string
-      invoice_cadence:
-        $ref: '#/definitions/types.InvoiceCadence'
-      lookup_key:
-        type: string
-      metadata:
-        $ref: '#/definitions/price.JSONBMetadata'
-      meter:
-        $ref: '#/definitions/webhookDto.Meter'
-      meter_id:
-        type: string
-      price_unit:
-        type: string
-      price_unit_amount:
-        type: string
-      tier_mode:
-        $ref: '#/definitions/types.BillingTier'
-      tiers:
-        items:
-          $ref: '#/definitions/price.PriceTier'
-        type: array
-      transform_quantity:
-        $ref: '#/definitions/price.JSONBTransformQuantity'
-      type:
-        $ref: '#/definitions/types.PriceType'
     type: object
   webhookDto.ProviderDetails:
     properties:
@@ -21792,10 +21793,6 @@ definitions:
         type: string
       invoicing_customer_id:
         type: string
-      line_items:
-        items:
-          $ref: '#/definitions/webhookDto.SubscriptionLineItem'
-        type: array
       lookup_key:
         type: string
       metadata:
@@ -21807,9 +21804,8 @@ definitions:
       plan:
         allOf:
         - $ref: '#/definitions/webhookDto.Plan'
-        description: |-
-          Plan, LineItems and CouponAssociations are populated only on the invoice
-          webhook (newInvoiceSubscription), where a consumer needs to price a line.
+        description: Plan and CouponAssociations are populated only on the invoice
+          webhook (newInvoiceSubscription).
       plan_id:
         type: string
       start_date:
@@ -21821,51 +21817,6 @@ definitions:
       trial_end:
         type: string
       trial_start:
-        type: string
-    type: object
-  webhookDto.SubscriptionLineItem:
-    properties:
-      billing_period:
-        $ref: '#/definitions/types.BillingPeriod'
-      billing_period_count:
-        type: integer
-      currency:
-        type: string
-      display_name:
-        type: string
-      end_date:
-        type: string
-      entity_id:
-        type: string
-      entity_type:
-        $ref: '#/definitions/types.SubscriptionLineItemEntityType'
-      id:
-        type: string
-      invoice_cadence:
-        $ref: '#/definitions/types.InvoiceCadence'
-      metadata:
-        additionalProperties:
-          type: string
-        type: object
-      meter_display_name:
-        type: string
-      meter_id:
-        type: string
-      plan_display_name:
-        type: string
-      price:
-        $ref: '#/definitions/webhookDto.Price'
-      price_id:
-        type: string
-      price_type:
-        $ref: '#/definitions/types.PriceType'
-      price_unit:
-        type: string
-      quantity:
-        type: string
-      start_date:
-        type: string
-      subscription_id:
         type: string
     type: object
   webhookDto.SubscriptionPhase:
@@ -24463,6 +24414,72 @@ paths:
       tags:
       - Commitments
       x-scope: read
+  /connections/email-sender/oauth/complete:
+    post:
+      consumes:
+      - application/json
+      operationId: completeEmailSenderOAuth
+      parameters:
+      - description: Code and state returned by Nylas
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/CompleteEmailSenderOAuthRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/CompleteEmailSenderOAuthResponse'
+        "400":
+          description: Invalid or expired authorization
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Authorization started by another session
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Complete a Nylas mailbox connection
+      tags:
+      - Connections
+      x-scope: write
+  /connections/email-sender/oauth/start:
+    post:
+      consumes:
+      - application/json
+      operationId: startEmailSenderOAuth
+      parameters:
+      - description: Mailbox provider
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/StartEmailSenderOAuthRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/StartEmailSenderOAuthResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Start a Nylas mailbox connection
+      tags:
+      - Connections
+      x-scope: write
   /contracts/{id}:
     get:
       description: Use when you need to load a single revenue recognition contract
@@ -24675,9 +24692,8 @@ paths:
       description: 'Use to save one review step (overview, products, invoicing or
         revenue) of an uploaded contract: edited term values, confirmed terms, on
         overview the customer decision, on products the product decisions and added
-        and removed charges, and on revenue the performance obligations. The older
-        steps customer, charges, promises and terms still work. Refused once the contract
-        is created.'
+        and removed charges, and on revenue the performance obligations. Refused once
+        the contract is created.'
       operationId: saveContractReviewStep
       parameters:
       - description: Contract ID
@@ -24691,10 +24707,6 @@ paths:
         - products
         - invoicing
         - revenue
-        - customer
-        - charges
-        - promises
-        - terms
         in: path
         name: step
         required: true
@@ -35785,8 +35797,9 @@ paths:
       description: Fired when an invoice communication (e.g. email notification) is
         triggered. `invoice.line_items` omits line items with neither an amount nor
         a quantity (period fan-out emits one per window whether or not usage landed
-        in it), and `invoice.subscription.plan.prices` carries only the prices this
-        invoice references, not the plan's full catalogue. Doc-only for parsing.
+        in it). `invoice.subscription` leaves out its line items and its plan's prices;
+        fetch them with GET /subscriptions/{id} and GET /prices/{id}. Doc-only for
+        parsing.
       produces:
       - application/json
       responses:
@@ -35803,9 +35816,9 @@ paths:
       - application/json
       description: Fired when a new invoice is created in draft state. `invoice.line_items`
         omits line items with neither an amount nor a quantity (period fan-out emits
-        one per window whether or not usage landed in it), and `invoice.subscription.plan.prices`
-        carries only the prices this invoice references, not the plan's full catalogue.
-        Doc-only for parsing.
+        one per window whether or not usage landed in it). `invoice.subscription`
+        leaves out its line items and its plan's prices; fetch them with GET /subscriptions/{id}
+        and GET /prices/{id}. Doc-only for parsing.
       produces:
       - application/json
       responses:
@@ -35839,9 +35852,9 @@ paths:
       - application/json
       description: Fired when an invoice payment is overdue past the due date. `invoice.line_items`
         omits line items with neither an amount nor a quantity (period fan-out emits
-        one per window whether or not usage landed in it), and `invoice.subscription.plan.prices`
-        carries only the prices this invoice references, not the plan's full catalogue.
-        Doc-only for parsing.
+        one per window whether or not usage landed in it). `invoice.subscription`
+        leaves out its line items and its plan's prices; fetch them with GET /subscriptions/{id}
+        and GET /prices/{id}. Doc-only for parsing.
       produces:
       - application/json
       responses:
@@ -35889,9 +35902,9 @@ paths:
       - application/json
       description: Fired when an invoice is updated. `invoice.line_items` omits line
         items with neither an amount nor a quantity (period fan-out emits one per
-        window whether or not usage landed in it), and `invoice.subscription.plan.prices`
-        carries only the prices this invoice references, not the plan's full catalogue.
-        Doc-only for parsing.
+        window whether or not usage landed in it). `invoice.subscription` leaves out
+        its line items and its plan's prices; fetch them with GET /subscriptions/{id}
+        and GET /prices/{id}. Doc-only for parsing.
       produces:
       - application/json
       responses:
@@ -35908,9 +35921,9 @@ paths:
       - application/json
       description: Fired when an invoice is finalized and locked for payment. `invoice.line_items`
         omits line items with neither an amount nor a quantity (period fan-out emits
-        one per window whether or not usage landed in it), and `invoice.subscription.plan.prices`
-        carries only the prices this invoice references, not the plan's full catalogue.
-        Doc-only for parsing.
+        one per window whether or not usage landed in it). `invoice.subscription`
+        leaves out its line items and its plan's prices; fetch them with GET /subscriptions/{id}
+        and GET /prices/{id}. Doc-only for parsing.
       produces:
       - application/json
       responses:
@@ -35927,9 +35940,9 @@ paths:
       - application/json
       description: Fired when an invoice payment status changes. `invoice.line_items`
         omits line items with neither an amount nor a quantity (period fan-out emits
-        one per window whether or not usage landed in it), and `invoice.subscription.plan.prices`
-        carries only the prices this invoice references, not the plan's full catalogue.
-        Doc-only for parsing.
+        one per window whether or not usage landed in it). `invoice.subscription`
+        leaves out its line items and its plan's prices; fetch them with GET /subscriptions/{id}
+        and GET /prices/{id}. Doc-only for parsing.
       produces:
       - application/json
       responses:
@@ -35946,9 +35959,9 @@ paths:
       - application/json
       description: Fired when an invoice is voided (e.g. order cancelled or duplicate).
         `invoice.line_items` omits line items with neither an amount nor a quantity
-        (period fan-out emits one per window whether or not usage landed in it), and
-        `invoice.subscription.plan.prices` carries only the prices this invoice references,
-        not the plan's full catalogue. Doc-only for parsing.
+        (period fan-out emits one per window whether or not usage landed in it). `invoice.subscription`
+        leaves out its line items and its plan's prices; fetch them with GET /subscriptions/{id}
+        and GET /prices/{id}. Doc-only for parsing.
       produces:
       - application/json
       responses:

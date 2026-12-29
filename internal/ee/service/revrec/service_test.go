@@ -3,6 +3,7 @@ package revrec
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -30,6 +31,7 @@ import (
 )
 
 type stubRecognizer struct {
+	mu         sync.Mutex
 	kind       RecognizerKind
 	units      []string
 	recognized []string
@@ -42,7 +44,9 @@ func (s *stubRecognizer) Units(context.Context, UnitFilter) ([]string, error) {
 	return s.units, nil
 }
 func (s *stubRecognizer) Recognize(_ context.Context, id string, _ time.Time, _ RecognizeOptions) ([]*domainJournal.Entry, error) {
+	s.mu.Lock()
 	s.recognized = append(s.recognized, id)
+	s.mu.Unlock()
 	if id == s.fail {
 		return nil, errors.New("recognize failed")
 	}
@@ -69,8 +73,8 @@ func TestRunRecognitionGoesOnAfterAFailedUnit(t *testing.T) {
 	err := svc.RunRecognition(ctx, RecognitionRunRequest{AsOf: time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC), Scope: domainJournal.Scope{EnvironmentID: types.GetEnvironmentID(ctx)}})
 	require.ErrorContains(t, err, "contract c_1")
 	require.ErrorIs(t, err, domainJournal.ErrUnitFailed)
-	require.Equal(t, []string{"c_1", "c_2"}, cRec.recognized)
-	require.Equal(t, []string{"inv_1", "inv_2"}, iRec.recognized)
+	require.ElementsMatch(t, []string{"c_1", "c_2"}, cRec.recognized)
+	require.ElementsMatch(t, []string{"inv_1", "inv_2"}, iRec.recognized)
 }
 
 func TestRecognitionService_ForecastCombinesAllRecognizers(t *testing.T) {

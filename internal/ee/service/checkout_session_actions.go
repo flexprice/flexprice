@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/domain/settings"
 
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -290,7 +291,7 @@ func (s *checkoutSessionService) resolveMaxMandateLimit(
 	currency string,
 ) (*decimal.Decimal, error) {
 	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-	limits, err := GetSetting[types.PaymentMandateLimits](settingsSvc, ctx, types.SettingKeyPaymentMandateLimits)
+	limits, err := GetSetting[settings.PaymentMandateLimits](settingsSvc, ctx, types.SettingKeyPaymentMandateLimits)
 	if err != nil {
 		return nil, err
 	}
@@ -302,7 +303,7 @@ func capMandateLimit(
 	method types.PaymentMethodType,
 	callerLimit *decimal.Decimal,
 	currency string,
-	limits types.PaymentMandateLimits,
+	limits settings.PaymentMandateLimits,
 ) *decimal.Decimal {
 	if method == "" {
 		method = types.PaymentMethodTypeUPI

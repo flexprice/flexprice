@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/domain/settings"
 
 	"github.com/samber/lo"
 
@@ -233,7 +234,7 @@ func (s *authService) refusePasswordLoginUnderSSO(ctx context.Context, user *use
 	// environment is needed.
 	tenantCtx := types.SetTenantID(ctx, user.TenantID)
 
-	cfg, err := GetSetting[types.SAMLConfig](
+	cfg, err := GetSetting[settings.SAMLConfig](
 		NewSettingsService(s.ServiceParams).(*settingsService), tenantCtx, types.SettingKeySAMLConfig)
 	if err != nil {
 		// Info rather than Error: the login proceeds, so this records a decision

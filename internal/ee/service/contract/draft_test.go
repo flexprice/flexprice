@@ -416,6 +416,13 @@ func TestGetReviewValidations(t *testing.T) {
 			want: []string{"revenue invalid charges[0]"},
 		},
 		{
+			name:      "as invoiced needs no dates",
+			extracted: func(r *extraction.Result) { r.Charges[0].ServiceStart.Confidence = 60 },
+			saves: []reviewSave{changeRevenue(func(p *dto.ContractReviewPromise) {
+				p.Recognition, p.ServiceStart, p.ServiceEnd = types.RecognitionMethodAsInvoiced, "", ""
+			})},
+		},
+		{
 			name:      "unsure service start",
 			extracted: func(r *extraction.Result) { r.Charges[0].ServiceStart.Confidence = 60 },
 			want:      []string{"revenue needs_review charges[0].service_start"},
@@ -866,7 +873,7 @@ func creatableReview(ctx context.Context, t *testing.T) (*ingestFixture, *fakeSu
 	f := newIngestFixture()
 	subs, pobs := &fakeSubscriptions{}, testutil.NewInMemoryPOBStore(f.contracts)
 	f.svc.db, f.svc.subscriptions, f.svc.plans = testutil.NewMockPostgresClient(nil), subs, &fakePlans{}
-	f.svc.pobs = pobsvc.NewPerformanceObligationService(pobs, f.contracts, nil, nil, nil, nil, nil, nil, nil)
+	f.svc.pobs = pobsvc.NewPerformanceObligationService(pobs, f.contracts, nil, nil, nil)
 	id := readyReview(ctx, t, f, nil)
 	save(ctx, t, f, id, chooseProducts(existingPlatform, dto.ContractReviewProduct{Choice: types.ContractReviewChoiceExisting, ProductID: "prod_api_overage"}))
 	return f, subs, pobs, id
