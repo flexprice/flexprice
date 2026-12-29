@@ -154,6 +154,15 @@ definitions:
       pagination:
         $ref: '#/definitions/types.PaginationResponse'
     type: object
+  ListPlanVersionsResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/PlanVersionResponse'
+        type: array
+      pagination:
+        $ref: '#/definitions/types.PaginationResponse'
+    type: object
   ListPlansResponse:
     properties:
       items:
@@ -8556,6 +8565,18 @@ definitions:
         type: string
       updated_by:
         type: string
+      version:
+        description: |-
+          Version is the version new subscriptions are created on. It is one above the latest published
+          version while the plan has unpublished price changes.
+        type: integer
+      version_status:
+        allOf:
+        - $ref: '#/definitions/PlanVersionStatusResponse'
+        description: |-
+          VersionStatus reports the plan's version, its latest published version, whether it has
+          unpublished price changes, and how many subscriptions the latest version's publish has not
+          reached yet. Populated by GetPlans when `expand=version_status` is requested.
     type: object
   PlanSummary:
     properties:
@@ -8571,6 +8592,58 @@ definitions:
       name:
         description: name of the plan
         type: string
+    type: object
+  PlanVersionResponse:
+    properties:
+      added_prices:
+        items:
+          $ref: '#/definitions/PriceResponse'
+        type: array
+      audience:
+        $ref: '#/definitions/types.PlanVersionAudience'
+      created_at:
+        type: string
+      created_by:
+        type: string
+      ended_prices:
+        items:
+          $ref: '#/definitions/PriceResponse'
+        type: array
+      environment_id:
+        type: string
+      id:
+        type: string
+      plan_id:
+        type: string
+      price_sequence:
+        type: integer
+      published_at:
+        type: string
+      published_by:
+        type: string
+      status:
+        $ref: '#/definitions/types.Status'
+      subscription_count:
+        type: integer
+      tenant_id:
+        type: string
+      updated_at:
+        type: string
+      updated_by:
+        type: string
+      version:
+        type: integer
+    type: object
+  PlanVersionStatusResponse:
+    properties:
+      has_unpublished_changes:
+        type: boolean
+      latest_version:
+        type: integer
+      subscriptions_behind_count:
+        type: integer
+      version:
+        type: integer
     type: object
   PointBucket:
     properties:
@@ -8910,6 +8983,48 @@ definitions:
         type: array
       provider:
         $ref: '#/definitions/types.PaymentGatewayType'
+    type: object
+  PublishPlanVersionRequest:
+    properties:
+      audience:
+        $ref: '#/definitions/types.PlanVersionAudience'
+    required:
+    - audience
+    type: object
+  PublishPlanVersionResponse:
+    properties:
+      audience:
+        $ref: '#/definitions/types.PlanVersionAudience'
+      created_at:
+        type: string
+      created_by:
+        type: string
+      environment_id:
+        type: string
+      id:
+        type: string
+      plan_id:
+        type: string
+      price_sequence:
+        type: integer
+      published_at:
+        type: string
+      published_by:
+        type: string
+      run_id:
+        type: string
+      status:
+        $ref: '#/definitions/types.Status'
+      tenant_id:
+        type: string
+      updated_at:
+        type: string
+      updated_by:
+        type: string
+      version:
+        type: integer
+      workflow_id:
+        type: string
     type: object
   RazorpayPaymentGatewayOptions:
     properties:
@@ -11135,6 +11250,10 @@ definitions:
       plan_id:
         description: PlanID is the identifier for the plan in our system
         type: string
+      plan_version:
+        description: PlanVersion is the version of the plan this subscription is on.
+          0 until the plan's first version reaches it.
+        type: integer
       pricing_mode:
         $ref: '#/definitions/types.SubscriptionPricingMode'
       proration_behavior:
@@ -11372,6 +11491,10 @@ definitions:
           is behind the plan's current max prices.sequence — i.e. plan-price
           changes have not yet been reconciled into this subscription's line items.
         type: boolean
+      plan_version:
+        description: PlanVersion is the version of the plan this subscription is on.
+          0 until the plan's first version reaches it.
+        type: integer
       pricing_mode:
         $ref: '#/definitions/types.SubscriptionPricingMode'
       proration_behavior:
@@ -14228,6 +14351,11 @@ definitions:
         type: string
       updated_by:
         type: string
+      version:
+        description: |-
+          Version is the version new subscriptions are created on. It is one above the latest published
+          version while the plan has unpublished price changes.
+        type: integer
     type: object
   errors.ErrorResponse:
     properties:
@@ -15336,9 +15464,9 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 604800000000000
     - 7200000000000
     - 3600000000000
+    - 604800000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -15346,9 +15474,9 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - CollectionsPaidWindow
     - ExportWorkflowTimeout
     - EntitlementGrantMinDuration
+    - CollectionsPaidWindow
   types.DurationUnit:
     enum:
     - second
@@ -17760,6 +17888,7 @@ definitions:
     - feature
     - customer
     - plan
+    - plan_version
     - addon
     - subscription
     - invoice
@@ -17783,6 +17912,7 @@ definitions:
     - SystemEntityTypeFeature
     - SystemEntityTypeCustomer
     - SystemEntityTypePlan
+    - SystemEntityTypePlanVersion
     - SystemEntityTypeAddon
     - SystemEntityTypeSubscription
     - SystemEntityTypeInvoice
@@ -20035,6 +20165,14 @@ definitions:
     - PaymentViewNeedsReview
     - PaymentViewMatched
     - PaymentViewExcluded
+  types.PlanVersionAudience:
+    enum:
+    - new_contracts
+    - everyone
+    type: string
+    x-enum-varnames:
+    - PlanVersionAudienceNewContracts
+    - PlanVersionAudienceEveryone
   types.PriceOverrideSource:
     enum:
     - MANUAL
@@ -29066,6 +29204,155 @@ paths:
       summary: Synchronize plan prices
       tags:
       - Plans
+  /plans/{id}/versions:
+    get:
+      description: Use when showing a plan's version history. Returns the plan's versions
+        newest first by default, with the usage prices each added and ended and how
+        many subscriptions are on it. Supports pagination and filtering by version,
+        audience and publish time.
+      operationId: listPlanVersions
+      parameters:
+      - description: Plan ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - collectionFormat: csv
+        in: query
+        items:
+          enum:
+          - new_contracts
+          - everyone
+          type: string
+        name: audiences
+        type: array
+      - in: query
+        name: end_time
+        type: string
+      - in: query
+        name: expand
+        type: string
+      - in: query
+        maximum: 1000
+        minimum: 1
+        name: limit
+        type: integer
+      - in: query
+        minimum: 0
+        name: offset
+        type: integer
+      - enum:
+        - asc
+        - desc
+        in: query
+        name: order
+        type: string
+      - collectionFormat: csv
+        description: PlanIDs is set from the request path, not from the query.
+        in: query
+        items:
+          type: string
+        name: '-'
+        type: array
+      - in: query
+        name: sort
+        type: string
+      - in: query
+        name: start_time
+        type: string
+      - enum:
+        - published
+        - deleted
+        - archived
+        - suppressed
+        in: query
+        name: status
+        type: string
+        x-enum-varnames:
+        - StatusPublished
+        - StatusDeleted
+        - StatusArchived
+        - StatusSuppressed
+      - collectionFormat: csv
+        in: query
+        items:
+          type: integer
+        name: versions
+        type: array
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ListPlanVersionsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List plan versions
+      tags:
+      - Plans
+  /plans/{id}/versions/publish:
+    post:
+      consumes:
+      - application/json
+      description: 'Use after changing a plan''s prices. Publishes the unpublished
+        price changes as the plan''s next version to the chosen audience: new contracts
+        only, or every existing subscription too. Returns 400 when there is nothing
+        to publish and 409 while a publish is already running.'
+      operationId: publishPlanVersion
+      parameters:
+      - description: Plan ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Audience
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/PublishPlanVersionRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/PublishPlanVersionResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Publish plan version
+      tags:
+      - Plans
+      x-scope: write
   /plans/search:
     post:
       consumes:
