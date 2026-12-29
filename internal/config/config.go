@@ -87,6 +87,7 @@ type Configuration struct {
 	IntegrationEvents      IntegrationEventsConfig      `mapstructure:"integration_events" validate:"omitempty"`
 	EmailEvents            EmailEventsConfig            `mapstructure:"email_events" validate:"omitempty"`
 	ARREvents              ARREventsConfig              `mapstructure:"arr_events" validate:"omitempty"`
+	AccountingEvents       AccountingEventsConfig       `mapstructure:"accounting_events" validate:"omitempty"`
 	OnboardingEvents       OnboardingEventsConfig       `mapstructure:"onboarding_events" validate:"omitempty"`
 	WebhookRetryJob        WebhookRetryJobConfig        `mapstructure:"webhook_retry_job" validate:"omitempty"`
 	Gemini                 GeminiConfig                 `mapstructure:"gemini" validate:"omitempty"`
@@ -1478,6 +1479,18 @@ type EmailConfig struct {
 	SenderDomain    string            `mapstructure:"sender_domain" validate:"omitempty"`
 	SenderLocalPart string            `mapstructure:"sender_local_part" validate:"omitempty"`
 	RegionTag       string            `mapstructure:"region_tag" validate:"omitempty"`
+	Nylas           NylasEmailConfig  `mapstructure:"nylas" validate:"omitempty"`
+}
+
+type NylasEmailConfig struct {
+	APIKey        string `mapstructure:"api_key" validate:"omitempty"`
+	ClientID      string `mapstructure:"client_id" validate:"omitempty"`
+	ClientSecret  string `mapstructure:"client_secret" validate:"omitempty"`
+	WebhookSecret string `mapstructure:"webhook_secret" validate:"omitempty"`
+	BaseURL       string `mapstructure:"base_url" validate:"omitempty,url"`
+	// RedirectURL is where Nylas returns the browser after sign-in, the console's Integrations page. It must match
+	// the Nylas app's callback URI exactly.
+	RedirectURL string `mapstructure:"redirect_url" validate:"omitempty,url"`
 }
 
 // EmailEventsConfig is the consumer group that auto-sends customer emails from webhook.topic events.
@@ -1492,6 +1505,12 @@ type ARREventsConfig struct {
 	Enabled       bool   `mapstructure:"enabled" default:"true"`
 	ConsumerGroup string `mapstructure:"consumer_group" default:"arr-events-consumer"`
 	RateLimit     int64  `mapstructure:"rate_limit" default:"50"`
+}
+
+// AccountingEventsConfig is the consumer group that posts journal entries from webhook.topic events.
+type AccountingEventsConfig struct {
+	Enabled       bool   `mapstructure:"enabled" default:"true"`
+	ConsumerGroup string `mapstructure:"consumer_group" default:"accounting-events-consumer"`
 }
 
 type ResendEmailConfig struct {
@@ -1645,6 +1664,8 @@ func NewConfig() (*Configuration, error) {
 	v.SetDefault("arr_events.enabled", true)
 	v.SetDefault("arr_events.consumer_group", "arr-events-consumer")
 	v.SetDefault("arr_events.rate_limit", 50)
+	v.SetDefault("accounting_events.enabled", true)
+	v.SetDefault("accounting_events.consumer_group", "accounting-events-consumer")
 	v.SetDefault("arr.calc_version", 1)
 
 	// Step 5: Read the YAML file

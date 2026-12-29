@@ -50,16 +50,13 @@ const billingLookback = 7 * 24 * time.Hour
 func (a *RevenueRecognitionActivities) RecognizeRevenueActivity(ctx context.Context, in cronModels.RevenueRecognitionInput) error {
 	defer heartbeat.Start(ctx, time.Minute)()
 
-	targets, err := a.settings.ListEnabledEnvironments(ctx, types.FeatureFlagRevRec)
+	targets, err := a.enabledTargets(ctx, in)
 	if err != nil {
 		return err
 	}
 
 	var errs []error
 	for _, cfg := range targets {
-		if (in.TenantID != "" && cfg.TenantID != in.TenantID) || (in.EnvironmentID != "" && cfg.EnvironmentID != in.EnvironmentID) {
-			continue
-		}
 		envCtx := types.SetEnvironmentID(types.SetTenantID(ctx, cfg.TenantID), cfg.EnvironmentID)
 		req := accountingsvc.HandleEventsRequest{Scope: domainJournal.Scope{ContractID: in.ContractID, CustomerID: in.CustomerID}}
 		if req.Scope.IsEmpty() {
@@ -81,6 +78,25 @@ func (a *RevenueRecognitionActivities) RecognizeRevenueActivity(ctx context.Cont
 		}
 	}
 	return unitFailures(errors.Join(errs...))
+}
+
+// enabledTargets is the enabled environments the input selects. A run that names its environment reads only that
+// environment's setting, so another tenant's failure cannot stop it.
+func (a *RevenueRecognitionActivities) enabledTargets(ctx context.Context, in cronModels.RevenueRecognitionInput) ([]types.TenantEnvironment, error) {
+	if in.TenantID != "" && in.EnvironmentID != "" {
+		envCtx := types.SetEnvironmentID(types.SetTenantID(ctx, in.TenantID), in.EnvironmentID)
+		enabled, err := a.settings.IsFeatureEnabled(envCtx, types.FeatureFlagRevRec)
+		if err != nil || !enabled {
+			return nil, err
+		}
+		return []types.TenantEnvironment{{TenantID: in.TenantID, EnvironmentID: in.EnvironmentID}}, nil
+	}
+
+	all, err := a.settings.ListEnabledEnvironments(ctx, types.FeatureFlagRevRec)
+	if err != nil || in.TenantID == "" {
+		return all, err
+	}
+	return slices.DeleteFunc(all, func(target types.TenantEnvironment) bool { return target.TenantID != in.TenantID }), nil
 }
 
 // BackfillRevenueActivity syncs contracts and POBs, then posts all billing and recalculates all revenue.

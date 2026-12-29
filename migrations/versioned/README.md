@@ -152,6 +152,9 @@ uniqueness and predicate against the single-statement migration. Once they
 match, reconcile that one version in the migration ledger before resuming.
 Stop on a mismatch. An existence check alone cannot distinguish these cases.
 
+In a transactional file use `SET LOCAL`, never plain `SET`: a plain `SET` stays on
+the connection and applies to every later file in the same run.
+
 **ClickHouse takes one statement per file** — the protocol rejects multi-statement
 bodies outright. Enforced by `make migrate-check-clickhouse`.
 

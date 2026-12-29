@@ -78,7 +78,7 @@ func (s *cancellation) Run(ctx context.Context, sc *scenario.Context) e2eprobe.R
 			continue
 		}
 		// A cancel that errored after taking effect still reads back as cancelled.
-		pollErr := s.poll.until(ctx, func() error { return cancelled(ctx, sc, id) })
+		pollErr := s.poll.until(ctx, func(ctx context.Context) error { return cancelled(ctx, sc, id) })
 		switch {
 		case pollErr == nil:
 		case cancelErr != nil:

@@ -92,13 +92,13 @@ func Registrations() *Registry {
 			EntityType: types.SystemEntityTypePrice, EntName: "Price",
 			Snapshot: snapshotOf(price.FromEnt),
 			Label:    []string{"display_name", "lookup_key"},
-			Actions:  []Action{PriceTerminated},
+			Actions:  []Action{PriceTerminated, PriceProductChanged},
 		},
 		Registration{
 			EntityType: types.SystemEntityTypeFeature, EntName: "Feature",
 			Snapshot: snapshotOf(feature.FromEnt),
 			Label:    []string{"name"},
-			Actions:  []Action{FeatureArchived},
+			Actions:  []Action{FeatureArchived, FeatureProductChanged},
 		},
 		// The domain product has no exported fields, so the stored row is the snapshot.
 		Registration{
@@ -116,6 +116,12 @@ func Registrations() *Registry {
 			EntityType: types.SystemEntityTypeBillingInstalment, EntName: "BillingInstalment",
 			Snapshot: snapshotOf(billingterm.InstalmentFromEnt),
 			Label:    []string{"invoice_label"},
+		},
+		Registration{
+			EntityType: types.SystemEntityTypeContract, EntName: "Contract",
+			Snapshot:   snapshotOf(contractSnapshotFromEnt),
+			Actions:    []Action{ContractArchived, ContractCancelled, ContractEnded, ContractActivated, ContractDrafted},
+			SkipUpdate: isDraftContract,
 		},
 	)
 	if err != nil {

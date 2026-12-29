@@ -432,6 +432,8 @@ func NewRouter(
 			contract.GET("/:id/document", read(types.EntityContract, types.ActionRead), handlers.Contract.GetContractDocument)
 			contract.GET("/:id/review", read(types.EntityContract, types.ActionRead), handlers.Contract.GetContractReview)
 			contract.PUT("/:id/review/:step", write(types.EntityContract, types.ActionWrite), handlers.Contract.SaveContractReviewStep)
+			contract.GET("/:id/validations", read(types.EntityContract, types.ActionRead), handlers.Contract.GetContractValidations)
+			contract.GET("/:id/schedules", read(types.EntityContract, types.ActionRead), handlers.Contract.GetContractSchedules)
 			contract.POST("/:id/complete-draft", write(types.EntitySubscription, types.ActionWrite), handlers.Contract.CompleteDraft)
 			contract.POST("/:id/activate", write(types.EntitySubscription, types.ActionWrite), handlers.Contract.Activate)
 		}
@@ -794,6 +796,9 @@ func NewRouter(
 			connections.PUT("/:id", write(types.EntityConnection, types.ActionWrite), handlers.Connection.UpdateConnection)
 			connections.DELETE("/:id", write(types.EntityConnection, types.ActionWrite), handlers.Connection.DeleteConnection)
 			connections.POST("/search", read(types.EntityConnection, types.ActionRead), handlers.Connection.QueryConnections)
+			// A mailbox is connected through its provider's sign-in, not POST "", and only by a super_admin.
+			connections.POST("/email-sender/oauth/start", write(types.EntityConnection, types.ActionWrite, superAdminOnly), handlers.Connection.StartEmailSenderOAuth)
+			connections.POST("/email-sender/oauth/complete", write(types.EntityConnection, types.ActionWrite, superAdminOnly), handlers.Connection.CompleteEmailSenderOAuth)
 		}
 
 		marketplace := v1Private.Group("/marketplace")

@@ -40,7 +40,7 @@ Auth for `/v1/*` locally: `-H "x-api-key: sk_local_flexprice_test_key" -H "x-env
 ### Caveats
 
 - Temporal is off by default locally (`FLEXPRICE_TEMPORAL_ENABLED="false"` in `.env.local`). Turn it on, and start the container, only when testing workflows.
-- `make init-kafka` does not create the webhook topic `flexprice_system_events`; without it the server logs a harmless reconnect loop. Create it once:
+- `make init-kafka` does not create the webhook topic `flexprice_system_events`; without it the server logs a reconnect loop, and billing events post no journal entries and sync no contracts. Create it once:
   `docker compose exec -T kafka kafka-topics --bootstrap-server kafka:9092 --create --if-not-exists --topic flexprice_system_events --partitions 1 --replication-factor 1`.
 - Tests need no infrastructure: `internal/testutil` provides in-memory stores.
 - Fresh Postgres volume trap: Compose mounts `migrations/postgres/` as the container init directory, and `V5__settings_unique_published_only.up.sql` indexes `settings` before Ent has created it, so initialisation fails on an empty volume. Until that file is moved out of the init mount, reuse an existing volume or start the container with that file temporarily removed, then run the sequence above. A volume that predates V5 still has the old `settings_tenant_id_environment_id_status_key` index, which Ent never drops; apply that file by hand after `make migrate-local`.

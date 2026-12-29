@@ -329,9 +329,9 @@ func (r *invoiceLineItemRepository) Update(ctx context.Context, item *domaininvo
 	return nil
 }
 
-// linesOffProduct matches the published lines that have an amount, are not on the product and follow the filter's price or
+// linesNotOnProduct matches the published lines that have an amount, are not on the product and follow the filter's price or
 // commitment: a commitment's own line has no subscription line item, any other line follows its price.
-func linesOffProduct(ctx context.Context, filter *types.InvoiceLineItemFilter, productID string) predicate.InvoiceLineItem {
+func linesNotOnProduct(ctx context.Context, filter *types.InvoiceLineItemFilter, productID string) predicate.InvoiceLineItem {
 	matches := []predicate.InvoiceLineItem{
 		invoicelineitem.TenantID(types.GetTenantID(ctx)),
 		invoicelineitem.EnvironmentID(types.GetEnvironmentID(ctx)),
@@ -351,15 +351,15 @@ func linesOffProduct(ctx context.Context, filter *types.InvoiceLineItemFilter, p
 	return invoicelineitem.And(matches...)
 }
 
-func (r *invoiceLineItemRepository) ListInvoicesOffProduct(ctx context.Context, filter *types.InvoiceLineItemFilter, productID string) ([]string, error) {
-	span := StartRepositorySpan(ctx, "invoice_line_item", "list_invoices_off_product", map[string]interface{}{
+func (r *invoiceLineItemRepository) ListInvoicesNotOnProduct(ctx context.Context, filter *types.InvoiceLineItemFilter, productID string) ([]string, error) {
+	span, ctx := startRepositorySpanWithContext(ctx, "invoice_line_item", "list_invoices_not_on_product", map[string]interface{}{
 		"price_ids":  filter.PriceIDs,
 		"product_id": productID,
 	})
 	defer FinishSpan(span)
 
 	invoiceIDs, err := r.client.Reader(ctx).InvoiceLineItem.Query().
-		Where(linesOffProduct(ctx, filter, productID)).
+		Where(linesNotOnProduct(ctx, filter, productID)).
 		Unique(true).
 		Select(invoicelineitem.FieldInvoiceID).
 		Strings(ctx)
@@ -373,14 +373,14 @@ func (r *invoiceLineItemRepository) ListInvoicesOffProduct(ctx context.Context, 
 }
 
 func (r *invoiceLineItemRepository) SetProduct(ctx context.Context, filter *types.InvoiceLineItemFilter, productID string) ([]string, error) {
-	span := StartRepositorySpan(ctx, "invoice_line_item", "set_product", map[string]interface{}{
+	span, ctx := startRepositorySpanWithContext(ctx, "invoice_line_item", "set_product", map[string]interface{}{
 		"invoices":   len(filter.InvoiceIDs),
 		"product_id": productID,
 	})
 	defer FinishSpan(span)
 
 	lines, err := r.client.Writer(ctx).InvoiceLineItem.Update().
-		Where(linesOffProduct(ctx, filter, productID)).
+		Where(linesNotOnProduct(ctx, filter, productID)).
 		SetProductID(productID).
 		SetUpdatedAt(clock.Now()).
 		SetUpdatedBy(types.GetUserID(ctx)).

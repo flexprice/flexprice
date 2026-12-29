@@ -14,6 +14,14 @@ const (
 	AmortizationPeriodEvenProrated AmortizationMethod = "period_even_prorated"
 )
 
+func (m AmortizationMethod) Validate() error {
+	return validateEnum("amortization_method", m, []AmortizationMethod{
+		AmortizationDaily,
+		AmortizationPeriodEven,
+		AmortizationPeriodEvenProrated,
+	})
+}
+
 type ContractStatus string
 
 const (
@@ -174,11 +182,17 @@ const (
 	RevenueReportGroupByCustomer RevenueReportGroupBy = "customer_id"
 	RevenueReportGroupByContract RevenueReportGroupBy = "contract_id"
 	RevenueReportGroupByPOB      RevenueReportGroupBy = "pob_id"
+	RevenueReportGroupByProduct  RevenueReportGroupBy = "product_id"
 )
 
 // Valid reports whether the key can group revenue report lines.
 func (k RevenueReportGroupBy) Valid() bool {
-	return k == RevenueReportGroupByCustomer || k == RevenueReportGroupByContract || k == RevenueReportGroupByPOB
+	switch k {
+	case RevenueReportGroupByCustomer, RevenueReportGroupByContract, RevenueReportGroupByPOB, RevenueReportGroupByProduct:
+		return true
+	default:
+		return false
+	}
 }
 
 // MovementCategory groups a rollforward's movements by what changed the balance.

@@ -10,6 +10,7 @@ import (
 	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
 )
 
 // InMemoryContractStore implements contractRepo.Repository
@@ -175,6 +176,27 @@ func (s *InMemoryContractStore) CountByProduct(ctx context.Context, filter *cont
 		}
 	}
 	return countByProduct, nil
+}
+
+func (s *InMemoryContractStore) ProductValuesByContract(ctx context.Context, contractIDs []string) (map[string]map[string]decimal.Decimal, error) {
+	valuesByContract := map[string]map[string]decimal.Decimal{}
+	if s.pobs == nil {
+		return valuesByContract, nil
+	}
+	matching, err := s.pobs.InMemoryStore.List(ctx, nil, func(_ context.Context, p *pob.PerformanceObligation, _ interface{}) bool {
+		return p.Status() == types.StatusPublished && p.ProductID() != "" && lo.Contains(contractIDs, p.ContractID())
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range matching {
+		if valuesByContract[p.ContractID()] == nil {
+			valuesByContract[p.ContractID()] = map[string]decimal.Decimal{}
+		}
+		values := valuesByContract[p.ContractID()]
+		values[p.ProductID()] = values[p.ProductID()].Add(p.AllocatedAmount())
+	}
+	return valuesByContract, nil
 }
 
 func (s *InMemoryContractStore) filterFn(ctx context.Context, c *contract.Contract, filter interface{}) bool {

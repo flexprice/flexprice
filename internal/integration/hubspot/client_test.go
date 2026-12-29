@@ -95,6 +95,10 @@ func (r *fakeConnectionRepo) Delete(_ context.Context, c *connection.Connection)
 	return nil
 }
 
+func (r *fakeConnectionRepo) GetForUpdate(ctx context.Context, id string) (*connection.Connection, error) {
+	return r.Get(ctx, id)
+}
+
 // fakeHTTPClient is a minimal httpclient.Client double, local to this test file for
 // the same import-cycle-avoidance reason as fakeConnectionRepo (avoids internal/testutil).
 // Matches routes by URL suffix, same as testutil.MockHTTPClient, just not imported.

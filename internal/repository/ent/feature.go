@@ -378,8 +378,10 @@ func (r *featureRepository) Update(ctx context.Context, f *domainFeature.Feature
 	}
 
 	SetSpanSuccess(span)
-	r.DeleteCache(ctx, f.ID)
-	r.deleteFeatureCacheByMeterID(ctx, f.MeterID)
+	afterCommit(ctx, func() {
+		r.DeleteCache(ctx, f.ID)
+		r.deleteFeatureCacheByMeterID(ctx, f.MeterID)
+	})
 	return nil
 }
 
@@ -447,6 +449,10 @@ func (r *featureRepository) SetProduct(ctx context.Context, ids []string, produc
 	})
 	defer FinishSpan(span)
 
+	writeCtx := ctx
+	for _, id := range ids {
+		writeCtx = activity.WithAction(writeCtx, id, activity.FeatureProductChanged)
+	}
 	features, err := r.client.Writer(ctx).Feature.Update().
 		Where(
 			feature.IDIn(ids...),
@@ -456,7 +462,7 @@ func (r *featureRepository) SetProduct(ctx context.Context, ids []string, produc
 		SetProductID(productID).
 		SetUpdatedAt(clock.Now()).
 		SetUpdatedBy(types.GetUserID(ctx)).
-		SaveReturning(ctx)
+		SaveReturning(writeCtx)
 	if err != nil {
 		SetSpanError(span, err)
 		return ierr.WithError(err).WithHint("Failed to update the product of features").Mark(ierr.ErrDatabase)

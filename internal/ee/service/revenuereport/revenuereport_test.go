@@ -19,6 +19,7 @@ import (
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
 	domainPOB "github.com/flexprice/flexprice/internal/domain/pob"
 	"github.com/flexprice/flexprice/internal/domain/price"
+	domainProduct "github.com/flexprice/flexprice/internal/domain/product"
 	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/domain/taxapplied"
@@ -127,7 +128,7 @@ func newTestService(ctx context.Context, t *testing.T) (RevenueReportService, *f
 	contracts := testutil.NewInMemoryContractStore()
 	recognizer := &fakeRecognizer{contracts: contracts, schedules: map[string][]*domainJournal.Entry{}}
 	journal := journalsvc.NewJournalService(store, accountingperiodsvc.NewAccountingPeriodService(periods))
-	return NewRevenueReportService(journal, recognizer, contracts, nil, nil, nil), recognizer, contracts, journal
+	return NewRevenueReportService(journal, recognizer, contracts, nil, nil, nil, nil), recognizer, contracts, journal
 }
 
 func TestGetRollforward(t *testing.T) {
@@ -383,6 +384,7 @@ func TestGetWaterfallValidation(t *testing.T) {
 		{name: "end before start", req: &dto.WaterfallRequest{PeriodStart: "2026-02", PeriodEnd: "2026-01", Currency: "usd"}},
 		{name: "37 months", req: &dto.WaterfallRequest{PeriodStart: "2026-01", PeriodEnd: "2029-01", Currency: "usd"}},
 		{name: "unknown group_by", req: &dto.WaterfallRequest{PeriodStart: "2026-01", PeriodEnd: "2026-02", Currency: "usd", GroupBy: "plan_id"}},
+		{name: "blank product", req: &dto.WaterfallRequest{PeriodStart: "2026-01", PeriodEnd: "2026-02", Currency: "usd", ProductIDs: []string{""}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -626,7 +628,10 @@ func newE2EStack(t *testing.T, pobs ...e2ePOB) *e2eStack {
 		contracts, invoices, testutil.NewInMemoryCreditNoteStore(), taxes, subs, customers, settingsStore, nil, nil)
 	accounting := accountingsvc.NewAccountingService(testutil.NewMockPostgresClient(nil), journal,
 		billingsvc.NewBillingAccountingService(invoices, testutil.NewInMemoryCreditNoteStore(), testutil.NewInMemoryPaymentStore(), testutil.NewInMemoryRefundStore(), taxes, subs, customers, contracts, pobService), recService)
-	return &e2eStack{t: t, ctx: ctx, journal: journal, accounting: accounting, periods: periods, recognition: recService, reports: NewRevenueReportService(journal, recService, contracts, subs, invoices, nil),
+	// Only the annual product exists, so the monthly row shows what a product without a name does.
+	products := testutil.NewInMemoryProductStore()
+	require.NoError(t, products.Create(ctx, domainProduct.NewBuilder(nil).WithID("prod_sli_annual").WithName("Platform").WithStatus(types.StatusArchived).Build()))
+	return &e2eStack{t: t, ctx: ctx, journal: journal, accounting: accounting, periods: periods, recognition: recService, reports: NewRevenueReportService(journal, recService, contracts, subs, invoices, nil, products),
 		store: store, invoices: invoices, taxes: taxes}
 }
 
@@ -703,6 +708,15 @@ func TestReportsERDExample(t *testing.T) {
 			"pob_monthly|" + join(months(time.January, time.February, "100/0/0"), months(time.March, time.March, "0/45.16/54.84"), months(time.April, time.December, "0/0/0")),
 		}, items)
 		require.Equal(t, join(months(time.January, time.February, "200/0/0"), months(time.March, time.March, "0/90.32/109.68"), months(time.April, time.December, "0/0/100")), totals)
+	})
+
+	t.Run("by product, filtered to the archived annual one: the same cells as its POB, with its name", func(t *testing.T) {
+		_, totals, resp := e.waterfall(&dto.WaterfallRequest{PeriodStart: "2026-01", PeriodEnd: "2026-12",
+			GroupBy: types.RevenueReportGroupByProduct, ProductIDs: []string{"prod_sli_annual"}, AsOf: lo.ToPtr(utc(time.March, 15))})
+		require.Len(t, resp.Items, 1)
+		require.Equal(t, "prod_sli_annual", lo.FromPtr(resp.Items[0].ProductID))
+		require.Equal(t, "Platform", lo.FromPtr(resp.Items[0].ProductName))
+		require.Equal(t, join(months(time.January, time.February, "100/0/0"), months(time.March, time.March, "0/45.16/54.84"), months(time.April, time.December, "0/0/100")), totals)
 	})
 
 	t.Run("details: deferred 1,100 then 1,000; March has not ended", func(t *testing.T) {
@@ -861,7 +875,7 @@ func TestWaterfall_ContractAndStandalone(t *testing.T) {
 	err = journal.Post(ctx, testutil.NoJournalEntries, invEntries)
 	require.NoError(t, err)
 
-	reports := NewRevenueReportService(journal, recService, contracts, subs, invoices, nil)
+	reports := NewRevenueReportService(journal, recService, contracts, subs, invoices, nil, nil)
 	resp, err := reports.GetWaterfall(ctx, &dto.WaterfallRequest{
 		PeriodStart: prevMonth.Format(periodLayout),
 		PeriodEnd:   nextMonth.Format(periodLayout),
@@ -1040,7 +1054,7 @@ func TestGetInvoicingSchedule(t *testing.T) {
 				req.SubscriptionIDs, req.ContractIDs = nil, []string{"contract_1"}
 			}
 
-			resp, err := NewRevenueReportService(nil, nil, contracts, subs, invoices, &fakePreviews{total: tt.preview}).GetInvoicingSchedule(ctx, req)
+			resp, err := NewRevenueReportService(nil, nil, contracts, subs, invoices, &fakePreviews{total: tt.preview}, nil).GetInvoicingSchedule(ctx, req)
 			require.NoError(t, err)
 			labels := map[string]string{}
 			for k := -2; k <= 3; k++ {
@@ -1053,7 +1067,7 @@ func TestGetInvoicingSchedule(t *testing.T) {
 	}
 
 	t.Run("contract_ids or subscription_ids is required", func(t *testing.T) {
-		_, err := NewRevenueReportService(nil, nil, nil, nil, nil, nil).GetInvoicingSchedule(ctx, &dto.InvoicingScheduleRequest{PeriodStart: "2026-01", PeriodEnd: "2026-02", Currency: "usd"})
+		_, err := NewRevenueReportService(nil, nil, nil, nil, nil, nil, nil).GetInvoicingSchedule(ctx, &dto.InvoicingScheduleRequest{PeriodStart: "2026-01", PeriodEnd: "2026-02", Currency: "usd"})
 		require.True(t, ierr.IsValidation(err))
 	})
 }

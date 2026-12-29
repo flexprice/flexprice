@@ -72,6 +72,15 @@ func (a *recordingAccounting) HandleEvents(ctx context.Context, req accountingsv
 	return a.errs[types.GetEnvironmentID(ctx)]
 }
 
+// unlistableSettings fails to list the enabled environments; one environment's own setting still reads.
+type unlistableSettings struct {
+	service.SettingsService
+}
+
+func (unlistableSettings) ListEnabledEnvironments(context.Context, types.FeatureFlag) ([]types.TenantEnvironment, error) {
+	return nil, errListFailed
+}
+
 var unitFailed = fmt.Errorf("invoice inv_1: %w: %w", domainJournal.ErrUnitFailed, errors.New("post failed"))
 
 var errListFailed = errors.New("listing invoices failed")
@@ -115,14 +124,17 @@ func TestRecognizeRevenueActivity(t *testing.T) {
 	enable("setting_1", "tenant_1", "env_1", true)
 	enable("setting_2", "tenant_1", "env_2", true)
 	enable("setting_3", "tenant_1", "env_off", false)
+	enable("setting_4", "tenant_2", "env_3", true)
 	// The lookback is replaced by this marker once checked, so the calls compare exactly.
 	week := time.Time{}.Add(billingLookback)
 	env1 := handleCall{"tenant_1", "env_1", week, domainJournal.Scope{EnvironmentID: "env_1"}, []string{"inv_env_1"}}
 	env2 := handleCall{"tenant_1", "env_2", week, domainJournal.Scope{EnvironmentID: "env_2"}, []string{"inv_env_2"}}
+	env3 := handleCall{"tenant_2", "env_3", week, domainJournal.Scope{EnvironmentID: "env_3"}, []string{"inv_env_3"}}
 
 	tests := []struct {
 		name      string
 		in        cronModels.RevenueRecognitionInput
+		unlisted  bool
 		listErrs  map[string]error
 		errs      map[string]error
 		want      []handleCall
@@ -132,7 +144,7 @@ func TestRecognizeRevenueActivity(t *testing.T) {
 		{
 			name: "every enabled environment, what changed in the last week, each as its own environment scope",
 			in:   cronModels.RevenueRecognitionInput{},
-			want: []handleCall{env1, env2},
+			want: []handleCall{env1, env2, env3},
 		},
 		{
 			name: "one contract, all of its history",
@@ -145,17 +157,32 @@ func TestRecognizeRevenueActivity(t *testing.T) {
 			want: []handleCall{{"tenant_1", "env_2", time.Time{}, domainJournal.Scope{EnvironmentID: "env_2"}, []string{"inv_env_2"}}},
 		},
 		{
+			name: "one tenant, only its enabled environments, what changed in the last week",
+			in:   cronModels.RevenueRecognitionInput{TenantID: "tenant_1"},
+			want: []handleCall{env1, env2},
+		},
+		{
+			name:     "one contract runs when the environments cannot be listed",
+			in:       cronModels.RevenueRecognitionInput{TenantID: "tenant_1", EnvironmentID: "env_2", ContractID: "contract_1"},
+			unlisted: true,
+			want:     []handleCall{{"tenant_1", "env_2", time.Time{}, domainJournal.Scope{ContractID: "contract_1"}, []string{"inv_env_2"}}},
+		},
+		{
+			name: "one environment that is off does nothing",
+			in:   cronModels.RevenueRecognitionInput{TenantID: "tenant_1", EnvironmentID: "env_off"},
+		},
+		{
 			name:    "a failed document leaves the other environments to run, and is not retried",
 			in:      cronModels.RevenueRecognitionInput{},
 			errs:    map[string]error{"env_1": unitFailed},
-			want:    []handleCall{env1, env2},
+			want:    []handleCall{env1, env2, env3},
 			wantErr: true,
 		},
 		{
 			name:      "a failure outside a document is retried",
 			in:        cronModels.RevenueRecognitionInput{},
 			errs:      map[string]error{"env_2": errListFailed},
-			want:      []handleCall{env1, env2},
+			want:      []handleCall{env1, env2, env3},
 			wantErr:   true,
 			wantRetry: true,
 		},
@@ -163,7 +190,7 @@ func TestRecognizeRevenueActivity(t *testing.T) {
 			name:      "a failed document with a failure outside a document is retried",
 			in:        cronModels.RevenueRecognitionInput{},
 			errs:      map[string]error{"env_1": unitFailed, "env_2": errListFailed},
-			want:      []handleCall{env1, env2},
+			want:      []handleCall{env1, env2, env3},
 			wantErr:   true,
 			wantRetry: true,
 		},
@@ -171,7 +198,7 @@ func TestRecognizeRevenueActivity(t *testing.T) {
 			name:      "billing that cannot be listed still recalculates revenue, with no events",
 			in:        cronModels.RevenueRecognitionInput{},
 			listErrs:  map[string]error{"env_1": errListFailed},
-			want:      []handleCall{{"tenant_1", "env_1", week, domainJournal.Scope{EnvironmentID: "env_1"}, nil}, env2},
+			want:      []handleCall{{"tenant_1", "env_1", week, domainJournal.Scope{EnvironmentID: "env_1"}, nil}, env2, env3},
 			wantErr:   true,
 			wantRetry: true,
 		},
@@ -179,8 +206,12 @@ func TestRecognizeRevenueActivity(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			accounting := &recordingAccounting{errs: tt.errs}
+			settingsService := service.NewSettingsService(service.ServiceParams{SettingsRepo: settingsStore})
+			if tt.unlisted {
+				settingsService = unlistableSettings{settingsService}
+			}
 			env := (&testsuite.WorkflowTestSuite{}).NewTestActivityEnvironment()
-			acts := NewRevenueRecognitionActivities(nil, listedBilling{errs: tt.listErrs}, accounting, service.NewSettingsService(service.ServiceParams{SettingsRepo: settingsStore}), logger.NewNoopLogger())
+			acts := NewRevenueRecognitionActivities(nil, listedBilling{errs: tt.listErrs}, accounting, settingsService, logger.NewNoopLogger())
 			env.RegisterActivity(acts.RecognizeRevenueActivity)
 
 			_, err := env.ExecuteActivity(acts.RecognizeRevenueActivity, tt.in)

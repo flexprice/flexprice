@@ -30,6 +30,8 @@ import (
 )
 
 type PerformanceObligationService interface {
+	// BuildForContract returns the POBs CreateForContract would create, without saving them.
+	BuildForContract(ctx context.Context, c *domainContract.Contract, reqs []dto.CreatePOBRequest) ([]*domainPOB.PerformanceObligation, error)
 	CreateForContract(ctx context.Context, c *domainContract.Contract, reqs []dto.CreatePOBRequest) ([]*domainPOB.PerformanceObligation, error)
 	SyncForContract(ctx context.Context, c *domainContract.Contract) ([]*domainPOB.PerformanceObligation, error)
 	// EarnedToDate is what each of the contract's POBs earned before each asOf's local day, keyed by POB ID, less credit notes.
@@ -77,6 +79,19 @@ func NewPerformanceObligationService(
 }
 
 func (s *performanceObligationService) CreateForContract(ctx context.Context, c *domainContract.Contract, reqs []dto.CreatePOBRequest) ([]*domainPOB.PerformanceObligation, error) {
+	pobs, err := s.BuildForContract(ctx, c, reqs)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range pobs {
+		if err := s.pobRepo.Create(ctx, p); err != nil {
+			return nil, err
+		}
+	}
+	return pobs, nil
+}
+
+func (s *performanceObligationService) BuildForContract(ctx context.Context, c *domainContract.Contract, reqs []dto.CreatePOBRequest) ([]*domainPOB.PerformanceObligation, error) {
 	cfg, err := settings.GetRevenueRecognitionConfig(ctx, s.settingsRepo)
 	if err != nil {
 		return nil, err
@@ -100,11 +115,7 @@ func (s *performanceObligationService) CreateForContract(ctx context.Context, c 
 			WithCreatedAt(now).
 			WithUpdatedAt(now).
 			Build()
-		p = derivePOB(p, c, now)
-		if err := s.pobRepo.Create(ctx, p); err != nil {
-			return nil, err
-		}
-		pobs = append(pobs, p)
+		pobs = append(pobs, derivePOB(p, c, now))
 	}
 	return pobs, nil
 }
