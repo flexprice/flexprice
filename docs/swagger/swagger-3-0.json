@@ -4803,7 +4803,7 @@
           "Contracts"
         ],
         "summary": "Save contract review step",
-        "description": "Use to save one review step (overview, products, invoicing or revenue) of an uploaded contract: edited term values, confirmed terms, on overview the customer decision, on products the product decisions and added and removed charges, and on revenue the performance obligations. The older steps customer, charges, promises and terms still work. Refused once the contract is created.",
+        "description": "Use to save one review step (overview, products, invoicing or revenue) of an uploaded contract: edited term values, confirmed terms, on overview the customer decision, on products the product decisions and added and removed charges, and on revenue the performance obligations. Refused once the contract is created.",
         "operationId": "saveContractReviewStep",
         "parameters": [
           {
@@ -4826,11 +4826,7 @@
                 "overview",
                 "products",
                 "invoicing",
-                "revenue",
-                "customer",
-                "charges",
-                "promises",
-                "terms"
+                "revenue"
               ]
             }
           }
@@ -29002,20 +28998,6 @@
           }
         }
       },
-      "ContractReviewCheck": {
-        "type": "object",
-        "properties": {
-          "message": {
-            "type": "string"
-          },
-          "path": {
-            "type": "string"
-          },
-          "step": {
-            "$ref": "#/components/schemas/types.ContractReviewStep"
-          }
-        }
-      },
       "ContractReviewCustomer": {
         "required": [
           "choice"
@@ -29113,13 +29095,6 @@
       "ContractReviewResponse": {
         "type": "object",
         "properties": {
-          "checks": {
-            "type": "array",
-            "description": "Checks are what does not add up across the contract.",
-            "items": {
-              "$ref": "#/components/schemas/ContractReviewCheck"
-            }
-          },
           "confirmed": {
             "type": "array",
             "items": {
@@ -29151,13 +29126,6 @@
               "$ref": "#/components/schemas/ContractReviewProduct"
             },
             "description": "Products holds the choices by charge path: saved, else the clear match, else new; an uncertain match has none."
-          },
-          "promises": {
-            "type": "array",
-            "description": "Promises are the performance obligations: the saved ones, or one per charge until saved.",
-            "items": {
-              "$ref": "#/components/schemas/ContractReviewPromise"
-            }
           },
           "result": {
             "$ref": "#/components/schemas/extraction.Result"
@@ -43529,9 +43497,6 @@
           "address_state": {
             "$ref": "#/components/schemas/extraction.Term"
           },
-          "billing_address": {
-            "$ref": "#/components/schemas/extraction.Term"
-          },
           "billing_email": {
             "$ref": "#/components/schemas/extraction.Term"
           },
@@ -45794,13 +45759,13 @@
         },
         "enum": [
           "604800000000000",
-          "7200000000000",
-          "3600000000000"
+          "3600000000000",
+          "7200000000000"
         ],
         "x-enum-varnames": [
           "CollectionsPaidWindow",
-          "ExportWorkflowTimeout",
-          "EntitlementGrantMinDuration"
+          "EntitlementGrantMinDuration",
+          "ExportWorkflowTimeout"
         ],
         "x-speakeasy-name-override": "Duration"
       },
@@ -51787,30 +51752,6 @@
           "ContractReviewChoiceNew"
         ],
         "x-speakeasy-name-override": "ContractReviewChoice"
-      },
-      "types.ContractReviewStep": {
-        "type": "string",
-        "enum": [
-          "overview",
-          "products",
-          "invoicing",
-          "revenue",
-          "customer",
-          "charges",
-          "promises",
-          "terms"
-        ],
-        "x-enum-varnames": [
-          "ContractReviewStepOverview",
-          "ContractReviewStepProducts",
-          "ContractReviewStepInvoicing",
-          "ContractReviewStepRevenue",
-          "ContractReviewStepCustomer",
-          "ContractReviewStepCharges",
-          "ContractReviewStepPromises",
-          "ContractReviewStepTerms"
-        ],
-        "x-speakeasy-name-override": "ContractReviewStep"
       },
       "types.ContractServiceDurationUnit": {
         "type": "string",

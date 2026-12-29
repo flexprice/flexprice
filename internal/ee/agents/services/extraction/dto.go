@@ -71,8 +71,6 @@ type Document struct {
 type Customer struct {
 	LegalName Term `json:"legal_name"`
 	Address
-	// BillingAddress is the address parts on one line, kept for the portal that still reads it.
-	BillingAddress Term `json:"billing_address"` // TODO(FLE-3155): remove once the portal reads the parts.
 	PrimaryContact Term `json:"primary_contact"`
 	BillingEmail   Term `json:"billing_email"`
 }
