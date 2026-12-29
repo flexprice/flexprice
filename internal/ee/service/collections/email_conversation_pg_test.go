@@ -54,7 +54,7 @@ func (f *conversationFixture) upsert(ctx context.Context, t *testing.T, invoiceI
 	id, err := f.p.upsertProviderThread(ctx, &emailthread.EmailThread{
 		ID: types.GenerateUUIDWithPrefix(types.UUIDPrefixEmailThread), EntityType: types.SystemEntityTypeInvoice, EntityID: invoiceID,
 		ConnectionID: lo.ToPtr(f.connID), Provider: types.EmailProviderNylas, ProviderThreadID: providerThreadID,
-		Subject: lo.ToPtr("Invoice INV-1"), ThreadStatus: types.EmailThreadStatusOpen, LastMessageAt: &at,
+		Subject: lo.ToPtr("Invoice INV-1"), ThreadStatus: types.EmailThreadStatusOpen, BaseModel: types.BaseModel{CreatedAt: at},
 	})
 	require.NoError(t, err)
 
@@ -94,7 +94,6 @@ func (f *conversationFixture) record(t *testing.T, threadID, providerID string, 
 
 	id, _, err := f.p.recordThreadMessage(f.ctx, threadMessage(f.ctx, threadID, providerID, direction, sentAt))
 	require.NoError(t, err)
-	require.NoError(t, f.p.touchThread(f.ctx, threadID, sentAt))
 
 	return id
 }
@@ -106,7 +105,7 @@ func (f *conversationFixture) replyState(t *testing.T, threadID string) (bool, *
 		awaiting bool
 		at       sql.NullTime
 	)
-	require.NoError(t, f.raw.QueryRow(`SELECT awaiting_reply, last_exchange_at FROM email_threads WHERE id = $1`, threadID).Scan(&awaiting, &at))
+	require.NoError(t, f.raw.QueryRow(`SELECT awaiting_reply, last_reply_at FROM email_threads WHERE id = $1`, threadID).Scan(&awaiting, &at))
 
 	if !at.Valid {
 		return awaiting, nil
@@ -115,21 +114,26 @@ func (f *conversationFixture) replyState(t *testing.T, threadID string) (bool, *
 	return awaiting, &at.Time
 }
 
-// A second send into the same provider thread reuses its thread and only moves its activity forward, leaving the
-// reply state alone; the same provider message is stored once, whatever direction a later copy claims.
+// A second send into the same provider thread reuses its thread and leaves the row untouched, so the reply state
+// stays; the same provider message is stored once, whatever direction a later copy claims.
 func TestConversationUpsertAndRecordAreIdempotent(t *testing.T) {
 	f := newConversationFixture(t)
 	base := time.Now().UTC().Truncate(time.Second)
 
 	first := f.upsert(f.ctx, t, "inv_thread", "pthread-1", base)
-	_, err := f.raw.Exec(`UPDATE email_threads SET awaiting_reply = true, last_exchange_at = $2 WHERE id = $1`, first, base)
+	_, err := f.raw.Exec(`UPDATE email_threads SET awaiting_reply = true WHERE id = $1`, first)
 	require.NoError(t, err)
+
+	readUpdatedAt := func() time.Time {
+		var updatedAt time.Time
+		require.NoError(t, f.raw.QueryRow(`SELECT updated_at FROM email_threads WHERE id = $1`, first).Scan(&updatedAt))
+
+		return updatedAt
+	}
+	before := readUpdatedAt()
 	require.Equal(t, first, f.upsert(f.ctx, t, "inv_thread", "pthread-1", base.Add(-time.Hour)))
 	require.Equal(t, first, f.upsert(f.ctx, t, "inv_thread", "pthread-1", base.Add(time.Hour)))
-
-	var lastMessageAt time.Time
-	require.NoError(t, f.raw.QueryRow(`SELECT last_message_at FROM email_threads WHERE id = $1`, first).Scan(&lastMessageAt))
-	require.True(t, lastMessageAt.Equal(base.Add(time.Hour)), "activity only moves forward")
+	require.True(t, readUpdatedAt().Equal(before), "a send leaves the thread row untouched")
 	replied, _ := f.replyState(t, first)
 	require.True(t, replied, "a send does not answer the customer")
 
@@ -188,8 +192,8 @@ func TestConversationCloseEntityThreadsClosesOnlyThatInvoice(t *testing.T) {
 	require.Equal(t, types.EmailThreadStatusClosed, f.threadStatus(t, first), "a later message does not reopen it")
 }
 
-// A merchant follow-up before the customer has written is no exchange: the invoice is neither awaiting nor answered,
-// and its newest exchange stays in the thread the customer wrote in.
+// A merchant follow-up before the customer has written is no exchange: the invoice is neither awaiting nor answered
+// until the customer writes.
 func TestConversationMerchantFollowUpAloneIsNoExchange(t *testing.T) {
 	f := newConversationFixture(t)
 	noon := time.Now().UTC().Truncate(time.Hour)
@@ -198,7 +202,7 @@ func TestConversationMerchantFollowUpAloneIsNoExchange(t *testing.T) {
 	require.NoError(t, f.p.recomputeReplyState(f.ctx, threadID, "ar@flex.test"))
 	awaiting, at := f.replyState(t, threadID)
 	require.False(t, awaiting)
-	require.Nil(t, at, "a follow-up alone is not counted as an answer")
+	require.Nil(t, at, "a follow-up alone is not a customer reply")
 
 	f.record(t, threadID, "msg-customer", types.EmailDirectionInbound, noon.Add(2*time.Minute))
 	require.NoError(t, f.p.recomputeReplyState(f.ctx, threadID, "ar@flex.test"))
@@ -268,8 +272,7 @@ func TestConversationReplyStateConvergesWhateverTheArrivalOrder(t *testing.T) {
 			awaiting, at := f.replyState(t, threadID)
 			require.Equal(t, !answered, awaiting, name)
 
-			want := lo.Ternary(answered, noon.Add(2*time.Minute), noon.Add(time.Minute))
-			require.True(t, lo.FromPtr(at).Equal(want), "%s: a message claiming the mailbox is not an exchange, got %v", name, at)
+			require.True(t, lo.FromPtr(at).Equal(noon.Add(time.Minute)), "%s: a message claiming the mailbox is not a customer reply, got %v", name, at)
 		}
 
 		threadID := f.upsert(f.ctx, t, "inv_thread", "pthread-order-0", noon)
@@ -301,7 +304,6 @@ func TestConversationWritesByIDReportAMissingRow(t *testing.T) {
 
 	for name, ctx := range map[string]context.Context{"missing": f.ctx, "other environment": f.other} {
 		id := lo.Ternary(name == "missing", "thread_missing", threadID)
-		require.True(t, ierr.IsNotFound(f.p.touchThread(ctx, id, noon)), name)
 		require.True(t, ierr.IsNotFound(f.p.recomputeReplyState(ctx, id, "ar@flex.test")), name)
 	}
 }

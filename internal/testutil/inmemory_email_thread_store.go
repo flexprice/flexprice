@@ -5,7 +5,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
@@ -94,8 +93,7 @@ func (s *InMemoryEmailThreadStore) Update(ctx context.Context, t *emailthread.Em
 		return ierr.NewError("email thread not found").Mark(ierr.ErrNotFound)
 	}
 	next := *cur
-	next.Subject, next.ThreadStatus, next.LastMessageAt = t.Subject, t.ThreadStatus, t.LastMessageAt
-	next.AwaitingReply, next.LastExchangeAt = t.AwaitingReply, t.LastExchangeAt
+	next.Subject, next.ThreadStatus, next.AwaitingReply = t.Subject, t.ThreadStatus, t.AwaitingReply
 	next.ReplyCount, next.LastReplyAt = t.ReplyCount, t.LastReplyAt
 	if t.Status != "" {
 		next.Status = t.Status
@@ -164,10 +162,6 @@ func compareThreads(a, b *emailthread.EmailThread, field string) int {
 	switch field {
 	case "updated_at":
 		return a.UpdatedAt.Compare(b.UpdatedAt)
-	case "last_message_at":
-		return compareTimes(a.LastMessageAt, b.LastMessageAt)
-	case "last_exchange_at":
-		return compareTimes(a.LastExchangeAt, b.LastExchangeAt)
 	case "subject":
 		return strings.Compare(lo.FromPtr(a.Subject), lo.FromPtr(b.Subject))
 	case "entity_id":
@@ -178,17 +172,4 @@ func compareThreads(a, b *emailthread.EmailThread, field string) int {
 		return strings.Compare(string(a.ThreadStatus), string(b.ThreadStatus))
 	}
 	return a.CreatedAt.Compare(b.CreatedAt)
-}
-
-// compareTimes orders nil after every time, as Postgres sorts NULLs last ascending.
-func compareTimes(a, b *time.Time) int {
-	switch {
-	case a == nil && b == nil:
-		return 0
-	case a == nil:
-		return 1
-	case b == nil:
-		return -1
-	}
-	return a.Compare(*b)
 }

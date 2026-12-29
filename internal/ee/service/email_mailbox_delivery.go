@@ -262,7 +262,7 @@ func (s *emailNotificationService) openMailboxThread(ctx context.Context, e *ema
 		Provider:         types.EmailProviderNylas,
 		ProviderThreadID: res.ProviderThreadID,
 		Subject:          lo.ToPtr(e.Subject),
-		LastMessageAt:    &sentAt,
+		BaseModel:        types.BaseModel{CreatedAt: sentAt},
 	})
 }
 

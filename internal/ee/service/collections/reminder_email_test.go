@@ -68,7 +68,7 @@ func (f *reminderFixture) customerReplied(ctx context.Context, t *testing.T, inv
 	threadID := types.GenerateUUIDWithPrefix(types.UUIDPrefixEmailThread)
 	require.NoError(t, f.threads.Create(ctx, &emailthread.EmailThread{
 		ID: threadID, EntityType: types.SystemEntityTypeInvoice, EntityID: invoiceID, Provider: types.EmailProviderNylas,
-		ProviderThreadID: "pthread-" + threadID, AwaitingReply: true, LastExchangeAt: &at, BaseModel: types.GetDefaultBaseModel(ctx),
+		ProviderThreadID: "pthread-" + threadID, AwaitingReply: true, ReplyCount: 1, LastReplyAt: &at, BaseModel: types.GetDefaultBaseModel(ctx),
 	}))
 	reply := customerMessage(ctx, threadID, invoiceID, "msg-"+threadID, at)
 	reply.CreatedAt, reply.UpdatedAt = at, at

@@ -97,7 +97,7 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 // storeNylasMessage skips a grant the mailbox no longer holds; its shared lock keeps it from changing until stored.
 func (s *reminderService) storeNylasMessage(ctx context.Context, messageLog *emaillog.EmailLog, grantID, mailbox string) (bool, error) {
 	recorded := false
-	threadID, providerMessageID, sentAt := lo.FromPtr(messageLog.EmailThreadID), lo.FromPtr(messageLog.ProviderMessageID), lo.FromPtr(messageLog.SentAt)
+	threadID, providerMessageID := lo.FromPtr(messageLog.EmailThreadID), lo.FromPtr(messageLog.ProviderMessageID)
 	outbound := messageLog.Direction == types.EmailDirectionOutbound
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		live, err := s.Mailboxes.HoldsGrant(txCtx, lo.FromPtr(messageLog.ConnectionID), s.EncryptionService.Hash(grantID), false)
@@ -120,11 +120,6 @@ func (s *reminderService) storeNylasMessage(ctx context.Context, messageLog *ema
 		}
 
 		recorded = isNew
-		if isNew {
-			if err := s.touchThread(txCtx, threadID, sentAt); err != nil {
-				return err
-			}
-		}
 
 		if id == "" {
 			s.Logger.Info(txCtx, "provider message is already stored outside this thread, ignoring", "thread_id", threadID)

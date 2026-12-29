@@ -90,23 +90,6 @@ func (p *conversationService) listCustomerReplies(ctx context.Context, threads [
 	return replies, nil
 }
 
-func newestExchangeAwaits(threads []*emailthread.EmailThread) bool {
-	var newest *emailthread.EmailThread
-
-	for _, t := range threads {
-		if t.LastExchangeAt == nil {
-			continue
-		}
-
-		if newest == nil || t.LastExchangeAt.After(*newest.LastExchangeAt) ||
-			(t.LastExchangeAt.Equal(*newest.LastExchangeAt) && t.ID > newest.ID) {
-			newest = t
-		}
-	}
-
-	return newest != nil && newest.AwaitingReply
-}
-
 // awaitingReplySince counts a reply by when Flexprice recorded it, not the sender's timestamp, and only in a thread
 // still awaiting an answer: an answered conversation imported later does not undo an approval. In a transaction it
 // takes the conversation lock first, so a reply being recorded commits before the reads.
@@ -120,11 +103,14 @@ func (p *conversationService) awaitingReplySince(ctx context.Context, invoiceID 
 	ctx = types.WithForceWriter(ctx)
 
 	threads, err := p.listInvoiceThreadRows(ctx, []string{invoiceID})
-	if err != nil || !newestExchangeAwaits(threads) {
+	if err != nil {
 		return false, err
 	}
 
 	unanswered := lo.Filter(threads, func(t *emailthread.EmailThread, _ int) bool { return t.AwaitingReply })
+	if len(unanswered) == 0 {
+		return false, nil
+	}
 
 	replies, err := p.listCustomerReplies(ctx, unanswered)
 	if err != nil {
