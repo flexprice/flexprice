@@ -168,7 +168,7 @@ func (s *InMemoryPlanStore) ListByIDs(ctx context.Context, planIDs []string) ([]
 
 	result := make([]*plan.Plan, 0, len(planIDs))
 	for _, p := range plans {
-		if _, ok := wanted[p.ID]; ok {
+		if _, ok := wanted[p.ID]; ok && p.Status == types.StatusPublished {
 			result = append(result, p)
 		}
 	}

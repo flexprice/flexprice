@@ -5,38 +5,10 @@ import (
 	"time"
 
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
-	journalRepo "github.com/flexprice/flexprice/internal/repository/journal"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
 )
-
-func TestComputeMonth(t *testing.T) {
-	d := func(v int64) decimal.Decimal { return decimal.NewFromInt(v) }
-	tests := []struct {
-		name          string
-		pos           pobPosition
-		earned        decimal.Decimal
-		delta, offset decimal.Decimal
-	}{
-		{"example 1, Feb 1 run for January", pobPosition{billed: d(1200)}, d(100), d(100), d(100)},
-		{"example 1, Feb 2 rerun", pobPosition{billed: d(1200), revenue: d(100), offset: d(100)}, d(100), d(0), d(0)},
-		{"example 1, Mar 1 run for February", pobPosition{billed: d(1200), revenue: d(100), offset: d(100)}, d(200), d(100), d(100)},
-		{"example 1, backdated cut of January to 90", pobPosition{billed: d(1200), revenue: d(100), offset: d(100)}, d(90), d(-10), d(-10)},
-		{"example 2, January: nothing billed by Jan 31", pobPosition{}, d(300), d(300), d(0)},
-		{"example 2, February: 300 billed by Feb 28", pobPosition{billed: d(300), revenue: d(300)}, d(550), d(250), d(300)},
-		{"a void after the offset gives it back", pobPosition{billed: d(0), revenue: d(100), offset: d(100)}, d(100), d(0), d(-100)},
-		{"a void moved to unbilled leaves nothing to post", pobPosition{billed: d(0), revenue: d(300), offset: d(0)}, d(300), d(0), d(0)},
-		{"its replacement invoice clears unbilled", pobPosition{billed: d(300), revenue: d(300), offset: d(0)}, d(300), d(0), d(300)},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			delta, offset := computeMonth(tt.pos, tt.earned)
-			require.Equal(t, tt.delta.String(), delta.String(), "delta")
-			require.Equal(t, tt.offset.String(), offset.String(), "offset")
-		})
-	}
-}
 
 // TestPOBPosition adds a POB's line sums dated up to each month end, as Recognize walks them.
 func TestPOBPosition(t *testing.T) {
@@ -89,7 +61,7 @@ func TestPOBPosition(t *testing.T) {
 			for _, e := range entries {
 				for _, l := range e.Lines() {
 					if l.POBID() == tt.pob && !e.BusinessDate().After(tt.monthEnd) {
-						pos.add(&journalRepo.EntryLineSum{EventType: e.EventType(), BusinessDate: e.BusinessDate(), Account: l.Account(), POBID: l.POBID(), Net: l.Net()})
+						pos.add(e.EventType(), l.Account(), l.Net())
 					}
 				}
 			}

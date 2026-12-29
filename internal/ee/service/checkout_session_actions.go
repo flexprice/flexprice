@@ -335,6 +335,8 @@ func (s *checkoutSessionService) completeCheckoutAction(ctx context.Context, ses
 		return s.completeAddAddonCheckout(ctx, session, providerResult)
 	case types.CheckoutActionPayInvoice:
 		return s.completePayInvoiceCheckout(ctx, session, providerResult)
+	case types.CheckoutActionChangePlan:
+		return s.completeChangePlanCheckout(ctx, session, providerResult)
 	default:
 		return ierr.NewError("unsupported checkout action for completion").
 			WithHint("No completion handler for this action type").
@@ -392,6 +394,41 @@ func (s *checkoutSessionService) completeModifySubscriptionCheckout(
 
 	modSvc.publishSystemEvent(ctx, types.WebhookEventSubscriptionUpdated, params.SubscriptionID)
 	triggerHubSpotDealSync(ctx, s.ServiceParams, params.SubscriptionID)
+	return nil
+}
+
+func (s *checkoutSessionService) completeChangePlanCheckout(
+	ctx context.Context,
+	session *domainCheckout.CheckoutSession,
+	providerResult *types.CheckoutProviderResult,
+) error {
+	if err := dto.ValidateCheckoutSessionForCompletion(session); err != nil {
+		return err
+	}
+
+	params := session.Configuration.ToCheckoutConfiguration().ChangePlanParams
+	if err := params.Validate(); err != nil {
+		return err
+	}
+
+	subSvc := &subscriptionService{ServiceParams: s.ServiceParams}
+	if err := subSvc.applyChangePlanCheckoutParams(ctx, params); err != nil {
+		if ierr.IsInvalidOperation(err) {
+			if cleanupErr := s.cleanupCheckoutSession(ctx, session, err, false); cleanupErr != nil {
+				s.Logger.Error(ctx, "failed to fail plan change checkout that no longer applies",
+					"error", cleanupErr,
+					"session_id", session.ID,
+					"subscription_id", params.SubscriptionID)
+			}
+		}
+		return err
+	}
+
+	if err := s.finalizeCheckoutInvoiceAndPayment(ctx, session.ID, *session.CheckoutInvoiceID, *session.CheckoutPaymentID, providerResult); err != nil {
+		return err
+	}
+
+	subSvc.publishSystemEvent(ctx, types.WebhookEventSubscriptionPlanChanged, params.SubscriptionID)
 	return nil
 }
 
