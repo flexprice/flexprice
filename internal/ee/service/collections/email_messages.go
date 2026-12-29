@@ -68,14 +68,40 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 	}
 
 	messageLog := newMessageLog(match, inv.CustomerID, msg)
-	// Anyone can forge From and the merchant may send as an alias, so only the Sent folder makes a message the
-	// merchant's; a copy claiming the mailbox outside Sent is stored inbound and leaves the reply state alone.
+	if err := s.applySentFolder(ctx, client, grantID, match, msg, messageLog); err != nil {
+		return err
+	}
+
+	recorded, err := s.storeNylasMessage(ctx, messageLog, grantID, match.MailboxAddress)
+	if err != nil {
+		return err
+	}
+
+	if recorded {
+		s.Logger.Info(ctx, "dunning email recorded", "thread_id", match.ThreadID, "direction", messageLog.Direction)
+	}
+
+	return nil
+}
+
+// applySentFolder makes messageLog the merchant's when msg is filed in Sent. Anyone can forge From and the merchant may
+// send as an alias, so only the Sent folder makes a message the merchant's; a copy claiming the mailbox outside Sent is
+// stored inbound and leaves the reply state alone.
+func (s *reminderService) applySentFolder(ctx context.Context, client *nylas.Client, grantID string, match *grantThreadMatch, msg *nylas.Message, messageLog *emaillog.EmailLog) error {
 	sent, err := client.IsSent(ctx, msg)
 	if err != nil {
 		return err
 	}
 
-	if sent && msg.Headers == nil {
+	if !sent {
+		if claimsMailbox(msg, match.MailboxAddress) {
+			s.Logger.Info(ctx, "message claims the mailbox as sender but is not in its Sent folder", "thread_id", match.ThreadID)
+		}
+
+		return nil
+	}
+
+	if msg.Headers == nil {
 		// A notification carries no headers; they are read only while a console reply's copy may be this message.
 		awaits, err := s.awaitsReplyCopy(ctx, match.ThreadID)
 		if err != nil {
@@ -89,25 +115,10 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 		}
 	}
 
-	if sent {
-		asMailboxMessage(messageLog, match.MailboxAddress)
+	asMailboxMessage(messageLog, match.MailboxAddress)
 
-		if replyID := msg.Header(consoleReplyHeader); replyID != "" {
-			messageLog.Metadata = types.Metadata{emaillog.MetaConsoleReplyID: replyID}
-		}
-	}
-
-	if !sent && claimsMailbox(msg, match.MailboxAddress) {
-		s.Logger.Info(ctx, "message claims the mailbox as sender but is not in its Sent folder", "thread_id", match.ThreadID)
-	}
-
-	recorded, err := s.storeNylasMessage(ctx, messageLog, grantID, match.MailboxAddress)
-	if err != nil {
-		return err
-	}
-
-	if recorded {
-		s.Logger.Info(ctx, "dunning email recorded", "thread_id", match.ThreadID, "direction", messageLog.Direction)
+	if replyID := msg.Header(consoleReplyHeader); replyID != "" {
+		messageLog.Metadata = types.Metadata{emaillog.MetaConsoleReplyID: replyID}
 	}
 
 	return nil
