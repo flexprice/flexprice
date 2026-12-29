@@ -55,7 +55,13 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 		return nil, err
 	}
 
-	conn, grantID, err := s.replyMailbox(ctx, invoiceID, thread.connectionID)
+	// The send and everything after it run in the invoice's billing entity scope, as a reminder's do.
+	ctx, err = s.BillingEntities.ScopeToInvoice(ctx, invoiceID)
+	if err != nil {
+		return nil, err
+	}
+
+	conn, grantID, err := s.replyMailbox(ctx, thread.connectionID)
 	if err != nil {
 		return nil, err
 	}
@@ -136,9 +142,9 @@ func (s *reminderService) recordSentReply(ctx context.Context, log *emaillog.Ema
 	return replyResponse(sent), nil
 }
 
-// replyMailbox is the thread's mailbox and its grant, refused unless the mailbox is in the invoice's billing entity
-// scope, where a reminder picks its mailbox.
-func (s *reminderService) replyMailbox(ctx context.Context, invoiceID, connectionID string) (*connection.Connection, string, error) {
+// replyMailbox is the thread's mailbox and its grant, refused unless the mailbox is in the billing entity scope of ctx,
+// the invoice's, where a reminder picks its mailbox.
+func (s *reminderService) replyMailbox(ctx context.Context, connectionID string) (*connection.Connection, string, error) {
 	if connectionID == "" {
 		return nil, "", ierr.NewError("thread mailbox is unavailable").WithHint("Reconnect the mailbox used by this conversation").Mark(ierr.ErrInvalidOperation)
 	}
@@ -148,12 +154,7 @@ func (s *reminderService) replyMailbox(ctx context.Context, invoiceID, connectio
 		return nil, "", err
 	}
 
-	scoped, err := s.BillingEntities.ScopeToInvoice(ctx, invoiceID)
-	if err != nil {
-		return nil, "", err
-	}
-
-	if len(connection.InScope(scoped, []*connection.Connection{conn})) == 0 {
+	if len(connection.InScope(ctx, []*connection.Connection{conn})) == 0 {
 		return nil, "", ierr.NewError("thread mailbox is unavailable").
 			WithHint("The mailbox used by this conversation no longer belongs to the invoice's billing entity").
 			Mark(ierr.ErrInvalidOperation)

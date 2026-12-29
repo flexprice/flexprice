@@ -684,6 +684,9 @@ func TestReplyToThread_MailboxMustBelongToTheInvoicesBillingEntity(t *testing.T)
 	grant, err := p.EncryptionService.Encrypt("grant")
 	require.NoError(t, err)
 
+	scoped, err := svc.BillingEntities.ScopeToInvoice(ctx, "inv_be")
+	require.NoError(t, err)
+
 	for owner, allowed := range map[string]bool{"be_1": true, "be_2": false} {
 		conn := &connection.Connection{
 			ID: "conn_" + owner, Name: "AR mailbox", ProviderType: types.SecretProviderNylas, EnvironmentID: types.GetEnvironmentID(ctx),
@@ -694,7 +697,7 @@ func TestReplyToThread_MailboxMustBelongToTheInvoicesBillingEntity(t *testing.T)
 		}
 		require.NoError(t, f.conns.Create(ctx, conn))
 
-		got, grantID, err := svc.replyMailbox(ctx, "inv_be", conn.ID)
+		got, grantID, err := svc.replyMailbox(scoped, conn.ID)
 		if allowed {
 			require.NoError(t, err)
 			require.Equal(t, conn.ID, got.ID)
@@ -707,7 +710,7 @@ func TestReplyToThread_MailboxMustBelongToTheInvoicesBillingEntity(t *testing.T)
 		require.ErrorContains(t, err, "thread mailbox is unavailable")
 	}
 
-	_, _, err = svc.replyMailbox(ctx, "inv_be", "")
+	_, _, err = svc.replyMailbox(scoped, "")
 	require.True(t, ierr.IsInvalidOperation(err), "a thread without a mailbox is refused: %v", err)
 }
 
