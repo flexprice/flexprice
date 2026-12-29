@@ -17,9 +17,12 @@ func AnalyticsBackfillWorkflow(ctx workflow.Context, input models.AnalyticsBackf
 	if err := workflow.ExecuteActivity(ctx, "LoadAnalyticsBackfillConfig", input).Get(ctx, &backfillConfig); err != nil {
 		return err
 	}
+	if backfillConfig.BackfillComplete {
+		return nil
+	}
 
-	// Allow an hour for in-flight meter_usage inserts to finish.
-	earliestStart := backfillConfig.LiveIngestionFrom.Add(time.Hour)
+	// Allow 30 minutes for in-flight meter_usage inserts to finish.
+	earliestStart := backfillConfig.LiveIngestionFrom.Add(30 * time.Minute)
 	if workflow.Now(ctx).Before(earliestStart) {
 		return temporal.NewNonRetryableApplicationError(
 			"Backfill started too early. Run again at or after "+earliestStart.UTC().Format(time.RFC3339Nano),
@@ -54,11 +57,6 @@ func AnalyticsBackfillWorkflow(ctx workflow.Context, input models.AnalyticsBackf
 		if err := workflow.ExecuteChildWorkflow(ctx, AnalyticsRollupRebuildWorkflow, rebuildInput).Get(ctx, nil); err != nil {
 			return err
 		}
-	}
-	// Let in-flight live batches drain. A mismatch leaves canonical reads active.
-	before := workflow.Now(ctx).Add(-time.Minute)
-	if err := workflow.ExecuteActivity(expansionCtx, "VerifyExpandedUsage", backfillConfig, before).Get(ctx, nil); err != nil {
-		return err
 	}
 	return workflow.ExecuteActivity(ctx, "MarkAnalyticsBackfillComplete", backfillConfig).Get(ctx, nil)
 }

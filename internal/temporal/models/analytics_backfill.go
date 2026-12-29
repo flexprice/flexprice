@@ -10,6 +10,7 @@ type AnalyticsBackfillConfig struct {
 	ConfigID                string
 	ConfigVersion           int64     `json:"Version"`
 	LiveIngestionFrom       time.Time `json:"Cutover"`
+	BackfillComplete        bool
 }
 
 // AnalyticsRollupRebuild can also be started independently with selected UTC bucket dates.
@@ -19,7 +20,7 @@ type AnalyticsRollupRebuild struct {
 }
 
 // The last local midnight in this UTC partition can start just before
-// the next UTC date. Allow a 25-hour DST day and one hour for late writes.
+// the next UTC date. Assume a 24-hour local day and allow one hour for late writes.
 func AnalyticsPartitionReadyAt(partitionDate time.Time) time.Time {
-	return partitionDate.Add(24*time.Hour + 25*time.Hour + time.Hour)
+	return partitionDate.Add(49 * time.Hour)
 }

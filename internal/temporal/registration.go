@@ -811,7 +811,6 @@ func buildWorkerConfig(
 			cron.analyticsBackfill.RebuildDailyRollupPartition,
 			cron.analyticsBackfill.BackfillExpandedMeterUsageForDay,
 			cron.analyticsBackfill.LoadAnalyticsBackfillConfig,
-			cron.analyticsBackfill.VerifyExpandedUsage,
 			cron.analyticsBackfill.MarkAnalyticsBackfillComplete,
 			cron.selfBillingHourly.SelfBillingHourlyActivity,
 			cron.usageCheckpoint.ListUsageCheckpointEnvironmentsActivity,

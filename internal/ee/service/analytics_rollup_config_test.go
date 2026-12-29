@@ -151,6 +151,15 @@ func TestRollupLegacyCutover(t *testing.T) {
 	require.Greater(t, got.Version, old.Version)
 }
 
+func TestFlattenUsageSkipsInvalidSlot(t *testing.T) {
+	m := &events.MeterUsage{}
+	m.Properties = map[string]any{"project": "p", "user": "u"}
+	cfg := &usageanalytics.RollupConfig{PropertySlots: map[string]string{"property_9": "project", "property_8": "user"}}
+	slots, err := flattenUsage(m, cfg)
+	require.NoError(t, err)
+	require.Equal(t, [8]string{7: "u"}, slots)
+}
+
 func TestExpandedUsageLocalMidnight(t *testing.T) {
 	m := &events.MeterUsage{Event: events.Event{Timestamp: time.Date(2024, 9, 8, 16, 0, 0, 0, time.UTC)}}
 	row, err := expandUsage(m, &usageanalytics.RollupConfig{}, "America/Santiago")

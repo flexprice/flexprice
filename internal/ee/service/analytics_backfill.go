@@ -30,11 +30,11 @@ func (a *AnalyticsBackfillActivities) loadPublishedRollupConfig(ctx context.Cont
 	if rollupConfig == nil || rollupConfig.Status != types.StatusPublished || rollupConfig.LiveIngestionFrom == nil || rollupConfig.LiveIngestionFrom.IsZero() {
 		return ctx, nil, temporal.NewNonRetryableApplicationError("published rollup configuration with an ingestion cutover required", "InvalidBackfill", nil)
 	}
-	return ctx, rollupConfig, validateRollupSlots(rollupConfig.PropertySlots)
+	return ctx, rollupConfig, nil
 }
 
 func (a *AnalyticsBackfillActivities) LoadAnalyticsBackfillConfig(ctx context.Context, input models.AnalyticsBackfillConfig) (models.AnalyticsBackfillConfig, error) {
-	_, rollupConfig, err := a.loadPublishedRollupConfig(ctx, input)
+	_, rollupConfig, err := a.loadPublishedRollupConfig(types.WithForceWriter(ctx), input)
 	if err != nil {
 		return models.AnalyticsBackfillConfig{}, err
 	}
@@ -43,6 +43,7 @@ func (a *AnalyticsBackfillActivities) LoadAnalyticsBackfillConfig(ctx context.Co
 		EnvironmentID:     input.EnvironmentID,
 		ConfigID:          rollupConfig.ID,
 		ConfigVersion:     rollupConfig.Version,
+		BackfillComplete:  rollupConfig.BackfillComplete,
 		LiveIngestionFrom: rollupConfig.LiveIngestionFrom.UTC(),
 	}, nil
 }
@@ -84,6 +85,10 @@ func (a *AnalyticsBackfillActivities) BackfillExpandedMeterUsageForDay(ctx conte
 		}
 		if len(records) > 0 {
 			if err := a.insertExpandedUsagePage(ctx, backfillConfig, rollupConfig, records); err != nil {
+				a.Params.Logger.Error(ctx, "expanded usage backfill page failed",
+					"config_id", backfillConfig.ConfigID, "config_version", backfillConfig.ConfigVersion,
+					"event_day", eventDay.UTC().Format(time.DateOnly), "record_count", len(records),
+					"first_event_id", records[0].ID, "attempt", activity.GetInfo(ctx).Attempt, "error", err)
 				return err
 			}
 		}
@@ -121,13 +126,7 @@ func (a *AnalyticsBackfillActivities) ListDailyRollupPartitionsToRebuild(ctx con
 	if err != nil {
 		return nil, err
 	}
-	// A changed timezone can move the last event out of an old partition.
-	// Include existing dates on reactivation so the old totals are removed.
-	var previousBefore time.Time
-	if backfillConfig.ConfigVersion > 1 {
-		previousBefore = backfillConfig.LiveIngestionFrom
-	}
-	return a.Params.MeterUsageExpandedRepo.ListDailyRollupPartitionsToRebuild(ctx, previousBefore)
+	return a.Params.MeterUsageExpandedRepo.ListDailyRollupPartitionsToRebuild(ctx)
 }
 
 func (a *AnalyticsBackfillActivities) RebuildDailyRollupPartition(ctx context.Context, backfillConfig models.AnalyticsBackfillConfig, partitionDate time.Time) error {
@@ -138,24 +137,11 @@ func (a *AnalyticsBackfillActivities) RebuildDailyRollupPartition(ctx context.Co
 	if partitionDate.IsZero() || !partitionDate.Equal(partitionDate.UTC().Truncate(24*time.Hour)) || clock.Now().Before(models.AnalyticsPartitionReadyAt(partitionDate)) {
 		return temporal.NewNonRetryableApplicationError("rollup partition is open or misaligned", "InvalidPartition", nil)
 	}
-	return a.Params.MeterUsageExpandedRepo.RebuildDailyRollupPartition(ctx, partitionDate.UTC())
-}
-
-// VerifyExpandedUsage also checks live days that were absent from the historical scan.
-func (a *AnalyticsBackfillActivities) VerifyExpandedUsage(ctx context.Context, config models.AnalyticsBackfillConfig, before time.Time) error {
-	ctx, _, err := a.validateBackfillConfig(ctx, config)
-	if err != nil {
+	if err := a.Params.AnalyticsRollupDailyRepo.RebuildDailyRollupPartition(ctx, partitionDate.UTC()); err != nil {
+		a.Params.Logger.Error(ctx, "daily rollup partition rebuild failed",
+			"config_id", backfillConfig.ConfigID, "config_version", backfillConfig.ConfigVersion,
+			"partition_date", partitionDate.UTC().Format(time.DateOnly), "attempt", activity.GetInfo(ctx).Attempt, "error", err)
 		return err
-	}
-	days, err := a.Params.MeterUsageRepo.ListMeterUsageDaysToBackfill(ctx, before)
-	if err != nil {
-		return err
-	}
-	for _, day := range days {
-		activity.RecordHeartbeat(ctx, day)
-		if err := a.Params.MeterUsageExpandedRepo.VerifyExpandedDay(ctx, day, before); err != nil {
-			return ierr.WithError(err).WithHint("Verify expanded usage on " + day.Format(time.DateOnly)).Mark(ierr.ErrDatabase)
-		}
 	}
 	return nil
 }

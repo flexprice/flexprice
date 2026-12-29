@@ -92,14 +92,17 @@ func (s *InMemoryExpandedUsageStore) BulkInsert(_ context.Context, rows []usagea
 	return s.Err
 }
 
-func (*InMemoryExpandedUsageStore) VerifyExpandedDay(context.Context, time.Time, time.Time) error {
-	return errors.ErrUnsupported
-}
-
 // The ingestion test store has no ClickHouse rollup partitions.
-func (*InMemoryExpandedUsageStore) ListDailyRollupPartitionsToRebuild(context.Context, time.Time) ([]time.Time, error) {
+func (*InMemoryExpandedUsageStore) ListDailyRollupPartitionsToRebuild(context.Context) ([]time.Time, error) {
 	return nil, errors.ErrUnsupported
 }
-func (*InMemoryExpandedUsageStore) RebuildDailyRollupPartition(context.Context, time.Time) error {
-	return errors.ErrUnsupported
+
+type InMemoryAnalyticsRollupDailyStore struct {
+	PartitionDates []time.Time
+	Err            error
+}
+
+func (s *InMemoryAnalyticsRollupDailyStore) RebuildDailyRollupPartition(_ context.Context, date time.Time) error {
+	s.PartitionDates = append(s.PartitionDates, date)
+	return s.Err
 }

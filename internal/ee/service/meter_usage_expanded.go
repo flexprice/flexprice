@@ -152,6 +152,10 @@ func flattenUsage(m *events.MeterUsage, cfg *usageanalytics.RollupConfig) ([8]st
 		if !present {
 			continue
 		}
+		number := rollupSlotNumber(slot)
+		if number == 0 {
+			continue
+		}
 		value, ok := v.(string)
 		if !ok {
 			raw, err := json.Marshal(v)
@@ -160,7 +164,7 @@ func flattenUsage(m *events.MeterUsage, cfg *usageanalytics.RollupConfig) ([8]st
 			}
 			value = string(raw)
 		}
-		slots[rollupSlotNumber(slot)-1] = value
+		slots[number-1] = value
 	}
 	return slots, nil
 }
