@@ -57,6 +57,10 @@ func TestInvoiceRecognizerUnits(t *testing.T) {
 		require.NoError(t, invoices.CreateWithLineItems(ctx, inv))
 		billInvoice(ctx, t, journal, inv, 100, 0, types.JournalEntryStatusDraft)
 	}
+	// Its own period ended a year ago, but a yearly line on it still earns: the last run left this month's preview.
+	yearlyLine := newInvoice("inv_yearly_line", "subs_standalone", "cust_2", asOf.AddDate(-1, 0, 0))
+	require.NoError(t, invoices.CreateWithLineItems(ctx, yearlyLine))
+	billInvoice(ctx, t, journal, yearlyLine, 1200, 100, types.JournalEntryStatusPreview)
 	// Recent, but billing posted nothing for it (every amount zero) or it has earned all it billed, in a closed month:
 	// nothing to recognize.
 	require.NoError(t, invoices.CreateWithLineItems(ctx, newInvoice("inv_zero", "subs_standalone", "cust_1", asOf)))
@@ -129,7 +133,7 @@ func TestInvoiceRecognizerUnits(t *testing.T) {
 		want  []string
 	}{
 		{name: "environment: recent standalone invoices and those changed since last month, also a fully earned one; not a contract's, an unreadable subscription's, a $0 one or one voided the month it was billed with no preview",
-			since: weekAgo, want: []string{"inv_earned", "inv_late", "inv_offsetting", "inv_other_customer", "inv_standalone", "inv_voided_later", "inv_voided_previewed"}},
+			since: weekAgo, want: []string{"inv_earned", "inv_late", "inv_offsetting", "inv_other_customer", "inv_standalone", "inv_voided_later", "inv_voided_previewed", "inv_yearly_line"}},
 		{name: "customer: all of the customer's standalone invoices, also a fully earned one", since: weekAgo, scope: domainJournal.Scope{CustomerID: "cust_1"}, want: []string{"inv_earned", "inv_late", "inv_old", "inv_standalone"}},
 		{name: "recalculation: also a fully earned invoice, since it rebuilds revenue under the current settings", scope: domainJournal.Scope{CustomerID: "cust_1"},
 			want: []string{"inv_earned", "inv_late", "inv_old", "inv_standalone"}},
