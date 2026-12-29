@@ -51,10 +51,26 @@ func (p *conversationService) grantThreads(ctx context.Context, mailboxes grantM
 	return matchGrantThreads(threads, mailboxes), nil
 }
 
+// threadConnectionIDs is each mailbox the threads were sent from, once.
+func threadConnectionIDs(threads []*emailthread.EmailThread) []string {
+	ids := make([]string, 0, len(threads))
+	seen := make(map[string]bool, len(threads))
+
+	for _, t := range threads {
+		id := lo.FromPtr(t.ConnectionID)
+		if id == "" || seen[id] {
+			continue
+		}
+
+		seen[id] = true
+		ids = append(ids, id)
+	}
+
+	return ids
+}
+
 func (p *conversationService) grantThreadMailboxes(ctx context.Context, threads []*emailthread.EmailThread, grantHash string) (grantMailboxes, error) {
-	ids := lo.Uniq(lo.FilterMap(threads, func(t *emailthread.EmailThread, _ int) (string, bool) {
-		return lo.FromPtr(t.ConnectionID), lo.FromPtr(t.ConnectionID) != ""
-	}))
+	ids := threadConnectionIDs(threads)
 	if len(ids) == 0 {
 		return nil, nil
 	}
