@@ -157,7 +157,7 @@ func TestInvoiceAwaitsWhileAnyThreadAwaits(t *testing.T) {
 	require.Equal(t, 0, summary.RepliesAnswered)
 	require.Equal(t, 0, summary.Statuses[types.ReminderStatusApproved])
 
-	_, err = raw.Exec(`UPDATE email_threads SET awaiting_reply = false WHERE id = 'thr_tie_a' AND tenant_id = $1`, tenantID)
+	_, err = raw.Exec(`UPDATE email_threads SET awaiting_reply = false WHERE id = 'thr_tie_a' AND tenant_id = $1 AND environment_id = $2`, tenantID, envID)
 	require.NoError(t, err)
 
 	summary, err = repo.SummarizeReminders(ctx, collectionsdomain.Query{AsOf: now})
