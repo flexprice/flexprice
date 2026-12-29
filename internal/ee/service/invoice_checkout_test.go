@@ -641,6 +641,7 @@ func (s *InvoiceServiceSuite) TestPayFirstCheckout_LosingRequestLeavesTheSharedD
 	s.Require().NoError(err)
 	debited, err := s.GetStores().WalletRepo.GetWalletByID(ctx, walletID)
 	s.Require().NoError(err)
+	balanceBefore := debited.CreditBalance
 
 	_, err = s.checkoutServiceWith(provider).StartPayFirstCheckoutSession(ctx, &dto.PayFirstCheckoutRequest{
 		CustomerID:    s.testData.customer.ID,
@@ -657,5 +658,5 @@ func (s *InvoiceServiceSuite) TestPayFirstCheckout_LosingRequestLeavesTheSharedD
 	s.Equal(draft.InvoiceStatus, unchanged.InvoiceStatus)
 	after, err := s.GetStores().WalletRepo.GetWalletByID(ctx, walletID)
 	s.Require().NoError(err)
-	s.True(after.CreditBalance.Equal(debited.CreditBalance), "credits applied to the live draft must stay applied")
+	s.True(after.CreditBalance.Equal(balanceBefore), "credits applied to the live draft must stay applied: had %s, now %s", balanceBefore, after.CreditBalance)
 }
