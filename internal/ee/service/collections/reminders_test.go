@@ -1,4 +1,4 @@
-package service
+package collections
 
 import (
 	"context"
@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/ee/service"
+
 	"github.com/cockroachdb/errors"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -18,7 +20,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/config"
-	"github.com/flexprice/flexprice/internal/domain/collections"
+	collectionsdomain "github.com/flexprice/flexprice/internal/domain/collections"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
@@ -141,13 +143,14 @@ func (f *reminderFixture) setCollections(t *testing.T, ctx context.Context, enab
 	}))
 }
 
-func (f *reminderFixture) serviceWith(repo collections.InvoiceReminderRepository) ReminderService {
-	return NewReminderService(f.params(repo))
+func (f *reminderFixture) serviceWith(repo collectionsdomain.InvoiceReminderRepository) ReminderService {
+	return NewReminderService(paramsOf(f.params(repo)))
 }
 
-func (f *reminderFixture) params(repo collections.InvoiceReminderRepository) ServiceParams {
+func (f *reminderFixture) params(repo collectionsdomain.InvoiceReminderRepository) service.ServiceParams {
 	log := logger.NewNoopLogger()
-	return ServiceParams{
+
+	return service.ServiceParams{
 		Logger: log, DB: testutil.NewMockPostgresClient(log), CustomerRepo: f.customers, TenantRepo: f.tenants, InvoiceRepo: f.invoices,
 		InvoiceReminderRepo: repo, CollectionsRepo: f.board, SettingsRepo: f.settings, EmailLogRepo: &countingEmailLogs{Repository: f.logs, calls: &f.lists}, EmailProvider: f.sent,
 		InvoiceLineItemRepo: testutil.NewInMemoryInvoiceLineItemStore(), PaymentRepo: testutil.NewInMemoryPaymentStore(), WalletRepo: testutil.NewInMemoryWalletStore(),
@@ -431,7 +434,8 @@ func TestReminder_ApproveKeepsEditsAndRewritesAnUneditedHeldReminder(t *testing.
 
 	_, err = f.svc.UpdateReminder(ctx, "plain", setStatus(types.ReminderStatusHeld, "wait"))
 	require.NoError(t, err)
-	var stored *collections.InvoiceReminder
+
+	var stored *collectionsdomain.InvoiceReminder
 	for _, r := range f.reminders.All(ctx) {
 		if r.InvoiceID == "plain" {
 			stored = r
@@ -439,7 +443,7 @@ func TestReminder_ApproveKeepsEditsAndRewritesAnUneditedHeldReminder(t *testing.
 	}
 	require.NotNil(t, stored)
 	stale := *stored
-	stale.Metadata = collections.NewInvoiceReminderBuilder(&stale).WithOriginal(stale.Tone, stale.Subject, "snapshot taken long ago").Build().Metadata
+	stale.Metadata = collectionsdomain.NewInvoiceReminderBuilder(&stale).WithOriginal(stale.Tone, stale.Subject, "snapshot taken long ago").Build().Metadata
 	stale.Body = "snapshot taken long ago"
 	require.NoError(t, f.reminders.Update(ctx, &stale, stored))
 
@@ -460,7 +464,7 @@ func TestReminder_ApproveRefreshesAnUneditedHeldReminderEvenWhenTheRequestRepeat
 	stored := f.reminders.All(ctx)[0]
 	stale := *stored
 	stale.Body = "snapshot taken long ago"
-	stale.Metadata = collections.NewInvoiceReminderBuilder(&stale).WithOriginal(stale.Tone, stale.Subject, "snapshot taken long ago").Build().Metadata
+	stale.Metadata = collectionsdomain.NewInvoiceReminderBuilder(&stale).WithOriginal(stale.Tone, stale.Subject, "snapshot taken long ago").Build().Metadata
 	require.NoError(t, f.reminders.Update(ctx, &stale, stored))
 
 	approve := setStatus(types.ReminderStatusApproved, "")
@@ -504,7 +508,7 @@ func TestReminder_FirstActionConflictAndStaleUpdateAre409(t *testing.T) {
 
 // racingReminderRepo runs a competing change once, right before the first write it receives.
 type racingReminderRepo struct {
-	collections.InvoiceReminderRepository
+	collectionsdomain.InvoiceReminderRepository
 	race func()
 }
 
@@ -515,17 +519,17 @@ func (r *racingReminderRepo) before() {
 	}
 }
 
-func (r *racingReminderRepo) Create(ctx context.Context, d *collections.InvoiceReminder) error {
+func (r *racingReminderRepo) Create(ctx context.Context, d *collectionsdomain.InvoiceReminder) error {
 	r.before()
 	return r.InvoiceReminderRepository.Create(ctx, d)
 }
 
-func (r *racingReminderRepo) CreateMany(ctx context.Context, d []*collections.InvoiceReminder) error {
+func (r *racingReminderRepo) CreateMany(ctx context.Context, d []*collectionsdomain.InvoiceReminder) error {
 	r.before()
 	return r.InvoiceReminderRepository.CreateMany(ctx, d)
 }
 
-func (r *racingReminderRepo) Update(ctx context.Context, d, previous *collections.InvoiceReminder) error {
+func (r *racingReminderRepo) Update(ctx context.Context, d, previous *collectionsdomain.InvoiceReminder) error {
 	r.before()
 	return r.InvoiceReminderRepository.Update(ctx, d, previous)
 }

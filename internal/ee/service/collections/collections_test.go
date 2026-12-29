@@ -1,4 +1,4 @@
-package service
+package collections
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
-	"github.com/flexprice/flexprice/internal/domain/collections"
+	collectionsdomain "github.com/flexprice/flexprice/internal/domain/collections"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
@@ -25,7 +25,8 @@ func boardFixture(t *testing.T) (CollectionsService, *reminderFixture, context.C
 	ctx := reminderCtxFor("tenant_a", "env_a")
 	f := newReminderFixture(t, ctx)
 	f.customer(t, ctx, "cust_1", "Acme", "ap@acme.example")
-	return NewCollectionsService(f.params(f.reminders)), f, ctx
+
+	return NewCollectionsService(paramsOf(f.params(f.reminders))), f, ctx
 }
 
 // notDue adds an open invoice due at noon UTC daysAhead days from today.
@@ -57,7 +58,8 @@ func (f *reminderFixture) dueAt(t *testing.T, ctx context.Context, id string, am
 // approvedAt stores an approved reminder for the invoice, approved at the given time.
 func (f *reminderFixture) approvedAt(t *testing.T, ctx context.Context, invoiceID string, at time.Time) {
 	t.Helper()
-	r := collections.NewInvoiceReminderBuilder(&collections.InvoiceReminder{
+
+	r := collectionsdomain.NewInvoiceReminderBuilder(&collectionsdomain.InvoiceReminder{
 		ID: types.GenerateUUIDWithPrefix("irem"), InvoiceID: invoiceID, BaseModel: types.GetDefaultBaseModel(ctx),
 	}).WithText(types.ReminderToneFriendly, "subject", "body").WithStatus(types.ReminderStatusApproved, "", &at).Build()
 	require.NoError(t, f.reminders.Create(ctx, r))

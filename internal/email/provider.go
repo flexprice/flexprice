@@ -3,12 +3,10 @@ package email
 import (
 	"context"
 	"net/http"
-	"strings"
 
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
 	"github.com/flexprice/flexprice/internal/email/local"
-	"github.com/flexprice/flexprice/internal/email/nylas"
 	"github.com/flexprice/flexprice/internal/email/resend"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
@@ -43,30 +41,6 @@ func NewProvider(cfg *config.Configuration, log *logger.Logger) (Provider, error
 			WithHint("Set email.provider to resend or local").
 			Mark(ierr.ErrValidation)
 	}
-}
-
-// NewNylasClient builds the client connected mailboxes use. Without a valid Nylas configuration it returns nil, so
-// mailbox operations report that Nylas is not configured while the rest of the server still starts.
-func NewNylasClient(cfg *config.Configuration, log *logger.Logger) *nylas.Client {
-	if strings.TrimSpace(cfg.Email.Nylas.APIKey) == "" {
-		return nil
-	}
-	client, err := nylas.New(nylas.Config{APIKey: cfg.Email.Nylas.APIKey, BaseURL: cfg.Email.Nylas.BaseURL})
-	if err != nil {
-		log.Error(context.Background(), "nylas is configured but invalid; connected mailboxes are off", "error", err)
-		return nil
-	}
-
-	// Nylas sends the authorization code and state to the redirect URL in the browser, so that hop may not be plain
-	// HTTP. Checked once here rather than on every sign-in.
-	if redirectURL := cfg.Email.Nylas.RedirectURL; redirectURL != "" {
-		if err := nylas.ValidateBaseURL(redirectURL); err != nil {
-			log.Error(context.Background(), "nylas redirect_url must use https; connected mailboxes are off", "error", err)
-			return nil
-		}
-	}
-
-	return client
 }
 
 type disabled struct{}
