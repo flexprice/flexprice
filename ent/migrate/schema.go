@@ -2423,9 +2423,9 @@ var (
 				},
 			},
 			{
-				Name:    "idx_journal_entry_source",
+				Name:    "idx_journal_entry_source_id",
 				Unique:  false,
-				Columns: []*schema.Column{JournalEntriesColumns[1], JournalEntriesColumns[7], JournalEntriesColumns[9], JournalEntriesColumns[10]},
+				Columns: []*schema.Column{JournalEntriesColumns[1], JournalEntriesColumns[7], JournalEntriesColumns[10], JournalEntriesColumns[9]},
 			},
 			{
 				Name:    "idx_journal_entry_period",
@@ -2441,6 +2441,14 @@ var (
 				Name:    "idx_journal_entry_status",
 				Unique:  false,
 				Columns: []*schema.Column{JournalEntriesColumns[1], JournalEntriesColumns[7], JournalEntriesColumns[18]},
+			},
+			{
+				Name:    "idx_journal_entry_contract",
+				Unique:  false,
+				Columns: []*schema.Column{JournalEntriesColumns[1], JournalEntriesColumns[7], JournalEntriesColumns[15]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "(contract_id IS NOT NULL)",
+				},
 			},
 		},
 	}
