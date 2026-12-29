@@ -171,7 +171,8 @@ const (
 	autoTopupLockAttempts      = 60
 	autoTopupLockRetryInterval = 500 * time.Millisecond
 
-	// autoTopupTimeout is shorter than autoTopupLockTTL, so a slow top-up rolls back before another check can start one.
+	// autoTopupTimeout is shorter than autoTopupLockTTL, so a purchase still uncommitted by then rolls back before
+	// another check can start one. A committed one is pending or already credited, so that check skips.
 	autoTopupTimeout = 50 * time.Second
 
 	// walletAfterCommitTimeout leaves room for the wait on the lock and the top-up.
@@ -785,6 +786,10 @@ func (s *walletService) TopUpWallet(ctx context.Context, walletID string, req *d
 		if err != nil {
 			return nil, err
 		}
+
+		// The purchase is committed. Without a checkout session nothing can settle it, and while pending it blocks
+		// auto top-up, so finish the checkout even if the caller has gone or run out of time.
+		ctx = context.WithoutCancel(ctx)
 
 		s.Logger.Debug(ctx, "created pending credit purchase with invoice",
 			"wallet_id", walletID,
