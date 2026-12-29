@@ -10,8 +10,8 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/scheduledtask"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/integration"
+	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
-	"github.com/flexprice/flexprice/internal/nylas"
 	"github.com/flexprice/flexprice/internal/security"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -890,7 +890,7 @@ func TestMailboxConnectionIsNotChangedThroughTheGenericRoutes(t *testing.T) {
 
 // deletedMailboxes records the mailboxes handed to the mailbox service for removal.
 type deletedMailboxes struct {
-	nylas.MailboxService
+	interfaces.MailboxService
 	ids []string
 }
 

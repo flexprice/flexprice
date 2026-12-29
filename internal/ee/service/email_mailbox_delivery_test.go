@@ -111,7 +111,7 @@ func newMailboxFixture(t *testing.T) (*mailboxFixture, context.Context) {
 
 // useNylas points the fixture's mailboxes at client.
 func (f *mailboxFixture) useNylas(client *nylas.Client) {
-	f.svc.Mailboxes = nylas.NewMailboxService(client, f.conns, f.svc.DB, f.svc.EncryptionService, f.svc.Config, f.svc.Logger)
+	f.svc.Mailboxes = NewMailboxService(client, f.conns, f.svc.DB, f.svc.EncryptionService, f.svc.Config, f.svc.Logger)
 }
 
 // connect stores the mailbox as connected with the grant, as the locked send reads it.
@@ -220,7 +220,7 @@ func TestMailboxKeyStampedByAnotherWorkerMeansTheSendMayBeOut(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, mayHaveSent, "the first attempt under the key")
 
-	require.Empty(t, f.email.Metadata[nylas.EmailMetaKeyFirstUsed], "this worker's copy predates the stamp")
+	require.Empty(t, f.email.Metadata[types.EmailMetaKeyFirstUsed], "this worker's copy predates the stamp")
 	mayHaveSent, err = f.svc.noteMailboxKeyUse(ctx, f.email.ID, "conn_gone", "grant")
 	require.NoError(t, err)
 	require.True(t, mayHaveSent, "the other worker's attempt may already be out")
@@ -349,8 +349,8 @@ func TestResumedMailboxSendIsMarkedForItsThreadToBeRead(t *testing.T) {
 	f2.connect(ctx2, t, "conn_gone", "grant")
 	client, _ := nylasServer(t, `{"data":{"id":"msg-out","thread_id":"pthread-lost"}}`)
 	f2.useNylas(client)
-	f2.email.Metadata[nylas.EmailMetaKeyFirstUsed] = time.Now().UTC().Format(time.RFC3339) // an earlier attempt's stamp
-	f2.email.Metadata[nylas.EmailMetaKeyGrant] = f2.svc.EncryptionService.Hash("grant")
+	f2.email.Metadata[types.EmailMetaKeyFirstUsed] = time.Now().UTC().Format(time.RFC3339) // an earlier attempt's stamp
+	f2.email.Metadata[types.EmailMetaKeyGrant] = f2.svc.EncryptionService.Hash("grant")
 	require.NoError(t, f2.logs.Update(ctx2, f2.email))
 	require.NoError(t, f2.svc.deliverFromMailbox(ctx2, f2.email, &composedEmail{}))
 	require.Equal(t, []string{f2.email.ID}, f2.calls.reconciled)
