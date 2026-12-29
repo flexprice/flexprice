@@ -3002,15 +3002,6 @@ definitions:
       updated_at:
         type: string
     type: object
-  ContractReviewCheck:
-    properties:
-      message:
-        type: string
-      path:
-        type: string
-      step:
-        $ref: '#/definitions/types.ContractReviewStep'
-    type: object
   ContractReviewCustomer:
     properties:
       choice:
@@ -3113,11 +3104,6 @@ definitions:
     type: object
   ContractReviewResponse:
     properties:
-      checks:
-        description: Checks are what does not add up across the contract.
-        items:
-          $ref: '#/definitions/ContractReviewCheck'
-        type: array
       confirmed:
         items:
           type: string
@@ -3145,12 +3131,6 @@ definitions:
         description: 'Products holds the choices by charge path: saved, else the clear
           match, else new; an uncertain match has none.'
         type: object
-      promises:
-        description: 'Promises are the performance obligations: the saved ones, or
-          one per charge until saved.'
-        items:
-          $ref: '#/definitions/ContractReviewPromise'
-        type: array
       result:
         $ref: '#/definitions/extraction.Result'
       revenue:
@@ -14126,11 +14106,6 @@ definitions:
         $ref: '#/definitions/extraction.Term'
       address_state:
         $ref: '#/definitions/extraction.Term'
-      billing_address:
-        allOf:
-        - $ref: '#/definitions/extraction.Term'
-        description: BillingAddress is the address parts on one line, kept for the
-          portal that still reads it.
       billing_email:
         $ref: '#/definitions/extraction.Term'
       legal_name:
@@ -15693,8 +15668,8 @@ definitions:
   types.Duration:
     enum:
     - 604800000000000
-    - 7200000000000
     - 3600000000000
+    - 7200000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -15703,8 +15678,8 @@ definitions:
     type: object
     x-enum-varnames:
     - CollectionsPaidWindow
-    - ExportWorkflowTimeout
     - EntitlementGrantMinDuration
+    - ExportWorkflowTimeout
   types.DurationUnit:
     enum:
     - second
@@ -20175,26 +20150,6 @@ definitions:
     x-enum-varnames:
     - ContractReviewChoiceExisting
     - ContractReviewChoiceNew
-  types.ContractReviewStep:
-    enum:
-    - overview
-    - products
-    - invoicing
-    - revenue
-    - customer
-    - charges
-    - promises
-    - terms
-    type: string
-    x-enum-varnames:
-    - ContractReviewStepOverview
-    - ContractReviewStepProducts
-    - ContractReviewStepInvoicing
-    - ContractReviewStepRevenue
-    - ContractReviewStepCustomer
-    - ContractReviewStepCharges
-    - ContractReviewStepPromises
-    - ContractReviewStepTerms
   types.ContractServiceDurationUnit:
     enum:
     - day
@@ -24510,9 +24465,8 @@ paths:
       description: 'Use to save one review step (overview, products, invoicing or
         revenue) of an uploaded contract: edited term values, confirmed terms, on
         overview the customer decision, on products the product decisions and added
-        and removed charges, and on revenue the performance obligations. The older
-        steps customer, charges, promises and terms still work. Refused once the contract
-        is created.'
+        and removed charges, and on revenue the performance obligations. Refused once
+        the contract is created.'
       operationId: saveContractReviewStep
       parameters:
       - description: Contract ID
@@ -24526,10 +24480,6 @@ paths:
         - products
         - invoicing
         - revenue
-        - customer
-        - charges
-        - promises
-        - terms
         in: path
         name: step
         required: true
