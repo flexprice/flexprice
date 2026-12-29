@@ -16881,6 +16881,7 @@ definitions:
     - event_count
     - events_volume
     - invoice_total
+    - product_billing
     - total_receivables
     - receivables_aging
     - days_to_pay
@@ -16903,6 +16904,7 @@ definitions:
     - MetricEventCount
     - MetricEventsVolume
     - MetricInvoiceTotal
+    - MetricProductBilling
     - MetricTotalReceivables
     - MetricReceivablesAging
     - MetricDaysToPay
