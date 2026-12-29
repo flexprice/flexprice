@@ -43,6 +43,18 @@ func (r *repository) GetOrCreate(ctx context.Context, periodStart time.Time) (*d
 	defer entRepo.FinishSpan(span)
 
 	tenantID, environmentID := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
+	published := r.client.Writer(ctx).AccountingPeriod.Query().
+		Where(
+			entAccountingPeriod.TenantID(tenantID),
+			entAccountingPeriod.EnvironmentID(environmentID),
+			entAccountingPeriod.PeriodStart(periodStart),
+			entAccountingPeriod.Status(string(types.StatusPublished)),
+		)
+	if p, err := published.Clone().Only(ctx); err == nil {
+		entRepo.SetSpanSuccess(span)
+		return FromEnt(p), nil
+	}
+
 	now, userID := clock.Now(), types.GetUserID(ctx)
 	_, err := r.client.Writer(ctx).ExecContext(ctx, `
 		INSERT INTO accounting_periods
@@ -60,14 +72,7 @@ func (r *repository) GetOrCreate(ctx context.Context, periodStart time.Time) (*d
 			Mark(ierr.ErrDatabase)
 	}
 
-	p, err := r.client.Writer(ctx).AccountingPeriod.Query().
-		Where(
-			entAccountingPeriod.TenantID(tenantID),
-			entAccountingPeriod.EnvironmentID(environmentID),
-			entAccountingPeriod.PeriodStart(periodStart),
-			entAccountingPeriod.Status(string(types.StatusPublished)),
-		).
-		Only(ctx)
+	p, err := published.Only(ctx)
 	if err != nil {
 		entRepo.SetSpanError(span, err)
 		return nil, ierr.WithError(err).
