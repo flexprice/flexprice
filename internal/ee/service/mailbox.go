@@ -22,6 +22,7 @@ var MailboxLockWait = 10 * time.Second
 
 // MailboxService owns the connected Nylas mailboxes: their status, locks and grants, and removing them.
 type MailboxService interface {
+	// Client is the deployment's Nylas client, or an invalid-operation error when Nylas is not configured.
 	Client() (*nylas.Client, error)
 
 	// Lock is shared by sends and exclusive for a change, held until the transaction ends.
@@ -32,6 +33,9 @@ type MailboxService interface {
 	// HoldsGrant locks the mailbox, and its row when forUpdate.
 	HoldsGrant(ctx context.Context, id, grantHash string, forUpdate bool) (bool, error)
 
+	// PatchMetadata writes patch, and secret when not nil, over the stored mailbox read under its row lock, so keys
+	// patch does not name keep their stored values: a concurrent reconnect's grant is never written back stale. conn is
+	// updated to match.
 	PatchMetadata(ctx context.Context, conn *connection.Connection, patch map[string]interface{}, secret *types.ConnectionMetadata) error
 
 	DefaultSender(ctx context.Context) (*connection.Connection, error)
@@ -40,6 +44,7 @@ type MailboxService interface {
 
 	GrantHolders(ctx context.Context, grantHash string) (map[string]*connection.Connection, error)
 
+	// Delete removes a mailbox and revokes its grant at Nylas unless another mailbox holds it.
 	Delete(ctx context.Context, id string) error
 }
 
