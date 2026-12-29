@@ -2,6 +2,7 @@ package interfaces
 
 import (
 	"context"
+	"net/http"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
@@ -422,6 +423,12 @@ type CollectionsHook interface {
 	SupersedeMailboxCopy(ctx context.Context, threadID, providerMessageID, mailbox string) error
 
 	RecomputeReplyState(ctx context.Context, threadID, mailbox string) error
+}
+
+// MailboxWebhookService is what the public webhook route needs from dunning collections, without importing it.
+type MailboxWebhookService interface {
+	// HandleNylasWebhook verifies a signed mailbox notification and records the reply or expired grant it reports.
+	HandleNylasWebhook(ctx context.Context, body []byte, header http.Header) error
 }
 
 // SelfBillingHook keeps a tenant's Flexprice Cloud customer in step with the tenant without importing self-billing.
