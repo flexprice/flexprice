@@ -18,6 +18,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/plan"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
+	"github.com/flexprice/flexprice/internal/domain/usageanalytics"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -741,6 +742,48 @@ func TestSplitByBillingPeriod(t *testing.T) {
 	}
 }
 
+type rollupQuerySpy struct {
+	usageanalytics.Repository
+	rollup *usageanalytics.RollupRead
+}
+
+func (r *rollupQuerySpy) GetBreakdown(ctx context.Context, params *usageanalytics.QueryParams) (*usageanalytics.Result, error) {
+	r.rollup = params.Rollup
+	return r.Repository.GetBreakdown(ctx, params)
+}
+
+func (s *UsageAnalyticsSuite) TestRollupReusesSubscriptionCustomerZones() {
+	ctx := s.GetContext()
+	params := s.params
+	child, err := params.CustomerRepo.Get(ctx, "cust_child")
+	s.Require().NoError(err)
+	child.Timezone = "Asia/Kolkata"
+	s.Require().NoError(params.CustomerRepo.Update(ctx, child))
+
+	queries := &rollupQuerySpy{Repository: params.UsageAnalyticsRepo}
+	params.UsageAnalyticsRepo = queries
+	configs := &testutil.InMemoryRollupConfigStore{}
+	cfg, err := NewAnalyticsRollupConfigService(configs).Create(ctx, map[string]string{"property_3": "user"})
+	s.Require().NoError(err)
+	s.Require().NoError(configs.MarkBackfilled(ctx, cfg.ID, cfg.Version))
+	s.svc = NewUsageAnalyticsService(params, configs)
+
+	checkZones := func() {
+		queries.rollup = nil
+		_, err := s.query(nil)
+		s.Require().NoError(err)
+		s.Require().NotNil(queries.rollup)
+		s.Equal(time.UTC, queries.rollup.Zones["acme"])
+		s.Equal("Asia/Kolkata", queries.rollup.Zones["acme_child"].String())
+	}
+	checkZones()
+	cancelled := *s.child
+	cancelled.SubscriptionStatus = types.SubscriptionStatusCancelled
+	cancelled.CancelledAt = lo.ToPtr(queryNov1.AddDate(0, 0, 4))
+	s.Require().NoError(params.SubRepo.Update(ctx, &cancelled))
+	checkZones()
+}
+
 func (s *UsageAnalyticsSuite) TestRollupConfiguration() {
 	ctx := s.GetContext()
 	repo := &testutil.InMemoryRollupConfigStore{}
@@ -772,6 +815,38 @@ func (s *UsageAnalyticsSuite) TestRollupConfiguration() {
 	} {
 		_, err = s.query(change)
 		s.True(ierr.IsValidation(err), "expected validation error, got %v", err)
+	}
+}
+
+func (s *UsageAnalyticsSuite) TestRollupValidatesOnlyIncludedMeters() {
+	ctx := s.GetContext()
+	repo := &testutil.InMemoryRollupConfigStore{}
+	cfg, err := NewAnalyticsRollupConfigService(repo).Create(ctx, map[string]string{"property_1": "user"})
+	s.Require().NoError(err)
+	s.Require().NoError(repo.MarkBackfilled(ctx, cfg.ID, cfg.Version))
+	s.svc = NewUsageAnalyticsService(s.params, repo)
+	m, err := s.params.MeterRepo.GetMeter(ctx, "m_scaled")
+	s.Require().NoError(err)
+	m.Aggregation.Type = types.AggregationMax
+	for _, tc := range []struct {
+		op, id string
+		reject bool
+	}{
+		{"in", "m_tokens", false},
+		{"not_in", "m_scaled", false},
+		{"in", "m_scaled", true},
+		{"not_in", "m_tokens", true},
+	} {
+		result, err := s.query(func(r *dto.UsageAnalyticsRequest) {
+			r.MeterIDs = nil
+			r.Filters = []dto.UsageAnalyticsFilter{{Key: "meter_id", Op: tc.op, Values: []string{tc.id}}}
+		})
+		if tc.reject {
+			s.True(ierr.IsValidation(err), "%s %s: %v", tc.op, tc.id, err)
+			continue
+		}
+		s.Require().NoError(err)
+		s.NotEmpty(result.Items)
 	}
 }
 

@@ -1279,8 +1279,14 @@ const docTemplate = `{
                     }
                 ],
                 "responses": {
+                    "200": {
+                        "description": "Existing or restored configuration",
+                        "schema": {
+                            "$ref": "#/definitions/usageanalytics.RollupConfig"
+                        }
+                    },
                     "201": {
-                        "description": "Created",
+                        "description": "New configuration",
                         "schema": {
                             "$ref": "#/definitions/usageanalytics.RollupConfig"
                         }

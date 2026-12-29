@@ -21,7 +21,6 @@ import (
 func rollupParams(start, end time.Time, zone *time.Location) *usageanalytics.QueryParams {
 	q := testQuery(nil)
 	q.Start, q.End, q.Timezone = start, end, zone
-	q.Deduplicate = true
 	return &usageanalytics.QueryParams{TenantID: "tenant", EnvironmentID: "env", Query: q,
 		Lines:  []usageanalytics.LineWindow{testLine("li", "meter", start, end, "1")},
 		Rollup: &usageanalytics.RollupRead{Slots: map[string]int{"user": 1, "app": 8}, Zones: map[string]*time.Location{"cust_a": zone}}}
@@ -41,6 +40,9 @@ func TestUsageRollupSources(t *testing.T) {
 	require.NotContains(t, sql, " FINAL")
 	require.NotContains(t, sql, "UNION ALL")
 	require.NotContains(t, sql, "JSONExtract")
+	p.Query.Deduplicate = true
+	require.NotContains(t, buildBreakdownSQL(p).query, "analytics_rollup_daily")
+	require.Contains(t, buildBreakdownSQL(p).query, "FROM meter_usage_expanded AS mu FINAL")
 	p.Query.WindowSize = types.WindowSizeDay
 	p.Query.Timezone = time.UTC
 	sql = buildPointsSQL(p, [][]string{{"a"}}).query
@@ -49,8 +51,8 @@ func TestUsageRollupSources(t *testing.T) {
 	p = rollupParams(oct1.Add(time.Hour), nov1.Add(time.Hour), time.UTC)
 	sql = buildBreakdownSQL(p).query
 	require.Contains(t, sql, "UNION ALL")
-	require.Contains(t, sql, "FROM meter_usage_expanded AS mu FINAL")
-	require.NotContains(t, sql, "analytics_rollup_daily AS mu FINAL")
+	require.Contains(t, sql, "FROM meter_usage_expanded AS mu")
+	require.NotContains(t, sql, " FINAL")
 	require.NotContains(t, sql, "FROM meter_usage AS")
 	b := breakdownSQLBuilder{query: p.Query, params: p}
 	reads := b.usageReads()
@@ -66,9 +68,9 @@ func TestColumnBreakdownPricesDailyRowsDirectly(t *testing.T) {
 	p.Query.Columns = &keyApp
 	sql := buildBreakdownSQL(p).query
 	require.Contains(t, sql, "mu.property_8")
-	require.Contains(t, sql, "mu.quantity AS qty")
+	require.Contains(t, sql, "toDecimal256(mu.quantity, 15) AS qty")
 	require.Contains(t, sql, "toUInt64(mu.event_count) AS events")
-	require.Contains(t, sql, "sum(toDecimal128(mu.qty_total, 15)) AS qty")
+	require.Contains(t, sql, "sum(toDecimal256(mu.qty_total, 15)) AS qty")
 	require.Equal(t, 1, strings.Count(sql, "GROUP BY l.line_id"))
 	p.Query.Columns = nil
 	require.Equal(t, 2, strings.Count(buildBreakdownSQL(p).query, "GROUP BY l.line_id"))
@@ -128,10 +130,43 @@ func TestUsageRollupMixed_Integration(t *testing.T) {
 	p.Query.Offset = 5
 	compare()
 	p.Query.Offset = 0
-	p.Query.Deduplicate = false
 	p.Lines = append(p.Lines, testLine("addon", "meter", oct1, nov1, "0.15"))
 	p.Query.Filters = []usageanalytics.Filter{{Key: keyApp, Op: usageanalytics.FilterIn, Values: []string{"build"}}}
 	compare()
+}
+
+func TestUsageRollupDeduplicate_Integration(t *testing.T) {
+	store := newRealClickHouseTestStore(t)
+	repo := NewUsageAnalyticsRepository(store, logger.NewNoopLogger())
+	p := rollupParams(oct1, nov1, time.UTC)
+	p.TenantID = uuid.NewString()
+	p.Query.Deduplicate = true
+	p.Query.WindowSize = types.WindowSizeDay
+	ctx := types.SetEnvironmentID(types.SetTenantID(t.Context(), p.TenantID), p.EnvironmentID)
+	require.NoError(t, store.GetConn().Exec(ctx, `INSERT INTO meter_usage_expanded
+ (tenant_id, environment_id, external_customer_id, meter_id, id, timestamp, local_day_start, qty_total, property_1)
+ SELECT ?, ?, 'cust_a', 'meter', 'replay', ?, ?, 7, 'a' FROM numbers(2)`,
+		p.TenantID, p.EnvironmentID, oct1, oct1))
+	got, err := repo.GetBreakdown(ctx, p)
+	require.NoError(t, err)
+	require.Equal(t, uint64(1), got.Totals.EventCount)
+	require.Equal(t, "7", got.Items[0].Amount.String())
+}
+
+func TestUsageAnalyticsLargeSum_Integration(t *testing.T) {
+	store := newRealClickHouseTestStore(t)
+	repo := NewUsageAnalyticsRepository(store, logger.NewNoopLogger())
+	p := rollupParams(oct1, nov1, time.UTC)
+	p.TenantID = uuid.NewString()
+	p.Rollup = nil
+	ctx := types.SetEnvironmentID(types.SetTenantID(t.Context(), p.TenantID), p.EnvironmentID)
+	require.NoError(t, store.GetConn().Exec(ctx, `INSERT INTO meter_usage
+ (tenant_id, environment_id, external_customer_id, meter_id, id, timestamp, qty_total, properties)
+ SELECT ?, ?, 'cust_a', 'meter', toString(number), ?, toDecimal128('90000000000000000000000', 15), '{}' FROM numbers(2)`,
+		p.TenantID, p.EnvironmentID, oct1))
+	got, err := repo.GetBreakdown(ctx, p)
+	require.NoError(t, err)
+	require.Equal(t, "180000000000000000000000", got.Items[0].Amount.String())
 }
 
 // Compare the rollup path against independently priced events, including a

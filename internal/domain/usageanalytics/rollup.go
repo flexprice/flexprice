@@ -32,5 +32,5 @@ type RollupConfigRepository interface {
 	Lookup(ctx context.Context) (*RollupConfig, error)
 	Create(ctx context.Context, c *RollupConfig) (*RollupConfig, error)
 	MarkBackfilled(ctx context.Context, id string, version int64) error
-	SetLifecycle(ctx context.Context, c *RollupConfig) (*RollupConfig, error)
+	UpdateRollupState(ctx context.Context, c *RollupConfig) (*RollupConfig, error)
 }

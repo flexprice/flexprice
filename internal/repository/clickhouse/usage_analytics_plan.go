@@ -21,6 +21,11 @@ func (b *breakdownSQLBuilder) usageReads() []usageRead {
 	if b.params.Rollup == nil {
 		return []usageRead{{table: "meter_usage", slices: slices}}
 	}
+	// Daily aggregates have already discarded event IDs. Only expanded rows can
+	// apply FINAL to redeliveries, including those inside complete days.
+	if b.query.Deduplicate {
+		return []usageRead{{table: "meter_usage_expanded", slices: slices}}
+	}
 	daily := usageRead{table: dailyUsageTable}
 	expanded := usageRead{table: "meter_usage_expanded"}
 	month := false

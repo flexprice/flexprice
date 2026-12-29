@@ -1394,8 +1394,18 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "description": "Existing or restored configuration",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/usageanalytics.RollupConfig"
+                }
+              }
+            }
+          },
           "201": {
-            "description": "Created",
+            "description": "New configuration",
             "content": {
               "application/json": {
                 "schema": {

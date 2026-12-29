@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/usageanalytics"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
@@ -54,7 +55,7 @@ func (s *InMemoryRollupConfigStore) Create(ctx context.Context, c *usageanalytic
 	return cloneRollup(c), nil
 }
 
-func (s *InMemoryRollupConfigStore) SetLifecycle(ctx context.Context, c *usageanalytics.RollupConfig) (*usageanalytics.RollupConfig, error) {
+func (s *InMemoryRollupConfigStore) UpdateRollupState(ctx context.Context, c *usageanalytics.RollupConfig) (*usageanalytics.RollupConfig, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	key := rollupScope(ctx)
@@ -64,8 +65,13 @@ func (s *InMemoryRollupConfigStore) SetLifecycle(ctx context.Context, c *usagean
 	}
 	next := cloneRollup(old)
 	next.Status = c.Status
-	next.LiveIngestionFrom, next.BackfillComplete = c.LiveIngestionFrom, false
-	next.UpdatedAt, next.UpdatedBy = c.UpdatedAt, c.UpdatedBy
+	if c.Status == types.StatusArchived {
+		next.LiveIngestionFrom = nil
+	} else if c.LiveIngestionFrom != nil {
+		next.LiveIngestionFrom = c.LiveIngestionFrom
+	}
+	next.BackfillComplete = false
+	next.UpdatedAt, next.UpdatedBy = clock.Now(), types.GetUserID(ctx)
 	next.Version++
 	s.configs[key] = next
 	return cloneRollup(next), nil

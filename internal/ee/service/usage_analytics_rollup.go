@@ -18,9 +18,6 @@ func (s *usageAnalyticsService) planRollup(ctx context.Context, q *usageanalytic
 	if cfg == nil || cfg.Status != types.StatusPublished || !cfg.BackfillComplete || cfg.LiveIngestionFrom == nil {
 		return nil, nil
 	}
-	if err := validateRollupSlots(cfg.PropertySlots); err != nil {
-		return nil, err
-	}
 	read := &usageanalytics.RollupRead{Slots: make(map[string]int), Zones: make(map[string]*time.Location)}
 	for slot, key := range cfg.PropertySlots {
 		read.Slots[key] = rollupSlotNumber(slot)
@@ -39,40 +36,22 @@ func (s *usageAnalyticsService) planRollup(ctx context.Context, q *usageanalytic
 }
 
 // Parent subscriptions can include customers whose local midnights differ.
-func (s *usageAnalyticsService) resolveRollupZones(ctx context.Context, read *usageanalytics.RollupRead, cust *customer.Customer, lines []usageanalytics.LineWindow) error {
-	read.Zones[cust.ExternalID] = types.LoadTimezone(cust.Timezone)
-	filter := types.NewNoLimitCustomerFilter()
-	for _, line := range lines {
-		for _, id := range line.ExternalCustomerIDs {
-			if _, ok := read.Zones[id]; !ok {
-				read.Zones[id] = nil
-				filter.ExternalIDs = append(filter.ExternalIDs, id)
-			}
-		}
-	}
-	if len(filter.ExternalIDs) == 0 {
-		return nil
-	}
-	customers, err := s.CustomerRepo.ListAll(ctx, filter)
-	if err != nil {
-		return err
+func recordRollupZones(read *usageanalytics.RollupRead, customers ...*customer.Customer) {
+	if read == nil {
+		return
 	}
 	for _, c := range customers {
-		read.Zones[c.ExternalID] = types.LoadTimezone(c.Timezone)
-	}
-	for _, id := range filter.ExternalIDs {
-		if read.Zones[id] == nil {
-			return ierr.Validationf("cannot resolve customer timezone for usage rollups")
+		if c.ExternalID != "" && read.Zones[c.ExternalID] == nil {
+			read.Zones[c.ExternalID] = types.LoadTimezone(c.Timezone)
 		}
 	}
-	return nil
 }
 
-func (s *usageAnalyticsService) validateRollupMeters(ctx context.Context, requested map[string]bool, in *queryInputs) error {
+func (s *usageAnalyticsService) validateRollupMeters(ctx context.Context, q *usageanalytics.Query, requested map[string]bool, in *queryInputs) error {
 	// Explicitly requested meters can have no billable lines in this range.
 	var missing []string
 	for id := range requested {
-		if in.meterByID[id] == nil {
+		if q.KeepsMeter(id) && in.meterByID[id] == nil {
 			missing = append(missing, id)
 		}
 	}
@@ -86,7 +65,7 @@ func (s *usageAnalyticsService) validateRollupMeters(ctx context.Context, reques
 		}
 	}
 	for id, m := range in.meterByID {
-		if isRequestedMeter(requested, id) && (!isSupportedMeter(m) || in.excluded[id] == excludedUnsupportedMeter) {
+		if isRequestedMeter(requested, id) && q.KeepsMeter(id) && (!isSupportedMeter(m) || in.excluded[id] == excludedUnsupportedMeter) {
 			return ierr.Validationf("meter %s uses an unsupported aggregation for usage rollups", id)
 		}
 	}

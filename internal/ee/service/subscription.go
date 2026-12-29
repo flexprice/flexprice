@@ -8716,23 +8716,31 @@ func (s *subscriptionService) usageCustomerIDsForSubscription(ctx context.Contex
 // ExternalCustomerIDsForSubscription returns distinct non-empty external customer IDs
 // for the subscription owner plus all active/trialing/draft inherited children.
 func (s *subscriptionService) ExternalCustomerIDsForSubscription(ctx context.Context, sub *subscription.Subscription) ([]string, error) {
+	customers, err := s.usageCustomersForSubscription(ctx, sub)
+	if err != nil {
+		return nil, err
+	}
+	return externalCustomerIDs(customers), nil
+}
+
+func (s *subscriptionService) usageCustomersForSubscription(ctx context.Context, sub *subscription.Subscription) ([]*customer.Customer, error) {
 	internalIDs, err := s.usageCustomerIDsForSubscription(ctx, sub)
 	if err != nil {
 		return nil, err
 	}
 	custFilter := types.NewNoLimitCustomerFilter()
 	custFilter.CustomerIDs = internalIDs
-	customers, err := s.CustomerRepo.List(ctx, custFilter)
-	if err != nil {
-		return nil, err
-	}
+	return s.CustomerRepo.List(ctx, custFilter)
+}
+
+func externalCustomerIDs(customers []*customer.Customer) []string {
 	out := make([]string, 0, len(customers))
 	for _, c := range customers {
 		if c.ExternalID != "" {
 			out = append(out, c.ExternalID)
 		}
 	}
-	return lo.Uniq(out), nil
+	return lo.Uniq(out)
 }
 
 // getInheritedSubscriptions retrieves all INHERITED child subscriptions for a parent subscription.

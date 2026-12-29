@@ -14,10 +14,7 @@ import (
 
 // Amount is computed in Decimal256: qty_total (scale 15) × unit price (scale 20) has scale 35, which
 // would overflow Decimal128 above about 1,000 units.
-const (
-	usagePriceScale = 20
-	usageQtyScale   = 15
-)
+const usagePriceScale = 20
 
 // breakdownSQL is a built usage breakdown query and its named arguments.
 type breakdownSQL struct {
@@ -248,23 +245,24 @@ func (b *breakdownSQLBuilder) pricedCTE() string {
 		branches = append(branches, b.quantitySQL(prefix, read))
 	}
 	ctes = append(ctes, "quantities AS (\n"+strings.Join(branches, "\n    UNION ALL\n")+"\n)")
-	ctes = append(ctes, fmt.Sprintf(`priced AS (
-    SELECT *, toDecimal256(qty, %[1]d) * unit_price AS amount,
-              toDecimal256(qty, %[1]d) * list_unit_price AS subtotal
+	ctes = append(ctes, `priced AS (
+    SELECT *, qty * unit_price AS amount,
+              qty * list_unit_price AS subtotal
     FROM quantities
-)`, usageQtyScale))
+)`)
 	return strings.Join(ctes, ",\n")
 }
 
 func (b *breakdownSQLBuilder) quantitySQL(prefix string, read usageRead) string {
-	stamp, qty, count, final := "mu.timestamp", "sum(toDecimal128(mu.qty_total, 15))", "count()", ""
+	// Widen before summing. A group can overflow Decimal128 even when each row fits.
+	stamp, qty, count, final := "mu.timestamp", "sum(toDecimal256(mu.qty_total, 15))", "count()", ""
 	// Column breakdowns can have almost as many line/group/column combinations
 	// as daily rows. Price each matched rollup directly and sum in groupedCTE.
 	priceDailyRows := read.table == dailyUsageTable && !b.window && b.query.Columns != nil
 	if read.table == dailyUsageTable {
-		stamp, qty, count = "mu.bucket_start", "sum(toDecimal128(mu.quantity, 15))", "toUInt64(sum(mu.event_count))"
+		stamp, qty, count = "mu.bucket_start", "sum(toDecimal256(mu.quantity, 15))", "toUInt64(sum(mu.event_count))"
 		if priceDailyRows {
-			qty, count = "mu.quantity", "toUInt64(mu.event_count)"
+			qty, count = "toDecimal256(mu.quantity, 15)", "toUInt64(mu.event_count)"
 		}
 	} else if b.query.Deduplicate {
 		final = " FINAL"
