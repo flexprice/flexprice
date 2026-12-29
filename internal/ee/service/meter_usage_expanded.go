@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/cache"
+	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/flexprice/flexprice/internal/domain/usageanalytics"
 	"github.com/flexprice/flexprice/internal/types"
@@ -100,7 +101,17 @@ func expandedUsageTimezones(ctx context.Context, s ServiceParams, records []*eve
 		if err != nil {
 			s.Logger.Error(ctx, "expanded usage customer lookup failed", "error", err, "customer_count", len(missing))
 		}
+		// External IDs can be reused after archival. Prefer the published customer,
+		// falling back to the most recently created archived customer.
+		byExternalID := make(map[string]*customer.Customer, len(customers))
 		for _, c := range customers {
+			prev := byExternalID[c.ExternalID]
+			if prev == nil || c.Status == types.StatusPublished ||
+				(prev.Status == types.StatusArchived && c.CreatedAt.After(prev.CreatedAt)) {
+				byExternalID[c.ExternalID] = c
+			}
+		}
+		for _, c := range byExternalID {
 			zone := c.Timezone
 			if zone == "" {
 				zone = "UTC"
@@ -109,7 +120,9 @@ func expandedUsageTimezones(ctx context.Context, s ServiceParams, records []*eve
 				continue
 			}
 			zones[c.ExternalID] = zone
-			s.InMemoryCache.Set(ctx, cache.GenerateKey(ctx, "analytics_customer_timezone", c.ExternalID), zone, time.Minute)
+			if c.Status == types.StatusPublished {
+				s.InMemoryCache.Set(ctx, cache.GenerateKey(ctx, "analytics_customer_timezone", c.ExternalID), zone, time.Minute)
+			}
 		}
 	}
 	return zones

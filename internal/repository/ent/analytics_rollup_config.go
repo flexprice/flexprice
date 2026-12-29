@@ -29,7 +29,7 @@ type rollupCacheEntry struct{ Config *usageanalytics.RollupConfig }
 
 func (r *rollupConfigRepository) LookupForIngestion(ctx context.Context) (*usageanalytics.RollupConfig, error) {
 	if r.cache == nil || r.client.TxFromContext(ctx) != nil {
-		return r.Lookup(ctx)
+		return r.Lookup(types.WithForceWriter(ctx))
 	}
 	key := cache.GenerateKey(ctx, cache.PrefixAnalyticsRollupConfig)
 	cacheCtx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
@@ -39,7 +39,8 @@ func (r *rollupConfigRepository) LookupForIngestion(ctx context.Context) (*usage
 			return config.Config, nil
 		}
 	}
-	config, err := r.Lookup(ctx)
+	// A lagging replica could refill the cache with a just-archived configuration.
+	config, err := r.Lookup(types.WithForceWriter(ctx))
 	if err != nil {
 		return nil, err
 	}

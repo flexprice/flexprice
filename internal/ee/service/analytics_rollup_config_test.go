@@ -177,3 +177,32 @@ func TestExpandArchivedCustomer(t *testing.T) {
 	m := &events.MeterUsage{Event: events.Event{ExternalCustomerID: c.ExternalID}}
 	require.Equal(t, c.Timezone, expandedUsageTimezones(ctx, svc.ServiceParams, []*events.MeterUsage{m})[c.ExternalID])
 }
+
+type rollupTimezoneCustomers struct {
+	customer.Repository
+	rows []*customer.Customer
+}
+
+func (r *rollupTimezoneCustomers) ListAll(context.Context, *types.CustomerFilter) ([]*customer.Customer, error) {
+	return r.rows, nil
+}
+
+func TestExpandedUsagePrefersPublishedCustomer(t *testing.T) {
+	ctx := usageRollupCtx()
+	active := &customer.Customer{ExternalID: "reused", Timezone: "Asia/Kolkata", BaseModel: types.GetDefaultBaseModel(ctx)}
+	archived := &customer.Customer{ExternalID: "reused", Timezone: "America/New_York", BaseModel: types.GetDefaultBaseModel(ctx)}
+	archived.Status = types.StatusArchived
+	records := []*events.MeterUsage{{Event: events.Event{ExternalCustomerID: active.ExternalID}}}
+	for _, rows := range [][]*customer.Customer{{active, archived}, {archived, active}} {
+		repo := &rollupTimezoneCustomers{rows: []*customer.Customer{archived}}
+		params := ServiceParams{CustomerRepo: repo, InMemoryCache: cache.NewInMemoryCache()}
+		require.Equal(t, archived.Timezone, expandedUsageTimezones(ctx, params, records)[active.ExternalID])
+		repo.rows = rows
+		require.Equal(t, active.Timezone, expandedUsageTimezones(ctx, params, records)[active.ExternalID])
+		if params.InMemoryCache.IsEnabled() {
+			repo.rows = nil
+			require.Equal(t, active.Timezone, expandedUsageTimezones(ctx, params, records)[active.ExternalID])
+			params.InMemoryCache.Delete(ctx, cache.GenerateKey(ctx, "analytics_customer_timezone", active.ExternalID))
+		}
+	}
+}

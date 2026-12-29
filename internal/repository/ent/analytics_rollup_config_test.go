@@ -5,8 +5,10 @@ import (
 	"testing"
 	"time"
 
+	entgen "github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/internal/cache"
 	"github.com/flexprice/flexprice/internal/domain/usageanalytics"
+	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -113,4 +115,21 @@ func TestRollupConfigSharedCache(t *testing.T) {
 		require.Equal(t, "archiver", archived.UpdatedBy)
 		require.False(t, archived.UpdatedAt.IsZero())
 	}
+}
+
+func TestRollupConfigIngestionReadsPrimary(t *testing.T) {
+	writer, replica := &stubDriver{}, &stubDriver{}
+	client := postgres.NewClient(&postgres.EntClients{
+		Writer:    entgen.NewClient(entgen.Driver(writer)),
+		Reader:    entgen.NewClient(entgen.Driver(replica)),
+		HasReader: true,
+	}, nil, nil)
+	ctx := types.SetEnvironmentID(types.SetTenantID(t.Context(), "tenant"), "env")
+	for _, shared := range []cache.BaseCache{newFakeRedisCache(), nil} {
+		repo := NewRollupConfigRepository(client, shared)
+		_, err := repo.LookupForIngestion(ctx)
+		require.Error(t, err) // Both drivers fail after recording the query.
+	}
+	require.Equal(t, 2, writer.queries)
+	require.Zero(t, replica.queries)
 }
