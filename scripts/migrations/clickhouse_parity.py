@@ -7,6 +7,10 @@ SETS = {
 }
 
 
+# Quoting simple object names is optional in the declaration, but significant in SELECT.
+VIEW_OBJECT = r"(?:flexprice|`flexprice`)\.(?:\w+|`\w+`)"
+
+
 # Keep strings and identifiers opaque to comment, delimiter and whitespace handling.
 SQL_TOKEN = re.compile(
     r"('(?:[^'\\]|\\.|'')*'"    # string literal
@@ -126,10 +130,13 @@ def load(path, dbmate):
                 continue
             # Check the full target and SELECT, ignoring the replicated cluster clause.
             view = re.fullmatch(
-                r"CREATE MATERIALIZED VIEW (?:IF NOT EXISTS )?flexprice\.(\w+)"
-                r"(?: ON CLUSTER '[^']*')? (TO flexprice\.\w+ AS SELECT .+)", norm(stmt, preserve_identifiers=True), re.I | re.S)
+                rf"CREATE MATERIALIZED VIEW (?:IF NOT EXISTS )?({VIEW_OBJECT})"
+                rf"(?: ON CLUSTER '[^']*')? TO ({VIEW_OBJECT}) AS (SELECT .+)",
+                norm(stmt, preserve_identifiers=True), re.I | re.S)
             if view:
-                name, definition = view.groups()
+                view_name, target, query = view.groups()
+                name = view_name.split(".")[1].strip("`")
+                definition = f"TO {target.replace('`', '')} AS {query}"
                 if name in tables:
                     sys.exit(f"duplicate materialized view {name} in {f}")
                 tables[name] = new_table()

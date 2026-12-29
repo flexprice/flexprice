@@ -21,6 +21,22 @@ class MaterializedViewParityTest(unittest.TestCase):
         self.assertNotEqual(view, self.load_view(target="other"))
         self.assertNotEqual(view, self.load_view(aggregate="max"))
 
+    def test_quoted_view_and_target_names(self):
+        expected = self.load_view()
+        with tempfile.TemporaryDirectory() as directory:
+            for name, target in (
+                ("`flexprice`.mv", "flexprice.daily"),
+                ("flexprice.`mv`", "flexprice.daily"),
+                ("flexprice.mv", "flexprice.`daily`"),
+                ("`flexprice`.`mv`", "`flexprice`.`daily`"),
+            ):
+                with self.subTest(name=name, target=target):
+                    Path(directory, "view.sql").write_text(
+                        f"CREATE MATERIALIZED VIEW {name} ON CLUSTER '{{cluster}}' "
+                        f"TO {target} AS SELECT sum(qty) FROM flexprice.usage;"
+                    )
+                    self.assertEqual(parity.load(directory, False)["mv"]["view"], expected)
+
     def test_view_preserves_literal_contents(self):
         for value in ("a  b", "a\nb", "a` b", "a-- b", "a; b", "a''  b", r"a\'  b"):
             with self.subTest(value=value):
