@@ -15,7 +15,6 @@ import (
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/config"
 	ierr "github.com/flexprice/flexprice/internal/errors"
-	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/nylas"
 	"github.com/flexprice/flexprice/internal/types"
@@ -37,7 +36,7 @@ type emailSenderService struct {
 }
 
 // NewEmailSenderService connects and removes the Nylas mailboxes reminders send from.
-func NewEmailSenderService(mailboxes interfaces.MailboxService, connections ConnectionService, cfg *config.Configuration, log *logger.Logger) EmailSenderService {
+func NewEmailSenderService(mailboxes MailboxService, connections ConnectionService, cfg *config.Configuration, log *logger.Logger) EmailSenderService {
 	return &emailSenderService{mailboxes: mailboxes.(*mailboxService), connections: connections, config: cfg, logger: log}
 }
 

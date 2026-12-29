@@ -7,7 +7,6 @@ import (
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	ierr "github.com/flexprice/flexprice/internal/errors"
-	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/nylas"
 	"github.com/flexprice/flexprice/internal/postgres"
@@ -16,6 +15,20 @@ import (
 	"github.com/flexprice/flexprice/internal/utils"
 	"github.com/samber/lo"
 )
+
+// MailboxService owns the connected Nylas mailboxes: their grants, and removing them.
+type MailboxService interface {
+	// Client is the deployment's Nylas client, or an invalid-operation error when Nylas is not configured.
+	Client() (*nylas.Client, error)
+
+	// PatchMetadata writes patch, and secret when not nil, over the stored mailbox read under its row lock, so keys
+	// patch does not name keep their stored values: a concurrent reconnect's grant is never written back stale. conn is
+	// updated to match.
+	PatchMetadata(ctx context.Context, conn *connection.Connection, patch map[string]interface{}, secret *types.ConnectionMetadata) error
+
+	// Delete removes a mailbox and revokes its grant at Nylas unless another mailbox holds it.
+	Delete(ctx context.Context, id string) error
+}
 
 type mailboxService struct {
 	client      *nylas.Client
@@ -32,7 +45,7 @@ func NewMailboxService(
 	db postgres.IClient,
 	encryption security.EncryptionService,
 	log *logger.Logger,
-) interfaces.MailboxService {
+) MailboxService {
 	return &mailboxService{client: client, connections: connections, db: db, encryption: encryption, logger: log}
 }
 
