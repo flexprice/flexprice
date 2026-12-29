@@ -17,14 +17,12 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/config"
-	"github.com/flexprice/flexprice/internal/domain/creditnote"
 	"github.com/flexprice/flexprice/internal/domain/customer"
-	"github.com/flexprice/flexprice/internal/domain/invoice"
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
 	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
-	"github.com/flexprice/flexprice/internal/domain/taxapplied"
 	accountingperiodsvc "github.com/flexprice/flexprice/internal/ee/service/accountingperiod"
+	billingsvc "github.com/flexprice/flexprice/internal/ee/service/billing"
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
 	journalsvc "github.com/flexprice/flexprice/internal/ee/service/journal"
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
@@ -158,11 +156,9 @@ func NewRevenueRecognitionService(
 	journalService journalsvc.JournalService,
 	contractService contractsvc.ContractService,
 	pobService pobsvc.PerformanceObligationService,
+	billing billingsvc.BillingAccountingService,
 	periodService accountingperiodsvc.AccountingPeriodService,
 	contractRepo contractRepo.Repository,
-	invoiceRepo invoice.Repository,
-	creditNoteRepo creditnote.Repository,
-	taxAppliedRepo taxapplied.Repository,
 	subRepo subscription.Repository,
 	customerRepo customer.Repository,
 	settingsRepo settings.Repository,
@@ -172,8 +168,8 @@ func NewRevenueRecognitionService(
 	return &revenueRecognitionService{
 		db: db,
 		recognizers: []Recognizer{
-			NewContractRecognizer(contractRepo, pobService, periodService, journalService, subRepo, customerRepo),
-			NewInvoiceRecognizer(invoiceRepo, creditNoteRepo, taxAppliedRepo, contractRepo, journalService, periodService, subRepo, customerRepo),
+			NewContractRecognizer(contractRepo, pobService, periodService, journalService, subRepo, customerRepo, billing),
+			NewInvoiceRecognizer(billing, journalService, periodService),
 		},
 		journalService:  journalService,
 		contractService: contractService,

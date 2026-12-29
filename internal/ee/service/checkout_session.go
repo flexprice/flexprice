@@ -44,7 +44,7 @@ func NewCheckoutSessionService(params ServiceParams) interfaces.CheckoutSessionS
 func pendingCheckoutSessions(ctx context.Context, sp ServiceParams, subscriptionID string) ([]*domainCheckout.CheckoutSession, error) {
 	return sp.CheckoutSessionRepo.List(ctx, &types.CheckoutSessionFilter{
 		QueryFilter:      types.NewNoLimitPublishedQueryFilter(),
-		Actions:          []types.CheckoutAction{types.CheckoutActionModifySubscription, types.CheckoutActionAddAddon},
+		Actions:          []types.CheckoutAction{types.CheckoutActionModifySubscription, types.CheckoutActionAddAddon, types.CheckoutActionChangePlan},
 		CheckoutStatuses: []types.CheckoutStatus{types.CheckoutStatusInitiated, types.CheckoutStatusPending},
 		Configuration:    &types.CheckoutConfigurationFilter{SubscriptionID: subscriptionID},
 	})
