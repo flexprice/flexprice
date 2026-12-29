@@ -16,7 +16,6 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/ee/service"
-	"github.com/flexprice/flexprice/internal/ee/service/collections"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/integration"
 	chargebeewebhook "github.com/flexprice/flexprice/internal/integration/chargebee/webhook"
@@ -56,7 +55,7 @@ type WebhookHandler struct {
 	billingEntityService            service.BillingEntityService
 	emailNotificationService        service.EmailNotificationService
 	webhookPublisher                publisher.WebhookPublisher
-	reminderService                 collections.ReminderService
+	mailboxWebhookService           interfaces.MailboxWebhookService
 }
 
 // NewWebhookHandler creates a new webhook handler
@@ -78,7 +77,7 @@ func NewWebhookHandler(
 	billingEntityService service.BillingEntityService,
 	emailNotificationService service.EmailNotificationService,
 	webhookPublisher publisher.WebhookPublisher,
-	reminderService collections.ReminderService,
+	mailboxWebhookService interfaces.MailboxWebhookService,
 ) *WebhookHandler {
 	return &WebhookHandler{
 		config:                          cfg,
@@ -98,7 +97,7 @@ func NewWebhookHandler(
 		billingEntityService:            billingEntityService,
 		emailNotificationService:        emailNotificationService,
 		webhookPublisher:                webhookPublisher,
-		reminderService:                 reminderService,
+		mailboxWebhookService:           mailboxWebhookService,
 	}
 }
 
@@ -1576,7 +1575,7 @@ func (h *WebhookHandler) HandleNylasWebhook(c *gin.Context) {
 		c.Error(ierr.WithError(err).WithHint("Failed to read request body").Mark(ierr.ErrValidation))
 		return
 	}
-	if err := h.reminderService.HandleNylasWebhook(c.Request.Context(), body, c.Request.Header); err != nil {
+	if err := h.mailboxWebhookService.HandleNylasWebhook(c.Request.Context(), body, c.Request.Header); err != nil {
 		c.Error(err)
 		return
 	}

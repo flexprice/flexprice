@@ -42,7 +42,7 @@ func TestHandleNylasWebhook_AGrantNotificationAsksForTheMailboxToBeReconnected(t
 	}))
 
 	db := testutil.NewMockPostgresClient(log)
-	svc := newReminderService(Params{
+	svc := newReminderService(ServiceParams{
 		Logger: log, Config: cfg, DB: db, EncryptionService: enc, ConnectionRepo: conns,
 		Mailboxes: service.NewMailboxService(nil, conns, db, enc, cfg, log),
 	})

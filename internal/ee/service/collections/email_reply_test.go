@@ -65,7 +65,7 @@ func TestReplyOutcomeRecordingGivesUpOnAnExhaustedPool(t *testing.T) {
 
 	t.Cleanup(func() { replyRecordWait = wait })
 
-	svc := newReminderService(Params{DB: stalledDB{}, Logger: logger.NewNoopLogger()})
+	svc := newReminderService(ServiceParams{DB: stalledDB{}, Logger: logger.NewNoopLogger()})
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel() // the client went away while the reply was sending
 

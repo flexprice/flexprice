@@ -1023,7 +1023,7 @@ func TestConnectionHoldsGrantOnlyWhilePublishedWithIt(t *testing.T) {
 // holds that grant, in its own tenant and environment.
 func TestGrantHoldersAreFoundAcrossTenantsAndLockedWhileHeld(t *testing.T) {
 	f := newRecoveryFixture(t)
-	mailboxes := f.mailboxes(entrepo.NewConnectionRepository(f.svc.DB, f.svc.Logger, nil))
+	mailboxes := f.mailboxes(entrepo.NewConnectionRepository(f.svc.DB, f.svc.Logger, testutil.NewInMemoryRedis()))
 	hash := f.svc.EncryptionService.Hash(recoveryGrant)
 
 	holders, err := mailboxes.GrantHolders(context.Background(), hash)
@@ -1053,10 +1053,12 @@ func TestGrantHoldersAreFoundAcrossTenantsAndLockedWhileHeld(t *testing.T) {
 	require.False(t, locked(ctx, f.svc.EncryptionService.Hash("another-grant")), "reconnected with another grant")
 	require.False(t, locked(types.SetEnvironmentID(ctx, "env_other"), hash), "another environment cannot lock it")
 
-	require.NoError(t, f.svc.Mailboxes.MarkGrantDisconnected(context.Background(), recoveryGrant, time.Now()))
-	conn, err := f.svc.ConnectionRepo.Get(ctx, f.connID)
-	require.NoError(t, err)
-	require.Equal(t, "reauth_required", conn.Metadata[types.MailboxMetaSenderStatus])
+	require.NoError(t, mailboxes.MarkGrantDisconnected(context.Background(), recoveryGrant, time.Now()))
+
+	var status string
+
+	require.NoError(t, f.raw.QueryRow(`SELECT COALESCE(metadata->>$1, '') FROM connections WHERE id = $2`, types.MailboxMetaSenderStatus, f.connID).Scan(&status))
+	require.Equal(t, string(types.MailboxStatusReauthRequired), status, "persisted on the mailbox row")
 }
 
 // Removing a mailbox archives it only while the grant it read is still the stored one, so the grant it revokes is the
