@@ -41,7 +41,7 @@ type Service interface {
 	// CancelCheckout cancels the tenant's own open checkout.
 	CancelCheckout(ctx context.Context, tenantID, checkoutID string) error
 
-	// Summary returns the tenant's subscription, recent invoices and usage on Flexprice Cloud.
+	// Summary returns the tenant's subscription, recent finalized invoices and usage on Flexprice Cloud.
 	Summary(ctx context.Context, tenantID string) (*dto.SelfBillingSummaryResponse, error)
 
 	// PortalSession opens the customer portal for the tenant's own Flexprice Cloud customer.
