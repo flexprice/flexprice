@@ -16,7 +16,7 @@ import (
 	"github.com/flexprice/flexprice/internal/security"
 )
 
-type Params struct {
+type ServiceParams struct {
 	Logger            *logger.Logger
 	Config            *config.Configuration
 	DB                postgres.IClient
@@ -34,4 +34,25 @@ type Params struct {
 
 	FeatureFlags  interfaces.FeatureFlags
 	ReminderEmail interfaces.ReminderEmailService
+}
+
+// NewServiceParams is what the collections services run on, built from the engine's service.ServiceParams.
+func NewServiceParams(p service.ServiceParams, settings service.SettingsService, emails service.EmailNotificationService) ServiceParams {
+	return ServiceParams{
+		Logger:              p.Logger,
+		Config:              p.Config,
+		DB:                  p.DB,
+		EncryptionService:   p.EncryptionService,
+		Mailboxes:           p.Mailboxes,
+		CollectionsRepo:     p.CollectionsRepo,
+		InvoiceReminderRepo: p.InvoiceReminderRepo,
+		ConnectionRepo:      p.ConnectionRepo,
+		CustomerRepo:        p.CustomerRepo,
+		EmailLogRepo:        p.EmailLogRepo,
+		EmailThreadRepo:     p.EmailThreadRepo,
+		InvoiceRepo:         p.InvoiceRepo,
+		TenantRepo:          p.TenantRepo,
+		FeatureFlags:        settings,
+		ReminderEmail:       emails,
+	}
 }

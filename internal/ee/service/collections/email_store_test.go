@@ -31,7 +31,7 @@ func TestRecordInvoiceThread_ReusesTheProviderThread(t *testing.T) {
 			}))
 
 			threads := testutil.NewInMemoryEmailThreadStore(testutil.NewInMemoryEmailLogStore())
-			p := &conversationService{Params{InvoiceRepo: invoices, EmailThreadRepo: threads}}
+			p := &conversationService{ServiceParams{InvoiceRepo: invoices, EmailThreadRepo: threads}}
 
 			record := func() string {
 				id, err := p.recordInvoiceThread(ctx, &emailthread.EmailThread{
@@ -70,7 +70,7 @@ func TestCloseSettledInvoiceThreads(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := reminderCtxFor("tenant_a", "env_a")
-			p := &conversationService{Params{EmailThreadRepo: testutil.NewInMemoryEmailThreadStore(testutil.NewInMemoryEmailLogStore())}}
+			p := &conversationService{ServiceParams{EmailThreadRepo: testutil.NewInMemoryEmailThreadStore(testutil.NewInMemoryEmailLogStore())}}
 			thread := func(invoiceID string) string {
 				id, err := p.upsertProviderThread(ctx, &emailthread.EmailThread{
 					ID: types.GenerateUUIDWithPrefix(types.UUIDPrefixEmailThread), EntityType: types.SystemEntityTypeInvoice, EntityID: invoiceID,
@@ -89,7 +89,7 @@ func TestCloseSettledInvoiceThreads(t *testing.T) {
 				return got.ThreadStatus
 			}
 
-			require.NoError(t, NewHooks(p.Params).CloseSettledInvoiceThreads(ctx, &invoice.Invoice{
+			require.NoError(t, NewHooks(p.ServiceParams).CloseSettledInvoiceThreads(ctx, &invoice.Invoice{
 				ID: "inv_paid", PaymentStatus: tt.payment, AmountRemaining: decimal.NewFromInt(tt.remaining),
 			}))
 

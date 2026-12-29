@@ -14,7 +14,7 @@ type hooks struct {
 	s *reminderService
 }
 
-func NewHooks(p Params) interfaces.CollectionsHook {
+func NewHooks(p ServiceParams) interfaces.CollectionsHook {
 	return &hooks{s: newReminderService(p)}
 }
 

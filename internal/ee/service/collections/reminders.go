@@ -27,11 +27,11 @@ type reminderService struct {
 	conversationService
 }
 
-func newReminderService(p Params) *reminderService {
-	return &reminderService{conversationService{Params: p}}
+func newReminderService(p ServiceParams) *reminderService {
+	return &reminderService{conversationService{ServiceParams: p}}
 }
 
-func NewReminderService(params Params) ReminderService {
+func NewReminderService(params ServiceParams) ReminderService {
 	return newReminderService(params)
 }
 
