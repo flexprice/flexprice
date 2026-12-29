@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/clock"
+	collectionsdomain "github.com/flexprice/flexprice/internal/domain/collections"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
@@ -148,4 +150,42 @@ func TestAwaitingReplySince_CountsCustomerRepliesRecordedAfterSince(t *testing.T
 	got, err := f.p.awaitingReplySince(other, "inv1", since)
 	require.NoError(t, err)
 	require.False(t, got, "another tenant reads none of it")
+}
+
+// Each row gets the count and latest sent time of its own invoice's customer replies across its live threads.
+func TestAttachReplies_CountsEachInvoicesCustomerReplies(t *testing.T) {
+	ctx := reminderCtxFor("tenant_a", "env_a")
+	f := newRepliesFixture(t)
+	f.mailbox(ctx, t, "conn_1", "ar@flex.test")
+	f.thread(ctx, t, "t1", "inv1", "conn_1", true, lo.ToPtr(f.at(1)))
+	f.thread(ctx, t, "t1b", "inv1", "", false, lo.ToPtr(f.at(2)))
+	f.thread(ctx, t, "t2", "inv2", "conn_1", false, lo.ToPtr(f.at(1)))
+	f.message(ctx, t, "t1", "inv1", "ap@acme.test", f.at(3), f.at(3))
+	f.message(ctx, t, "t1b", "inv1", "ap@acme.test", f.at(7), f.at(7))
+	f.message(ctx, t, "t1", "inv1", "ar@flex.test", f.at(9), f.at(9))
+	f.message(ctx, t, "t2", "inv2", "ap@acme.test", f.at(4), f.at(4), archivedLog)
+
+	other := reminderCtxFor("tenant_a", "env_b")
+	f.thread(other, t, "t_iso", "inv2", "", true, lo.ToPtr(f.at(1)))
+	f.message(other, t, "t_iso", "inv2", "ap@acme.test", f.at(5), f.at(5))
+
+	rows := []collectionsdomain.InvoiceWithReminder{{InvoiceID: "inv1"}, {InvoiceID: "inv2"}, {InvoiceID: "inv3"}}
+	require.NoError(t, f.p.attachReplies(ctx, rows))
+	require.Equal(t, 2, rows[0].ReplyCount)
+	require.Equal(t, f.at(7), lo.FromPtr(rows[0].LastReplyAt))
+	require.Zero(t, rows[1].ReplyCount, "an archived reply and another environment's thread do not count")
+	require.Nil(t, rows[1].LastReplyAt)
+	require.Zero(t, rows[2].ReplyCount)
+}
+
+// A single reminder read carries its invoice's customer replies, as the list does.
+func TestReminder_GetCarriesTheCustomersReplies(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	repliedAt := clock.Now().Add(-time.Hour).UTC()
+	f.customerReplied(ctx, t, "a1", repliedAt)
+
+	got, err := f.svc.Get(ctx, "a1")
+	require.NoError(t, err)
+	require.Equal(t, 1, got.ReplyCount)
+	require.True(t, repliedAt.Equal(lo.FromPtr(got.LastReplyAt)))
 }

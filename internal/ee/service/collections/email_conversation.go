@@ -2,6 +2,7 @@ package collections
 
 import (
 	"context"
+	"sort"
 	"strings"
 	"time"
 
@@ -17,6 +18,11 @@ import (
 // closeEntityThreads. Queued console replies share a thread but are not messages until sent.
 type conversationService struct {
 	Params
+}
+
+type threadWithMessages struct {
+	thread   *emailthread.EmailThread
+	messages []*emaillog.EmailLog
 }
 
 func threadLogFilter(threadIDs ...string) *types.EmailLogFilter {
@@ -214,6 +220,46 @@ func (p *conversationService) recomputeReplyState(ctx context.Context, threadID,
 	t.ReplyCount, t.LastReplyAt = state.replies, state.lastReply
 
 	return p.EmailThreadRepo.Update(ctx, t)
+}
+
+func (p *conversationService) listInvoiceThreads(ctx context.Context, invoiceID string) ([]*threadWithMessages, error) {
+	threads, err := p.EmailThreadRepo.List(ctx, &types.EmailThreadFilter{
+		QueryFilter: types.NewNoLimitQueryFilter(), EntityType: types.SystemEntityTypeInvoice, EntityIDs: []string{invoiceID},
+	})
+	if err != nil || len(threads) == 0 {
+		return []*threadWithMessages{}, err
+	}
+
+	sort.SliceStable(threads, func(i, j int) bool {
+		a, b := threads[i].LastMessageAt, threads[j].LastMessageAt
+		return a != nil && (b == nil || a.After(*b))
+	})
+	out := make([]*threadWithMessages, 0, len(threads))
+
+	byID := make(map[string]*threadWithMessages, len(threads))
+	for _, t := range threads {
+		entry := &threadWithMessages{thread: t, messages: []*emaillog.EmailLog{}}
+		byID[t.ID] = entry
+		out = append(out, entry)
+	}
+
+	filter := threadLogFilter(lo.Keys(byID)...)
+	filter.AnyStatus, filter.SentOnly = false, true
+
+	logs, err := p.EmailLogRepo.List(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+
+	sort.SliceStable(logs, func(i, j int) bool { return writtenAfter(logs[j], logs[i]) })
+
+	for _, m := range logs {
+		if entry := byID[lo.FromPtr(m.EmailThreadID)]; entry != nil {
+			entry.messages = append(entry.messages, m)
+		}
+	}
+
+	return out, nil
 }
 
 // recordThreadMessage returns the stored row's id and false for a repeat, or "" when the provider message is stored

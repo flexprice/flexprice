@@ -130,6 +130,7 @@ func setupChargebeeWebhookHandler(t *testing.T, webhookUsername, webhookPassword
 		service.NewBillingEntityService(service.ServiceParams{SettingsRepo: testutil.NewInMemorySettingsStore()}),
 		nil, // emailNotificationService
 		nil, // webhookPublisher
+		nil, // reminderService
 	)
 }
 

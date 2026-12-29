@@ -16,6 +16,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
+	domainsettings "github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -401,16 +402,17 @@ func TestMailboxReminderShowsInItsThreadAsWritten(t *testing.T) {
 	logID := f.emailLog(t, types.EmailDeliveryStatusQueued, map[string]string{types.EmailMetaReminderBody: "Hi Acme,\n\nPlease pay INV-1."})
 	f.recordedSend(ctx, t, logID, emailtypes.SendResult{ProviderMessageID: "msg-out", ProviderThreadID: "pthread-1"}, false,
 		"Hi Acme,\n\nPlease pay INV-1.", []string{"INV-1.pdf"})
-	threads, err := f.svc.listInvoiceThreadRows(ctx, []string{"inv_recover"})
+
+	require.NoError(t, f.engine.SettingsRepo.Create(ctx, &domainsettings.Setting{
+		ID: types.GenerateUUIDWithPrefix("setting"), Key: types.SettingKeyCollectionsConfig, Value: map[string]interface{}{"enabled": true},
+		EnvironmentID: recoveryEnv, BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+	threads, err := f.svc.ListThreads(ctx, "inv_recover")
 	require.NoError(t, err)
-	require.Len(t, threads, 1)
-	filter := threadLogFilter(threads[0].ID)
-	filter.AnyStatus, filter.SentOnly = false, true
-	messages, err := f.svc.EmailLogRepo.List(ctx, filter)
-	require.NoError(t, err)
-	require.Len(t, messages, 1)
-	msg := messages[0]
-	require.Equal(t, "Hi Acme,\n\nPlease pay INV-1.", lo.FromPtr(msg.BodyText), "the text written, without the email's layout")
+	require.Len(t, threads.Threads, 1)
+	require.Len(t, threads.Threads[0].Messages, 1)
+	msg := threads.Threads[0].Messages[0]
+	require.Equal(t, "Hi Acme,\n\nPlease pay INV-1.", msg.BodyText, "the text written, without the email's layout")
 	require.Equal(t, []string{"INV-1.pdf"}, msg.Attachments)
 }
 
@@ -736,6 +738,11 @@ func TestGrantHoldersAreFoundAcrossTenantsAndLockedWhileHeld(t *testing.T) {
 	require.True(t, locked(ctx, hash))
 	require.False(t, locked(ctx, f.svc.EncryptionService.Hash("another-grant")), "reconnected with another grant")
 	require.False(t, locked(types.SetEnvironmentID(ctx, "env_other"), hash), "another environment cannot lock it")
+
+	require.NoError(t, f.svc.Mailboxes.MarkGrantDisconnected(context.Background(), recoveryGrant))
+	conn, err := f.svc.ConnectionRepo.Get(ctx, f.connID)
+	require.NoError(t, err)
+	require.Equal(t, "reauth_required", conn.Metadata[types.MailboxMetaSenderStatus])
 }
 
 // Removing a mailbox archives it only while the grant it read is still the stored one, so the grant it revokes is the

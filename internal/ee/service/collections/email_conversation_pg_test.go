@@ -146,20 +146,18 @@ func TestConversationUpsertAndRecordAreIdempotent(t *testing.T) {
 		require.Equal(t, msg, dup, direction)
 	}
 
-	threads, err := f.p.listInvoiceThreadRows(f.ctx, []string{"inv_thread"})
+	threads, err := f.p.listInvoiceThreads(f.ctx, "inv_thread")
 	require.NoError(t, err)
 	require.Len(t, threads, 1)
-	messages, err := f.p.threadLogs(f.ctx, threads[0].ID)
-	require.NoError(t, err)
-	require.Len(t, messages, 1, "the copies were not stored")
-	listed := messages[0]
+	require.Len(t, threads[0].messages, 1, "the copies were not stored")
+	listed := threads[0].messages[0]
 	require.Equal(t, msg, listed.ID, "listed by its email log id")
 	require.Equal(t, types.EmailDirectionInbound, listed.Direction)
 	require.Equal(t, "Acme AP", lo.FromPtr(listed.FromName))
 	require.Equal(t, []string{"INV-1.pdf"}, listed.Attachments)
 	require.True(t, lo.FromPtr(listed.SentAt).Equal(base))
 
-	threads, err = f.p.listInvoiceThreadRows(f.other, []string{"inv_thread"})
+	threads, err = f.p.listInvoiceThreads(f.other, "inv_thread")
 	require.NoError(t, err)
 	require.Empty(t, threads, "another environment sees none of the tenant's threads")
 }

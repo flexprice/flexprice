@@ -16,6 +16,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/ee/service"
+	"github.com/flexprice/flexprice/internal/ee/service/collections"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/integration"
 	chargebeewebhook "github.com/flexprice/flexprice/internal/integration/chargebee/webhook"
@@ -55,6 +56,7 @@ type WebhookHandler struct {
 	billingEntityService            service.BillingEntityService
 	emailNotificationService        service.EmailNotificationService
 	webhookPublisher                publisher.WebhookPublisher
+	reminderService                 collections.ReminderService
 }
 
 // NewWebhookHandler creates a new webhook handler
@@ -76,6 +78,7 @@ func NewWebhookHandler(
 	billingEntityService service.BillingEntityService,
 	emailNotificationService service.EmailNotificationService,
 	webhookPublisher publisher.WebhookPublisher,
+	reminderService collections.ReminderService,
 ) *WebhookHandler {
 	return &WebhookHandler{
 		config:                          cfg,
@@ -95,6 +98,7 @@ func NewWebhookHandler(
 		billingEntityService:            billingEntityService,
 		emailNotificationService:        emailNotificationService,
 		webhookPublisher:                webhookPublisher,
+		reminderService:                 reminderService,
 	}
 }
 
@@ -1534,4 +1538,33 @@ func (h *WebhookHandler) HandleEmailWebhook(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "Webhook processed successfully"})
+}
+
+// VerifyNylasWebhook answers the GET Nylas sends to verify the webhook URL when the webhook is created or
+// reactivated: it must echo the challenge query parameter within 10 seconds.
+func (h *WebhookHandler) VerifyNylasWebhook(c *gin.Context) {
+	challenge := c.Query("challenge")
+	if challenge == "" || len(challenge) > nylasChallengeMaxLen {
+		c.AbortWithStatus(http.StatusBadRequest)
+		return
+	}
+	c.Data(http.StatusOK, "text/plain", []byte(challenge))
+}
+
+// nylasChallengeMaxLen bounds the echoed challenge, so the public URL never reflects arbitrary input at length.
+const nylasChallengeMaxLen = 256
+
+// HandleNylasWebhook records mailbox notifications from Nylas: replies to dunning emails and expired grants.
+// One URL per deployment serves every tenant; the signature is checked against the deployment's webhook secret.
+func (h *WebhookHandler) HandleNylasWebhook(c *gin.Context) {
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		c.Error(ierr.WithError(err).WithHint("Failed to read request body").Mark(ierr.ErrValidation))
+		return
+	}
+	if err := h.reminderService.HandleNylasWebhook(c.Request.Context(), body, c.Request.Header); err != nil {
+		c.Error(err)
+		return
+	}
+	c.Status(http.StatusOK)
 }

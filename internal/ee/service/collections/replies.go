@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	collectionsdomain "github.com/flexprice/flexprice/internal/domain/collections"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	"github.com/flexprice/flexprice/internal/types"
@@ -129,4 +130,34 @@ func (p *conversationService) awaitingReplySince(ctx context.Context, invoiceID 
 	}
 
 	return lo.ContainsBy(replies, func(e *emaillog.EmailLog) bool { return e.CreatedAt.After(since) }), nil
+}
+
+func (p *conversationService) attachReplies(ctx context.Context, rows []collectionsdomain.InvoiceWithReminder) error {
+	threads, err := p.listInvoiceThreadRows(ctx, lo.Map(rows, func(r collectionsdomain.InvoiceWithReminder, _ int) string { return r.InvoiceID }))
+	if err != nil {
+		return err
+	}
+
+	replies, err := p.listCustomerReplies(ctx, threads)
+	if err != nil {
+		return err
+	}
+
+	invoiceOf := lo.SliceToMap(threads, func(t *emailthread.EmailThread) (string, string) { return t.ID, t.EntityID })
+	counts, latest := map[string]int{}, map[string]*time.Time{}
+
+	for _, e := range replies {
+		invoiceID := invoiceOf[lo.FromPtr(e.EmailThreadID)]
+
+		counts[invoiceID]++
+		if e.SentAt != nil && (latest[invoiceID] == nil || e.SentAt.After(*latest[invoiceID])) {
+			latest[invoiceID] = e.SentAt
+		}
+	}
+
+	for i := range rows {
+		rows[i].ReplyCount, rows[i].LastReplyAt = counts[rows[i].InvoiceID], latest[rows[i].InvoiceID]
+	}
+
+	return nil
 }

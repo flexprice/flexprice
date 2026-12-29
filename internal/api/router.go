@@ -640,6 +640,7 @@ func NewRouter(
 			collectionsRoutes.GET("/board", read(types.EntityCollections, types.ActionRead), handlers.Collections.GetBoard)
 			collectionsRoutes.GET("/board/columns/:key", read(types.EntityCollections, types.ActionRead), handlers.Collections.GetBoardColumn)
 			collectionsRoutes.GET("/reminders", read(types.EntityCollections, types.ActionRead), handlers.Reminders.ListReminders)
+			collectionsRoutes.GET("/reminders/:id/threads", read(types.EntityCollections, types.ActionRead), handlers.Reminders.ListReminderThreads)
 			collectionsRoutes.GET("/reminders/:id", read(types.EntityCollections, types.ActionRead), handlers.Reminders.GetReminder)
 			collectionsRoutes.PUT("/reminders/update/:id", write(types.EntityCollections, types.ActionWrite), handlers.Reminders.UpdateReminder)
 			collectionsRoutes.PUT("/reminders/bulk-update", write(types.EntityCollections, types.ActionWrite), handlers.Reminders.BulkUpdateReminders)
@@ -1038,6 +1039,12 @@ func NewRouter(
 		middleware.WebhookBodyLimitMiddleware(middleware.MaxWebhookBodyBytes),
 		middleware.WebhookActorMiddleware,
 		handlers.Webhook.HandleEmailWebhook)
+	// Nylas mailbox notifications (customer replies to dunning emails, expired grants): one URL per deployment.
+	v1Public.GET("/webhooks/email/nylas", handlers.Webhook.VerifyNylasWebhook)
+	v1Public.POST("/webhooks/email/nylas",
+		middleware.WebhookBodyLimitMiddleware(middleware.MaxWebhookBodyBytes),
+		middleware.WebhookActorMiddleware,
+		handlers.Webhook.HandleNylasWebhook)
 
 	// Settings routes.
 	//

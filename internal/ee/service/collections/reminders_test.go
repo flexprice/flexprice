@@ -846,6 +846,57 @@ func TestReminder_PaidInvoiceHidesItsReminderAndTenantsAreIsolated(t *testing.T)
 	requireKind(t, err, ierr.ErrNotFound)
 }
 
+// An invoice whose customer replied, still unanswered, is listed under needs_reply only: its status tab neither lists
+// nor counts it, while the overall counts still cover it.
+func TestReminder_RepliedInvoiceLeavesItsStatusTab(t *testing.T) {
+	ctx := reminderCtxFor("tenant_a", "env_a")
+	f := newReminderFixture(t, ctx)
+	f.customer(t, ctx, "cust_1", "Acme", "ap@acme.example")
+	f.overdue(t, ctx, "a1", "cust_1", 100, 3)
+	f.overdue(t, ctx, "a2", "cust_1", 200, 3)
+
+	repliedAt := clock.Now().Add(-time.Hour)
+	f.reminders.SetAwaitingReply("a1", repliedAt)
+
+	list := func(status string) *dto.ListRemindersResponse {
+		resp, err := f.svc.List(ctx, &dto.ListRemindersRequest{Status: status})
+		require.NoError(t, err)
+
+		return resp
+	}
+	ids := func(resp *dto.ListRemindersResponse) []string {
+		return lo.Map(resp.Drafts, func(d dto.InvoiceReminderResponse, _ int) string { return d.InvoiceID })
+	}
+	replies := list(types.ReminderFilterNeedsReply)
+	require.Equal(t, []string{"a1"}, ids(replies))
+	require.Equal(t, 1, replies.Drafts[0].ReplyCount)
+	require.Equal(t, []string{"a2"}, ids(list(string(types.ReminderStatusPending))), "the status tab leaves it to Replies")
+
+	all := list("")
+	require.Equal(t, 1, all.Summary.Replies)
+	require.Equal(t, 1, all.Summary.ToReview, "the status tab counts what it lists")
+	require.Equal(t, 2, all.Summary.InvoiceCount, "the overall count still covers every overdue invoice")
+}
+
+// Replies lists the newest reply first and, for replies at the same moment, the larger balance first, as Postgres does.
+func TestReminder_RepliesAtTheSameMomentListTheLargerBalanceFirst(t *testing.T) {
+	ctx := reminderCtxFor("tenant_a", "env_a")
+	f := newReminderFixture(t, ctx)
+	f.customer(t, ctx, "cust_1", "Acme", "ap@acme.example")
+	f.overdue(t, ctx, "a1", "cust_1", 100, 3)
+	f.overdue(t, ctx, "a2", "cust_1", 200, 3)
+	f.overdue(t, ctx, "a3", "cust_1", 50, 3)
+
+	at := clock.Now().Add(-time.Hour)
+	f.reminders.SetAwaitingReply("a1", at)
+	f.reminders.SetAwaitingReply("a2", at)
+	f.reminders.SetAwaitingReply("a3", at.Add(time.Minute))
+
+	resp, err := f.svc.List(ctx, &dto.ListRemindersRequest{Status: types.ReminderFilterNeedsReply})
+	require.NoError(t, err)
+	require.Equal(t, []string{"a3", "a2", "a1"}, lo.Map(resp.Drafts, func(d dto.InvoiceReminderResponse, _ int) string { return d.InvoiceID }))
+}
+
 func TestReminder_ListUsesTheCollectionsRepositoryAndDoesNotWrite(t *testing.T) {
 	ctx := reminderCtxFor("tenant_a", "env_a")
 	f := newReminderFixture(t, ctx)

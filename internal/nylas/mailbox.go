@@ -47,6 +47,8 @@ type MailboxService interface {
 
 	GrantHolders(ctx context.Context, grantHash string) (map[string]*connection.Connection, error)
 
+	MarkGrantDisconnected(ctx context.Context, grantID string) error
+
 	Delete(ctx context.Context, id string) error
 }
 
@@ -283,6 +285,68 @@ func (s *mailboxService) GrantHolders(ctx context.Context, grantHash string) (ma
 	}
 
 	return lo.KeyBy(conns, func(c *connection.Connection) string { return c.ID }), nil
+}
+
+// MarkGrantDisconnected tries every holder and returns the first failure after, so Nylas redelivers and the holders
+// already marked stay marked.
+func (s *mailboxService) MarkGrantDisconnected(ctx context.Context, grantID string) error {
+	if grantID == "" {
+		return nil
+	}
+
+	grantHash := s.encryption.Hash(grantID)
+
+	holders, err := s.GrantHolders(ctx, grantHash)
+	if err != nil {
+		return err
+	}
+
+	var firstErr error
+
+	for _, h := range holders {
+		envCtx := types.SetEnvironmentID(types.SetTenantID(ctx, h.TenantID), h.EnvironmentID)
+
+		err := s.db.WithTx(envCtx, func(txCtx context.Context) error {
+			return s.markReauthRequired(txCtx, h.ID, grantHash)
+		})
+		if err == nil {
+			continue
+		}
+
+		s.logger.Error(envCtx, "could not mark a mailbox of an expired grant disconnected", "error", err, "connection_id", h.ID)
+
+		if firstErr == nil {
+			firstErr = err
+		}
+	}
+
+	return firstErr
+}
+
+// markReauthRequired re-checks the grant under the row lock, so a reconnect that installed a new grant meanwhile is
+// left alone. A mailbox being removed stays marked so.
+func (s *mailboxService) markReauthRequired(ctx context.Context, id, grantHash string) error {
+	held, err := s.HoldsGrant(ctx, id, grantHash, true)
+	if err != nil || !held {
+		return err
+	}
+
+	conn, err := s.connections.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+
+	if StatusOf(conn) == types.MailboxStatusDisconnected {
+		return nil
+	}
+
+	if err := s.PatchMetadata(ctx, conn, map[string]interface{}{types.MailboxMetaSenderStatus: string(types.MailboxStatusReauthRequired)}, nil); err != nil {
+		return err
+	}
+
+	s.logger.Info(ctx, "mailbox grant disconnected", "connection_id", id)
+
+	return nil
 }
 
 // Delete marks the mailbox disconnected before revoking, since a revoke cannot roll back with the database: a removal

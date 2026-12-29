@@ -3,6 +3,7 @@ package collections
 import (
 	"context"
 	"errors"
+	"net/http"
 	"strings"
 	"time"
 
@@ -13,6 +14,32 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 )
+
+func (s *reminderService) HandleNylasWebhook(ctx context.Context, body []byte, header http.Header) error {
+	event, err := nylas.ReadWebhook(body, header, s.Config.Email.Nylas.WebhookSecret)
+	if err != nil {
+		return err
+	}
+
+	switch {
+	case event.Type.IsMessage():
+		msg, err := nylas.DecodeWebhook[nylas.MessageWebhook](body)
+		if err != nil {
+			return err
+		}
+
+		return s.recordNylasMessage(ctx, &msg.Data.Object, event.Type.Truncated(), event.Type.Updated())
+	case event.Type.IsGrant():
+		grant, err := nylas.DecodeWebhook[nylas.GrantWebhook](body)
+		if err != nil {
+			return err
+		}
+
+		return s.Mailboxes.MarkGrantDisconnected(ctx, grant.Data.Object.GrantID)
+	}
+
+	return nil
+}
 
 // recordNylasMessage ignores updates other than a message reaching the Sent folder (read state, labels).
 func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Message, truncated, updated bool) error {

@@ -115,6 +115,9 @@ type InvoiceWithReminder struct {
 	DueDate         *time.Time
 	PaidAt          *time.Time
 	Reminder        *InvoiceReminder
+	// ReplyCount and LastReplyAt describe the customer's replies in the row's email threads.
+	ReplyCount  int
+	LastReplyAt *time.Time
 }
 
 type invoiceWithReminderBuilder struct {
@@ -147,6 +150,11 @@ func (b *invoiceWithReminderBuilder) WithDates(due, paid *time.Time) *invoiceWit
 
 func (b *invoiceWithReminderBuilder) WithReminder(reminder *InvoiceReminder) *invoiceWithReminderBuilder {
 	b.r.Reminder = reminder
+	return b
+}
+
+func (b *invoiceWithReminderBuilder) WithReplies(count int, last *time.Time) *invoiceWithReminderBuilder {
+	b.r.ReplyCount, b.r.LastReplyAt = count, last
 	return b
 }
 
