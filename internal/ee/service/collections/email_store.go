@@ -3,7 +3,6 @@ package collections
 import (
 	"context"
 
-	collectionsdomain "github.com/flexprice/flexprice/internal/domain/collections"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -14,10 +13,12 @@ import (
 // emailMetaReconcileFailedAt is written when reconciling a marked thread fails, which requeues the email.
 const emailMetaReconcileFailedAt = "nylas_reconcile_failed_at"
 
-// lockInvoiceConversation is taken first by every writer to the invoice's threads, so a reply cannot be recorded
-// mid-send.
+// lockInvoiceConversation takes the invoice's conversation advisory lock first, before any thread or message row, for
+// every writer to the invoice's threads (a reminder send, a recorded reply, a merchant's answer), so a reply cannot be
+// recorded mid-send and the row locks never cross.
 func (p *conversationService) lockInvoiceConversation(ctx context.Context, invoiceID string) error {
-	if err := p.DB.LockWithWait(ctx, postgres.LockRequest{Key: collectionsdomain.ConversationLockKey(ctx, invoiceID)}); err != nil {
+	key := "collections_conversation:" + types.GetTenantID(ctx) + ":" + types.GetEnvironmentID(ctx) + ":" + invoiceID
+	if err := p.DB.LockWithWait(ctx, postgres.LockRequest{Key: key}); err != nil {
 		return ierr.WithError(err).WithHint("Failed to lock the invoice's email conversation").Mark(ierr.ErrDatabase)
 	}
 
