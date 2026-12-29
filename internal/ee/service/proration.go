@@ -100,6 +100,10 @@ func (s *prorationService) CalculateSubscriptionCancellationProration(
 			Mark(ierr.ErrValidation)
 	}
 
+	if err := ensureNoPendingCheckoutSession(ctx, s.serviceParams, sub.ID); err != nil {
+		return nil, err
+	}
+
 	entries, err := s.cancellationEntries(ctx, sub, lineItems, effectiveDate)
 	if err != nil {
 		return nil, err

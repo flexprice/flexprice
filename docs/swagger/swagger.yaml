@@ -3006,15 +3006,6 @@ definitions:
       updated_at:
         type: string
     type: object
-  ContractReviewCheck:
-    properties:
-      message:
-        type: string
-      path:
-        type: string
-      step:
-        $ref: '#/definitions/types.ContractReviewStep'
-    type: object
   ContractReviewCustomer:
     properties:
       choice:
@@ -3117,11 +3108,6 @@ definitions:
     type: object
   ContractReviewResponse:
     properties:
-      checks:
-        description: Checks are what does not add up across the contract.
-        items:
-          $ref: '#/definitions/ContractReviewCheck'
-        type: array
       confirmed:
         items:
           type: string
@@ -3149,12 +3135,6 @@ definitions:
         description: 'Products holds the choices by charge path: saved, else the clear
           match, else new; an uncertain match has none.'
         type: object
-      promises:
-        description: 'Promises are the performance obligations: the saved ones, or
-          one per charge until saved.'
-        items:
-          $ref: '#/definitions/ContractReviewPromise'
-        type: array
       result:
         $ref: '#/definitions/extraction.Result'
       revenue:
@@ -7515,11 +7495,6 @@ definitions:
       quantity:
         type: string
       quantity_display:
-        type: string
-      round_off:
-        description: |-
-          round_off is what amount differs by from the unit price times the quantity, rounded, on a fixed charge.
-          It makes up for the cents rounding adds or loses across the charge's invoices. Omitted when there is none.
         type: string
       status:
         $ref: '#/definitions/types.Status'
@@ -14227,11 +14202,6 @@ definitions:
         $ref: '#/definitions/extraction.Term'
       address_state:
         $ref: '#/definitions/extraction.Term'
-      billing_address:
-        allOf:
-        - $ref: '#/definitions/extraction.Term'
-        description: BillingAddress is the address parts on one line, kept for the
-          portal that still reads it.
       billing_email:
         $ref: '#/definitions/extraction.Term'
       legal_name:
@@ -15267,6 +15237,7 @@ definitions:
     - wallet_topup
     - add_addon
     - pay_invoice
+    - change_plan
     type: string
     x-enum-varnames:
     - CheckoutActionCreateSubscription
@@ -15274,6 +15245,7 @@ definitions:
     - CheckoutActionWalletTopup
     - CheckoutActionAddAddon
     - CheckoutActionPayInvoice
+    - CheckoutActionChangePlan
   types.CheckoutConfiguration:
     properties:
       add_addon_batch_params:
@@ -15282,6 +15254,8 @@ definitions:
         type: array
       add_addon_params:
         $ref: '#/definitions/types.AddAddonParams'
+      change_plan_params:
+        $ref: '#/definitions/types.ChangePlanParams'
       create_subscription_params:
         $ref: '#/definitions/types.CreateSubscriptionParams'
       modify_subscription_params:
@@ -15794,8 +15768,8 @@ definitions:
   types.Duration:
     enum:
     - 604800000000000
-    - 7200000000000
     - 3600000000000
+    - 7200000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -15804,8 +15778,8 @@ definitions:
     type: object
     x-enum-varnames:
     - CollectionsPaidWindow
-    - ExportWorkflowTimeout
     - EntitlementGrantMinDuration
+    - ExportWorkflowTimeout
   types.DurationUnit:
     enum:
     - second
@@ -16982,6 +16956,7 @@ definitions:
     - event_count
     - events_volume
     - invoice_total
+    - product_billing
     - total_receivables
     - receivables_aging
     - days_to_pay
@@ -17004,6 +16979,7 @@ definitions:
     - MetricEventCount
     - MetricEventsVolume
     - MetricInvoiceTotal
+    - MetricProductBilling
     - MetricTotalReceivables
     - MetricReceivablesAging
     - MetricDaysToPay
@@ -20121,6 +20097,41 @@ definitions:
       last4:
         type: string
     type: object
+  types.ChangePlanParams:
+    properties:
+      addon_behaviour:
+        $ref: '#/definitions/types.EntityChangeBehaviour'
+      addon_overrides:
+        additionalProperties:
+          $ref: '#/definitions/types.EntityChangeBehaviour'
+        type: object
+      closing_line_item_ids:
+        items:
+          type: string
+        type: array
+      effective_at:
+        type: string
+      from_plan_id:
+        type: string
+      line_item_ids_by_price_id:
+        additionalProperties:
+          type: string
+        type: object
+      on_pending_schedule:
+        $ref: '#/definitions/types.OnPendingSchedulePolicy'
+      subscription_id:
+        type: string
+      target_plan_id:
+        type: string
+    required:
+    - addon_behaviour
+    - effective_at
+    - from_plan_id
+    - line_item_ids_by_price_id
+    - on_pending_schedule
+    - subscription_id
+    - target_plan_id
+    type: object
   types.CheckoutConfigurationFilter:
     properties:
       subscription_id:
@@ -20278,26 +20289,6 @@ definitions:
     x-enum-varnames:
     - ContractReviewChoiceExisting
     - ContractReviewChoiceNew
-  types.ContractReviewStep:
-    enum:
-    - overview
-    - products
-    - invoicing
-    - revenue
-    - customer
-    - charges
-    - promises
-    - terms
-    type: string
-    x-enum-varnames:
-    - ContractReviewStepOverview
-    - ContractReviewStepProducts
-    - ContractReviewStepInvoicing
-    - ContractReviewStepRevenue
-    - ContractReviewStepCustomer
-    - ContractReviewStepCharges
-    - ContractReviewStepPromises
-    - ContractReviewStepTerms
   types.ContractServiceDurationUnit:
     enum:
     - day
@@ -24643,9 +24634,8 @@ paths:
       description: 'Use to save one review step (overview, products, invoicing or
         revenue) of an uploaded contract: edited term values, confirmed terms, on
         overview the customer decision, on products the product decisions and added
-        and removed charges, and on revenue the performance obligations. The older
-        steps customer, charges, promises and terms still work. Refused once the contract
-        is created.'
+        and removed charges, and on revenue the performance obligations. Refused once
+        the contract is created.'
       operationId: saveContractReviewStep
       parameters:
       - description: Contract ID
@@ -24659,10 +24649,6 @@ paths:
         - products
         - invoicing
         - revenue
-        - customer
-        - charges
-        - promises
-        - terms
         in: path
         name: step
         required: true
@@ -29942,10 +29928,10 @@ paths:
       x-scope: read
   /portal/billing/summary:
     get:
-      description: Returns billing status, recent invoices, usage and a plan with
-        charges. Charges use expanded subscription line-item prices, including overrides;
-        without a current subscription they use the configured self-serve plan. Pricing
-        terms are not an invoice total.
+      description: Returns billing status, recent finalized invoices, usage and a
+        plan with charges. Charges use expanded subscription line-item prices, including
+        overrides; without a current subscription they use the configured self-serve
+        plan. Pricing terms are not an invoice total.
       operationId: getSelfBillingSummary
       produces:
       - application/json
@@ -31690,7 +31676,8 @@ paths:
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "409":
-          description: An invoice already exists for the cancellation period
+          description: An invoice already exists for the cancellation period, or a
+            checkout is already open for this subscription
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "500":
@@ -31738,6 +31725,10 @@ paths:
           description: Resource not found
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: A checkout is already open for this subscription
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
         "500":
           description: Server error
           schema:
@@ -31781,6 +31772,10 @@ paths:
             $ref: '#/definitions/errors.ErrorResponse'
         "404":
           description: Resource not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: A checkout is already open for this subscription
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "500":
@@ -31837,6 +31832,10 @@ paths:
           description: Subscription or plan not found
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: A checkout is already open for this subscription
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
         "500":
           description: Server error
           schema:
@@ -31880,6 +31879,10 @@ paths:
             $ref: '#/definitions/errors.ErrorResponse'
         "404":
           description: Subscription or plan not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: A checkout is already open for this subscription
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "500":

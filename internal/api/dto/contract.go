@@ -355,21 +355,10 @@ type ContractReviewResponse struct {
 	Products map[string]ContractReviewProduct `json:"products"`
 	// ProductMatches suggests existing products for every charge, by charge path.
 	ProductMatches map[string]*ContractProductMatch `json:"product_matches"`
-	// Promises are the performance obligations: the saved ones, or one per charge until saved.
-	Promises []ContractReviewPromise `json:"promises"`
 	// SuggestedPromises are Ferry AI's promises, one per charge, whatever has been saved.
 	SuggestedPromises []ContractReviewPromise `json:"suggested_promises"`
 	// Revenue has one line per billed product: Ferry AI's, with the reviewer's changes from the revenue step.
 	Revenue []ContractReviewPromise `json:"revenue"`
-	// Checks are what does not add up across the contract.
-	Checks []ContractReviewCheck `json:"checks"`
-}
-
-// ContractReviewCheck is one thing to check on a review step, e.g. charges that do not come to the contract value.
-type ContractReviewCheck struct {
-	Step    types.ContractReviewStep `json:"step"`
-	Path    string                   `json:"path"`
-	Message string                   `json:"message"`
 }
 
 // ContractValidationsResponse is what stops a reviewed contract from being created; empty when nothing does.

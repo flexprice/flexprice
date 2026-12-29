@@ -15,6 +15,7 @@ type CheckoutConfiguration struct {
 	AddAddonParams           *AddAddonParams           `json:"add_addon_params,omitempty"`
 	AddAddonBatchParams      []*AddAddonParams         `json:"add_addon_batch_params,omitempty"`
 	PayInvoiceParams         *PayInvoiceParams         `json:"pay_invoice_params,omitempty"`
+	ChangePlanParams         *ChangePlanParams         `json:"change_plan_params,omitempty"`
 }
 
 // Validate validates that the configuration holds all required fields
@@ -65,6 +66,13 @@ func (c *CheckoutConfiguration) Validate(action CheckoutAction) error {
 				Mark(ierr.ErrValidation)
 		}
 		return c.PayInvoiceParams.Validate()
+	case CheckoutActionChangePlan:
+		if c.ChangePlanParams == nil {
+			return ierr.NewError("change_plan_params is required for change_plan action").
+				WithHint("Provide change_plan_params in configuration").
+				Mark(ierr.ErrValidation)
+		}
+		return c.ChangePlanParams.Validate()
 	}
 	return nil
 }
@@ -555,4 +563,30 @@ func (c *CheckoutPaymentProviderConfig) Validate() error {
 		return ierr.NewError("mandate_limit must be greater than zero").Mark(ierr.ErrValidation)
 	}
 	return c.LinkExpiry.Validate()
+}
+
+type ChangePlanParams struct {
+	SubscriptionID       string                           `json:"subscription_id" validate:"required"`
+	FromPlanID           string                           `json:"from_plan_id" validate:"required"`
+	TargetPlanID         string                           `json:"target_plan_id" validate:"required"`
+	LineItemIDsByPriceID map[string]string                `json:"line_item_ids_by_price_id" validate:"required"`
+	ClosingLineItemIDs   []string                         `json:"closing_line_item_ids,omitempty"`
+	AddonBehaviour       EntityChangeBehaviour            `json:"addon_behaviour" validate:"required"`
+	AddonOverrides       map[string]EntityChangeBehaviour `json:"addon_overrides,omitempty"`
+	OnPendingSchedule    OnPendingSchedulePolicy          `json:"on_pending_schedule" validate:"required"`
+	EffectiveAt          time.Time                        `json:"effective_at" validate:"required"`
+}
+
+func (p *ChangePlanParams) Validate() error {
+	if p == nil {
+		return ierr.NewError("change_plan_params is required").
+			Mark(ierr.ErrValidation)
+	}
+	if err := validator.ValidateRequest(p); err != nil {
+		return err
+	}
+	if err := p.AddonBehaviour.Validate(); err != nil {
+		return err
+	}
+	return p.OnPendingSchedule.Validate()
 }

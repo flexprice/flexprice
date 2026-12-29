@@ -45,6 +45,7 @@ func (s *MultiCadenceAddonMatrixSuite) SetupTest() {
 		CustomerRepo:             stores.CustomerRepo,
 		InvoiceRepo:              stores.InvoiceRepo,
 		InvoiceLineItemRepo:      stores.InvoiceLineItemRepo,
+		CheckoutSessionRepo:      stores.CheckoutSessionRepo,
 		EntitlementRepo:          stores.EntitlementRepo,
 		EnvironmentRepo:          stores.EnvironmentRepo,
 		FeatureRepo:              stores.FeatureRepo,

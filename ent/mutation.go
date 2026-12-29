@@ -63509,7 +63509,6 @@ type InvoiceLineItemMutation struct {
 	price_unit_amount             *decimal.Decimal
 	display_name                  *string
 	amount                        *decimal.Decimal
-	rounding_difference           *decimal.Decimal
 	quantity                      *decimal.Decimal
 	currency                      *string
 	period_start                  *time.Time
@@ -64629,55 +64628,6 @@ func (m *InvoiceLineItemMutation) ResetAmount() {
 	m.amount = nil
 }
 
-// SetRoundingDifference sets the "rounding_difference" field.
-func (m *InvoiceLineItemMutation) SetRoundingDifference(d decimal.Decimal) {
-	m.rounding_difference = &d
-}
-
-// RoundingDifference returns the value of the "rounding_difference" field in the mutation.
-func (m *InvoiceLineItemMutation) RoundingDifference() (r decimal.Decimal, exists bool) {
-	v := m.rounding_difference
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldRoundingDifference returns the old "rounding_difference" field's value of the InvoiceLineItem entity.
-// If the InvoiceLineItem object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *InvoiceLineItemMutation) OldRoundingDifference(ctx context.Context) (v *decimal.Decimal, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldRoundingDifference is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldRoundingDifference requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldRoundingDifference: %w", err)
-	}
-	return oldValue.RoundingDifference, nil
-}
-
-// ClearRoundingDifference clears the value of the "rounding_difference" field.
-func (m *InvoiceLineItemMutation) ClearRoundingDifference() {
-	m.rounding_difference = nil
-	m.clearedFields[invoicelineitem.FieldRoundingDifference] = struct{}{}
-}
-
-// RoundingDifferenceCleared returns if the "rounding_difference" field was cleared in this mutation.
-func (m *InvoiceLineItemMutation) RoundingDifferenceCleared() bool {
-	_, ok := m.clearedFields[invoicelineitem.FieldRoundingDifference]
-	return ok
-}
-
-// ResetRoundingDifference resets all changes to the "rounding_difference" field.
-func (m *InvoiceLineItemMutation) ResetRoundingDifference() {
-	m.rounding_difference = nil
-	delete(m.clearedFields, invoicelineitem.FieldRoundingDifference)
-}
-
 // SetQuantity sets the "quantity" field.
 func (m *InvoiceLineItemMutation) SetQuantity(d decimal.Decimal) {
 	m.quantity = &d
@@ -65600,7 +65550,7 @@ func (m *InvoiceLineItemMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *InvoiceLineItemMutation) Fields() []string {
-	fields := make([]string, 0, 40)
+	fields := make([]string, 0, 39)
 	if m.tenant_id != nil {
 		fields = append(fields, invoicelineitem.FieldTenantID)
 	}
@@ -65666,9 +65616,6 @@ func (m *InvoiceLineItemMutation) Fields() []string {
 	}
 	if m.amount != nil {
 		fields = append(fields, invoicelineitem.FieldAmount)
-	}
-	if m.rounding_difference != nil {
-		fields = append(fields, invoicelineitem.FieldRoundingDifference)
 	}
 	if m.quantity != nil {
 		fields = append(fields, invoicelineitem.FieldQuantity)
@@ -65773,8 +65720,6 @@ func (m *InvoiceLineItemMutation) Field(name string) (ent.Value, bool) {
 		return m.DisplayName()
 	case invoicelineitem.FieldAmount:
 		return m.Amount()
-	case invoicelineitem.FieldRoundingDifference:
-		return m.RoundingDifference()
 	case invoicelineitem.FieldQuantity:
 		return m.Quantity()
 	case invoicelineitem.FieldCurrency:
@@ -65862,8 +65807,6 @@ func (m *InvoiceLineItemMutation) OldField(ctx context.Context, name string) (en
 		return m.OldDisplayName(ctx)
 	case invoicelineitem.FieldAmount:
 		return m.OldAmount(ctx)
-	case invoicelineitem.FieldRoundingDifference:
-		return m.OldRoundingDifference(ctx)
 	case invoicelineitem.FieldQuantity:
 		return m.OldQuantity(ctx)
 	case invoicelineitem.FieldCurrency:
@@ -66061,13 +66004,6 @@ func (m *InvoiceLineItemMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetAmount(v)
 		return nil
-	case invoicelineitem.FieldRoundingDifference:
-		v, ok := value.(decimal.Decimal)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetRoundingDifference(v)
-		return nil
 	case invoicelineitem.FieldQuantity:
 		v, ok := value.(decimal.Decimal)
 		if !ok {
@@ -66262,9 +66198,6 @@ func (m *InvoiceLineItemMutation) ClearedFields() []string {
 	if m.FieldCleared(invoicelineitem.FieldDisplayName) {
 		fields = append(fields, invoicelineitem.FieldDisplayName)
 	}
-	if m.FieldCleared(invoicelineitem.FieldRoundingDifference) {
-		fields = append(fields, invoicelineitem.FieldRoundingDifference)
-	}
 	if m.FieldCleared(invoicelineitem.FieldPeriodStart) {
 		fields = append(fields, invoicelineitem.FieldPeriodStart)
 	}
@@ -66368,9 +66301,6 @@ func (m *InvoiceLineItemMutation) ClearField(name string) error {
 		return nil
 	case invoicelineitem.FieldDisplayName:
 		m.ClearDisplayName()
-		return nil
-	case invoicelineitem.FieldRoundingDifference:
-		m.ClearRoundingDifference()
 		return nil
 	case invoicelineitem.FieldPeriodStart:
 		m.ClearPeriodStart()
@@ -66490,9 +66420,6 @@ func (m *InvoiceLineItemMutation) ResetField(name string) error {
 		return nil
 	case invoicelineitem.FieldAmount:
 		m.ResetAmount()
-		return nil
-	case invoicelineitem.FieldRoundingDifference:
-		m.ResetRoundingDifference()
 		return nil
 	case invoicelineitem.FieldQuantity:
 		m.ResetQuantity()
