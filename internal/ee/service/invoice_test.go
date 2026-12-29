@@ -1796,6 +1796,26 @@ func (s *InvoiceServiceSuite) TestGetCustomerInvoiceSummary() {
 			},
 			BaseModel: types.GetDefaultBaseModel(s.GetContext()),
 		},
+		{
+			ID:              "inv_5",
+			CustomerID:      customer.ID,
+			Currency:        "usd",
+			InvoiceStatus:   types.InvoiceStatusVoided,
+			PaymentStatus:   types.PaymentStatusPending,
+			AmountDue:       decimal.NewFromInt(500),
+			AmountRemaining: decimal.NewFromInt(500),
+			DueDate:         lo.ToPtr(now.Add(-24 * time.Hour)),
+			LineItems: []*invoice.InvoiceLineItem{
+				{
+					ID:        "line_5",
+					InvoiceID: "inv_5",
+					Amount:    decimal.NewFromInt(500),
+					PriceType: lo.ToPtr(string(types.PRICE_TYPE_FIXED)),
+					Currency:  "usd",
+				},
+			},
+			BaseModel: types.GetDefaultBaseModel(s.GetContext()),
+		},
 	}
 
 	// Store test invoices
