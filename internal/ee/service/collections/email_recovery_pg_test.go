@@ -21,7 +21,6 @@ import (
 	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
 	ierr "github.com/flexprice/flexprice/internal/errors"
-	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/nylas"
 	entrepo "github.com/flexprice/flexprice/internal/repository/ent"
 	"github.com/flexprice/flexprice/internal/security"
@@ -56,7 +55,7 @@ const (
 )
 
 // mailboxes is the fixture's mailbox service reading connections from repo.
-func (f *recoveryFixture) mailboxes(repo connection.Repository) interfaces.MailboxService {
+func (f *recoveryFixture) mailboxes(repo connection.Repository) service.MailboxService {
 	return service.NewMailboxService(f.client, repo, f.svc.DB, f.svc.EncryptionService, f.svc.Config, f.svc.Logger)
 }
 

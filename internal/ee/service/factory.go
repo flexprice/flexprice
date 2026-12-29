@@ -102,7 +102,7 @@ type ServiceParams struct {
 	PDFGenerator  pdf.Generator
 	EmailProvider email.Provider
 	// Mailboxes are the connected Nylas mailboxes emails can be sent from.
-	Mailboxes     interfaces.MailboxService
+	Mailboxes     MailboxService
 	TracingSvc    *tracing.Service
 	InMemoryCache cache.InMemoryCache
 	RedisCache    cache.RedisCache
@@ -251,7 +251,7 @@ func NewServiceParams(
 	db postgres.IClient,
 	pdfGenerator pdf.Generator,
 	emailProvider email.Provider,
-	mailboxes interfaces.MailboxService,
+	mailboxes MailboxService,
 	tracingSvc *tracing.Service,
 	inMemoryCache cache.InMemoryCache,
 	redisCache cache.RedisCache,
