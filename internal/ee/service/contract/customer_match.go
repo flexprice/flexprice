@@ -78,10 +78,16 @@ func (c *contractIngestService) initialMatch() *extraction.CustomerMatch {
 }
 
 func (c *contractIngestService) findCustomer(ctx context.Context, cust extraction.Customer) (*extraction.CustomerMatch, error) {
+	address := []string{}
+	for _, part := range []extraction.Term{cust.Line1, cust.Line2, cust.City, cust.State, cust.PostalCode, cust.Country} {
+		if part.IsSet() {
+			address = append(address, part.Value)
+		}
+	}
 	query := &customersuggestion.CustomerQuery{
 		Name:    strings.TrimSpace(cust.LegalName.Value),
 		Email:   strings.TrimSpace(cust.BillingEmail.Value),
-		Address: strings.TrimSpace(cust.BillingAddress.Value),
+		Address: strings.Join(address, ", "),
 		Contact: strings.TrimSpace(cust.PrimaryContact.Value),
 	}
 	if query.Name == "" && query.Email == "" {

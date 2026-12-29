@@ -623,11 +623,12 @@ func newE2EStack(t *testing.T, pobs ...e2ePOB) *e2eStack {
 		Value: map[string]any{"enabled": true}, EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx)}))
 	periods := accountingperiodsvc.NewAccountingPeriodService(periodStore)
 	journal := journalsvc.NewJournalService(store, periods)
-	pobService := pobsvc.NewPerformanceObligationService(pobStore, contracts, subs, invoices, testutil.NewInMemoryCreditNoteStore(), taxes, prices, settingsStore, journal)
-	recService := revrecsvc.NewRevenueRecognitionService(testutil.NewMockPostgresClient(nil), journal, contractsvc.NewContractService(contracts), pobService, periods,
-		contracts, invoices, testutil.NewInMemoryCreditNoteStore(), taxes, subs, customers, settingsStore, nil, nil)
-	accounting := accountingsvc.NewAccountingService(testutil.NewMockPostgresClient(nil), journal,
-		billingsvc.NewBillingAccountingService(invoices, testutil.NewInMemoryCreditNoteStore(), testutil.NewInMemoryPaymentStore(), testutil.NewInMemoryRefundStore(), taxes, subs, customers, contracts, pobService), recService)
+	pobService := pobsvc.NewPerformanceObligationService(pobStore, contracts, prices, settingsStore, journal)
+	creditNotes := testutil.NewInMemoryCreditNoteStore()
+	billing := billingsvc.NewBillingAccountingService(invoices, creditNotes, testutil.NewInMemoryPaymentStore(), testutil.NewInMemoryRefundStore(), taxes, subs, customers, contracts, pobService)
+	recService := revrecsvc.NewRevenueRecognitionService(testutil.NewMockPostgresClient(nil), journal, contractsvc.NewContractService(contracts), pobService, billing, periods,
+		contracts, subs, customers, settingsStore, nil, nil)
+	accounting := accountingsvc.NewAccountingService(testutil.NewMockPostgresClient(nil), journal, billing, recService)
 	// Only the annual product exists, so the monthly row shows what a product without a name does.
 	products := testutil.NewInMemoryProductStore()
 	require.NoError(t, products.Create(ctx, domainProduct.NewBuilder(nil).WithID("prod_sli_annual").WithName("Platform").WithStatus(types.StatusArchived).Build()))
@@ -860,12 +861,13 @@ func TestWaterfall_ContractAndStandalone(t *testing.T) {
 
 	periods := accountingperiodsvc.NewAccountingPeriodService(periodStore)
 	journal := journalsvc.NewJournalService(store, periods)
-	pobService := pobsvc.NewPerformanceObligationService(pobStore, contracts, subs, invoices, testutil.NewInMemoryCreditNoteStore(), taxes, prices, settingsStore, journal)
-	iRec := revrecsvc.NewInvoiceRecognizer(invoices, testutil.NewInMemoryCreditNoteStore(), taxes, contracts, journal, periods, subs, customers)
-	recService := revrecsvc.NewRevenueRecognitionService(testutil.NewMockPostgresClient(nil), journal, contractsvc.NewContractService(contracts), pobService, periods,
-		contracts, invoices, testutil.NewInMemoryCreditNoteStore(), taxes, subs, customers, settingsStore, nil, nil)
-	accounting := accountingsvc.NewAccountingService(testutil.NewMockPostgresClient(nil), journal,
-		billingsvc.NewBillingAccountingService(invoices, testutil.NewInMemoryCreditNoteStore(), testutil.NewInMemoryPaymentStore(), testutil.NewInMemoryRefundStore(), taxes, subs, customers, contracts, pobService), recService)
+	pobService := pobsvc.NewPerformanceObligationService(pobStore, contracts, prices, settingsStore, journal)
+	creditNotes := testutil.NewInMemoryCreditNoteStore()
+	billing := billingsvc.NewBillingAccountingService(invoices, creditNotes, testutil.NewInMemoryPaymentStore(), testutil.NewInMemoryRefundStore(), taxes, subs, customers, contracts, pobService)
+	iRec := revrecsvc.NewInvoiceRecognizer(billing, journal, periods)
+	recService := revrecsvc.NewRevenueRecognitionService(testutil.NewMockPostgresClient(nil), journal, contractsvc.NewContractService(contracts), pobService, billing, periods,
+		contracts, subs, customers, settingsStore, nil, nil)
+	accounting := accountingsvc.NewAccountingService(testutil.NewMockPostgresClient(nil), journal, billing, recService)
 
 	// Recognize prevMonth for both contract and standalone invoice so prevMonth is actual.
 	require.NoError(t, accounting.HandleEvents(ctx, accountingsvc.HandleEventsRequest{Events: billingsvc.InvoiceEvents(standaloneInv)}))
@@ -942,17 +944,13 @@ func TestReportsRespectEntryStatus(t *testing.T) {
 	require.Equal(t, "100", wf.Totals[3].Revenue.Scheduled.String())
 }
 
-// fakePreviews answers GetPreviewInvoice with a total of total, and records how many earlier previews its last call got.
+// fakePreviews answers GetPreviewInvoice with a total of total.
 type fakePreviews struct {
 	service.InvoiceService
-	total   int64
-	calls   int
-	earlier int
+	total int64
 }
 
-func (f *fakePreviews) GetPreviewInvoice(_ context.Context, req dto.GetPreviewInvoiceRequest) (*dto.InvoiceResponse, error) {
-	f.calls++
-	f.earlier = len(req.EarlierPreviews)
+func (f *fakePreviews) GetPreviewInvoice(_ context.Context, _ dto.GetPreviewInvoiceRequest) (*dto.InvoiceResponse, error) {
 	return &dto.InvoiceResponse{Invoice: invoice.Invoice{Currency: "usd", Total: decimal.NewFromInt(f.total)}}, nil
 }
 
@@ -1058,10 +1056,8 @@ func TestGetInvoicingSchedule(t *testing.T) {
 				req.SubscriptionIDs, req.ContractIDs = nil, []string{"contract_1"}
 			}
 
-			previews := &fakePreviews{total: tt.preview}
-			resp, err := NewRevenueReportService(nil, nil, contracts, subs, invoices, previews, nil).GetInvoicingSchedule(ctx, req)
+			resp, err := NewRevenueReportService(nil, nil, contracts, subs, invoices, &fakePreviews{total: tt.preview}, nil).GetInvoicingSchedule(ctx, req)
 			require.NoError(t, err)
-			require.Equal(t, max(previews.calls-1, 0), previews.earlier, "every preview gets the earlier ones")
 			labels := map[string]string{}
 			for k := -2; k <= 3; k++ {
 				labels[m(loc, k).Format("2006-01")] = fmt.Sprintf("m%d", k)

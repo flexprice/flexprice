@@ -244,6 +244,10 @@ func (p *Price) IsUsage() bool {
 	return p.Type == types.PRICE_TYPE_USAGE && p.MeterID != ""
 }
 
+func (p *Price) IsFixedArrear() bool {
+	return p.Type == types.PRICE_TYPE_FIXED && p.InvoiceCadence == types.InvoiceCadenceArrear
+}
+
 // GetCurrencySymbol returns the currency symbol for the price
 func (p *Price) GetCurrencySymbol() string {
 	return types.GetCurrencySymbol(p.Currency)

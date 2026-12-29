@@ -4137,7 +4137,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use to save one review step (overview, products, invoicing or revenue) of an uploaded contract: edited term values, confirmed terms, on overview the customer decision, on products the product decisions and added and removed charges, and on revenue the performance obligations. The older steps customer, charges, promises and terms still work. Refused once the contract is created.",
+                "description": "Use to save one review step (overview, products, invoicing or revenue) of an uploaded contract: edited term values, confirmed terms, on overview the customer decision, on products the product decisions and added and removed charges, and on revenue the performance obligations. Refused once the contract is created.",
                 "consumes": [
                     "application/json"
                 ],
@@ -4162,11 +4162,7 @@ const docTemplate = `{
                             "overview",
                             "products",
                             "invoicing",
-                            "revenue",
-                            "customer",
-                            "charges",
-                            "promises",
-                            "terms"
+                            "revenue"
                         ],
                         "type": "string",
                         "description": "Review step",
@@ -11905,7 +11901,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Returns billing status, recent invoices, usage and a plan with charges. Charges use expanded subscription line-item prices, including overrides; without a current subscription they use the configured self-serve plan. Pricing terms are not an invoice total.",
+                "description": "Returns billing status, recent finalized invoices, usage and a plan with charges. Charges use expanded subscription line-item prices, including overrides; without a current subscription they use the configured self-serve plan. Pricing terms are not an invoice total.",
                 "produces": [
                     "application/json"
                 ],
@@ -15157,7 +15153,7 @@ const docTemplate = `{
                         }
                     },
                     "409": {
-                        "description": "An invoice already exists for the cancellation period",
+                        "description": "An invoice already exists for the cancellation period, or a checkout is already open for this subscription",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -15228,6 +15224,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     },
+                    "409": {
+                        "description": "A checkout is already open for this subscription",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
                     "500": {
                         "description": "Server error",
                         "schema": {
@@ -15290,6 +15292,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Resource not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "A checkout is already open for this subscription",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -15360,6 +15368,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     },
+                    "409": {
+                        "description": "A checkout is already open for this subscription",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
                     "500": {
                         "description": "Server error",
                         "schema": {
@@ -15422,6 +15436,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Subscription or plan not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "A checkout is already open for this subscription",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -26788,20 +26808,6 @@ const docTemplate = `{
                 }
             }
         },
-        "ContractReviewCheck": {
-            "type": "object",
-            "properties": {
-                "message": {
-                    "type": "string"
-                },
-                "path": {
-                    "type": "string"
-                },
-                "step": {
-                    "$ref": "#/definitions/types.ContractReviewStep"
-                }
-            }
-        },
         "ContractReviewCustomer": {
             "type": "object",
             "required": [
@@ -26942,13 +26948,6 @@ const docTemplate = `{
         "ContractReviewResponse": {
             "type": "object",
             "properties": {
-                "checks": {
-                    "description": "Checks are what does not add up across the contract.",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/ContractReviewCheck"
-                    }
-                },
                 "confirmed": {
                     "type": "array",
                     "items": {
@@ -26984,13 +26983,6 @@ const docTemplate = `{
                     "type": "object",
                     "additionalProperties": {
                         "$ref": "#/definitions/ContractReviewProduct"
-                    }
-                },
-                "promises": {
-                    "description": "Promises are the performance obligations: the saved ones, or one per charge until saved.",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/ContractReviewPromise"
                     }
                 },
                 "result": {
@@ -32933,10 +32925,6 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "quantity_display": {
-                    "type": "string"
-                },
-                "round_off": {
-                    "description": "round_off is what amount differs by from the unit price times the quantity, rounded, on a fixed charge.\nIt makes up for the cents rounding adds or loses across the charge's invoices. Omitted when there is none.",
                     "type": "string"
                 },
                 "status": {
@@ -42345,14 +42333,6 @@ const docTemplate = `{
                 "address_state": {
                     "$ref": "#/definitions/extraction.Term"
                 },
-                "billing_address": {
-                    "description": "BillingAddress is the address parts on one line, kept for the portal that still reads it.",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/extraction.Term"
-                        }
-                    ]
-                },
                 "billing_email": {
                     "$ref": "#/definitions/extraction.Term"
                 },
@@ -43809,14 +43789,16 @@ const docTemplate = `{
                 "modify_subscription",
                 "wallet_topup",
                 "add_addon",
-                "pay_invoice"
+                "pay_invoice",
+                "change_plan"
             ],
             "x-enum-varnames": [
                 "CheckoutActionCreateSubscription",
                 "CheckoutActionModifySubscription",
                 "CheckoutActionWalletTopup",
                 "CheckoutActionAddAddon",
-                "CheckoutActionPayInvoice"
+                "CheckoutActionPayInvoice",
+                "CheckoutActionChangePlan"
             ]
         },
         "types.CheckoutConfiguration": {
@@ -43830,6 +43812,9 @@ const docTemplate = `{
                 },
                 "add_addon_params": {
                     "$ref": "#/definitions/types.AddAddonParams"
+                },
+                "change_plan_params": {
+                    "$ref": "#/definitions/types.ChangePlanParams"
                 },
                 "create_subscription_params": {
                     "$ref": "#/definitions/types.CreateSubscriptionParams"
@@ -44521,8 +44506,8 @@ const docTemplate = `{
             "type": "object",
             "enum": [
                 604800000000000,
-                7200000000000,
-                3600000000000
+                3600000000000,
+                7200000000000
             ],
             "properties": {
                 "unit": {
@@ -44534,8 +44519,8 @@ const docTemplate = `{
             },
             "x-enum-varnames": [
                 "CollectionsPaidWindow",
-                "ExportWorkflowTimeout",
-                "EntitlementGrantMinDuration"
+                "EntitlementGrantMinDuration",
+                "ExportWorkflowTimeout"
             ]
         },
         "types.DurationUnit": {
@@ -46055,6 +46040,7 @@ const docTemplate = `{
                 "event_count",
                 "events_volume",
                 "invoice_total",
+                "product_billing",
                 "total_receivables",
                 "receivables_aging",
                 "days_to_pay",
@@ -46077,6 +46063,7 @@ const docTemplate = `{
                 "MetricEventCount",
                 "MetricEventsVolume",
                 "MetricInvoiceTotal",
+                "MetricProductBilling",
                 "MetricTotalReceivables",
                 "MetricReceivablesAging",
                 "MetricDaysToPay",
@@ -50179,6 +50166,56 @@ const docTemplate = `{
                 }
             }
         },
+        "types.ChangePlanParams": {
+            "type": "object",
+            "required": [
+                "addon_behaviour",
+                "effective_at",
+                "from_plan_id",
+                "line_item_ids_by_price_id",
+                "on_pending_schedule",
+                "subscription_id",
+                "target_plan_id"
+            ],
+            "properties": {
+                "addon_behaviour": {
+                    "$ref": "#/definitions/types.EntityChangeBehaviour"
+                },
+                "addon_overrides": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/types.EntityChangeBehaviour"
+                    }
+                },
+                "closing_line_item_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "effective_at": {
+                    "type": "string"
+                },
+                "from_plan_id": {
+                    "type": "string"
+                },
+                "line_item_ids_by_price_id": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "on_pending_schedule": {
+                    "$ref": "#/definitions/types.OnPendingSchedulePolicy"
+                },
+                "subscription_id": {
+                    "type": "string"
+                },
+                "target_plan_id": {
+                    "type": "string"
+                }
+            }
+        },
         "types.CheckoutConfigurationFilter": {
             "type": "object",
             "properties": {
@@ -50393,29 +50430,6 @@ const docTemplate = `{
             "x-enum-varnames": [
                 "ContractReviewChoiceExisting",
                 "ContractReviewChoiceNew"
-            ]
-        },
-        "types.ContractReviewStep": {
-            "type": "string",
-            "enum": [
-                "overview",
-                "products",
-                "invoicing",
-                "revenue",
-                "customer",
-                "charges",
-                "promises",
-                "terms"
-            ],
-            "x-enum-varnames": [
-                "ContractReviewStepOverview",
-                "ContractReviewStepProducts",
-                "ContractReviewStepInvoicing",
-                "ContractReviewStepRevenue",
-                "ContractReviewStepCustomer",
-                "ContractReviewStepCharges",
-                "ContractReviewStepPromises",
-                "ContractReviewStepTerms"
             ]
         },
         "types.ContractServiceDurationUnit": {

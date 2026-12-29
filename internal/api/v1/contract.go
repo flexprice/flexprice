@@ -211,14 +211,14 @@ func (h *ContractHandler) GetContractSchedules(c *gin.Context) {
 
 // @Summary Save contract review step
 // @ID saveContractReviewStep
-// @Description Use to save one review step (overview, products, invoicing or revenue) of an uploaded contract: edited term values, confirmed terms, on overview the customer decision, on products the product decisions and added and removed charges, and on revenue the performance obligations. The older steps customer, charges, promises and terms still work. Refused once the contract is created.
+// @Description Use to save one review step (overview, products, invoicing or revenue) of an uploaded contract: edited term values, confirmed terms, on overview the customer decision, on products the product decisions and added and removed charges, and on revenue the performance obligations. Refused once the contract is created.
 // @Tags Contracts
 // @Accept json
 // @Produce json
 // @Security ApiKeyAuth
 // @x-scope "write"
 // @Param id path string true "Contract ID"
-// @Param step path string true "Review step" Enums(overview, products, invoicing, revenue, customer, charges, promises, terms)
+// @Param step path string true "Review step" Enums(overview, products, invoicing, revenue)
 // @Param request body dto.SaveContractReviewRequest true "Step edits"
 // @Success 200 {object} dto.ContractReviewResponse
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request"

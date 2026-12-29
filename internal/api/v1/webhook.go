@@ -270,6 +270,13 @@ func (h *WebhookHandler) HandleStripeWebhook(c *gin.Context) {
 	// Get Stripe client and configuration
 	_, stripeConfig, err := stripeIntegration.Client.GetStripeClient(ctx)
 	if err != nil {
+		if ierr.IsNotFound(err) {
+			h.logger.Info(ctx, "Stripe connection not configured, ignoring webhook",
+				"tenant_id", tenantID,
+				"environment_id", environmentID)
+			c.JSON(http.StatusOK, gin.H{"message": "Webhook received"})
+			return
+		}
 		h.logger.Error(c.Request.Context(), "failed to get Stripe client and configuration",
 			"error", err,
 			"environment_id", environmentID,
@@ -1236,6 +1243,13 @@ func (h *WebhookHandler) HandleZohoBooksWebhook(c *gin.Context) {
 	}
 
 	zohoIntegration, err := h.integrationFactory.GetZohoBooksIntegration(ctx)
+	if ierr.IsNotFound(err) {
+		h.logger.Info(ctx, "Zoho Books connection not configured, ignoring webhook",
+			"tenant_id", tenantID,
+			"environment_id", environmentID)
+		c.JSON(http.StatusOK, gin.H{"message": "Webhook received"})
+		return
+	}
 	if err != nil || zohoIntegration == nil {
 		h.logger.Error(c.Request.Context(), "Zoho Books integration not available for webhook",
 			"error", err,
