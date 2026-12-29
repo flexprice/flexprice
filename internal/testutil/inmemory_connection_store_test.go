@@ -102,4 +102,8 @@ func TestInMemoryConnectionStore_List_StatusConditions(t *testing.T) {
 		Value: &types.Value{String: lo.ToPtr(string(types.StatusPublished))},
 	}), "eq published leaves the archived connection out")
 	require.ElementsMatch(t, []string{"conn_live", "conn_gone"}, ids(types.ConnectionStatusIn(types.StatusPublished, types.StatusArchived)))
+	require.Equal(t, []string{"conn_live"}, ids(types.ConnectionStatusIn()), "an empty in keeps the default, as Postgres skips it")
+	require.Equal(t, []string{"conn_live"}, ids(&types.FilterCondition{
+		Field: lo.ToPtr("status"), Operator: lo.ToPtr(types.NOT_IN), DataType: lo.ToPtr(types.DataTypeArray), Value: &types.Value{Array: []string{}},
+	}), "an empty not_in keeps the default")
 }
