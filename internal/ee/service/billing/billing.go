@@ -16,6 +16,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
 	"github.com/flexprice/flexprice/internal/domain/payment"
+	domainPOB "github.com/flexprice/flexprice/internal/domain/pob"
 	"github.com/flexprice/flexprice/internal/domain/refund"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/domain/taxapplied"
@@ -204,19 +205,19 @@ func (s *billingAccountingService) invoicesInBooks(ctx context.Context, invoiceI
 	return invoices, timezoneByInvoice, contractIDByInvoice, nil
 }
 
-// pobIDsByLine is each contract line's performance obligation, and an error for each subscription line that has none.
-func (s *billingAccountingService) pobIDsByLine(ctx context.Context, linesByContract map[string][]*invoice.InvoiceLineItem) (map[string]string, map[string]error, error) {
-	pobIDByLine := map[string]string{}
+// pobsByLine is each contract line's performance obligation, and an error for each subscription line that has none.
+func (s *billingAccountingService) pobsByLine(ctx context.Context, linesByContract map[string][]*invoice.InvoiceLineItem) (map[string]*domainPOB.PerformanceObligation, map[string]error, error) {
+	pobByLine := map[string]*domainPOB.PerformanceObligation{}
 	missingByLine := map[string]error{}
 	for contractID, lines := range linesByContract {
-		pobIDs, err := s.pobService.POBIDsForInvoiceLines(ctx, contractID, lines)
+		pobs, err := s.pobService.POBsForInvoiceLines(ctx, contractID, lines)
 		if err != nil {
 			return nil, nil, err
 		}
-		maps.Copy(pobIDByLine, pobIDs)
+		maps.Copy(pobByLine, pobs)
 
 		for _, li := range lines {
-			if lo.FromPtr(li.SubscriptionLineItemID) == "" || pobIDs[li.ID] != "" {
+			if lo.FromPtr(li.SubscriptionLineItemID) == "" || pobs[li.ID] != nil {
 				continue
 			}
 			missingByLine[li.ID] = ierr.NewError("performance obligation not found").
@@ -225,7 +226,7 @@ func (s *billingAccountingService) pobIDsByLine(ctx context.Context, linesByCont
 				Mark(ierr.ErrNotFound)
 		}
 	}
-	return pobIDByLine, missingByLine, nil
+	return pobByLine, missingByLine, nil
 }
 
 func (s *billingAccountingService) loadInvoices(ctx context.Context, invoiceIDs []string, failed map[string]error) ([]domainAccounting.Invoice, error) {
@@ -249,7 +250,7 @@ func (s *billingAccountingService) loadInvoices(ctx context.Context, invoiceIDs 
 			linesByContract[contractID] = append(linesByContract[contractID], inv.LineItems...)
 		}
 	}
-	pobIDByLine, missingByLine, err := s.pobIDsByLine(ctx, linesByContract)
+	pobByLine, missingByLine, err := s.pobsByLine(ctx, linesByContract)
 	if err != nil {
 		return nil, err
 	}
@@ -268,7 +269,7 @@ func (s *billingAccountingService) loadInvoices(ctx context.Context, invoiceIDs 
 		if failed[inv.ID] != nil {
 			continue
 		}
-		loaded = append(loaded, accountingInvoice(inv, timezone, contractIDByInvoice[inv.ID], inv.LineNets(taxesByInvoice[inv.ID]), pobIDByLine))
+		loaded = append(loaded, accountingInvoice(inv, timezone, contractIDByInvoice[inv.ID], inv.LineNets(taxesByInvoice[inv.ID]), pobByLine))
 	}
 	return loaded, nil
 }
@@ -282,7 +283,7 @@ func earnedOverTime(inv *invoice.Invoice, li *invoice.InvoiceLineItem, contractI
 }
 
 // netByLine is each line after discounts and before tax.
-func accountingInvoice(inv *invoice.Invoice, timezone *time.Location, contractID string, netByLine map[string]decimal.Decimal, pobIDByLine map[string]string) domainAccounting.Invoice {
+func accountingInvoice(inv *invoice.Invoice, timezone *time.Location, contractID string, netByLine map[string]decimal.Decimal, pobByLine map[string]*domainPOB.PerformanceObligation) domainAccounting.Invoice {
 	data := domainAccounting.Invoice{
 		ID:                inv.ID,
 		CustomerID:        inv.CustomerID,
@@ -314,7 +315,7 @@ func accountingInvoice(inv *invoice.Invoice, timezone *time.Location, contractID
 
 		default:
 			// A contract's lines are tracked by POB, so the lines of one POB add up to one.
-			pobID := pobIDByLine[li.ID]
+			pobID := pobByLine[li.ID].ID()
 			if i, seen := lineByPOB[pobID]; seen {
 				ofPOB := data.EarnedOverTimeLines[i]
 				data.EarnedOverTimeLines[i] = domainJournal.NewLineBuilder(ofPOB).WithNet(ofPOB.Net().Add(net)).Build()
@@ -373,7 +374,7 @@ func (s *billingAccountingService) loadCreditNotes(ctx context.Context, creditNo
 			}
 		}
 	}
-	pobIDByLine, missingByLine, err := s.pobIDsByLine(ctx, linesByContract)
+	pobByLine, missingByLine, err := s.pobsByLine(ctx, linesByContract)
 	if err != nil {
 		return nil, err
 	}
@@ -392,12 +393,12 @@ func (s *billingAccountingService) loadCreditNotes(ctx context.Context, creditNo
 		if failed[cn.ID] != nil {
 			continue
 		}
-		loaded = append(loaded, accountingCreditNote(cn, invoiceByID[cn.InvoiceID], timezone, contractIDByInvoice[cn.InvoiceID], taxByCreditNote[cn.ID], invoiceLineByID, pobIDByLine))
+		loaded = append(loaded, accountingCreditNote(cn, invoiceByID[cn.InvoiceID], timezone, contractIDByInvoice[cn.InvoiceID], taxByCreditNote[cn.ID], invoiceLineByID, pobByLine))
 	}
 	return loaded, nil
 }
 
-func accountingCreditNote(cn *creditnote.CreditNote, inv *invoice.Invoice, timezone *time.Location, contractID string, tax decimal.Decimal, invoiceLineByID map[string]*invoice.InvoiceLineItem, pobIDByLine map[string]string) domainAccounting.CreditNote {
+func accountingCreditNote(cn *creditnote.CreditNote, inv *invoice.Invoice, timezone *time.Location, contractID string, tax decimal.Decimal, invoiceLineByID map[string]*invoice.InvoiceLineItem, pobByLine map[string]*domainPOB.PerformanceObligation) domainAccounting.CreditNote {
 	data := domainAccounting.CreditNote{
 		ID:          cn.ID,
 		InvoiceID:   cn.InvoiceID,
@@ -420,9 +421,10 @@ func accountingCreditNote(cn *creditnote.CreditNote, inv *invoice.Invoice, timez
 	netByLine := utils.AllocateProRata(amountByLine, data.Total.Sub(data.Tax), types.GetCurrencyPrecision(cn.Currency))
 
 	for _, li := range cn.LineItems {
-		line := domainJournal.NewLineBuilder(nil).WithNet(netByLine[li.ID]).WithPOBID(pobIDByLine[li.InvoiceLineItemID])
+		pob := pobByLine[li.InvoiceLineItemID]
+		line := domainJournal.NewLineBuilder(nil).WithNet(netByLine[li.ID]).WithPOBID(pob.ID())
 		// A POB already says which line it is; outside one the invoice line does.
-		if pobIDByLine[li.InvoiceLineItemID] == "" {
+		if pob == nil {
 			line.WithInvoiceLineItemID(li.InvoiceLineItemID)
 		}
 
@@ -432,7 +434,8 @@ func accountingCreditNote(cn *creditnote.CreditNote, inv *invoice.Invoice, timez
 			continue
 		}
 		line.WithProductID(lo.FromPtr(invoiceLine.ProductID))
-		if earnedOverTime(inv, invoiceLine, contractID) {
+		// An as-invoiced charge is fully earned once billed, so there is no deferred left to credit.
+		if earnedOverTime(inv, invoiceLine, contractID) && pob.RecognitionMethod() != types.RecognitionMethodAsInvoiced {
 			data.EarnedOverTimeLines = append(data.EarnedOverTimeLines, line.Build())
 		} else {
 			data.EarnedWhenBilledLines = append(data.EarnedWhenBilledLines, line.Build())

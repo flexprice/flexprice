@@ -26569,10 +26569,11 @@
                     "type": "string"
                 },
                 "recognition": {
-                    "description": "Recognition is straight_line (over ServiceDuration, or from ServiceStart to ServiceEnd) or point_in_time\n(on DeliveryDate).",
+                    "description": "Recognition is straight_line (over ServiceDuration, or from ServiceStart to ServiceEnd), point_in_time\n(on DeliveryDate) or as_invoiced (each invoice's amount on its date, with no dates of its own).",
                     "enum": [
                         "straight_line",
-                        "point_in_time"
+                        "point_in_time",
+                        "as_invoiced"
                     ],
                     "$ref": "#/definitions/types.RecognitionMethod"
                 },
@@ -32221,6 +32222,10 @@
                     "type": "string"
                 },
                 "quantity_display": {
+                    "type": "string"
+                },
+                "round_off": {
+                    "description": "round_off is what amount differs by from the unit price times the quantity, rounded, on a fixed charge.\nIt makes up for the cents rounding adds or loses across the charge's invoices. Omitted when there is none.",
                     "type": "string"
                 },
                 "status": {
@@ -43096,9 +43101,9 @@
         "types.Duration": {
             "type": "object",
             "enum": [
-                3600000000000,
                 604800000000000,
-                7200000000000
+                7200000000000,
+                3600000000000
             ],
             "properties": {
                 "unit": {
@@ -43109,9 +43114,9 @@
                 }
             },
             "x-enum-varnames": [
-                "EntitlementGrantMinDuration",
                 "CollectionsPaidWindow",
-                "ExportWorkflowTimeout"
+                "ExportWorkflowTimeout",
+                "EntitlementGrantMinDuration"
             ]
         },
         "types.DurationUnit": {
@@ -45248,12 +45253,14 @@
             "enum": [
                 "point_in_time",
                 "straight_line",
-                "as_consumed"
+                "as_consumed",
+                "as_invoiced"
             ],
             "x-enum-varnames": [
                 "RecognitionMethodPointInTime",
                 "RecognitionMethodStraightLine",
-                "RecognitionMethodAsConsumed"
+                "RecognitionMethodAsConsumed",
+                "RecognitionMethodAsInvoiced"
             ]
         },
         "types.RecurringPaymentStatus": {

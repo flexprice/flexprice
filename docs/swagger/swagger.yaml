@@ -3077,11 +3077,12 @@ definitions:
         allOf:
         - $ref: '#/definitions/types.RecognitionMethod'
         description: |-
-          Recognition is straight_line (over ServiceDuration, or from ServiceStart to ServiceEnd) or point_in_time
-          (on DeliveryDate).
+          Recognition is straight_line (over ServiceDuration, or from ServiceStart to ServiceEnd), point_in_time
+          (on DeliveryDate) or as_invoiced (each invoice's amount on its date, with no dates of its own).
         enum:
         - straight_line
         - point_in_time
+        - as_invoiced
       service_duration:
         description: |-
           ServiceDuration is a straight_line duration in ServiceDurationUnit (day, month or year), counted from the
@@ -7459,6 +7460,11 @@ definitions:
       quantity:
         type: string
       quantity_display:
+        type: string
+      round_off:
+        description: |-
+          round_off is what amount differs by from the unit price times the quantity, rounded, on a fixed charge.
+          It makes up for the cents rounding adds or loses across the charge's invoices. Omitted when there is none.
         type: string
       status:
         $ref: '#/definitions/types.Status'
@@ -15691,9 +15697,9 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 3600000000000
     - 604800000000000
     - 7200000000000
+    - 3600000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -15701,9 +15707,9 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - EntitlementGrantMinDuration
     - CollectionsPaidWindow
     - ExportWorkflowTimeout
+    - EntitlementGrantMinDuration
   types.DurationUnit:
     enum:
     - second
@@ -17382,11 +17388,13 @@ definitions:
     - point_in_time
     - straight_line
     - as_consumed
+    - as_invoiced
     type: string
     x-enum-varnames:
     - RecognitionMethodPointInTime
     - RecognitionMethodStraightLine
     - RecognitionMethodAsConsumed
+    - RecognitionMethodAsInvoiced
   types.RecurringPaymentStatus:
     enum:
     - PENDING

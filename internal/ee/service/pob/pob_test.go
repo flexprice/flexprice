@@ -399,7 +399,7 @@ func TestSyncAndRead(t *testing.T) {
 	require.Empty(t, none.Items)
 }
 
-func TestPOBIDsForInvoiceLines(t *testing.T) {
+func TestPOBsForInvoiceLines(t *testing.T) {
 	ctx := testutil.SetupContext()
 	contracts := testutil.NewInMemoryContractStore()
 	pobs := testutil.NewInMemoryPOBStore(contracts)
@@ -414,6 +414,9 @@ func TestPOBIDsForInvoiceLines(t *testing.T) {
 
 		"price_license_monthly": {ProductID: "prod_license", Type: types.PRICE_TYPE_FIXED, BillingPeriod: types.BILLING_PERIOD_MONTHLY},
 		"price_support_once":    {ProductID: "prod_support", Type: types.PRICE_TYPE_FIXED, BillingPeriod: types.BILLING_PERIOD_ONETIME},
+
+		"price_platform_usage": {ProductID: "prod_platform", Type: types.PRICE_TYPE_USAGE, BillingPeriod: types.BILLING_PERIOD_MONTHLY},
+		"price_api_fee":        {ProductID: "prod_api", Type: types.PRICE_TYPE_FIXED, BillingPeriod: types.BILLING_PERIOD_MONTHLY},
 	} {
 		pr.ID, pr.BaseModel = id, types.GetDefaultBaseModel(ctx)
 		require.NoError(t, prices.Create(ctx, pr))
@@ -428,6 +431,9 @@ func TestPOBIDsForInvoiceLines(t *testing.T) {
 
 		"pob_license": {"prod_license", types.RecognitionMethodPointInTime},
 		"pob_support": {"prod_support", types.RecognitionMethodStraightLine},
+
+		"pob_platform_invoiced": {"prod_platform", types.RecognitionMethodAsInvoiced},
+		"pob_api_invoiced":      {"prod_api", types.RecognitionMethodAsInvoiced},
 	} {
 		require.NoError(t, pobs.Create(ctx, domainPOB.NewBuilder(nil).WithID(id).WithContractID("contract_1").WithProductID(key.productID).
 			WithRecognitionMethod(key.method).WithStatus(types.StatusPublished).Build()))
@@ -443,14 +449,16 @@ func TestPOBIDsForInvoiceLines(t *testing.T) {
 		{name: "usage → its as-consumed POB", line: &invoice.InvoiceLineItem{SubscriptionLineItemID: lo.ToPtr("sli_3"), PriceID: lo.ToPtr("price_api")}, want: "pob_api"},
 		{name: "monthly charge on delivery → the product's only fixed POB", line: &invoice.InvoiceLineItem{SubscriptionLineItemID: lo.ToPtr("sli_5"), PriceID: lo.ToPtr("price_license_monthly")}, want: "pob_license"},
 		{name: "one-time fee evenly → the product's only fixed POB", line: &invoice.InvoiceLineItem{SubscriptionLineItemID: lo.ToPtr("sli_7"), PriceID: lo.ToPtr("price_support_once")}, want: "pob_support"},
+		{name: "usage of a product with fixed and as-invoiced POBs → the as-invoiced POB", line: &invoice.InvoiceLineItem{SubscriptionLineItemID: lo.ToPtr("sli_8"), PriceID: lo.ToPtr("price_platform_usage")}, want: "pob_platform_invoiced"},
+		{name: "fee of a product with as-consumed and as-invoiced POBs → the as-invoiced POB", line: &invoice.InvoiceLineItem{SubscriptionLineItemID: lo.ToPtr("sli_9"), PriceID: lo.ToPtr("price_api_fee")}, want: "pob_api_invoiced"},
 		{name: "no subscription line item has no POB", line: &invoice.InvoiceLineItem{PriceID: lo.ToPtr("price_monthly")}, want: ""},
 		{name: "a product with no POB in the contract is left out", line: &invoice.InvoiceLineItem{SubscriptionLineItemID: lo.ToPtr("sli_4"), PriceID: lo.ToPtr("price_other")}, want: ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := service.POBIDsForInvoiceLines(ctx, "contract_1", []*invoice.InvoiceLineItem{tt.line})
+			got, err := service.POBsForInvoiceLines(ctx, "contract_1", []*invoice.InvoiceLineItem{tt.line})
 			require.NoError(t, err)
-			require.Equal(t, tt.want, got[tt.line.ID])
+			require.Equal(t, tt.want, got[tt.line.ID].ID())
 		})
 	}
 }

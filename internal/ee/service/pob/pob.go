@@ -35,8 +35,8 @@ type PerformanceObligationService interface {
 	SyncForContract(ctx context.Context, c *domainContract.Contract) ([]*domainPOB.PerformanceObligation, error)
 	// EarnedToDate is what each of the contract's POBs earned before each asOf's local day, keyed by POB ID, less credit notes.
 	EarnedToDate(ctx context.Context, req dto.EarnedToDateRequest) ([]map[string]decimal.Decimal, error)
-	// POBIDsForInvoiceLines is the contract's POB for each invoice line's price; a line whose price has none is left out.
-	POBIDsForInvoiceLines(ctx context.Context, contractID string, lines []*invoice.InvoiceLineItem) (map[string]string, error)
+	// POBsForInvoiceLines is the contract's POB for each invoice line's price; a line whose price has none is left out.
+	POBsForInvoiceLines(ctx context.Context, contractID string, lines []*invoice.InvoiceLineItem) (map[string]*domainPOB.PerformanceObligation, error)
 	List(ctx context.Context, filter *pobRepo.Filter) ([]*domainPOB.PerformanceObligation, error)
 	GetPerformanceObligations(ctx context.Context, filter *pobRepo.Filter) (*dto.ListPerformanceObligationsResponse, error)
 }
@@ -413,12 +413,12 @@ func earnedByPOB(pricePOBs map[string]*domainPOB.PerformanceObligation, inputs *
 	return earned
 }
 
-func (s *performanceObligationService) POBIDsForInvoiceLines(ctx context.Context, contractID string, lines []*invoice.InvoiceLineItem) (map[string]string, error) {
+func (s *performanceObligationService) POBsForInvoiceLines(ctx context.Context, contractID string, lines []*invoice.InvoiceLineItem) (map[string]*domainPOB.PerformanceObligation, error) {
 	lines = lo.Filter(lines, func(li *invoice.InvoiceLineItem, _ int) bool {
 		return lo.FromPtr(li.SubscriptionLineItemID) != ""
 	})
 	if len(lines) == 0 {
-		return map[string]string{}, nil
+		return map[string]*domainPOB.PerformanceObligation{}, nil
 	}
 
 	pobs, err := s.pobRepo.List(ctx, &pobRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter(), ContractIDs: []string{contractID}})
@@ -431,13 +431,13 @@ func (s *performanceObligationService) POBIDsForInvoiceLines(ctx context.Context
 		return nil, err
 	}
 
-	pobIDs := make(map[string]string, len(lines))
+	pobByLine := make(map[string]*domainPOB.PerformanceObligation, len(lines))
 	for _, li := range lines {
 		if p, found := pricePOBs[lo.FromPtr(li.PriceID)]; found {
-			pobIDs[li.ID] = p.ID()
+			pobByLine[li.ID] = p
 		}
 	}
-	return pobIDs, nil
+	return pobByLine, nil
 }
 
 // pobsByPrice maps each price to the POB of its product and recognition method.
@@ -480,11 +480,11 @@ func (s *performanceObligationService) pobsByPrice(ctx context.Context, pobs []*
 func RecognitionMethods(priceType types.PriceType, billingPeriod types.BillingPeriod) []types.RecognitionMethod {
 	switch {
 	case priceType == types.PRICE_TYPE_USAGE:
-		return []types.RecognitionMethod{types.RecognitionMethodAsConsumed}
+		return []types.RecognitionMethod{types.RecognitionMethodAsConsumed, types.RecognitionMethodAsInvoiced}
 	case billingPeriod == types.BILLING_PERIOD_ONETIME:
-		return []types.RecognitionMethod{types.RecognitionMethodPointInTime, types.RecognitionMethodStraightLine}
+		return []types.RecognitionMethod{types.RecognitionMethodPointInTime, types.RecognitionMethodStraightLine, types.RecognitionMethodAsInvoiced}
 	default:
-		return []types.RecognitionMethod{types.RecognitionMethodStraightLine, types.RecognitionMethodPointInTime}
+		return []types.RecognitionMethod{types.RecognitionMethodStraightLine, types.RecognitionMethodPointInTime, types.RecognitionMethodAsInvoiced}
 	}
 }
 

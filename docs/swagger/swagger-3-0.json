@@ -34759,6 +34759,10 @@
           "quantity_display": {
             "type": "string"
           },
+          "round_off": {
+            "type": "string",
+            "description": "round_off is what amount differs by from the unit price times the quantity, rounded, on a fixed charge.\nIt makes up for the cents rounding adds or loses across the charge's invoices. Omitted when there is none."
+          },
           "status": {
             "$ref": "#/components/schemas/types.Status"
           },
@@ -45789,14 +45793,14 @@
           }
         },
         "enum": [
-          "3600000000000",
           "604800000000000",
-          "7200000000000"
+          "7200000000000",
+          "3600000000000"
         ],
         "x-enum-varnames": [
-          "EntitlementGrantMinDuration",
           "CollectionsPaidWindow",
-          "ExportWorkflowTimeout"
+          "ExportWorkflowTimeout",
+          "EntitlementGrantMinDuration"
         ],
         "x-speakeasy-name-override": "Duration"
       },
@@ -48060,12 +48064,14 @@
         "enum": [
           "point_in_time",
           "straight_line",
-          "as_consumed"
+          "as_consumed",
+          "as_invoiced"
         ],
         "x-enum-varnames": [
           "RecognitionMethodPointInTime",
           "RecognitionMethodStraightLine",
-          "RecognitionMethodAsConsumed"
+          "RecognitionMethodAsConsumed",
+          "RecognitionMethodAsInvoiced"
         ],
         "x-speakeasy-name-override": "RecognitionMethod"
       },

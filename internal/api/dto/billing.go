@@ -123,6 +123,15 @@ func (p *PrepareSubscriptionInvoiceRequestParams) Validate() error {
 	return nil
 }
 
+// CollectRoundOffParams holds inputs for CollectRoundOff.
+type CollectRoundOffParams struct {
+	Invoice *CreateInvoiceRequest
+	// ExcludeInvoiceID is the invoice being computed, whose stored lines are about to be replaced; empty for a preview.
+	ExcludeInvoiceID string
+	// EarlierPreviews are the previews of the periods before this one, which are not stored; empty for a real invoice.
+	EarlierPreviews []*InvoiceResponse
+}
+
 // ClassifyLineItemsParams holds inputs for ClassifyLineItems.
 type ClassifyLineItemsParams struct {
 	Subscription       *subscription.Subscription `validate:"required"`
