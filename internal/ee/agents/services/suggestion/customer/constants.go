@@ -62,6 +62,10 @@ var narrationWords = []string{
 	"settlement", "account", "acct", "ac", "no", "customer", "client", "apple", "google",
 }
 
+// storedRailPrefixes are the rails a confirmed payer's alias key drops. The longer list is tried only at lookup, so a
+// word like CARD stays in a stored name ("card factory" is not "factory").
+var storedRailPrefixes = []string{"NEFT", "IMPS", "UPI", "RTGS"}
+
 // bankPrefixes are payment rails banks put before the payer's name in a narration: Indian (NEFT, IMPS, UPI, RTGS,
 // NACH), US (ACH, WIRE, ZELLE), European and UK (SEPA, SWIFT, BACS, CHAPS, FPS) transfers, card payments and card
 // wallets.

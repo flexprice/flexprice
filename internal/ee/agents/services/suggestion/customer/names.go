@@ -83,6 +83,16 @@ func aliasKeyForms(name string, subject types.SuggestionSubject) []string {
 	return forms
 }
 
+// PayerAliasKey is the key a confirmed bank payer is stored under, the one confirmations have always written: the
+// normalized name less leading storedRailPrefixes. aliasKeyForms always passes through it, so lookup finds it.
+func PayerAliasKey(name string) string {
+	words := strings.Fields(NormalizeName(name))
+	for len(words) > 1 && lo.Contains(storedRailPrefixes, strings.ToUpper(words[0])) {
+		words = words[1:]
+	}
+	return strings.Join(words, " ")
+}
+
 // CompanyDomain is an email's domain, or "" for a free mail provider.
 func CompanyDomain(email string) string {
 	_, domain, ok := strings.Cut(strings.ToLower(strings.TrimSpace(email)), "@")

@@ -9,7 +9,6 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/config"
-	"github.com/flexprice/flexprice/internal/domain/alias"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
@@ -527,19 +526,23 @@ func (s *BankTransactionServiceSuite) TestConfirm() {
 	s.Len(payments, 2, "a repeated confirm pays nothing more")
 }
 
-// Confirming a payer learns its full name, and the name less its rail prefixes unless that already names someone else:
-// "FACTORY" after "CARD FACTORY LTD" still goes to Factory, "IMPS OPTI LABS" after "NEFT OPTI LABS" goes to the
-// confirmed customer, and another customer's alias is never taken over.
-func (s *BankTransactionServiceSuite) TestConfirm_LearnsTheFullPayerName() {
+// Confirming a payer stores one alias, the name less NEFT, IMPS, UPI and RTGS: a correction away from another
+// customer's exact name sticks, and the payer on another rail resolves through the name less its rail.
+func (s *BankTransactionServiceSuite) TestConfirm_LearnsThePayerName() {
 	ctx := s.GetContext()
 	s.seed(100)
 	base := types.GetDefaultBaseModel(ctx)
-	s.Require().NoError(s.GetStores().CustomerRepo.Create(ctx, &customer.Customer{ID: "cust_factory", Name: "Factory", ExternalID: "factory", BaseModel: base}))
-	s.Require().NoError(s.GetStores().AliasRepo.Create(ctx, &alias.Alias{ID: "alias_quill", EntityID: "cust_other", EntityType: types.AliasEntityTypeCustomer,
-		ValueNormalized: "quill ink", SourceType: types.AliasSourceBankTransaction, SourceID: "btxn_old", EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: base}))
+	for _, c := range []*customer.Customer{{ID: "cust_factory", Name: "Factory Ltd"}, {ID: "cust_cardf", Name: "Card Factory Ltd"}} {
+		c.ExternalID, c.BaseModel = c.ID, base
+		s.Require().NoError(s.GetStores().CustomerRepo.Create(ctx, c))
+	}
+	s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, &invoice.Invoice{ID: "inv_f", CustomerID: "cust_factory", Currency: "usd",
+		InvoiceType: types.InvoiceTypeOneOff, InvoiceNumber: lo.ToPtr("INV-F"), InvoiceStatus: types.InvoiceStatusFinalized,
+		PaymentStatus: types.PaymentStatusPending, AmountDue: decimal.NewFromInt(100), AmountRemaining: decimal.NewFromInt(100), BaseModel: base}))
 	lines := []*bankline.BankTransaction{
-		{ID: "btxn_card", PayerName: "CARD FACTORY LTD"}, {ID: "btxn_neft", PayerName: "NEFT OPTI LABS"}, {ID: "btxn_rtgs", PayerName: "RTGS QUILL INK"},
-		{ID: "btxn_factory", PayerName: "FACTORY"}, {ID: "btxn_imps", PayerName: "IMPS OPTI LABS"},
+		{ID: "btxn_card", PayerName: "CARD FACTORY LTD"}, {ID: "btxn_neft", PayerName: "NEFT OPTI LABS"},
+		{ID: "btxn_card_again", PayerName: "CARD FACTORY LTD"}, {ID: "btxn_imps", PayerName: "IMPS OPTI LABS"},
+		{ID: "btxn_card_opti", PayerName: "CARD OPTI LABS"},
 	}
 	for _, l := range lines {
 		l.IdempotencyKey, l.FileSHA256, l.FileName, l.Amount, l.Currency = "key_"+l.ID, "sha", "a.csv", decimal.NewFromInt(100), "usd"
@@ -547,24 +550,16 @@ func (s *BankTransactionServiceSuite) TestConfirm_LearnsTheFullPayerName() {
 	}
 	s.Require().NoError(s.GetStores().BankTransactionRepo.CreateBulk(ctx, lines))
 
-	for _, l := range lines[:3] {
-		_, err := s.svc.Confirm(ctx, l.ID, "cust_acme", []bankline.Line{{InvoiceID: "inv_a", Amount: decimal.NewFromInt(30)}})
-		s.Require().NoError(err, l.ID)
-	}
-	// A retry of the same choice learns nothing twice.
-	_, err := s.svc.Confirm(ctx, "btxn_neft", "cust_acme", []bankline.Line{{InvoiceID: "inv_a", Amount: decimal.NewFromInt(30)}})
+	_, err := s.svc.Confirm(ctx, "btxn_card", "cust_factory", []bankline.Line{{InvoiceID: "inv_f", Amount: decimal.NewFromInt(30)}})
 	s.Require().NoError(err)
-	keys := []string{"card factory", "factory", "neft opti labs", "opti labs", "rtgs quill ink", "quill ink"}
-	learned, err := s.GetStores().AliasRepo.Find(ctx, types.AliasEntityTypeCustomer, keys)
+	_, err = s.svc.Confirm(ctx, "btxn_neft", "cust_acme", []bankline.Line{{InvoiceID: "inv_a", Amount: decimal.NewFromInt(30)}})
 	s.Require().NoError(err)
-	s.Equal(map[string]string{"card factory": "cust_acme", "neft opti labs": "cust_acme", "opti labs": "cust_acme",
-		"rtgs quill ink": "cust_acme", "quill ink": "cust_other"}, learned)
-	_, count, err := s.GetStores().AliasRepo.List(ctx, &types.AliasFilter{QueryFilter: types.NewNoLimitQueryFilter()})
+	learned, err := s.GetStores().AliasRepo.Find(ctx, types.AliasEntityTypeCustomer, []string{"card factory", "factory", "neft opti labs", "opti labs"})
 	s.Require().NoError(err)
-	s.Equal(5, count, "one row per learned key, the retry adds none")
+	s.Equal(map[string]string{"card factory": "cust_factory", "opti labs": "cust_acme"}, learned)
 
-	s.Require().NoError(s.svc.(*bankTransactionService).classify(ctx, []string{"btxn_factory", "btxn_imps"}))
-	for id, want := range map[string]string{"btxn_factory": "cust_factory", "btxn_imps": "cust_acme"} {
+	s.Require().NoError(s.svc.(*bankTransactionService).classify(ctx, []string{"btxn_card_again", "btxn_imps", "btxn_card_opti"}))
+	for id, want := range map[string]string{"btxn_card_again": "cust_factory", "btxn_imps": "cust_acme", "btxn_card_opti": "cust_acme"} {
 		got, err := s.GetStores().BankTransactionRepo.Get(ctx, id)
 		s.Require().NoError(err)
 		s.Equal(want, suggestionOf(got, types.SuggestionTypeCustomer).GetCustomer().GetBestCustomerID(), id)

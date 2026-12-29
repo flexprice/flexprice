@@ -18,11 +18,12 @@ At each form an alias is tried, then the exact name, which compares the form wit
 confirmed alias so beats another customer's exact name of the same form. A form several customers have, or whose
 search fills its page, stops the name there: "CARD FACTORY" with Card Factory Ltd, Card Factory LLC and Factory gets
 no pick from the name rather than Factory. The full name so wins: with customers "Factory" and "Card Factory Ltd" and an alias "factory" for Factory, the payer "CARD
-FACTORY LTD" is Card Factory Ltd. Confirming a bank line stores the payer's full normalized name, the form tried
-first, and the name less its rail prefixes, so "IMPS OPTI LABS" resolves after "NEFT OPTI LABS" was confirmed. The
-shorter key is skipped when it already names someone else, as another customer's alias or own name: confirming "CARD
-FACTORY LTD" as Card Factory Ltd stores only "card factory", and a later payer "FACTORY" still resolves to Factory. A
-key already learned for the customer is not written again.
+FACTORY LTD" is Card Factory Ltd. Confirming a bank line stores one alias, the key confirmations have always written: the normalized payer
+name less leading NEFT, IMPS, UPI and RTGS only. Every name's forms pass through it, so lookup finds it: "CARD FACTORY
+LTD" confirmed for Factory Ltd is stored as "card factory", the full form, so the correction beats Card Factory Ltd's
+exact name and a plain "FACTORY" is untouched; "NEFT OPTI LABS" is stored as "opti labs", so "IMPS OPTI LABS" and
+"CARD OPTI LABS" find it through their shorter form. Aliases develop wrote keep their keys, and contract matching
+sees the same keys as before.
 One alias query serves every form of every item.
 
 A bank line's narration is read too, after the payer name and below it (confidence 90, signal `narration`). A name
