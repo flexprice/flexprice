@@ -928,7 +928,7 @@ func newTestService(ctx context.Context, t *testing.T, src testSources) (journal
 
 	settingsStore := testutil.NewInMemorySettingsStore()
 	journal := journalsvc.NewJournalService(store, periods)
-	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, subs, invoices, creditNotes, taxes, prices, settingsStore, journal)
+	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, prices, settingsStore, journal)
 	billing := billingsvc.NewBillingAccountingService(invoices, creditNotes, payments, refunds, taxes, activeByDefault{subs}, customers, contracts, pobService)
 	revenue := &revenueStub{}
 	accounting := NewAccountingService(testutil.NewMockPostgresClient(nil), journal, billing, revenue)
