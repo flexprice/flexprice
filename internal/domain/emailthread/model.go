@@ -3,8 +3,6 @@
 package emailthread
 
 import (
-	"time"
-
 	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -20,11 +18,9 @@ type EmailThread struct {
 	ProviderThreadID string
 	Subject          *string
 	// ThreadStatus is open or closed; a closed thread never reopens, and messages are still recorded on it.
-	ThreadStatus  types.EmailThreadStatus
-	LastMessageAt *time.Time
+	ThreadStatus types.EmailThreadStatus
 	// AwaitingReply is true while the latest message from the customer has no answer from the merchant.
-	AwaitingReply  bool
-	LastExchangeAt *time.Time
+	AwaitingReply bool
 	types.BaseModel
 }
 
@@ -43,9 +39,7 @@ func FromEnt(e *ent.EmailThread) *EmailThread {
 		ProviderThreadID: e.ProviderThreadID,
 		Subject:          e.Subject,
 		ThreadStatus:     e.ThreadStatus,
-		LastMessageAt:    e.LastMessageAt,
 		AwaitingReply:    e.AwaitingReply,
-		LastExchangeAt:   e.LastExchangeAt,
 		BaseModel: types.BaseModel{
 			TenantID:  e.TenantID,
 			Status:    types.Status(e.Status),

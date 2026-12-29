@@ -151,26 +151,6 @@ func (_u *EmailThreadUpdate) SetNillableThreadStatus(v *types.EmailThreadStatus)
 	return _u
 }
 
-// SetLastMessageAt sets the "last_message_at" field.
-func (_u *EmailThreadUpdate) SetLastMessageAt(v time.Time) *EmailThreadUpdate {
-	_u.mutation.SetLastMessageAt(v)
-	return _u
-}
-
-// SetNillableLastMessageAt sets the "last_message_at" field if the given value is not nil.
-func (_u *EmailThreadUpdate) SetNillableLastMessageAt(v *time.Time) *EmailThreadUpdate {
-	if v != nil {
-		_u.SetLastMessageAt(*v)
-	}
-	return _u
-}
-
-// ClearLastMessageAt clears the value of the "last_message_at" field.
-func (_u *EmailThreadUpdate) ClearLastMessageAt() *EmailThreadUpdate {
-	_u.mutation.ClearLastMessageAt()
-	return _u
-}
-
 // SetAwaitingReply sets the "awaiting_reply" field.
 func (_u *EmailThreadUpdate) SetAwaitingReply(v bool) *EmailThreadUpdate {
 	_u.mutation.SetAwaitingReply(v)
@@ -182,26 +162,6 @@ func (_u *EmailThreadUpdate) SetNillableAwaitingReply(v *bool) *EmailThreadUpdat
 	if v != nil {
 		_u.SetAwaitingReply(*v)
 	}
-	return _u
-}
-
-// SetLastExchangeAt sets the "last_exchange_at" field.
-func (_u *EmailThreadUpdate) SetLastExchangeAt(v time.Time) *EmailThreadUpdate {
-	_u.mutation.SetLastExchangeAt(v)
-	return _u
-}
-
-// SetNillableLastExchangeAt sets the "last_exchange_at" field if the given value is not nil.
-func (_u *EmailThreadUpdate) SetNillableLastExchangeAt(v *time.Time) *EmailThreadUpdate {
-	if v != nil {
-		_u.SetLastExchangeAt(*v)
-	}
-	return _u
-}
-
-// ClearLastExchangeAt clears the value of the "last_exchange_at" field.
-func (_u *EmailThreadUpdate) ClearLastExchangeAt() *EmailThreadUpdate {
-	_u.mutation.ClearLastExchangeAt()
 	return _u
 }
 
@@ -358,20 +318,8 @@ func (_u *EmailThreadUpdate) sqlSave(ctx context.Context) (_node int, err error)
 	if value, ok := _u.mutation.ThreadStatus(); ok {
 		_spec.SetField(emailthread.FieldThreadStatus, field.TypeString, value)
 	}
-	if value, ok := _u.mutation.LastMessageAt(); ok {
-		_spec.SetField(emailthread.FieldLastMessageAt, field.TypeTime, value)
-	}
-	if _u.mutation.LastMessageAtCleared() {
-		_spec.ClearField(emailthread.FieldLastMessageAt, field.TypeTime)
-	}
 	if value, ok := _u.mutation.AwaitingReply(); ok {
 		_spec.SetField(emailthread.FieldAwaitingReply, field.TypeBool, value)
-	}
-	if value, ok := _u.mutation.LastExchangeAt(); ok {
-		_spec.SetField(emailthread.FieldLastExchangeAt, field.TypeTime, value)
-	}
-	if _u.mutation.LastExchangeAtCleared() {
-		_spec.ClearField(emailthread.FieldLastExchangeAt, field.TypeTime)
 	}
 	if value, ok := _u.mutation.ReplyCount(); ok {
 		_spec.SetField(emailthread.FieldReplyCount, field.TypeInt, value)
@@ -527,26 +475,6 @@ func (_u *EmailThreadUpdateOne) SetNillableThreadStatus(v *types.EmailThreadStat
 	return _u
 }
 
-// SetLastMessageAt sets the "last_message_at" field.
-func (_u *EmailThreadUpdateOne) SetLastMessageAt(v time.Time) *EmailThreadUpdateOne {
-	_u.mutation.SetLastMessageAt(v)
-	return _u
-}
-
-// SetNillableLastMessageAt sets the "last_message_at" field if the given value is not nil.
-func (_u *EmailThreadUpdateOne) SetNillableLastMessageAt(v *time.Time) *EmailThreadUpdateOne {
-	if v != nil {
-		_u.SetLastMessageAt(*v)
-	}
-	return _u
-}
-
-// ClearLastMessageAt clears the value of the "last_message_at" field.
-func (_u *EmailThreadUpdateOne) ClearLastMessageAt() *EmailThreadUpdateOne {
-	_u.mutation.ClearLastMessageAt()
-	return _u
-}
-
 // SetAwaitingReply sets the "awaiting_reply" field.
 func (_u *EmailThreadUpdateOne) SetAwaitingReply(v bool) *EmailThreadUpdateOne {
 	_u.mutation.SetAwaitingReply(v)
@@ -558,26 +486,6 @@ func (_u *EmailThreadUpdateOne) SetNillableAwaitingReply(v *bool) *EmailThreadUp
 	if v != nil {
 		_u.SetAwaitingReply(*v)
 	}
-	return _u
-}
-
-// SetLastExchangeAt sets the "last_exchange_at" field.
-func (_u *EmailThreadUpdateOne) SetLastExchangeAt(v time.Time) *EmailThreadUpdateOne {
-	_u.mutation.SetLastExchangeAt(v)
-	return _u
-}
-
-// SetNillableLastExchangeAt sets the "last_exchange_at" field if the given value is not nil.
-func (_u *EmailThreadUpdateOne) SetNillableLastExchangeAt(v *time.Time) *EmailThreadUpdateOne {
-	if v != nil {
-		_u.SetLastExchangeAt(*v)
-	}
-	return _u
-}
-
-// ClearLastExchangeAt clears the value of the "last_exchange_at" field.
-func (_u *EmailThreadUpdateOne) ClearLastExchangeAt() *EmailThreadUpdateOne {
-	_u.mutation.ClearLastExchangeAt()
 	return _u
 }
 
@@ -764,20 +672,8 @@ func (_u *EmailThreadUpdateOne) sqlSave(ctx context.Context) (_node *EmailThread
 	if value, ok := _u.mutation.ThreadStatus(); ok {
 		_spec.SetField(emailthread.FieldThreadStatus, field.TypeString, value)
 	}
-	if value, ok := _u.mutation.LastMessageAt(); ok {
-		_spec.SetField(emailthread.FieldLastMessageAt, field.TypeTime, value)
-	}
-	if _u.mutation.LastMessageAtCleared() {
-		_spec.ClearField(emailthread.FieldLastMessageAt, field.TypeTime)
-	}
 	if value, ok := _u.mutation.AwaitingReply(); ok {
 		_spec.SetField(emailthread.FieldAwaitingReply, field.TypeBool, value)
-	}
-	if value, ok := _u.mutation.LastExchangeAt(); ok {
-		_spec.SetField(emailthread.FieldLastExchangeAt, field.TypeTime, value)
-	}
-	if _u.mutation.LastExchangeAtCleared() {
-		_spec.ClearField(emailthread.FieldLastExchangeAt, field.TypeTime)
 	}
 	if value, ok := _u.mutation.ReplyCount(); ok {
 		_spec.SetField(emailthread.FieldReplyCount, field.TypeInt, value)
