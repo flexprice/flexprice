@@ -120,7 +120,7 @@ func (s *usageAnalyticsService) GetBreakdown(ctx context.Context, req *dto.Usage
 	}
 
 	if rollup != nil {
-		if err := s.validateRollupMeters(ctx, meters, in); err != nil {
+		if err := s.validateRollupMeters(ctx, q, meters, in); err != nil {
 			return nil, err
 		}
 	}

@@ -47,11 +47,11 @@ func recordRollupZones(read *usageanalytics.RollupRead, customers ...*customer.C
 	}
 }
 
-func (s *usageAnalyticsService) validateRollupMeters(ctx context.Context, requested map[string]bool, in *queryInputs) error {
+func (s *usageAnalyticsService) validateRollupMeters(ctx context.Context, q *usageanalytics.Query, requested map[string]bool, in *queryInputs) error {
 	// Explicitly requested meters can have no billable lines in this range.
 	var missing []string
 	for id := range requested {
-		if in.meterByID[id] == nil {
+		if q.KeepsMeter(id) && in.meterByID[id] == nil {
 			missing = append(missing, id)
 		}
 	}
@@ -65,7 +65,7 @@ func (s *usageAnalyticsService) validateRollupMeters(ctx context.Context, reques
 		}
 	}
 	for id, m := range in.meterByID {
-		if isRequestedMeter(requested, id) && (!isSupportedMeter(m) || in.excluded[id] == excludedUnsupportedMeter) {
+		if isRequestedMeter(requested, id) && q.KeepsMeter(id) && (!isSupportedMeter(m) || in.excluded[id] == excludedUnsupportedMeter) {
 			return ierr.Validationf("meter %s uses an unsupported aggregation for usage rollups", id)
 		}
 	}

@@ -250,8 +250,17 @@ func (q *Query) CountsPerLine() bool {
 
 // KeepsLine reports whether the subscription_line_item_id filters keep a line's events.
 func (q *Query) KeepsLine(lineID string) bool {
+	return q.keepsValue(KeySubLineItemID, lineID)
+}
+
+// KeepsMeter checks meter_id filters in addition to the caller's top-level selectors.
+func (q *Query) KeepsMeter(meterID string) bool {
+	return q.keepsValue(KeyMeterID, meterID)
+}
+
+func (q *Query) keepsValue(kind KeyKind, value string) bool {
 	for _, f := range q.Filters {
-		if f.Key.Kind == KeySubLineItemID && slices.Contains(f.Values, lineID) != (f.Op == FilterIn) {
+		if f.Key.Kind == kind && slices.Contains(f.Values, value) != (f.Op == FilterIn) {
 			return false
 		}
 	}

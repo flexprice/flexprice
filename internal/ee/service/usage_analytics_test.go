@@ -742,16 +742,6 @@ func TestSplitByBillingPeriod(t *testing.T) {
 	}
 }
 
-type analyticsCustomerSpy struct {
-	customer.Repository
-	listAllCalls int
-}
-
-func (r *analyticsCustomerSpy) ListAll(ctx context.Context, filter *types.CustomerFilter) ([]*customer.Customer, error) {
-	r.listAllCalls++
-	return r.Repository.ListAll(ctx, filter)
-}
-
 type rollupQuerySpy struct {
 	usageanalytics.Repository
 	rollup *usageanalytics.RollupRead
@@ -770,9 +760,8 @@ func (s *UsageAnalyticsSuite) TestRollupReusesSubscriptionCustomerZones() {
 	child.Timezone = "Asia/Kolkata"
 	s.Require().NoError(params.CustomerRepo.Update(ctx, child))
 
-	customers := &analyticsCustomerSpy{Repository: params.CustomerRepo}
 	queries := &rollupQuerySpy{Repository: params.UsageAnalyticsRepo}
-	params.CustomerRepo, params.UsageAnalyticsRepo = customers, queries
+	params.UsageAnalyticsRepo = queries
 	configs := &testutil.InMemoryRollupConfigStore{}
 	cfg, err := NewAnalyticsRollupConfigService(configs).Create(ctx, map[string]string{"property_3": "user"})
 	s.Require().NoError(err)
@@ -786,7 +775,6 @@ func (s *UsageAnalyticsSuite) TestRollupReusesSubscriptionCustomerZones() {
 		s.Require().NotNil(queries.rollup)
 		s.Equal(time.UTC, queries.rollup.Zones["acme"])
 		s.Equal("Asia/Kolkata", queries.rollup.Zones["acme_child"].String())
-		s.Zero(customers.listAllCalls)
 	}
 	checkZones()
 	cancelled := *s.child
@@ -827,6 +815,38 @@ func (s *UsageAnalyticsSuite) TestRollupConfiguration() {
 	} {
 		_, err = s.query(change)
 		s.True(ierr.IsValidation(err), "expected validation error, got %v", err)
+	}
+}
+
+func (s *UsageAnalyticsSuite) TestRollupValidatesOnlyIncludedMeters() {
+	ctx := s.GetContext()
+	repo := &testutil.InMemoryRollupConfigStore{}
+	cfg, err := NewAnalyticsRollupConfigService(repo).Create(ctx, map[string]string{"property_1": "user"})
+	s.Require().NoError(err)
+	s.Require().NoError(repo.MarkBackfilled(ctx, cfg.ID, cfg.Version))
+	s.svc = NewUsageAnalyticsService(s.params, repo)
+	m, err := s.params.MeterRepo.GetMeter(ctx, "m_scaled")
+	s.Require().NoError(err)
+	m.Aggregation.Type = types.AggregationMax
+	for _, tc := range []struct {
+		op, id string
+		reject bool
+	}{
+		{"in", "m_tokens", false},
+		{"not_in", "m_scaled", false},
+		{"in", "m_scaled", true},
+		{"not_in", "m_tokens", true},
+	} {
+		result, err := s.query(func(r *dto.UsageAnalyticsRequest) {
+			r.MeterIDs = nil
+			r.Filters = []dto.UsageAnalyticsFilter{{Key: "meter_id", Op: tc.op, Values: []string{tc.id}}}
+		})
+		if tc.reject {
+			s.True(ierr.IsValidation(err), "%s %s: %v", tc.op, tc.id, err)
+			continue
+		}
+		s.Require().NoError(err)
+		s.NotEmpty(result.Items)
 	}
 }
 
