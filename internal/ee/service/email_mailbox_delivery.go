@@ -37,6 +37,9 @@ func (s *emailNotificationService) deliverFromMailbox(ctx context.Context, e *em
 		// The email keeps the sender it was queued with, so a lost mailbox fails it.
 		return s.failIfPermanent(ctx, e, err)
 	}
+	if err := s.pinMailboxPDFLink(ctx, e, composed); err != nil {
+		return err
+	}
 	// Saved before the send so it survives a crash mid-send: see mailboxKeyExpired.
 	mayHaveSent, err := s.noteMailboxKeyUse(ctx, e.ID, conn.ID, grantID)
 	if err != nil {
@@ -87,7 +90,7 @@ type mailboxAttempt struct {
 // sendFromMailboxLocked saves a failure's marks before releasing the row lock, so a dispatcher holding an older
 // copy can neither retry early nor reuse a rejected key.
 func (s *emailNotificationService) sendFromMailboxLocked(ctx context.Context, id string, client *nylas.Client, grantID string, send *mailboxSend, a *mailboxAttempt) error {
-	cur, err := s.lockForSend(ctx, id, &a.stopped)
+	cur, err := s.lockForSend(ctx, id, send.resumed, &a.stopped)
 	if err != nil || cur == nil {
 		return err
 	}
@@ -121,6 +124,15 @@ func (s *emailNotificationService) sendFromMailboxLocked(ctx context.Context, id
 	if !live {
 		return errMailboxChanged
 	}
+	// Removal marks the mailbox disconnected before archiving it; the shared lock just taken keeps it so until commit.
+	current, err := s.Mailboxes.Current(ctx, send.conn.ID)
+	if err != nil {
+		return err
+	}
+
+	if !current.MailboxSendable() {
+		return errMailboxChanged
+	}
 
 	send.email.IdempotencyKey = mailboxSendKey(cur)
 	if a.res, a.sendErr = client.Send(ctx, grantID, send.email, ""); a.sendErr != nil {
@@ -132,12 +144,40 @@ func (s *emailNotificationService) sendFromMailboxLocked(ctx context.Context, id
 			next.NextAttemptAt = retryAt
 		}
 
-		return s.EmailLogRepo.Update(ctx, &next)
+		if err := s.EmailLogRepo.Update(ctx, &next); err != nil {
+			return err
+		}
+		// The retry time is saved, so the dispatcher waits it out like any backoff instead of counting the mailbox's
+		// rate limit as the provider being down.
+		a.backingOff = nylas.IsRateLimited(a.sendErr)
+
+		return nil
 	}
 
 	a.sent = true
 
 	return s.recordMailboxSend(ctx, cur, send, a.res)
+}
+
+func (m *mailboxSend) attachmentNames() []string {
+	return lo.Map(m.composed.attachments, func(a email.Attachment, _ int) string { return a.Filename })
+}
+
+// pinMailboxPDFLink saves a presigned PDF link before the key is used: a retry under the same key must send the same
+// payload, and a new presign would change it (see attachInvoiceFile).
+func (s *emailNotificationService) pinMailboxPDFLink(ctx context.Context, e *emaillog.EmailLog, composed *composedEmail) error {
+	link := composed.metadata[EmailMetaPDFLink]
+	if link == "" || e.Metadata[EmailMetaPDFLink] == link {
+		return nil
+	}
+
+	return s.transition(ctx, e.ID, func(cur *emaillog.EmailLog) *emaillog.EmailLog {
+		if cur.DeliveryStatus != types.EmailDeliveryStatusQueued {
+			return nil
+		}
+
+		return emaillog.NewEmailLogBuilder(cur).WithMetadata(EmailMetaPDFLink, link).Build()
+	})
 }
 
 func sameMailbox(e *emaillog.EmailLog, connectionID string) bool {
@@ -196,10 +236,9 @@ func (s *emailNotificationService) recordMailboxSend(ctx context.Context, cur *e
 			return err
 		}
 
-		attachments := lo.Map(send.composed.attachments, func(a email.Attachment, _ int) string { return a.Filename })
 		bodyText := lo.CoalesceOrEmpty(cur.Metadata[types.EmailMetaReminderBody], send.composed.content.Text)
 
-		b = b.WithThreadMessage(threadID, utils.MapString(send.conn.Metadata, "display_name"), bodyText, attachments)
+		b = b.WithThreadMessage(threadID, utils.MapString(send.conn.Metadata, "display_name"), bodyText, send.attachmentNames())
 		if send.resumed && res.ProviderThreadID != "" {
 			// Saved with the sent status: replies may already be in the thread, and are read from the mailbox until
 			// that succeeds (reconcileMailboxThread).
@@ -223,7 +262,7 @@ func (s *emailNotificationService) openMailboxThread(ctx context.Context, e *ema
 		Provider:         types.EmailProviderNylas,
 		ProviderThreadID: res.ProviderThreadID,
 		Subject:          lo.ToPtr(e.Subject),
-		LastMessageAt:    &sentAt,
+		BaseModel:        types.BaseModel{CreatedAt: sentAt},
 	})
 }
 
@@ -257,8 +296,9 @@ func (s *emailNotificationService) recordAfterFailedRecording(ctx context.Contex
 		b := emaillog.NewEmailLogBuilder(cur).WithProviderMessageID(res.ProviderMessageID).
 			WithSentAt(clock.Now()).WithDeliveryStatus(types.EmailDeliveryStatusSent)
 		if cur.EntityType == types.SystemEntityTypeInvoice && res.ProviderThreadID != "" {
-			// The customer's reply lands in this provider thread; the webhook records the thread from it.
-			b = b.WithPendingProviderThread(res.ProviderThreadID)
+			// The customer's reply lands in this provider thread; the webhook records the thread from it, with the
+			// files saved here.
+			b = b.WithPendingProviderThread(res.ProviderThreadID).WithAttachments(send.attachmentNames())
 		}
 
 		return b.Build()

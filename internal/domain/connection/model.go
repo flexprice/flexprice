@@ -27,10 +27,12 @@ func (c *Connection) IsFlexpriceManagedStorage() bool {
 	return c != nil && c.SyncConfig != nil && c.SyncConfig.Storage != nil && c.SyncConfig.Storage.IsFlexpriceManaged
 }
 
+// MailboxStatus reads a Nylas connection's MailboxStatus from its metadata.
 func (c *Connection) MailboxStatus() types.MailboxStatus {
 	return types.MailboxStatus(utils.MapString(c.Metadata, types.MailboxMetaSenderStatus))
 }
 
+// MailboxSendable reports a Nylas connection that email can be sent from.
 func (c *Connection) MailboxSendable() bool {
 	return c.MailboxStatus() == types.MailboxStatusConnected
 }

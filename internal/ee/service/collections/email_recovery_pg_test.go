@@ -316,7 +316,7 @@ func (f *recoveryFixture) recordedSend(ctx context.Context, t *testing.T, logID 
 		threadID, err := p.Collections.OpenMailboxThread(txCtx, &emailthread.EmailThread{
 			ID: types.GenerateUUIDWithPrefix(types.UUIDPrefixEmailThread), EntityType: types.SystemEntityTypeInvoice, EntityID: cur.EntityID,
 			ConnectionID: lo.ToPtr(f.connID), Provider: types.EmailProviderNylas, ProviderThreadID: res.ProviderThreadID,
-			Subject: lo.ToPtr(cur.Subject), LastMessageAt: &now,
+			Subject: lo.ToPtr(cur.Subject), BaseModel: types.BaseModel{CreatedAt: now},
 		})
 		if err != nil {
 			return err

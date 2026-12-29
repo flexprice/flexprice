@@ -180,6 +180,8 @@ func (s *InvoiceServiceSuite) setupService() {
 type settledInvoices struct {
 	noCollections
 	seen map[string]invoice.Invoice
+	// fails makes closing the threads fail.
+	fails error
 }
 
 func (c *settledInvoices) CloseSettledInvoiceThreads(_ context.Context, inv *invoice.Invoice) error {
@@ -187,7 +189,7 @@ func (c *settledInvoices) CloseSettledInvoiceThreads(_ context.Context, inv *inv
 		c.seen = map[string]invoice.Invoice{}
 	}
 	c.seen[inv.ID] = *inv
-	return nil
+	return c.fails
 }
 
 func (s *InvoiceServiceSuite) setupTestData() {
@@ -1563,6 +1565,38 @@ func (s *InvoiceServiceSuite) TestPaymentHandsTheUpdatedInvoiceToCollections() {
 			s.Equal(tt.wantSettled, got.PaymentStatus.SettlesInvoice() && !got.AmountRemaining.IsPositive(),
 				"handed over as updated: status %s, remaining %s", got.PaymentStatus, got.AmountRemaining)
 			s.NotContains(s.collections.seen, other, "another invoice is not handed over")
+		})
+	}
+}
+
+// A payment is recorded even when its invoice's dunning threads cannot be closed: settlement never rolls back for them.
+func (s *InvoiceServiceSuite) TestPaymentSettlesTheInvoiceWhenItsThreadsCannotBeClosed() {
+	full := decimal.NewFromInt(15)
+	s.collections.fails = errors.New("email threads unavailable")
+	defer func() { s.collections.fails = nil }()
+
+	pays := map[string]func(ctx context.Context, invoiceID string) error{
+		"manual mark paid": func(ctx context.Context, invoiceID string) error {
+			return s.service.UpdatePaymentStatus(ctx, invoiceID, types.PaymentStatusSucceeded, &full)
+		},
+		"gateway payment": func(ctx context.Context, invoiceID string) error {
+			return s.service.ReconcilePaymentStatus(ctx, dto.ReconcilePaymentStatusRequest{
+				InvoiceID: invoiceID, PaymentStatus: types.PaymentStatusSucceeded, Amount: &full,
+			})
+		},
+	}
+	for name, pay := range pays {
+		s.Run(name, func() {
+			ctx := s.GetContext()
+			id := s.owedInvoice(ctx)
+
+			s.Require().NoError(pay(ctx, id))
+			s.Contains(s.collections.seen, id, "the threads were tried")
+
+			got, err := s.invoiceRepo.Get(ctx, id)
+			s.Require().NoError(err)
+			s.Equal(types.PaymentStatusSucceeded, got.PaymentStatus)
+			s.True(got.AmountRemaining.IsZero(), "remaining %s", got.AmountRemaining)
 		})
 	}
 }

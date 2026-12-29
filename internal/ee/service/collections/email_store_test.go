@@ -2,7 +2,6 @@ package collections
 
 import (
 	"testing"
-	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
@@ -77,7 +76,7 @@ func TestCloseSettledInvoiceThreads(t *testing.T) {
 				id, err := p.upsertProviderThread(ctx, &emailthread.EmailThread{
 					ID: types.GenerateUUIDWithPrefix(types.UUIDPrefixEmailThread), EntityType: types.SystemEntityTypeInvoice, EntityID: invoiceID,
 					ConnectionID: lo.ToPtr("conn_1"), Provider: types.EmailProviderNylas, ProviderThreadID: "pthread-" + invoiceID,
-					ThreadStatus: types.EmailThreadStatusOpen, LastMessageAt: lo.ToPtr(time.Now().UTC()),
+					ThreadStatus: types.EmailThreadStatusOpen,
 				})
 				require.NoError(t, err)
 

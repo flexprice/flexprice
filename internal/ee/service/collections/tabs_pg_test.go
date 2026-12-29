@@ -41,8 +41,8 @@ func TestRepliedInvoiceLeavesItsStatusTab(t *testing.T) {
 	// One unanswered reply, and one the merchant answered.
 	for id, replied := range map[string]bool{"inv_replied": true, "inv_answered": false} {
 		_, err := raw.Exec(`INSERT INTO email_threads (id, tenant_id, environment_id, created_at, updated_at, entity_type, entity_id, provider,
-			provider_thread_id, awaiting_reply, last_exchange_at)
-			VALUES ($1, $2, $3, $4, $4, 'invoice', $5, 'nylas', $1, $6, $4)`, "thr_"+id, tenantID, envID, now.Add(-time.Hour), id, replied)
+			provider_thread_id, awaiting_reply, reply_count, last_reply_at)
+			VALUES ($1, $2, $3, $4, $4, 'invoice', $5, 'nylas', $1, $6, 1, $4)`, "thr_"+id, tenantID, envID, now.Add(-time.Hour), id, replied)
 		require.NoError(t, err)
 	}
 
@@ -93,9 +93,9 @@ func TestBoardRowSumsRepliesAcrossThreads(t *testing.T) {
 		last    time.Time
 	}{{"thr_count_a", 2, now.Add(-3 * time.Hour)}, {"thr_count_b", 1, now.Add(-time.Hour)}} {
 		_, err := raw.Exec(`INSERT INTO email_threads (id, tenant_id, environment_id, created_at, updated_at, entity_type, entity_id, provider,
-			provider_thread_id, awaiting_reply, last_exchange_at, reply_count, last_reply_at)
-			VALUES ($1, $2, $3, $4, $4, 'invoice', 'inv_count', 'nylas', $1, $5, $6, $7, $6)`,
-			th.id, tenantID, envID, now, i == 1, th.last, th.replies)
+			provider_thread_id, awaiting_reply, reply_count, last_reply_at)
+			VALUES ($1, $2, $3, $4, $4, 'invoice', 'inv_count', 'nylas', $1, $5, $6, $7)`,
+			th.id, tenantID, envID, now, i == 1, th.replies, th.last)
 		require.NoError(t, err)
 	}
 
@@ -114,9 +114,9 @@ func TestBoardRowSumsRepliesAcrossThreads(t *testing.T) {
 	require.Equal(t, 3, rows[0].ReplyCount, "the status tabs read the same counts")
 }
 
-// Two threads with the same latest exchange time are ordered by thread, not by which was touched last, so a stale
-// message arriving in the other thread cannot move an answered invoice back into Replies.
-func TestTiedThreadsKeepTheirOrderWhenOneIsTouched(t *testing.T) {
+// An invoice awaits a reply while any of its threads does, whichever was written in last, and is counted once as
+// answered when none does.
+func TestInvoiceAwaitsWhileAnyThreadAwaits(t *testing.T) {
 	raw, db, log := realPostgres(t)
 	tenantID, envID := types.GenerateUUIDWithPrefix("tenant"), "env_tie"
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), envID)
@@ -139,20 +139,30 @@ func TestTiedThreadsKeepTheirOrderWhenOneIsTouched(t *testing.T) {
 		VALUES ('rem_tie', $1, $2, 'published', $3, $3, 'inv_tie', 'friendly', 's', 'b', 'approved', $4)`,
 		tenantID, envID, now, now.Add(-2*24*time.Hour))
 	require.NoError(t, err)
-	// The later thread is answered; the earlier one still shows the customer's reply, at the same second.
-	for id, replied := range map[string]bool{"thr_tie_a": true, "thr_tie_b": false} {
+	// The earlier thread still awaits an answer; the customer's later reply, in the other thread, was answered.
+	for id, th := range map[string]struct {
+		awaiting bool
+		reply    time.Time
+	}{"thr_tie_a": {true, now.Add(-2 * time.Hour)}, "thr_tie_b": {false, now.Add(-time.Hour)}} {
 		_, err := raw.Exec(`INSERT INTO email_threads (id, tenant_id, environment_id, created_at, updated_at, entity_type, entity_id, provider,
-			provider_thread_id, awaiting_reply, last_exchange_at)
-			VALUES ($1, $2, $3, $4, $4, 'invoice', 'inv_tie', 'nylas', $1, $5, $4)`, id, tenantID, envID, now, replied)
+			provider_thread_id, awaiting_reply, reply_count, last_reply_at)
+			VALUES ($1, $2, $3, $4, $4, 'invoice', 'inv_tie', 'nylas', $1, $5, 1, $6)`, id, tenantID, envID, now, th.awaiting, th.reply)
 		require.NoError(t, err)
 	}
-	// A stale message lands in the earlier thread: recorded, so touched, but not an accepted exchange.
-	_, err = raw.Exec(`UPDATE email_threads SET updated_at = now() + interval '1 minute' WHERE id = 'thr_tie_a' AND tenant_id = $1`, tenantID)
+
+	repo := entrepo.NewCollectionsRepository(db, log)
+	summary, err := repo.SummarizeReminders(ctx, collectionsdomain.Query{AsOf: now})
+	require.NoError(t, err)
+	require.Equal(t, 1, summary.Replies, "the older thread still awaits")
+	require.Equal(t, 0, summary.RepliesAnswered)
+	require.Equal(t, 0, summary.Statuses[types.ReminderStatusApproved])
+
+	_, err = raw.Exec(`UPDATE email_threads SET awaiting_reply = false WHERE id = 'thr_tie_a' AND tenant_id = $1`, tenantID)
 	require.NoError(t, err)
 
-	summary, err := entrepo.NewCollectionsRepository(db, log).SummarizeReminders(ctx, collectionsdomain.Query{AsOf: now})
+	summary, err = repo.SummarizeReminders(ctx, collectionsdomain.Query{AsOf: now})
 	require.NoError(t, err)
-	require.Equal(t, 0, summary.Replies, "still answered")
+	require.Equal(t, 0, summary.Replies, "answered in both threads")
 	require.Equal(t, 1, summary.RepliesAnswered, "one invoice, counted once")
 	require.Equal(t, 1, summary.Statuses[types.ReminderStatusApproved])
 }

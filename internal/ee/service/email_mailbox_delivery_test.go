@@ -34,6 +34,11 @@ type collectionsCalls struct {
 	superseded [][3]string // thread, provider message, mailbox
 	recomputed [][2]string // thread, mailbox
 	reconciled []string
+	// threadLogged reports whether the stored email already names the thread; recomputedLogged records it at each
+	// recompute, which reads the thread's logs.
+	threadLogged     func(threadID string) bool
+	recomputedLogged []bool
+	awaiting         bool
 }
 
 func (c *collectionsCalls) CloseSettledInvoiceThreads(context.Context, *invoice.Invoice) error {
@@ -43,7 +48,7 @@ func (c *collectionsCalls) CloseSettledInvoiceThreads(context.Context, *invoice.
 func (c *collectionsCalls) SweepMailboxReplies(context.Context) {}
 
 func (c *collectionsCalls) AwaitingReplySince(context.Context, string, time.Time) (bool, error) {
-	return false, nil
+	return c.awaiting, nil
 }
 
 func (c *collectionsCalls) OpenMailboxThread(_ context.Context, t *emailthread.EmailThread) (string, error) {
@@ -63,6 +68,10 @@ func (c *collectionsCalls) SupersedeMailboxCopy(_ context.Context, threadID, pro
 
 func (c *collectionsCalls) RecomputeReplyState(_ context.Context, threadID, mailbox string) error {
 	c.recomputed = append(c.recomputed, [2]string{threadID, mailbox})
+	if c.threadLogged != nil {
+		c.recomputedLogged = append(c.recomputedLogged, c.threadLogged(threadID))
+	}
+
 	return nil
 }
 
@@ -105,6 +114,10 @@ func newMailboxFixture(t *testing.T) (*mailboxFixture, context.Context) {
 		BaseModel: types.GetDefaultBaseModel(ctx),
 	}
 	require.NoError(t, f.logs.Create(ctx, f.email))
+	f.calls.threadLogged = func(threadID string) bool {
+		got, err := f.logs.Get(ctx, f.email.ID)
+		return err == nil && lo.FromPtr(got.EmailThreadID) == threadID
+	}
 
 	return f, ctx
 }
@@ -330,7 +343,8 @@ func TestMailboxSendSupersedesItsCopyAndRecomputesTheReplyState(t *testing.T) {
 	require.NoError(t, f.svc.recordMailboxSend(ctx, f.stored(ctx, t), send, emailtypes.SendResult{ProviderMessageID: "msg-reminder", ProviderThreadID: "pthread-1"}))
 	threadID := f.calls.opened[0].ID
 	require.Equal(t, [][3]string{{threadID, "msg-reminder", "ar@flex.test"}}, f.calls.superseded)
-	require.Equal(t, [][2]string{{threadID, "ar@flex.test"}}, f.calls.recomputed, "recomputed once the log names the thread")
+	require.Equal(t, [][2]string{{threadID, "ar@flex.test"}}, f.calls.recomputed)
+	require.Equal(t, []bool{true}, f.calls.recomputedLogged, "recomputed once the stored log names the thread")
 }
 
 // A send recorded only on a later attempt is marked with its sent status, so its thread is read from the mailbox
@@ -361,7 +375,9 @@ func TestResumedMailboxSendIsMarkedForItsThreadToBeRead(t *testing.T) {
 func TestSentEmailWhoseThreadCannotBeRecordedIsMarkedSentWithItsThread(t *testing.T) {
 	f, ctx := newMailboxFixture(t)
 	f.calls.openErr = errors.New("thread too long for its column")
-	send := &mailboxSend{conn: f.connect(ctx, t, "conn_gone", "grant"), composed: &composedEmail{}}
+	send := &mailboxSend{conn: f.connect(ctx, t, "conn_gone", "grant"), composed: &composedEmail{
+		attachments: []email.Attachment{{Filename: "INV-1.pdf", Content: []byte("%PDF")}},
+	}}
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
 
@@ -371,5 +387,103 @@ func TestSentEmailWhoseThreadCannotBeRecordedIsMarkedSentWithItsThread(t *testin
 	require.Equal(t, types.EmailDeliveryStatusSent, got.DeliveryStatus, "never sent twice")
 	require.Equal(t, "msg-out", lo.FromPtr(got.ProviderMessageID))
 	require.Equal(t, "pthread-lost", lo.FromPtr(got.PendingProviderThreadID), "the thread is remembered for the reply")
+	require.Equal(t, []string{"INV-1.pdf"}, got.Attachments, "the files it carried, for when the thread is recorded")
 	require.Nil(t, got.EmailThreadID)
+}
+
+// A Nylas 429 saves its retry time and then waits like any backoff: twenty of them must not read as the provider
+// being down, which would stop the whole dispatch batch.
+func TestRateLimitedMailboxSendWaitsOutItsRetryTime(t *testing.T) {
+	f, ctx := newMailboxFixture(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Retry-After", "60")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"error":{"type":"rate_limit","message":"slow down"}}`))
+	}))
+	t.Cleanup(srv.Close)
+	client, err := nylas.New(nylas.Config{APIKey: "key", BaseURL: srv.URL})
+	require.NoError(t, err)
+	f.useNylas(client)
+	f.connect(ctx, t, "conn_gone", "grant")
+
+	err = f.svc.deliverFromMailbox(ctx, f.email, &composedEmail{})
+	require.ErrorIs(t, err, errMailboxBackoff)
+	require.Equal(t, deliveryDeferred, classifyDelivery(err))
+
+	got := f.stored(ctx, t)
+	require.Equal(t, types.EmailDeliveryStatusQueued, got.DeliveryStatus)
+	require.NotNil(t, got.NextAttemptAt, "the retry time is saved")
+}
+
+// Removal marks a mailbox disconnected, still published with its grant, before archiving it: no send starts from it.
+func TestMailboxSendStopsWhenTheMailboxIsBeingRemoved(t *testing.T) {
+	f, ctx := newMailboxFixture(t)
+	client, calls := nylasServer(t, `{"data":{"id":"msg-out","thread_id":"pthread-1"}}`)
+	conn := f.connect(ctx, t, "conn_gone", "grant")
+	_, err := f.svc.noteMailboxKeyUse(ctx, f.email.ID, "conn_gone", "grant")
+	require.NoError(t, err)
+	require.NoError(t, f.svc.Mailboxes.PatchMetadata(ctx, conn,
+		map[string]interface{}{types.MailboxMetaSenderStatus: string(types.MailboxStatusDisconnected)}, nil))
+
+	var a mailboxAttempt
+
+	err = f.svc.DB.WithTx(ctx, func(txCtx context.Context) error {
+		return f.svc.sendFromMailboxLocked(txCtx, f.email.ID, client, "grant", &mailboxSend{conn: conn, composed: &composedEmail{}}, &a)
+	})
+	require.ErrorIs(t, err, errMailboxChanged)
+	require.Zero(t, *calls, "nothing is sent from a mailbox being removed")
+}
+
+// A reply after approval stops a first send, but not one finishing under a key an earlier attempt may have sent.
+func TestResumedMailboxSendIsNotStoppedByALaterReply(t *testing.T) {
+	f, ctx := newMailboxFixture(t)
+	f.calls.awaiting = true
+
+	var stopped error
+
+	cur, err := f.svc.lockForSend(ctx, f.email.ID, false, &stopped)
+	require.NoError(t, err)
+	require.Nil(t, cur)
+	require.True(t, ierr.IsInvalidOperation(stopped), "a first send is stopped by the reply: %v", stopped)
+
+	stopped = nil
+	cur, err = f.svc.lockForSend(ctx, f.email.ID, true, &stopped)
+	require.NoError(t, err)
+	require.NoError(t, stopped)
+	require.Equal(t, f.email.ID, cur.ID, "the resumed send goes ahead under its key")
+}
+
+// The presigned PDF link is saved before the key is used, and a retry under that key sends the same link, so Nylas
+// sees the same payload and does not reject the retry.
+func TestMailboxRetryKeepsThePDFLinkItsKeyWasUsedWith(t *testing.T) {
+	f, ctx := newMailboxFixture(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadGateway) // the send may or may not have gone out
+	}))
+	t.Cleanup(srv.Close)
+	client, err := nylas.New(nylas.Config{APIKey: "key", BaseURL: srv.URL})
+	require.NoError(t, err)
+	f.useNylas(client)
+	f.connect(ctx, t, "conn_gone", "grant")
+
+	composed := &composedEmail{metadata: map[string]string{EmailMetaPDF: EmailPDFTooLarge, EmailMetaPDFLink: "https://pdf.test/first"}}
+	require.Error(t, f.svc.deliverFromMailbox(ctx, f.email, composed))
+	pinned := f.stored(ctx, t)
+	require.Equal(t, types.EmailDeliveryStatusQueued, pinned.DeliveryStatus)
+	require.NotEmpty(t, pinned.Metadata[types.EmailMetaKeyFirstUsed], "the key was used")
+	require.Equal(t, "https://pdf.test/first", pinned.Metadata[EmailMetaPDFLink], "the link sent under it is saved")
+	delete(pinned.Metadata, types.EmailMetaKeyFirstUsed)
+
+	retry := func(e *emaillog.EmailLog) string {
+		view := &render.Invoice{PDFURL: "https://pdf.test/presigned-again"}
+		composed := &composedEmail{metadata: map[string]string{EmailMetaPDF: EmailPDFTooLarge}}
+		keepMailboxPDFLink(e, view, composed)
+		require.Equal(t, view.PDFURL, composed.metadata[EmailMetaPDFLink], "the link sent is the one saved")
+
+		return view.PDFURL
+	}
+	require.Equal(t, "https://pdf.test/presigned-again", retry(pinned), "no attempt used the key yet")
+
+	pinned.Metadata[types.EmailMetaKeyFirstUsed] = time.Now().UTC().Format(time.RFC3339)
+	require.Equal(t, "https://pdf.test/first", retry(pinned), "an attempt under the key may be out")
 }

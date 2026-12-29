@@ -85,10 +85,10 @@ func (p *conversationService) threadInvoiceID(ctx context.Context, threadID stri
 	return t.EntityID, nil
 }
 
-// upsertProviderThread only moves an existing thread's last_message_at forward, so a reminder never clears
-// awaiting_reply and a closed thread stays closed.
+// upsertProviderThread returns the live thread of the connection's provider thread, or creates t dated by its
+// CreatedAt (the first message); an existing thread is left as it is, so a reminder never clears awaiting_reply and a
+// closed thread stays closed.
 func (p *conversationService) upsertProviderThread(ctx context.Context, t *emailthread.EmailThread) (string, error) {
-	at := lo.FromPtr(t.LastMessageAt)
 	if t.ConnectionID != nil {
 		existing, err := p.EmailThreadRepo.List(ctx, &types.EmailThreadFilter{
 			QueryFilter:   types.NewNoLimitQueryFilter(),
@@ -99,34 +99,21 @@ func (p *conversationService) upsertProviderThread(ctx context.Context, t *email
 		}
 
 		if len(existing) > 0 {
-			return existing[0].ID, p.touchThread(ctx, existing[0].ID, at)
+			return existing[0].ID, nil
 		}
 	}
 
+	at := t.CreatedAt
 	t.BaseModel = types.GetDefaultBaseModel(ctx)
-	t.CreatedAt, t.UpdatedAt = at, at
+	if !at.IsZero() {
+		t.CreatedAt, t.UpdatedAt = at, at
+	}
 
-	t.LastMessageAt = &at
 	if err := p.EmailThreadRepo.Create(ctx, t); err != nil {
 		return "", err
 	}
 
 	return t.ID, nil
-}
-
-func (p *conversationService) touchThread(ctx context.Context, threadID string, at time.Time) error {
-	t, err := p.EmailThreadRepo.GetForUpdate(ctx, threadID)
-	if err != nil {
-		return err
-	}
-
-	if t.LastMessageAt != nil && !at.After(*t.LastMessageAt) {
-		return nil
-	}
-
-	t.LastMessageAt = &at
-
-	return p.EmailThreadRepo.Update(ctx, t)
 }
 
 // closeEntityThreads skips the conversation lock so payment paths never wait on a send; no conversation write reads
@@ -164,7 +151,6 @@ func (p *conversationService) closeEntityThreads(ctx context.Context, entityType
 
 type replyState struct {
 	awaiting  bool
-	at        *time.Time
 	replies   int
 	lastReply *time.Time
 }
@@ -181,14 +167,10 @@ func computeReplyState(logs []*emaillog.EmailLog, mailbox string) replyState {
 		return replyState{}
 	}
 
-	state := replyState{awaiting: true, at: customer.SentAt, replies: lo.CountBy(logs, fromCustomer), lastReply: customer.SentAt}
+	state := replyState{awaiting: true, replies: lo.CountBy(logs, fromCustomer), lastReply: customer.SentAt}
 	for _, m := range logs {
 		if !isMessage(m) || m.Direction != types.EmailDirectionOutbound || m.Trigger != types.EmailTriggerExternal {
 			continue
-		}
-
-		if state.at == nil || m.SentAt.After(*state.at) {
-			state.at = m.SentAt
 		}
 
 		if coverAtLeast(lo.FromPtr(m.SentAt), m.CreatedAt, customer) {
@@ -211,13 +193,11 @@ func (p *conversationService) recomputeReplyState(ctx context.Context, threadID,
 	}
 
 	state := computeReplyState(logs, mailbox)
-	if t.AwaitingReply == state.awaiting && utils.SameTime(state.at, t.LastExchangeAt) &&
-		t.ReplyCount == state.replies && utils.SameTime(state.lastReply, t.LastReplyAt) {
+	if t.AwaitingReply == state.awaiting && t.ReplyCount == state.replies && utils.SameTime(state.lastReply, t.LastReplyAt) {
 		return nil
 	}
 
-	t.AwaitingReply, t.LastExchangeAt = state.awaiting, state.at
-	t.ReplyCount, t.LastReplyAt = state.replies, state.lastReply
+	t.AwaitingReply, t.ReplyCount, t.LastReplyAt = state.awaiting, state.replies, state.lastReply
 
 	return p.EmailThreadRepo.Update(ctx, t)
 }
@@ -230,10 +210,6 @@ func (p *conversationService) listInvoiceThreads(ctx context.Context, invoiceID 
 		return []*threadWithMessages{}, err
 	}
 
-	sort.SliceStable(threads, func(i, j int) bool {
-		a, b := threads[i].LastMessageAt, threads[j].LastMessageAt
-		return a != nil && (b == nil || a.After(*b))
-	})
 	out := make([]*threadWithMessages, 0, len(threads))
 
 	byID := make(map[string]*threadWithMessages, len(threads))
@@ -258,6 +234,12 @@ func (p *conversationService) listInvoiceThreads(ctx context.Context, invoiceID 
 			entry.messages = append(entry.messages, m)
 		}
 	}
+
+	// Messages run oldest first, so a thread's newest is its last; the thread with the newest message comes first.
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := lo.LastOrEmpty(out[i].messages), lo.LastOrEmpty(out[j].messages)
+		return a != nil && (b == nil || writtenAfter(a, b))
+	})
 
 	return out, nil
 }

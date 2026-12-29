@@ -44653,9 +44653,7 @@ type EmailThreadMutation struct {
 	provider_thread_id *string
 	subject            *string
 	thread_status      *types.EmailThreadStatus
-	last_message_at    *time.Time
 	awaiting_reply     *bool
-	last_exchange_at   *time.Time
 	reply_count        *int
 	addreply_count     *int
 	last_reply_at      *time.Time
@@ -45338,55 +45336,6 @@ func (m *EmailThreadMutation) ResetThreadStatus() {
 	m.thread_status = nil
 }
 
-// SetLastMessageAt sets the "last_message_at" field.
-func (m *EmailThreadMutation) SetLastMessageAt(t time.Time) {
-	m.last_message_at = &t
-}
-
-// LastMessageAt returns the value of the "last_message_at" field in the mutation.
-func (m *EmailThreadMutation) LastMessageAt() (r time.Time, exists bool) {
-	v := m.last_message_at
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldLastMessageAt returns the old "last_message_at" field's value of the EmailThread entity.
-// If the EmailThread object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *EmailThreadMutation) OldLastMessageAt(ctx context.Context) (v *time.Time, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldLastMessageAt is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldLastMessageAt requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldLastMessageAt: %w", err)
-	}
-	return oldValue.LastMessageAt, nil
-}
-
-// ClearLastMessageAt clears the value of the "last_message_at" field.
-func (m *EmailThreadMutation) ClearLastMessageAt() {
-	m.last_message_at = nil
-	m.clearedFields[emailthread.FieldLastMessageAt] = struct{}{}
-}
-
-// LastMessageAtCleared returns if the "last_message_at" field was cleared in this mutation.
-func (m *EmailThreadMutation) LastMessageAtCleared() bool {
-	_, ok := m.clearedFields[emailthread.FieldLastMessageAt]
-	return ok
-}
-
-// ResetLastMessageAt resets all changes to the "last_message_at" field.
-func (m *EmailThreadMutation) ResetLastMessageAt() {
-	m.last_message_at = nil
-	delete(m.clearedFields, emailthread.FieldLastMessageAt)
-}
-
 // SetAwaitingReply sets the "awaiting_reply" field.
 func (m *EmailThreadMutation) SetAwaitingReply(b bool) {
 	m.awaiting_reply = &b
@@ -45421,55 +45370,6 @@ func (m *EmailThreadMutation) OldAwaitingReply(ctx context.Context) (v bool, err
 // ResetAwaitingReply resets all changes to the "awaiting_reply" field.
 func (m *EmailThreadMutation) ResetAwaitingReply() {
 	m.awaiting_reply = nil
-}
-
-// SetLastExchangeAt sets the "last_exchange_at" field.
-func (m *EmailThreadMutation) SetLastExchangeAt(t time.Time) {
-	m.last_exchange_at = &t
-}
-
-// LastExchangeAt returns the value of the "last_exchange_at" field in the mutation.
-func (m *EmailThreadMutation) LastExchangeAt() (r time.Time, exists bool) {
-	v := m.last_exchange_at
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldLastExchangeAt returns the old "last_exchange_at" field's value of the EmailThread entity.
-// If the EmailThread object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *EmailThreadMutation) OldLastExchangeAt(ctx context.Context) (v *time.Time, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldLastExchangeAt is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldLastExchangeAt requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldLastExchangeAt: %w", err)
-	}
-	return oldValue.LastExchangeAt, nil
-}
-
-// ClearLastExchangeAt clears the value of the "last_exchange_at" field.
-func (m *EmailThreadMutation) ClearLastExchangeAt() {
-	m.last_exchange_at = nil
-	m.clearedFields[emailthread.FieldLastExchangeAt] = struct{}{}
-}
-
-// LastExchangeAtCleared returns if the "last_exchange_at" field was cleared in this mutation.
-func (m *EmailThreadMutation) LastExchangeAtCleared() bool {
-	_, ok := m.clearedFields[emailthread.FieldLastExchangeAt]
-	return ok
-}
-
-// ResetLastExchangeAt resets all changes to the "last_exchange_at" field.
-func (m *EmailThreadMutation) ResetLastExchangeAt() {
-	m.last_exchange_at = nil
-	delete(m.clearedFields, emailthread.FieldLastExchangeAt)
 }
 
 // SetReplyCount sets the "reply_count" field.
@@ -45611,7 +45511,7 @@ func (m *EmailThreadMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *EmailThreadMutation) Fields() []string {
-	fields := make([]string, 0, 19)
+	fields := make([]string, 0, 17)
 	if m.tenant_id != nil {
 		fields = append(fields, emailthread.FieldTenantID)
 	}
@@ -45654,14 +45554,8 @@ func (m *EmailThreadMutation) Fields() []string {
 	if m.thread_status != nil {
 		fields = append(fields, emailthread.FieldThreadStatus)
 	}
-	if m.last_message_at != nil {
-		fields = append(fields, emailthread.FieldLastMessageAt)
-	}
 	if m.awaiting_reply != nil {
 		fields = append(fields, emailthread.FieldAwaitingReply)
-	}
-	if m.last_exchange_at != nil {
-		fields = append(fields, emailthread.FieldLastExchangeAt)
 	}
 	if m.reply_count != nil {
 		fields = append(fields, emailthread.FieldReplyCount)
@@ -45705,12 +45599,8 @@ func (m *EmailThreadMutation) Field(name string) (ent.Value, bool) {
 		return m.Subject()
 	case emailthread.FieldThreadStatus:
 		return m.ThreadStatus()
-	case emailthread.FieldLastMessageAt:
-		return m.LastMessageAt()
 	case emailthread.FieldAwaitingReply:
 		return m.AwaitingReply()
-	case emailthread.FieldLastExchangeAt:
-		return m.LastExchangeAt()
 	case emailthread.FieldReplyCount:
 		return m.ReplyCount()
 	case emailthread.FieldLastReplyAt:
@@ -45752,12 +45642,8 @@ func (m *EmailThreadMutation) OldField(ctx context.Context, name string) (ent.Va
 		return m.OldSubject(ctx)
 	case emailthread.FieldThreadStatus:
 		return m.OldThreadStatus(ctx)
-	case emailthread.FieldLastMessageAt:
-		return m.OldLastMessageAt(ctx)
 	case emailthread.FieldAwaitingReply:
 		return m.OldAwaitingReply(ctx)
-	case emailthread.FieldLastExchangeAt:
-		return m.OldLastExchangeAt(ctx)
 	case emailthread.FieldReplyCount:
 		return m.OldReplyCount(ctx)
 	case emailthread.FieldLastReplyAt:
@@ -45869,26 +45755,12 @@ func (m *EmailThreadMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetThreadStatus(v)
 		return nil
-	case emailthread.FieldLastMessageAt:
-		v, ok := value.(time.Time)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetLastMessageAt(v)
-		return nil
 	case emailthread.FieldAwaitingReply:
 		v, ok := value.(bool)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetAwaitingReply(v)
-		return nil
-	case emailthread.FieldLastExchangeAt:
-		v, ok := value.(time.Time)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetLastExchangeAt(v)
 		return nil
 	case emailthread.FieldReplyCount:
 		v, ok := value.(int)
@@ -45964,12 +45836,6 @@ func (m *EmailThreadMutation) ClearedFields() []string {
 	if m.FieldCleared(emailthread.FieldSubject) {
 		fields = append(fields, emailthread.FieldSubject)
 	}
-	if m.FieldCleared(emailthread.FieldLastMessageAt) {
-		fields = append(fields, emailthread.FieldLastMessageAt)
-	}
-	if m.FieldCleared(emailthread.FieldLastExchangeAt) {
-		fields = append(fields, emailthread.FieldLastExchangeAt)
-	}
 	if m.FieldCleared(emailthread.FieldLastReplyAt) {
 		fields = append(fields, emailthread.FieldLastReplyAt)
 	}
@@ -46001,12 +45867,6 @@ func (m *EmailThreadMutation) ClearField(name string) error {
 		return nil
 	case emailthread.FieldSubject:
 		m.ClearSubject()
-		return nil
-	case emailthread.FieldLastMessageAt:
-		m.ClearLastMessageAt()
-		return nil
-	case emailthread.FieldLastExchangeAt:
-		m.ClearLastExchangeAt()
 		return nil
 	case emailthread.FieldLastReplyAt:
 		m.ClearLastReplyAt()
@@ -46061,14 +45921,8 @@ func (m *EmailThreadMutation) ResetField(name string) error {
 	case emailthread.FieldThreadStatus:
 		m.ResetThreadStatus()
 		return nil
-	case emailthread.FieldLastMessageAt:
-		m.ResetLastMessageAt()
-		return nil
 	case emailthread.FieldAwaitingReply:
 		m.ResetAwaitingReply()
-		return nil
-	case emailthread.FieldLastExchangeAt:
-		m.ResetLastExchangeAt()
 		return nil
 	case emailthread.FieldReplyCount:
 		m.ResetReplyCount()

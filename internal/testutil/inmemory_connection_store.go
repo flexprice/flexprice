@@ -291,7 +291,7 @@ func (s *InMemoryConnectionStore) GetForUpdate(ctx context.Context, id string) (
 	return copyConnection(item), nil
 }
 
-// connectionMatchesConditions applies the id conditions services use: in and not_in.
+// connectionMatchesConditions applies the id and status conditions services use: eq, in and not_in.
 func connectionMatchesConditions(c *connection.Connection, conditions []*types.FilterCondition) bool {
 	for _, cond := range conditions {
 		if cond == nil || cond.Value == nil {
@@ -310,6 +310,10 @@ func connectionMatchesConditions(c *connection.Connection, conditions []*types.F
 		}
 
 		switch lo.FromPtr(cond.Operator) {
+		case types.EQUAL:
+			if lo.FromPtr(cond.Value.String) != value {
+				return false
+			}
 		case types.IN:
 			if !lo.Contains(cond.Value.Array, value) {
 				return false

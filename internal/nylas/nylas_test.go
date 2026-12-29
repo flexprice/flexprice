@@ -160,6 +160,50 @@ func TestIsSent(t *testing.T) {
 	require.False(t, sent, "a message in no folder")
 }
 
+// A grant whose folders run past the page cap is not classified from the pages read: Sent may be on a later one, and
+// the partial set would be cached. A listing that ends within the cap is whole.
+func TestIsSentFailsWhenTheFolderListingIsCut(t *testing.T) {
+	forget := func() {
+		sentFolderMu.Lock()
+		delete(sentFolderCache, "big-grant")
+		sentFolderMu.Unlock()
+	}
+	forget()
+	t.Cleanup(forget)
+
+	pages := maxFolderPages + 1
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		page := 0
+		if token := r.URL.Query().Get("page_token"); token != "" {
+			page = len(token)
+		}
+
+		next := ""
+		if page+1 < pages {
+			next = strings.Repeat("p", page+1)
+		}
+
+		folder := `{"id":"F` + strings.Repeat("x", page) + `","attributes":[]}`
+		if page == pages-1 {
+			folder = `{"id":"AAMkSent","attributes":["\\Sent"]}`
+		}
+
+		_, _ = w.Write([]byte(`{"data":[` + folder + `],"next_cursor":"` + next + `"}`))
+	}))
+	defer srv.Close()
+
+	c, err := New(Config{APIKey: "key", BaseURL: srv.URL})
+	require.NoError(t, err)
+
+	_, err = c.IsSent(context.Background(), &Message{GrantID: "big-grant", Folders: []string{"AAMkSent"}})
+	require.True(t, ierr.IsServiceUnavailable(err), "a cut listing is an error, not a message outside Sent: %v", err)
+
+	pages = maxFolderPages
+	sent, err := c.IsSent(context.Background(), &Message{GrantID: "big-grant", Folders: []string{"AAMkSent"}})
+	require.NoError(t, err, "nothing was cached from the cut listing")
+	require.True(t, sent, "Sent on the last page within the cap")
+}
+
 func TestConcurrentIdempotentRequestIsRetryable(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusConflict)

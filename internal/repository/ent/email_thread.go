@@ -47,9 +47,7 @@ func (r *emailThreadRepository) Create(ctx context.Context, t *domainEmailThread
 		SetProviderThreadID(t.ProviderThreadID).
 		SetNillableSubject(t.Subject).
 		SetThreadStatus(t.ThreadStatus).
-		SetNillableLastMessageAt(t.LastMessageAt).
 		SetAwaitingReply(t.AwaitingReply).
-		SetNillableLastExchangeAt(t.LastExchangeAt).
 		SetReplyCount(t.ReplyCount).
 		SetNillableLastReplyAt(t.LastReplyAt).
 		SetCreatedAt(t.CreatedAt).
@@ -151,8 +149,6 @@ func (r *emailThreadRepository) Update(ctx context.Context, t *domainEmailThread
 		u.SetStatus(string(t.Status))
 	}
 	setOrClearField(t.Subject, u.SetSubject, u.ClearSubject)
-	setOrClearField(t.LastMessageAt, u.SetLastMessageAt, u.ClearLastMessageAt)
-	setOrClearField(t.LastExchangeAt, u.SetLastExchangeAt, u.ClearLastExchangeAt)
 	setOrClearField(t.LastReplyAt, u.SetLastReplyAt, u.ClearLastReplyAt)
 	if _, err := u.Save(ctx); err != nil {
 		SetSpanError(span, err)

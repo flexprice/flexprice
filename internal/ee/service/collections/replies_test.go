@@ -51,12 +51,12 @@ func (f *repliesFixture) mailbox(ctx context.Context, t *testing.T, id, address 
 	}))
 }
 
-// thread records a live invoice thread of the scope in ctx; exchangeAt nil means no exchange yet.
-func (f *repliesFixture) thread(ctx context.Context, t *testing.T, id, invoiceID, connID string, awaiting bool, exchangeAt *time.Time) {
+// thread records a live invoice thread of the scope in ctx.
+func (f *repliesFixture) thread(ctx context.Context, t *testing.T, id, invoiceID, connID string, awaiting bool) {
 	t.Helper()
 	require.NoError(t, f.threads.Create(ctx, &emailthread.EmailThread{
 		ID: id, EntityType: types.SystemEntityTypeInvoice, EntityID: invoiceID, ConnectionID: lo.EmptyableToPtr(connID),
-		Provider: types.EmailProviderNylas, ProviderThreadID: "p-" + id, AwaitingReply: awaiting, LastExchangeAt: exchangeAt,
+		Provider: types.EmailProviderNylas, ProviderThreadID: "p-" + id, AwaitingReply: awaiting,
 		BaseModel: types.GetDefaultBaseModel(ctx),
 	}))
 }
@@ -81,38 +81,53 @@ func outboundLog(m *emaillog.EmailLog) {
 	m.Direction, m.Trigger, m.DeliveryStatus = types.EmailDirectionOutbound, types.EmailTriggerExternal, types.EmailDeliveryStatusSent
 }
 
-// The thread with the newest exchange decides the reply state, the larger id breaking a tie; a thread without an
-// exchange never decides, and an archived thread is not read.
-func TestAwaitingReplySince_NewestExchangeDecides(t *testing.T) {
+// Any live thread still awaiting an answer decides the reply state, when a customer reply after since is in it; an
+// answered thread and an archived one are not read.
+func TestAwaitingReplySince_AnyAwaitingThreadDecides(t *testing.T) {
 	ctx := reminderCtxFor("tenant_a", "env_a")
 	f := newRepliesFixture(t)
 	reply := func(threadID, invoiceID string) {
 		f.message(ctx, t, threadID, invoiceID, "ap@acme.test", f.at(5), f.at(5))
 	}
+	archive := func(threadID string) {
+		gone, err := f.threads.Get(ctx, threadID)
+		require.NoError(t, err)
+
+		gone.Status = types.StatusArchived
+		require.NoError(t, f.threads.Update(ctx, gone))
+	}
 	since := f.at(0)
 
-	f.thread(ctx, t, "t1_old", "inv1", "", true, lo.ToPtr(f.at(1)))
-	f.thread(ctx, t, "t1_new", "inv1", "", false, lo.ToPtr(f.at(2)))
+	f.thread(ctx, t, "t1_old", "inv1", "", true)
+	f.thread(ctx, t, "t1_new", "inv1", "", false)
 	reply("t1_old", "inv1")
 
-	f.thread(ctx, t, "t2_a", "inv2", "", false, lo.ToPtr(f.at(3)))
-	f.thread(ctx, t, "t2_b", "inv2", "", true, lo.ToPtr(f.at(3)))
-	reply("t2_a", "inv2")
+	f.thread(ctx, t, "t2_a", "inv2", "", false)
+	f.thread(ctx, t, "t2_b", "inv2", "", true)
+	reply("t2_b", "inv2")
 
-	f.thread(ctx, t, "t3_a", "inv3", "", false, lo.ToPtr(f.at(1)))
-	f.thread(ctx, t, "t3_none", "inv3", "", true, nil)
-	reply("t3_none", "inv3")
+	f.thread(ctx, t, "t3_a", "inv3", "", false)
+	f.thread(ctx, t, "t3_b", "inv3", "", true)
+	reply("t3_b", "inv3")
 
-	f.thread(ctx, t, "t4_live", "inv4", "", true, lo.ToPtr(f.at(1)))
-	f.thread(ctx, t, "t4_gone", "inv4", "", false, lo.ToPtr(f.at(9)))
-	gone, err := f.threads.Get(ctx, "t4_gone")
-	require.NoError(t, err)
-
-	gone.Status = types.StatusArchived
-	require.NoError(t, f.threads.Update(ctx, gone))
+	f.thread(ctx, t, "t4_live", "inv4", "", true)
+	f.thread(ctx, t, "t4_gone", "inv4", "", false)
+	archive("t4_gone")
 	reply("t4_live", "inv4")
 
-	for invoiceID, want := range map[string]bool{"inv1": false, "inv2": true, "inv3": false, "inv4": true} {
+	// A thread awaits, but the only reply after since is in an answered thread, as when recovery imports an older
+	// conversation: the approval stands.
+	f.thread(ctx, t, "t5_waiting", "inv5", "", true)
+	f.thread(ctx, t, "t5_answered", "inv5", "", false)
+	reply("t5_answered", "inv5")
+
+	// The only awaiting thread, with the reply, is archived.
+	f.thread(ctx, t, "t6_live", "inv6", "", false)
+	f.thread(ctx, t, "t6_gone", "inv6", "", true)
+	reply("t6_gone", "inv6")
+	archive("t6_gone")
+
+	for invoiceID, want := range map[string]bool{"inv1": true, "inv2": true, "inv3": true, "inv4": true, "inv5": false, "inv6": false} {
 		got, err := f.p.awaitingReplySince(ctx, invoiceID, since)
 		require.NoError(t, err)
 		require.Equal(t, want, got, invoiceID)
@@ -125,7 +140,7 @@ func TestAwaitingReplySince_CountsCustomerRepliesRecordedAfterSince(t *testing.T
 	ctx := reminderCtxFor("tenant_a", "env_a")
 	f := newRepliesFixture(t)
 	f.mailbox(ctx, t, "conn_1", "ar@flex.test")
-	f.thread(ctx, t, "t1", "inv1", "conn_1", true, lo.ToPtr(f.at(1)))
+	f.thread(ctx, t, "t1", "inv1", "conn_1", true)
 	since := f.at(10)
 	check := func(want bool, label string) {
 		t.Helper()
@@ -157,16 +172,16 @@ func TestAttachReplies_CountsEachInvoicesCustomerReplies(t *testing.T) {
 	ctx := reminderCtxFor("tenant_a", "env_a")
 	f := newRepliesFixture(t)
 	f.mailbox(ctx, t, "conn_1", "ar@flex.test")
-	f.thread(ctx, t, "t1", "inv1", "conn_1", true, lo.ToPtr(f.at(1)))
-	f.thread(ctx, t, "t1b", "inv1", "", false, lo.ToPtr(f.at(2)))
-	f.thread(ctx, t, "t2", "inv2", "conn_1", false, lo.ToPtr(f.at(1)))
+	f.thread(ctx, t, "t1", "inv1", "conn_1", true)
+	f.thread(ctx, t, "t1b", "inv1", "", false)
+	f.thread(ctx, t, "t2", "inv2", "conn_1", false)
 	f.message(ctx, t, "t1", "inv1", "ap@acme.test", f.at(3), f.at(3))
 	f.message(ctx, t, "t1b", "inv1", "ap@acme.test", f.at(7), f.at(7))
 	f.message(ctx, t, "t1", "inv1", "ar@flex.test", f.at(9), f.at(9))
 	f.message(ctx, t, "t2", "inv2", "ap@acme.test", f.at(4), f.at(4), archivedLog)
 
 	other := reminderCtxFor("tenant_a", "env_b")
-	f.thread(other, t, "t_iso", "inv2", "", true, lo.ToPtr(f.at(1)))
+	f.thread(other, t, "t_iso", "inv2", "", true)
 	f.message(other, t, "t_iso", "inv2", "ap@acme.test", f.at(5), f.at(5))
 
 	rows := []collectionsdomain.InvoiceWithReminder{{InvoiceID: "inv1"}, {InvoiceID: "inv2"}, {InvoiceID: "inv3"}}

@@ -407,7 +407,7 @@ type ServiceDependencies struct {
 
 // CollectionsHook is what billing and the email engine need from dunning collections, without importing it.
 type CollectionsHook interface {
-	// CloseSettledInvoiceThreads runs in the transaction of the invoice update that settles it.
+	// CloseSettledInvoiceThreads runs in its own transaction once the invoice update that settles it commits.
 	CloseSettledInvoiceThreads(ctx context.Context, inv *invoice.Invoice) error
 
 	// SweepMailboxReplies reconciles marked mailbox sends and settles stalled console replies.

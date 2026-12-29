@@ -32,6 +32,8 @@ const (
 // Metadata keys on an invoice email's log.
 const (
 	EmailMetaPDF = "pdf"
+	// EmailMetaPDFLink is the presigned link a mailbox email sends for a PDF too large to attach.
+	EmailMetaPDFLink = "pdf_link"
 
 	EmailPDFAttached     = "attached"
 	EmailPDFInvoiceLink  = "invoice_link"
@@ -108,8 +110,26 @@ func (s *emailNotificationService) attachInvoiceFile(ctx context.Context, e *ema
 		}
 		s.Logger.Info(ctx, "sending invoice email without its pdf", "email_log_id", e.ID, "invoice_id", inv.ID, "reason", err.Error())
 		composed.metadata[EmailMetaPDF] = EmailPDFUnavailable
+		return nil
+	}
+	if e.Provider == types.EmailProviderNylas {
+		keepMailboxPDFLink(e, view, composed)
 	}
 	return nil
+}
+
+// keepMailboxPDFLink notes the presigned link of a PDF too large to attach. A retry under the key an earlier attempt
+// used sends that attempt's link, as a new presign would change the payload: see pinMailboxPDFLink.
+func keepMailboxPDFLink(e *emaillog.EmailLog, view *render.Invoice, composed *composedEmail) {
+	if composed.metadata[EmailMetaPDF] != EmailPDFTooLarge || view.PDFURL == "" {
+		return
+	}
+
+	if pinned := e.Metadata[EmailMetaPDFLink]; pinned != "" && mailboxMayHaveSent(e) {
+		view.PDFURL = pinned
+	}
+
+	composed.metadata[EmailMetaPDFLink] = view.PDFURL
 }
 
 // attachInvoicePDF attaches Flexprice's stored PDF, or links the invoice's own PDF; a billing
