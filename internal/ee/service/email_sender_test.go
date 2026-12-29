@@ -22,7 +22,6 @@ import (
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -59,7 +58,7 @@ func oauthTestService() *emailSenderService {
 	cfg.Email.Nylas.RedirectURL = "https://console.test/integrations"
 	cfg.CustomerPortal.URL = "https://portal.test/customer-portal"
 
-	return &emailSenderService{mailboxes: &mailboxService{config: cfg}, config: cfg, logger: logger.NewNoopLogger()}
+	return &emailSenderService{mailboxes: &mailboxService{config: cfg}, config: cfg, logger: logger.NewNoopLogger(), now: clock.Now}
 }
 
 func oauthState(t *testing.T, s *emailSenderService, userID string) string {
@@ -364,17 +363,20 @@ func TestConnectEmailSender_AGrantDeletedWhileBeingStoredAsksForReconnection(t *
 			s, repo := emailSenderStoreTestService(t)
 			ctx := testutil.SetupContext()
 
+			now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+			s.now = func() time.Time { return now }
+
 			var deletedAt time.Time
-			// Nylas deletes the grant while it is read, dating the event in whole seconds as its webhooks do, and the
-			// store goes on in a later second than the deletion.
+			// Nylas deletes the grant while it is read, a second after the sign-in began, dating the event in whole
+			// seconds as its webhooks do, and the store goes on in a later second than the deletion.
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Method == http.MethodPost {
 					_, _ = w.Write([]byte(`{"grant_id":"grant-1"}`))
 					return
 				}
 
-				deletedAt = time.Unix(clock.Now().Unix(), 0).UTC()
-				assert.Eventually(t, func() bool { return clock.Now().Unix() > deletedAt.Unix() }, 2*time.Second, time.Millisecond)
+				deletedAt = now.Add(time.Second)
+				now = deletedAt.Add(time.Second)
 				_, _ = w.Write([]byte(`{"data":{"email":"ar@flex.test","name":"AR"}}`))
 			}))
 			defer srv.Close()
@@ -383,7 +385,7 @@ func TestConnectEmailSender_AGrantDeletedWhileBeingStoredAsksForReconnection(t *
 
 			if reconnect {
 				storedMailbox(ctx, t, s, repo, "ar@flex.test", "grant-1", map[string]interface{}{
-					types.MailboxMetaAuthorizedAt: clock.Now().Add(-time.Hour).UTC().Format(time.RFC3339),
+					types.MailboxMetaAuthorizedAt: now.Add(-time.Hour).Format(time.RFC3339),
 				})
 			}
 
