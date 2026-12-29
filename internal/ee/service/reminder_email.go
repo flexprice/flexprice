@@ -9,8 +9,8 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 )
 
-func (s *emailNotificationService) QueueReminderEmail(ctx context.Context, r types.ReminderEmail) (*emaillog.EmailLog, error) {
-	key := types.ReminderEmailKey(r.InvoiceID, r.ReminderID, r.ApprovedAt)
+func (s *emailNotificationService) QueueReminderEmail(ctx context.Context, r emaillog.ReminderEmail) (*emaillog.EmailLog, error) {
+	key := emaillog.ReminderEmailKey(r.InvoiceID, r.ReminderID, r.ApprovedAt)
 	existing, err := s.EmailLogRepo.GetByIdempotencyKey(ctx, key)
 	if err == nil {
 		return existing, nil
@@ -38,7 +38,7 @@ func (s *emailNotificationService) QueueReminderEmail(ctx context.Context, r typ
 		senderName:     merchant.Name,
 		replyTo:        merchant.BillingDetails.ReplyToEmail(),
 		idempotencyKey: &key,
-		metadata:       types.Metadata{types.EmailMetaReminderBody: r.Body, types.EmailMetaReminderID: r.ReminderID},
+		metadata:       types.Metadata{emaillog.MetaReminderBody: r.Body, emaillog.MetaReminderID: r.ReminderID},
 	})
 }
 
@@ -77,7 +77,7 @@ func (s *emailNotificationService) CancelReminderEmail(ctx context.Context, key 
 
 // composeReminderEmail lays the text frozen at approval into the shared layout; it never rewrites the text.
 func (s *emailNotificationService) composeReminderEmail(ctx context.Context, e *emaillog.EmailLog) (*composedEmail, error) {
-	body := e.Metadata[types.EmailMetaReminderBody]
+	body := e.Metadata[emaillog.MetaReminderBody]
 	if body == "" {
 		return nil, ierr.NewError("reminder email has no text").
 			WithHint("The approved reminder text is missing from this email").

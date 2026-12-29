@@ -13,6 +13,7 @@ import (
 	"github.com/flexprice/flexprice/internal/clock"
 	collectionsdomain "github.com/flexprice/flexprice/internal/domain/collections"
 	"github.com/flexprice/flexprice/internal/domain/customer"
+	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -475,7 +476,7 @@ func (s *reminderService) queueEmail(ctx context.Context, row collectionsdomain.
 		return nil
 	}
 
-	_, err := s.ReminderEmail.QueueReminderEmail(ctx, types.ReminderEmail{
+	_, err := s.ReminderEmail.QueueReminderEmail(ctx, emaillog.ReminderEmail{
 		InvoiceID:  row.InvoiceID,
 		CustomerID: row.CustomerID,
 		ReminderID: next.ID,
@@ -494,7 +495,7 @@ func (s *reminderService) cancelEmail(ctx context.Context, row collectionsdomain
 		return nil
 	}
 
-	return s.ReminderEmail.CancelReminderEmail(ctx, types.ReminderEmailKey(row.InvoiceID, prev.ID, *prev.ApprovedAt))
+	return s.ReminderEmail.CancelReminderEmail(ctx, emaillog.ReminderEmailKey(row.InvoiceID, prev.ID, *prev.ApprovedAt))
 }
 
 func (s *reminderService) render(r collectionsdomain.InvoiceWithReminder, c *customer.Customer, rc reminderCtx, tone types.ReminderTone) (reminderMail, error) {
@@ -610,7 +611,7 @@ func (s *reminderService) reminderEmails(ctx context.Context, rows []collections
 
 	for _, r := range rows {
 		if rem := r.Reminder; rem != nil && rem.ReminderStatus == types.ReminderStatusApproved && rem.ApprovedAt != nil {
-			keys[r.InvoiceID] = types.ReminderEmailKey(r.InvoiceID, rem.ID, *rem.ApprovedAt)
+			keys[r.InvoiceID] = emaillog.ReminderEmailKey(r.InvoiceID, rem.ID, *rem.ApprovedAt)
 		}
 	}
 

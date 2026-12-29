@@ -1,4 +1,4 @@
-package types
+package emaillog
 
 import (
 	"fmt"
@@ -7,8 +7,8 @@ import (
 
 // Metadata keys on a payment reminder email's log.
 const (
-	EmailMetaReminderBody = "reminder_body"
-	EmailMetaReminderID   = "reminder_id"
+	MetaReminderBody = "reminder_body"
+	MetaReminderID   = "reminder_id"
 )
 
 // ReminderEmail is an approved payment reminder, frozen for sending.

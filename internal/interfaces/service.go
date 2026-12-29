@@ -24,7 +24,7 @@ type FeatureFlags interface {
 }
 
 type ReminderEmailService interface {
-	QueueReminderEmail(ctx context.Context, reminder types.ReminderEmail) (*emaillog.EmailLog, error)
+	QueueReminderEmail(ctx context.Context, reminder emaillog.ReminderEmail) (*emaillog.EmailLog, error)
 	CancelReminderEmail(ctx context.Context, key string) error
 }
 

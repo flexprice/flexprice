@@ -91,8 +91,8 @@ func TestReminderEmail_ApproveOnlyQueuesTheFrozenText(t *testing.T) {
 	require.Equal(t, "billing@flex.test", e.ReplyTo)
 	require.Equal(t, types.EmailDeliveryStatusQueued, e.DeliveryStatus)
 	require.Equal(t, "Custom subject", e.Subject)
-	require.Equal(t, "Custom body", e.Metadata[types.EmailMetaReminderBody])
-	require.Equal(t, types.ReminderEmailKey("a1", f.reminders.All(ctx)[0].ID, *approved.ApprovedAt), lo.FromPtr(e.IdempotencyKey))
+	require.Equal(t, "Custom body", e.Metadata[emaillog.MetaReminderBody])
+	require.Equal(t, emaillog.ReminderEmailKey("a1", f.reminders.All(ctx)[0].ID, *approved.ApprovedAt), lo.FromPtr(e.IdempotencyKey))
 	require.Equal(t, &dto.ReminderEmailStatus{Status: types.EmailDeliveryStatusQueued, To: []string{"ap@acme.test"}}, approved.Email)
 
 	_, err = f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
