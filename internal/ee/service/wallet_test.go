@@ -3410,6 +3410,31 @@ func (s *WalletAutoTopupDirectSuite) TestDirect_NoCooldown_BurstsUntilAboveThres
 	s.GreaterOrEqual(s.countCompletedAutoTopupTxns(), 5, "expected multiple direct auto-topup credits without cooloff")
 }
 
+// The wallet passed in may have been read before a wait, so auto top-up settings changed since then win over it.
+func (s *WalletAutoTopupDirectSuite) TestDirect_ChangedSinceRead_NoTopup() {
+	tests := []struct {
+		name   string
+		change func(cfg *types.AutoTopup)
+	}{
+		{name: "turned off", change: func(cfg *types.AutoTopup) { cfg.Enabled = lo.ToPtr(false) }},
+		{name: "threshold now below the balance", change: func(cfg *types.AutoTopup) { cfg.Threshold = lo.ToPtr(decimal.NewFromInt(1)) }},
+	}
+	original := *s.wallet
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			ctx := s.GetContext()
+			stale := original
+			changed := *original.AutoTopup
+			tt.change(&changed)
+			s.Require().NoError(s.GetStores().WalletRepo.UpdateWallet(ctx, stale.ID, &wallet.Wallet{AutoTopup: &changed}))
+
+			s.NoError(s.svc().EvaluateAlertsForWallet(ctx, &stale, NewAlertLogsService(s.svc().ServiceParams), ""))
+
+			s.Zero(s.countCompletedAutoTopupTxns())
+		})
+	}
+}
+
 func (s *WalletAutoTopupDirectSuite) TestUpdateWallet_CooldownZeroClears() {
 	ctx := s.GetContext()
 	s.wallet.AutoTopup.Cooldown = &types.Duration{Value: 1, Unit: types.DurationUnitDay}
