@@ -8,7 +8,6 @@ import (
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	ierr "github.com/flexprice/flexprice/internal/errors"
-	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/security"
 	"github.com/flexprice/flexprice/internal/testutil"
@@ -22,7 +21,7 @@ func envCtx(tenantID, env string) context.Context {
 	return types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), env)
 }
 
-func senderTestMailboxes(repo connection.Repository, webhookSecret string) interfaces.MailboxService {
+func senderTestMailboxes(repo connection.Repository, webhookSecret string) MailboxService {
 	cfg := &config.Configuration{}
 	cfg.Email.Nylas.APIKey, cfg.Email.Nylas.WebhookSecret = "key", webhookSecret
 
