@@ -3077,11 +3077,12 @@ definitions:
         allOf:
         - $ref: '#/definitions/types.RecognitionMethod'
         description: |-
-          Recognition is straight_line (over ServiceDuration, or from ServiceStart to ServiceEnd) or point_in_time
-          (on DeliveryDate).
+          Recognition is straight_line (over ServiceDuration, or from ServiceStart to ServiceEnd), point_in_time
+          (on DeliveryDate) or as_invoiced (each invoice's amount on its date, with no dates of its own).
         enum:
         - straight_line
         - point_in_time
+        - as_invoiced
       service_duration:
         description: |-
           ServiceDuration is a straight_line duration in ServiceDurationUnit (day, month or year), counted from the

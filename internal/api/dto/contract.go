@@ -298,9 +298,9 @@ type ContractReviewPromise struct {
 	Value string `json:"value"`
 	// Kind is fixed; only fixed promises count towards the contract value.
 	Kind types.ContractPromiseKind `json:"kind" validate:"omitempty,oneof=fixed"`
-	// Recognition is straight_line (over ServiceDuration, or from ServiceStart to ServiceEnd) or point_in_time
-	// (on DeliveryDate).
-	Recognition types.RecognitionMethod `json:"recognition" validate:"omitempty,oneof=straight_line point_in_time"`
+	// Recognition is straight_line (over ServiceDuration, or from ServiceStart to ServiceEnd), point_in_time
+	// (on DeliveryDate) or as_invoiced (each invoice's amount on its date, with no dates of its own).
+	Recognition types.RecognitionMethod `json:"recognition" validate:"omitempty,oneof=straight_line point_in_time as_invoiced"`
 	// ServiceDuration is a straight_line duration in ServiceDurationUnit (day, month or year), counted from the
 	// contract's effective date; set it or the period, never both.
 	ServiceDuration     int                               `json:"service_duration,omitempty"`
