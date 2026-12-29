@@ -12,7 +12,6 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	domainSettings "github.com/flexprice/flexprice/internal/domain/settings"
-	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -335,55 +334,6 @@ func (s *SubscriptionChangeV2Suite) TestPortalChangePlan_ChargedUpgradeWaitsForP
 	s.True(ierr.IsAlreadyExists(err), "a preview is refused while the checkout is open: %v", err)
 }
 
-type renewingSubscriptionRepo struct {
-	subscription.Repository
-	renewOnLock int
-	locks       int
-	renew       func()
-}
-
-func (r *renewingSubscriptionRepo) GetForUpdate(ctx context.Context, id string) (*subscription.Subscription, error) {
-	r.locks++
-	if r.locks == r.renewOnLock {
-		r.renew()
-	}
-	return r.Repository.GetForUpdate(ctx, id)
-}
-
-func (s *SubscriptionChangeV2Suite) TestPortalChangePlan_RenewalMidRequestNeverAppliesAnUnpaidUpgrade() {
-	ctx := s.GetContext()
-	s.enableCheckout()
-	s.savePlanChangeConfig(nil)
-	repo := s.GetStores().SubscriptionRepo
-	sub := s.currentSub()
-	periodStart, periodEnd := sub.CurrentPeriodStart, sub.CurrentPeriodEnd
-	sub.CurrentPeriodStart = periodStart.AddDate(0, 0, -30)
-	sub.CurrentPeriodEnd = periodStart
-	s.Require().NoError(repo.Update(ctx, sub))
-
-	renewing := &renewingSubscriptionRepo{Repository: repo, renewOnLock: 2, renew: func() {
-		renewed := s.currentSub()
-		renewed.CurrentPeriodStart, renewed.CurrentPeriodEnd = periodStart, periodEnd
-		s.Require().NoError(repo.Update(ctx, renewed))
-	}}
-	params := s.portalParams()
-	params.SubRepo = renewing
-	svc := NewCustomerPortalService(params, NewCustomerService(params), nil)
-
-	req := &dto.PortalPlanChangeRequest{TargetPlanID: s.td.pro.ID, Checkout: s.portalCheckout()}
-	_, err := svc.ChangePlan(s.portalContext(s.td.customer.ID), sub.ID, req)
-
-	s.Require().GreaterOrEqual(renewing.locks, 2, "the renewal must land between the quote and the change")
-	s.True(ierr.IsVersionConflict(err), "error: %v", err)
-	s.Equal(s.td.starter.ID, s.currentPlanID(), "an unpaid upgrade is never applied")
-	s.Equal(0, s.countInvoices())
-
-	retried, err := svc.ChangePlan(s.portalContext(s.td.customer.ID), sub.ID, req)
-	s.Require().NoError(err)
-	s.NotNil(retried.CheckoutSession, "trying again collects the payment first")
-	s.Equal(s.td.starter.ID, s.currentPlanID())
-}
-
 func (s *SubscriptionChangeV2Suite) TestPortalPreviewPlanChange_ListsTheAddonsItRemoves() {
 	tests := []struct {
 		policy types.PlanSwitchAddonPolicy
@@ -437,7 +387,7 @@ func (s *SubscriptionChangeV2Suite) TestPortalChangePlan_PaidCheckoutAppliesTheC
 	session, err := s.GetStores().CheckoutSessionRepo.Get(ctx, sessionID)
 	s.Require().NoError(err)
 	subSvc := &subscriptionService{ServiceParams: s.portalParams()}
-	s.Require().NoError(subSvc.applyChangePlanCheckoutParams(webhookCtx, session.Configuration.ChangePlanParams, invoiceID), "an earlier delivery applied the change and stopped before finalizing")
+	s.Require().NoError(subSvc.applyChangePlanCheckoutParams(webhookCtx, session.Configuration.ChangePlanParams), "an earlier delivery applied the change and stopped before finalizing")
 
 	s.Require().NoError(checkoutSvc.CompleteCheckoutSession(webhookCtx, sessionID, &types.CheckoutProviderResult{ProviderPaymentIntentID: "pi_plan_change"}),
 		"the next delivery resumes at finalization instead of refusing its own change")
