@@ -1417,7 +1417,7 @@ var (
 				Unique:  true,
 				Columns: []*schema.Column{CustomerDeletionRequestsColumns[1], CustomerDeletionRequestsColumns[7], CustomerDeletionRequestsColumns[8]},
 				Annotation: &entsql.IndexAnnotation{
-					Where: "((state)::text = ANY (ARRAY['pending_suppression'::text, 'suppressed'::text, 'redacting'::text]) AND (status)::text = 'published'::text)",
+					Where: "(((state)::text = ANY (ARRAY['pending_suppression'::text, 'suppressed'::text, 'redacting'::text])) AND ((status)::text = 'published'::text))",
 				},
 			},
 			{
@@ -1584,7 +1584,7 @@ var (
 				Unique:  true,
 				Columns: []*schema.Column{EmailThreadsColumns[1], EmailThreadsColumns[7], EmailThreadsColumns[10], EmailThreadsColumns[12]},
 				Annotation: &entsql.IndexAnnotation{
-					Where: "connection_id IS NOT NULL AND ((status)::text = 'published'::text)",
+					Where: "((connection_id IS NOT NULL) AND ((status)::text = 'published'::text))",
 				},
 			},
 		},
@@ -2204,7 +2204,7 @@ var (
 
 						InvoicesColumns[42].Name,
 					},
-					Where: "(((status)::text = 'published'::text) AND ((invoice_status)::text = 'FINALIZED'::text) AND ((payment_status)::text = ANY ((ARRAY['SUCCEEDED'::character varying, 'OVERPAID'::character varying])::text[])))",
+					Where: "(((status)::text = 'published'::text) AND ((invoice_status)::text = 'FINALIZED'::text) AND ((payment_status)::text = ANY (ARRAY[('SUCCEEDED'::character varying)::text, ('OVERPAID'::character varying)::text])))",
 				},
 			},
 			{
@@ -3804,7 +3804,7 @@ var (
 				Unique:  false,
 				Columns: []*schema.Column{TasksColumns[3]},
 				Annotation: &entsql.IndexAnnotation{
-					Where: "task_type = 'EXPORT' AND task_status IN ('PENDING','PROCESSING') AND status = 'published'",
+					Where: "(((task_type)::text = 'EXPORT'::text) AND ((task_status)::text = ANY ((ARRAY['PENDING'::character varying, 'PROCESSING'::character varying])::text[])) AND ((status)::text = 'published'::text))",
 				},
 			},
 		},
