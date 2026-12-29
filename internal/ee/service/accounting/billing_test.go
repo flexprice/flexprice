@@ -799,6 +799,13 @@ func TestVoidOfACreditedInvoice(t *testing.T) {
 			voidCreditNote(books, voidedAt.AddDate(0, 0, -2))
 			require.NoError(t, books.Handle(ctx, billingsvc.InvoiceEvents(voidInvoice(books))))
 		}},
+		{name: "the invoice, then its draft credit note is finalized", wantCreditVoidedOn: "2026-11-08", void: func(books *testBooks) {
+			require.NoError(t, books.Handle(ctx, billingsvc.InvoiceEvents(voidInvoice(books))))
+			cn, err := books.creditNotes.Get(ctx, "cn_1")
+			require.NoError(t, err)
+			cn.FinalizedAt = lo.ToPtr(voidedAt.AddDate(0, 0, 3))
+			require.NoError(t, handleCreditNote(ctx, books, cn))
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

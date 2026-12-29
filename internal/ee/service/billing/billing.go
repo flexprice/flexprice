@@ -418,6 +418,10 @@ func accountingCreditNote(cn *creditnote.CreditNote, inv *invoice.Invoice, timez
 	}
 	if voidedAt != nil {
 		data.VoidedOn = utils.LocalDay(*voidedAt, timezone)
+		// A draft can be finalized after its invoice is voided; it is reversed the day it is booked.
+		if data.VoidedOn.Before(data.FinalizedOn) {
+			data.VoidedOn = data.FinalizedOn
+		}
 	}
 
 	// The lines add up to the total with tax, so the amount before tax is shared out over them.

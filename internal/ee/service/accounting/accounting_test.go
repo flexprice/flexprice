@@ -72,6 +72,11 @@ func (b billingStub) EventsSince(context.Context, time.Time, domainJournal.Scope
 	return changed, nil
 }
 
+// The stub's invoices have no credit notes.
+func (b billingStub) CreditNoteEventsOfVoided(context.Context, []domainAccounting.Event) ([]domainAccounting.Event, error) {
+	return nil, nil
+}
+
 type revenueStub struct {
 	revrecsvc.RevenueRecognitionService
 	runs []revrecsvc.RecognitionRunRequest
