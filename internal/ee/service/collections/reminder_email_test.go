@@ -668,6 +668,49 @@ func TestReplyToThread_IsNotSentFromARemovedMailbox(t *testing.T) {
 	require.Equal(t, 1, calls, "nothing reaches Nylas from a removed mailbox")
 }
 
+// A console reply is sent only from a mailbox of the invoice's billing entity, the scope a reminder picks its mailbox
+// in: a thread mailbox owned by another entity is refused before anything is sent.
+func TestReplyToThread_MailboxMustBelongToTheInvoicesBillingEntity(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	require.NoError(t, f.settings.Create(ctx, &settings.Setting{
+		ID: types.GenerateUUIDWithPrefix("setting"), Key: types.SettingKeyBillingEntityConfig,
+		Value:         map[string]interface{}{"mode": string(types.BillingEntityModeEnabled)},
+		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+	f.invoice(t, ctx, "inv_be", func(i *invoice.Invoice) { i.BillingEntityID = lo.ToPtr("be_1") })
+
+	p := f.params(f.reminders)
+	svc := newReminderService(paramsOf(p))
+	grant, err := p.EncryptionService.Encrypt("grant")
+	require.NoError(t, err)
+
+	for owner, allowed := range map[string]bool{"be_1": true, "be_2": false} {
+		conn := &connection.Connection{
+			ID: "conn_" + owner, Name: "AR mailbox", ProviderType: types.SecretProviderNylas, EnvironmentID: types.GetEnvironmentID(ctx),
+			BillingEntityID:     lo.ToPtr(owner),
+			EncryptedSecretData: types.ConnectionMetadata{Nylas: &types.NylasConnectionMetadata{GrantID: grant}},
+			Metadata:            map[string]interface{}{types.MailboxMetaSenderStatus: string(types.MailboxStatusConnected)},
+			BaseModel:           types.GetDefaultBaseModel(ctx),
+		}
+		require.NoError(t, f.conns.Create(ctx, conn))
+
+		got, grantID, err := svc.replyMailbox(ctx, "inv_be", conn.ID)
+		if allowed {
+			require.NoError(t, err)
+			require.Equal(t, conn.ID, got.ID)
+			require.Equal(t, "grant", grantID)
+
+			continue
+		}
+
+		require.True(t, ierr.IsInvalidOperation(err), "another entity's mailbox is refused: %v", err)
+		require.ErrorContains(t, err, "thread mailbox is unavailable")
+	}
+
+	_, _, err = svc.replyMailbox(ctx, "inv_be", "")
+	require.True(t, ierr.IsInvalidOperation(err), "a thread without a mailbox is refused: %v", err)
+}
+
 // Console replies hold a writer connection while they send, so only a few send at once; one beyond that waits for a
 // slot and, if none frees up, is refused before its log exists, so the same key can be sent again.
 func TestReplyToThread_SendsAreBoundedPerProcess(t *testing.T) {

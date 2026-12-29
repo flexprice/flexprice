@@ -32,8 +32,9 @@ type ServiceParams struct {
 	InvoiceRepo         invoice.Repository
 	TenantRepo          tenant.Repository
 
-	FeatureFlags  interfaces.FeatureFlags
-	ReminderEmail interfaces.ReminderEmailService
+	FeatureFlags    interfaces.FeatureFlags
+	ReminderEmail   interfaces.ReminderEmailService
+	BillingEntities interfaces.BillingEntityScope
 }
 
 // NewServiceParams is what the collections services run on, built from the engine's service.ServiceParams.
@@ -54,5 +55,6 @@ func NewServiceParams(p service.ServiceParams, settings service.SettingsService,
 		TenantRepo:          p.TenantRepo,
 		FeatureFlags:        settings,
 		ReminderEmail:       emails,
+		BillingEntities:     service.NewBillingEntityService(p),
 	}
 }

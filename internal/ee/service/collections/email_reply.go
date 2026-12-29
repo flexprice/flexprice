@@ -10,6 +10,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -54,11 +55,7 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 		return nil, err
 	}
 
-	if thread.connectionID == "" {
-		return nil, ierr.NewError("thread mailbox is unavailable").WithHint("Reconnect the mailbox used by this conversation").Mark(ierr.ErrInvalidOperation)
-	}
-
-	conn, grantID, err := s.Mailboxes.Grant(ctx, thread.connectionID)
+	conn, grantID, err := s.replyMailbox(ctx, invoiceID, thread.connectionID)
 	if err != nil {
 		return nil, err
 	}
@@ -137,6 +134,32 @@ func (s *reminderService) recordSentReply(ctx context.Context, log *emaillog.Ema
 	}
 
 	return replyResponse(sent), nil
+}
+
+// replyMailbox is the thread's mailbox and its grant, refused unless the mailbox is in the invoice's billing entity
+// scope, where a reminder picks its mailbox.
+func (s *reminderService) replyMailbox(ctx context.Context, invoiceID, connectionID string) (*connection.Connection, string, error) {
+	if connectionID == "" {
+		return nil, "", ierr.NewError("thread mailbox is unavailable").WithHint("Reconnect the mailbox used by this conversation").Mark(ierr.ErrInvalidOperation)
+	}
+
+	conn, grantID, err := s.Mailboxes.Grant(ctx, connectionID)
+	if err != nil {
+		return nil, "", err
+	}
+
+	scoped, err := s.BillingEntities.ScopeToInvoice(ctx, invoiceID)
+	if err != nil {
+		return nil, "", err
+	}
+
+	if len(connection.InScope(scoped, []*connection.Connection{conn})) == 0 {
+		return nil, "", ierr.NewError("thread mailbox is unavailable").
+			WithHint("The mailbox used by this conversation no longer belongs to the invoice's billing entity").
+			Mark(ierr.ErrInvalidOperation)
+	}
+
+	return conn, grantID, nil
 }
 
 func replyResponse(log *emaillog.EmailLog) *dto.EmailMessageResponse {
