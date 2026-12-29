@@ -154,7 +154,7 @@ func newRecoveryFixture(t *testing.T) *recoveryFixture {
 		EmailThreadRepo: entrepo.NewEmailThreadRepository(db, log), InvoiceRepo: invoices,
 		SettingsRepo: testutil.NewInMemorySettingsStore(),
 	}, f.client)
-	f.svc = newReminderService(paramsOf(f.engine))
+	f.svc = newReminderService(NewServiceParams(f.engine, service.NewSettingsService(f.engine), service.NewEmailNotificationService(f.engine)))
 	meta, err := json.Marshal(map[string]string{"grant_hash": enc.Hash(recoveryGrant), "email_address": "ar@flex.test"})
 	require.NoError(t, err)
 	_, err = raw.Exec(`INSERT INTO connections (id, tenant_id, environment_id, name, provider_type, metadata, created_at, updated_at)
@@ -932,11 +932,10 @@ func TestMessageClaimingTheMailboxDoesNotStopAnApprovedReminder(t *testing.T) {
 	threadID, replied := f.threadState(t)
 	require.True(t, replied())
 
-	var (
-		invoiceID  string
-		approvedAt time.Time
-	)
-	require.NoError(t, f.raw.QueryRow(`SELECT entity_id, clock_timestamp() FROM email_threads WHERE id = $1`, threadID).Scan(&invoiceID, &approvedAt))
+	// Approved by the app's clock, which also stamps when a reply was recorded.
+	var invoiceID string
+	require.NoError(t, f.raw.QueryRow(`SELECT entity_id FROM email_threads WHERE id = $1`, threadID).Scan(&invoiceID))
+	approvedAt := time.Now()
 
 	claim := f.reply("pthread-lost")
 	claim.From, claim.To = []nylas.Address{{Email: "AR@flex.test"}}, []nylas.Address{{Email: "ap@acme.test"}}

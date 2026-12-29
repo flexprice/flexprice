@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -21,7 +22,6 @@ import (
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -58,7 +58,7 @@ func oauthTestService() *emailSenderService {
 	cfg.Email.Nylas.RedirectURL = "https://console.test/integrations"
 	cfg.CustomerPortal.URL = "https://portal.test/customer-portal"
 
-	return &emailSenderService{mailboxes: &mailboxService{config: cfg}, config: cfg, logger: logger.NewNoopLogger()}
+	return &emailSenderService{mailboxes: &mailboxService{config: cfg}, config: cfg, logger: logger.NewNoopLogger(), now: clock.Now}
 }
 
 func oauthState(t *testing.T, s *emailSenderService, userID string) string {
@@ -363,17 +363,20 @@ func TestConnectEmailSender_AGrantDeletedWhileBeingStoredAsksForReconnection(t *
 			s, repo := emailSenderStoreTestService(t)
 			ctx := testutil.SetupContext()
 
+			now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+			s.now = func() time.Time { return now }
+
 			var deletedAt time.Time
-			// Nylas deletes the grant while it is read, dating the event in whole seconds as its webhooks do, and the
-			// store goes on in a later second than the deletion.
+			// Nylas deletes the grant while it is read, a second after the sign-in began, dating the event in whole
+			// seconds as its webhooks do, and the store goes on in a later second than the deletion.
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Method == http.MethodPost {
 					_, _ = w.Write([]byte(`{"grant_id":"grant-1"}`))
 					return
 				}
 
-				deletedAt = time.Unix(clock.Now().Unix(), 0).UTC()
-				assert.Eventually(t, func() bool { return clock.Now().Unix() > deletedAt.Unix() }, 2*time.Second, time.Millisecond)
+				deletedAt = now.Add(time.Second)
+				now = deletedAt.Add(time.Second)
 				_, _ = w.Write([]byte(`{"data":{"email":"ar@flex.test","name":"AR"}}`))
 			}))
 			defer srv.Close()
@@ -382,7 +385,7 @@ func TestConnectEmailSender_AGrantDeletedWhileBeingStoredAsksForReconnection(t *
 
 			if reconnect {
 				storedMailbox(ctx, t, s, repo, "ar@flex.test", "grant-1", map[string]interface{}{
-					types.MailboxMetaAuthorizedAt: clock.Now().Add(-time.Hour).UTC().Format(time.RFC3339),
+					types.MailboxMetaAuthorizedAt: now.Add(-time.Hour).Format(time.RFC3339),
 				})
 			}
 
@@ -593,4 +596,103 @@ func TestConnectEmailSender_WaitsForTheGrantLock(t *testing.T) {
 	stored, err := repo.List(ctx, types.NewNoLimitConnectionFilter())
 	require.NoError(t, err)
 	require.Empty(t, stored)
+}
+
+// txGrantLocks holds each grant lock until the transaction that took it ends, as Postgres's transaction-scoped
+// advisory locks do, and reports on waiting when the lock is already held.
+type txGrantLocks struct {
+	postgres.IClient
+	mu      sync.Mutex
+	held    map[string]chan struct{}
+	waiting chan struct{}
+}
+
+type txGrantLocksKey struct{}
+
+func (c *txGrantLocks) slot(key string) chan struct{} {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if c.held[key] == nil {
+		c.held[key] = make(chan struct{}, 1)
+	}
+
+	return c.held[key]
+}
+
+func (c *txGrantLocks) WithTx(ctx context.Context, fn func(context.Context) error) error {
+	if _, inTx := ctx.Value(txGrantLocksKey{}).(map[string]bool); inTx {
+		return fn(ctx)
+	}
+
+	taken := map[string]bool{}
+
+	defer func() {
+		for key := range taken {
+			<-c.slot(key)
+		}
+	}()
+
+	return c.IClient.WithTx(context.WithValue(ctx, txGrantLocksKey{}, taken), fn)
+}
+
+func (c *txGrantLocks) LockWithWait(ctx context.Context, req postgres.LockRequest) error {
+	taken, inTx := ctx.Value(txGrantLocksKey{}).(map[string]bool)
+	if !inTx || taken[req.Key] || !strings.HasPrefix(req.Key, "nylas_grant:") {
+		return c.IClient.LockWithWait(ctx, req)
+	}
+
+	select {
+	case c.slot(req.Key) <- struct{}{}:
+	default:
+		c.waiting <- struct{}{}
+		c.slot(req.Key) <- struct{}{}
+	}
+
+	taken[req.Key] = true
+
+	return nil
+}
+
+// A deletion notified while its grant is being stored waits for the mailbox to be stored, then marks it, rather than
+// finding no mailbox and leaving one connected to a deleted grant.
+func TestConnectEmailSender_AGrantNotificationDuringStorageMarksTheStoredMailbox(t *testing.T) {
+	s, repo := emailSenderStoreTestService(t)
+	locks := &txGrantLocks{IClient: s.mailboxes.db, held: map[string]chan struct{}{}, waiting: make(chan struct{}, 1)}
+	s.mailboxes.db = locks
+
+	deletedAt := clock.Now().Add(time.Hour) // after the authorization, so only the holder lookup decides
+	notified := make(chan error, 1)
+	// The notification arrives while the grant is read, after the store took the grant's lock.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			_, _ = w.Write([]byte(`{"grant_id":"grant-1"}`))
+			return
+		}
+
+		go func() {
+			notified <- s.mailboxes.MarkGrantDisconnected(context.Background(), "grant-1", deletedAt)
+		}()
+
+		select {
+		case <-locks.waiting:
+		case err := <-notified:
+			notified <- err // it did not wait for the store
+		}
+
+		_, _ = w.Write([]byte(`{"data":{"email":"ar@flex.test","name":"AR"}}`))
+	}))
+	defer srv.Close()
+
+	s.mailboxes.client = testNylasClient(t, srv.URL)
+	ctx := testutil.SetupContext()
+
+	_, err := s.connectEmailSender(ctx, "code-1", emailOAuthState{Provider: types.MailboxProviderGoogle})
+	require.NoError(t, err)
+	require.NoError(t, <-notified)
+
+	conns, err := repo.List(ctx, types.NewNoLimitConnectionFilter())
+	require.NoError(t, err)
+	require.Len(t, conns, 1)
+	require.Equal(t, types.MailboxStatusReauthRequired, conns[0].MailboxStatus())
 }

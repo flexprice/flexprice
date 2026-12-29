@@ -628,7 +628,7 @@ func TestReplyToThread_NeedsAWebhookSecretToReceiveTheAnswer(t *testing.T) {
 	f, ctx := emailFixture(t, emailsOn)
 	p := f.params(f.reminders)
 	p.Config.Email.Nylas.WebhookSecret = ""
-	svc := newReminderService(paramsOf(p))
+	svc := newReminderService(NewServiceParams(p, service.NewSettingsService(p), service.NewEmailNotificationService(p)))
 
 	_, err := svc.ReplyToThread(ctx, "inv_1", "thr_1", "key-1", &dto.SendEmailThreadReplyRequest{BodyText: "We will look into it."})
 	require.True(t, ierr.IsInvalidOperation(err), "refused before the thread is read: %v", err)
@@ -651,7 +651,7 @@ func TestReplyToThread_IsNotSentFromARemovedMailbox(t *testing.T) {
 	require.NoError(t, err)
 
 	p := f.params(f.reminders)
-	svc := newReminderService(paramsOf(p))
+	svc := newReminderService(NewServiceParams(p, service.NewSettingsService(p), service.NewEmailNotificationService(p)))
 	conn := liveMailbox(ctx, t, f, p.EncryptionService, "conn_ar", "grant")
 	email := emailtypes.OutboundEmail{IdempotencyKey: "reply:1", From: "ar@flex.test", To: []string{"ap@acme.test"}, Text: "Thanks"}
 
@@ -680,7 +680,7 @@ func TestReplyToThread_MailboxMustBelongToTheInvoicesBillingEntity(t *testing.T)
 	f.invoice(t, ctx, "inv_be", func(i *invoice.Invoice) { i.BillingEntityID = lo.ToPtr("be_1") })
 
 	p := f.params(f.reminders)
-	svc := newReminderService(paramsOf(p))
+	svc := newReminderService(NewServiceParams(p, service.NewSettingsService(p), service.NewEmailNotificationService(p)))
 	grant, err := p.EncryptionService.Encrypt("grant")
 	require.NoError(t, err)
 
@@ -717,7 +717,7 @@ func TestReplyToThread_SendsAreBoundedPerProcess(t *testing.T) {
 	f, ctx := emailFixture(t, emailsOn)
 	p := f.params(f.reminders)
 	p.Config.Email.Nylas.WebhookSecret = "secret"
-	svc := newReminderService(paramsOf(p))
+	svc := newReminderService(NewServiceParams(p, service.NewSettingsService(p), service.NewEmailNotificationService(p)))
 	wait := replySendWait
 	replySendWait = time.Millisecond
 
@@ -761,7 +761,7 @@ func TestReplyToThread_ReplyThatMayHaveGoneOutIsNotOfferedAgain(t *testing.T) {
 	require.NoError(t, err)
 
 	p := f.params(f.reminders)
-	svc := newReminderService(paramsOf(p))
+	svc := newReminderService(NewServiceParams(p, service.NewSettingsService(p), service.NewEmailNotificationService(p)))
 	conn := liveMailbox(ctx, t, f, p.EncryptionService, "conn_ar", "grant")
 
 	_, reached, sendErr := svc.sendThreadReply(ctx, client, conn.ID, "grant", emailtypes.OutboundEmail{IdempotencyKey: "reply:1"}, "")
@@ -807,7 +807,7 @@ func TestEmailIdempotencyKeysAreNotSharedAcrossEmailKinds(t *testing.T) {
 	f, ctx := emailFixture(t, emailsOn)
 	p := f.params(f.reminders)
 	notifications := service.NewEmailNotificationService(p)
-	replies := newReminderService(paramsOf(p))
+	replies := newReminderService(NewServiceParams(p, service.NewSettingsService(p), service.NewEmailNotificationService(p)))
 	held := func(id string, template types.EmailTemplateKey, key string, status types.EmailDeliveryStatus) {
 		require.NoError(t, f.logs.Create(ctx, &emaillog.EmailLog{
 			ID: id, EnvironmentID: types.GetEnvironmentID(ctx), EntityType: types.SystemEntityTypeInvoice, EntityID: "inv_1",

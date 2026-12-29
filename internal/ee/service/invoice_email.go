@@ -85,6 +85,10 @@ func (s *emailNotificationService) composeInvoiceEmail(ctx context.Context, e *e
 // is a retryable error, until the email has waited long enough (allowMissing) and goes out without it. linkPDF treats
 // any PDF as too large to attach.
 func (s *emailNotificationService) attachInvoiceFile(ctx context.Context, e *emaillog.EmailLog, invoiceSvc InvoiceService, inv *dto.InvoiceResponse, view *render.Invoice, composed *composedEmail, allowMissing, linkPDF bool) error {
+	if restoreMailboxPDFLink(e, view, composed) {
+		return nil
+	}
+
 	cfg, err := GetSetting[settings.EmailNotificationConfig](NewSettingsService(s.ServiceParams).(*settingsService), ctx, types.SettingKeyEmailNotificationConfig)
 	if err != nil {
 		return err
@@ -112,24 +116,26 @@ func (s *emailNotificationService) attachInvoiceFile(ctx context.Context, e *ema
 		composed.metadata[EmailMetaPDF] = EmailPDFUnavailable
 		return nil
 	}
-	if e.Provider == types.EmailProviderNylas {
-		keepMailboxPDFLink(e, view, composed)
+	if e.Provider == types.EmailProviderNylas && composed.metadata[EmailMetaPDF] == EmailPDFTooLarge && view.PDFURL != "" {
+		// pinMailboxPDFLink saves the presigned link before the key is used.
+		composed.metadata[EmailMetaPDFLink] = view.PDFURL
 	}
 	return nil
 }
 
-// keepMailboxPDFLink notes the presigned link of a PDF too large to attach. A retry under the key an earlier attempt
-// used sends that attempt's link, as a new presign would change the payload: see pinMailboxPDFLink.
-func keepMailboxPDFLink(e *emaillog.EmailLog, view *render.Invoice, composed *composedEmail) {
-	if composed.metadata[EmailMetaPDF] != EmailPDFTooLarge || view.PDFURL == "" {
-		return
+// restoreMailboxPDFLink sends a retry under the key an earlier attempt used with that attempt's PDF link, before the
+// PDF is sourced again: a new presign, or a PDF that cannot be produced now, would change the payload (see
+// pinMailboxPDFLink). After a 429 clears the key stamp the email is composed afresh.
+func restoreMailboxPDFLink(e *emaillog.EmailLog, view *render.Invoice, composed *composedEmail) bool {
+	pinned := e.Metadata[EmailMetaPDFLink]
+	if e.Provider != types.EmailProviderNylas || pinned == "" || !mailboxMayHaveSent(e) {
+		return false
 	}
 
-	if pinned := e.Metadata[EmailMetaPDFLink]; pinned != "" && mailboxMayHaveSent(e) {
-		view.PDFURL = pinned
-	}
+	view.PDFURL = pinned
+	composed.metadata[EmailMetaPDF], composed.metadata[EmailMetaPDFLink] = EmailPDFTooLarge, pinned
 
-	composed.metadata[EmailMetaPDFLink] = view.PDFURL
+	return true
 }
 
 // attachInvoicePDF attaches Flexprice's stored PDF, or links the invoice's own PDF; a billing

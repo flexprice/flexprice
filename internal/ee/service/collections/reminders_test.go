@@ -171,7 +171,8 @@ func (f *reminderFixture) setCollections(t *testing.T, ctx context.Context, enab
 }
 
 func (f *reminderFixture) serviceWith(repo collectionsdomain.InvoiceReminderRepository) ReminderService {
-	return NewReminderService(paramsOf(f.params(repo)))
+	sp := f.params(repo)
+	return NewReminderService(NewServiceParams(sp, service.NewSettingsService(sp), service.NewEmailNotificationService(sp)))
 }
 
 func (f *reminderFixture) params(repo collectionsdomain.InvoiceReminderRepository) service.ServiceParams {

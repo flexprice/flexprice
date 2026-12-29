@@ -32,10 +32,11 @@ type emailSenderService struct {
 	connections ConnectionService
 	config      *config.Configuration
 	logger      *logger.Logger
+	now         func() time.Time
 }
 
 func NewEmailSenderService(mailboxes MailboxService, connections ConnectionService, cfg *config.Configuration, log *logger.Logger) EmailSenderService {
-	return &emailSenderService{mailboxes: mailboxes.(*mailboxService), connections: connections, config: cfg, logger: log}
+	return &emailSenderService{mailboxes: mailboxes.(*mailboxService), connections: connections, config: cfg, logger: log, now: clock.Now}
 }
 
 func (s *emailSenderService) DeleteEmailSender(ctx context.Context, id string) error {
@@ -173,7 +174,7 @@ func (s *emailSenderService) connectEmailSender(ctx context.Context, code string
 	}
 
 	// Taken before the exchange, so a grant deleted or expired once it was issued is newer than its authorization.
-	authorizedAt := clock.Now().UTC().Format(time.RFC3339)
+	authorizedAt := s.now().UTC().Format(time.RFC3339)
 
 	grantID, err := client.ExchangeCode(ctx, s.config.Email.Nylas.ClientID, code, s.config.Email.Nylas.RedirectURL)
 	if err != nil {
