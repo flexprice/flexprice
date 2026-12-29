@@ -61,6 +61,10 @@ func TestInvoiceRecognizerUnits(t *testing.T) {
 	old := newInvoice("inv_old", "subs_standalone", "cust_1", asOf.AddDate(-1, 0, 0))
 	require.NoError(t, invoices.CreateWithLineItems(ctx, old))
 	billInvoice(ctx, t, journal, old, 100, 100, types.JournalEntryStatusDraft)
+	// Ended long ago, and rounding each month took more than was billed: the last month still has to take it back.
+	overEarned := newInvoice("inv_over_earned", "subs_standalone", "cust_2", asOf.AddDate(-1, 0, 0))
+	require.NoError(t, invoices.CreateWithLineItems(ctx, overEarned))
+	billInvoice(ctx, t, journal, overEarned, 100, 101, types.JournalEntryStatusDraft)
 	// Recent, but billing posted nothing for it (every amount zero) or it has earned all it billed, in a closed month:
 	// nothing to recognize.
 	require.NoError(t, invoices.CreateWithLineItems(ctx, newInvoice("inv_zero", "subs_standalone", "cust_1", asOf)))
@@ -133,7 +137,7 @@ func TestInvoiceRecognizerUnits(t *testing.T) {
 		want  []string
 	}{
 		{name: "environment: recent standalone invoices and those changed since last month, also a fully earned one; not a contract's, an unreadable subscription's, a $0 one or one voided the month it was billed with no preview",
-			since: weekAgo, want: []string{"inv_earned", "inv_late", "inv_offsetting", "inv_other_customer", "inv_standalone", "inv_voided_later", "inv_voided_previewed", "inv_yearly_line"}},
+			since: weekAgo, want: []string{"inv_earned", "inv_late", "inv_offsetting", "inv_other_customer", "inv_over_earned", "inv_standalone", "inv_voided_later", "inv_voided_previewed", "inv_yearly_line"}},
 		{name: "customer: all of the customer's standalone invoices, also a fully earned one", since: weekAgo, scope: domainJournal.Scope{CustomerID: "cust_1"}, want: []string{"inv_earned", "inv_late", "inv_old", "inv_standalone"}},
 		{name: "recalculation: also a fully earned invoice, since it rebuilds revenue under the current settings", scope: domainJournal.Scope{CustomerID: "cust_1"},
 			want: []string{"inv_earned", "inv_late", "inv_old", "inv_standalone"}},

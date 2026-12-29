@@ -213,7 +213,7 @@ func (r *invoiceRecognizer) unearnedInvoiceIDs(ctx context.Context, filter UnitF
 		if !l.balance.IsZero() || l.offsetting || (voidedLater && !l.earned) || l.previewed || (filter.ReplacesDrafts && l.earned) {
 			unearned = append(unearned, id)
 		}
-		if l.outsideContract.IsPositive() {
+		if !l.outsideContract.IsZero() {
 			earning = append(earning, id)
 		}
 	}
