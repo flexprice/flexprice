@@ -28,9 +28,7 @@ func (p *conversationService) listInvoiceThreadRows(ctx context.Context, invoice
 
 // threadMailboxes includes removed mailboxes: copies of a removed mailbox's own messages are still not the customer's.
 func (p *conversationService) threadMailboxes(ctx context.Context, threads []*emailthread.EmailThread) (map[string]string, error) {
-	connIDs := lo.Uniq(lo.FilterMap(threads, func(t *emailthread.EmailThread, _ int) (string, bool) {
-		return lo.FromPtr(t.ConnectionID), lo.FromPtr(t.ConnectionID) != ""
-	}))
+	connIDs := threadConnectionIDs(threads)
 
 	out := map[string]string{}
 	if len(connIDs) == 0 {
