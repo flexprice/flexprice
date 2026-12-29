@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
@@ -476,9 +477,10 @@ func TestMailboxRetryKeepsThePDFLinkItsKeyWasUsedWith(t *testing.T) {
 
 	retry := func(e *emaillog.EmailLog) string {
 		view := &render.Invoice{PDFURL: "https://pdf.test/presigned-again"}
-		composed := &composedEmail{metadata: map[string]string{EmailMetaPDF: EmailPDFTooLarge}}
-		keepMailboxPDFLink(e, view, composed)
-		require.Equal(t, view.PDFURL, composed.metadata[EmailMetaPDFLink], "the link sent is the one saved")
+		composed := &composedEmail{metadata: map[string]string{}}
+		if restoreMailboxPDFLink(e, view, composed) {
+			require.Equal(t, view.PDFURL, composed.metadata[EmailMetaPDFLink], "the link sent is the one saved")
+		}
 
 		return view.PDFURL
 	}
@@ -486,4 +488,24 @@ func TestMailboxRetryKeepsThePDFLinkItsKeyWasUsedWith(t *testing.T) {
 
 	pinned.Metadata[types.EmailMetaKeyFirstUsed] = time.Now().UTC().Format(time.RFC3339)
 	require.Equal(t, "https://pdf.test/first", retry(pinned), "an attempt under the key may be out")
+}
+
+// A retry whose key may have sent restores the saved PDF link before the PDF is sourced again, so the retry carries
+// the link even when the PDF cannot be produced now.
+func TestMailboxRetryRestoresThePDFLinkBeforeSourcingThePDF(t *testing.T) {
+	f, ctx := newMailboxFixture(t)
+	e := f.email
+	e.Metadata[EmailMetaPDFLink] = "https://pdf.test/first"
+	e.Metadata[types.EmailMetaKeyFirstUsed] = time.Now().UTC().Format(time.RFC3339)
+
+	inv := &dto.InvoiceResponse{Invoice: invoice.Invoice{ID: "inv_1"}}
+	view := &render.Invoice{}
+	composed := &composedEmail{metadata: map[string]string{}}
+	require.NotPanics(t, func() {
+		require.NoError(t, f.svc.attachInvoiceFile(ctx, e, nil, inv, view, composed, true, false))
+	}, "the PDF is not sourced again")
+	require.Equal(t, "https://pdf.test/first", view.PDFURL, "the retry sends the link its key was used with")
+	require.Equal(t, EmailPDFTooLarge, composed.metadata[EmailMetaPDF])
+	require.Equal(t, "https://pdf.test/first", composed.metadata[EmailMetaPDFLink])
+	require.Empty(t, composed.attachments)
 }
