@@ -213,10 +213,16 @@ func (s *bankTransactionService) suggestCustomers(ctx context.Context, lines []*
 	if len(items) == 0 {
 		return out, nil
 	}
+	// A narration may carry the tenant's own name, as the payee; it is never read as a customer.
+	tenant, err := s.TenantRepo.GetByID(ctx, types.GetTenantID(ctx))
+	if err != nil {
+		return nil, err
+	}
 
 	suggested, err := s.customers.Suggest(ctx, &customersuggestion.CustomerRequest{
 		Subject: types.SuggestionSubjectBankPayment,
 		Items:   items,
+		Payee:   tenant.Name,
 	})
 	if err != nil {
 		return nil, err

@@ -14,6 +14,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/payment"
 	"github.com/flexprice/flexprice/internal/domain/suggestion"
+	"github.com/flexprice/flexprice/internal/domain/tenant"
 	customersuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/customer"
 	invoicesuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/invoice"
 	"github.com/flexprice/flexprice/internal/ee/service"
@@ -52,6 +53,7 @@ func (s *BankTransactionServiceSuite) SetupTest() {
 	}
 	customers := customersuggestion.NewCustomerSuggestionService(nil, service.NewCustomerService(params), st.AliasRepo, s.GetConfig(), s.GetLogger())
 	s.svc = NewBankTransactionService(params, customers, invoicesuggestion.NewInvoiceSuggestionService())
+	s.Require().NoError(st.TenantRepo.Create(s.GetContext(), &tenant.Tenant{ID: types.GetTenantID(s.GetContext()), Name: "Kappa Billing"}))
 }
 
 func (s *BankTransactionServiceSuite) upload(name string, data []byte) *bankline.StatementImportRequest {

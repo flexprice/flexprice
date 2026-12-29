@@ -87,6 +87,10 @@ func customers(t *testing.T) *fakeCustomers {
 		{ID: "cust_supp_us", Name: "Suppmayer USA Inc", Email: "ap@suppmayer.com", AddressCountry: "US"},
 		{ID: "cust_other", Name: "Northwind Traders"},
 		{ID: "cust_card", Name: "Card Factory Ltd"},
+		{ID: "cust_abc", Name: "Abc"},
+		{ID: "cust_payments", Name: "Payments Inc"},
+		{ID: "cust_own", Name: "Optimality Labs"},
+		{ID: "cust_apple", Name: "Apple"},
 		{ID: "cust_old", Name: "Oldco", BaseModel: types.BaseModel{Status: types.StatusArchived}},
 	} {
 		c.TenantID, c.EnvironmentID, c.Status = types.GetTenantID(ctx), types.GetEnvironmentID(ctx), lo.CoalesceOrEmpty(c.Status, types.StatusPublished)
@@ -580,6 +584,50 @@ func TestSuggest_AliasHitSkipsTheAgent(t *testing.T) {
 			require.Equal(t, tt.want, c.GetBestCustomerID())
 			require.Equal(t, &suggestion.SuggestionEvidence{Source: types.SuggestionSourceRules, Confidence: 100, Signals: []string{SignalAlias},
 				Reason: "A person confirmed this name for the customer"}, c.Candidates[0].Evidence)
+		})
+	}
+}
+
+// A narration that names exactly one customer, by its name or a confirmed alias, as whole words resolves it by rule,
+// ranked below a payer-name match; short names, bank words, the payee's own name and two named customers do not.
+func TestSuggest_NarrationNamesTheCustomer(t *testing.T) {
+	const payee = "Optimality Labs Inc"
+	narration := &suggestion.SuggestionEvidence{Source: types.SuggestionSourceRules, Confidence: confidenceNarration,
+		Signals: []string{SignalNarration}, Reason: "The narration names the customer"}
+	for _, tt := range []struct {
+		name      string
+		payer     string
+		narration string
+		want      string
+		signal    string
+	}{
+		{name: "name in the narration", payer: "HDFC0001234", narration: "NEFT CR NORTHWIND TRADERS INV 12", want: "cust_other", signal: SignalNarration},
+		{name: "confirmed alias in the narration", narration: "IMPS 5521 NW TRADING", want: "cust_other", signal: SignalNarration},
+		{name: "payer name wins over the narration", payer: "CARD FACTORY LTD", narration: "NORTHWIND TRADERS", want: "cust_card", signal: SignalExactName},
+		{name: "short name", narration: "PAYMENT FROM ABC"},
+		{name: "bank words only", narration: "PAYMENTS RECEIVED"},
+		{name: "a wallet rail is not a name", narration: "APPLE PAY 4412"},
+		{name: "the payee's own name", narration: "TRANSFER TO OPTIMALITY LABS"},
+		{name: "part of a longer word", narration: "NORTHWINDTRADERS 55"},
+		{name: "two customers named", narration: "SUPPMAYER USA"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := customers(t)
+			f.learn(t, "NW TRADING", types.SuggestionSubjectBankPayment, "cust_other")
+
+			got, err := newService(&fakeLLM{}, f, config.CustomerMatchConfig{Model: "m"}).Suggest(testutil.SetupContext(),
+				&CustomerRequest{Subject: types.SuggestionSubjectBankPayment, Payee: payee,
+					Items: []*CustomerQuery{{Name: tt.payer, Narration: tt.narration}}})
+			require.NoError(t, err)
+			c := got[0].GetCustomer()
+			require.Equal(t, tt.want, c.GetBestCustomerID())
+			if tt.want == "" {
+				return
+			}
+			require.Equal(t, []string{tt.signal}, c.Candidates[0].Evidence.Signals)
+			if tt.signal == SignalNarration {
+				require.Equal(t, narration, c.Candidates[0].Evidence)
+			}
 		})
 	}
 }

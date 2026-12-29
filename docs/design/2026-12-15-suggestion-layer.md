@@ -15,6 +15,14 @@ WIRE, ZELLE, SEPA, SWIFT, BACS, CHAPS, FPS, CARD, POS, and the two-word wallets 
 OPTIMALITY" is "optimality"; "CARDINAL HEALTH" and "Apple Bees" keep their names; a lone rail is kept). The exact-name rule drops them from customer names too, so a customer named "Card
 Factory" still matches the payer "CARD FACTORY".
 
+A bank line's narration is read too, after the payer name and below it (confidence 90, signal `narration`). A name
+counts when it is a run of up to 5 whole words of the normalized narration, has at least 4 letters or digits, is not
+made only of bank or rail words ("payment", "transfer", "ref", NEFT...), and is not inside the payee's own name, the
+tenant's, which the bank service passes as `Payee`. Phrases are looked up as aliases in one query; customers are
+searched once per line, on the narration's longest word other than a bank word or one with digits, and a full page of
+50 resolves nothing. Exactly one customer named resolves; two, or none, go on to the agent. A second customer whose
+name does not hold the searched word is not seen, so it cannot veto the first.
+
 ```mermaid
 flowchart TD
     A["Suggest(req)"] --> B{"validateRequest"}
@@ -27,7 +35,10 @@ flowchart TD
     E -- yes --> F["resolveByExactName<br/>CONTAINS search on the longest word, page of 50"]
     F --> F1{"exactly one normalized name match<br/>and the page is not full?"}
     F1 -- yes --> R2["rules, confidence 100<br/>signal exact_name"]
-    F1 -- no --> G
+    F1 -- no --> N["resolveByNarration<br/>one alias.Find for every item;<br/>one CONTAINS search per item on its longest word"]
+    N --> N1{"exactly one customer's name or alias<br/>is whole words of the narration?"}
+    N1 -- yes --> R4["rules, confidence 90<br/>signal narration"]
+    N1 -- no --> G
     E -- no --> G{"AI configured?"}
     G -- no --> R3["empty candidates: no pick"]
     G -- yes --> H["agent run per chunk of 20 items<br/>search / get tools, then submit_match"]

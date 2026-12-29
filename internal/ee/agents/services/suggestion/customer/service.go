@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/alias"
@@ -70,8 +71,8 @@ func (s *CustomerSuggestionService) IsConfigured() bool {
 
 // Suggest returns exactly one suggestion per item, in item order. Each step fills only the items still without a
 // suggestion: a name a person confirmed for a published customer resolves by its alias; on a bank payment, a name
-// exactly one customer has resolves by rule; the rest go to the matching agent, or get no pick when it is not
-// configured.
+// exactly one customer has resolves by rule, then a narration that names exactly one customer; the rest go to the
+// matching agent, or get no pick when it is not configured.
 func (s *CustomerSuggestionService) Suggest(ctx context.Context, req *CustomerRequest) ([]*suggestiondomain.Suggestion, error) {
 	if err := s.validateRequest(req); err != nil {
 		return nil, err
@@ -84,6 +85,9 @@ func (s *CustomerSuggestionService) Suggest(ctx context.Context, req *CustomerRe
 	}
 	if req.Subject == types.SuggestionSubjectBankPayment {
 		if err := s.resolveByExactName(ctx, keys, suggestions); err != nil {
+			return nil, err
+		}
+		if err := s.resolveByNarration(ctx, req, suggestions); err != nil {
 			return nil, err
 		}
 	}
@@ -128,7 +132,7 @@ func (s *CustomerSuggestionService) resolveByAlias(ctx context.Context, keys []s
 			records[id] = record
 		}
 		if record := records[id]; record != nil {
-			suggestions[i] = s.ruleSuggestion(record, SignalAlias, "A person confirmed this name for the customer")
+			suggestions[i] = s.ruleSuggestion(record, maxConfidence, SignalAlias, "A person confirmed this name for the customer")
 		}
 	}
 	return nil
@@ -147,10 +151,120 @@ func (s *CustomerSuggestionService) resolveByExactName(ctx context.Context, keys
 
 	for i, key := range keys {
 		if record := resolved[key]; record != nil && suggestions[i] == nil {
-			suggestions[i] = s.ruleSuggestion(record, SignalExactName, "The name matches one customer exactly")
+			suggestions[i] = s.ruleSuggestion(record, maxConfidence, SignalExactName, "The name matches one customer exactly")
 		}
 	}
 	return nil
+}
+
+// resolveByNarration picks the customer whose name, or a name a person confirmed for it, the narration writes out as
+// whole words, when no other customer is named there. One alias lookup serves every item; each item reads one page
+// of customers, searched on its longest word, and a full page resolves nothing.
+func (s *CustomerSuggestionService) resolveByNarration(ctx context.Context, req *CustomerRequest, suggestions []*suggestiondomain.Suggestion) error {
+	payee := AliasKey(req.Payee, types.SuggestionSubjectBankPayment)
+	phrasesOf := make([][]string, len(req.Items))
+	searchOf := make([]string, len(req.Items))
+	wanted := []string{}
+	for i, q := range req.Items {
+		if suggestions[i] == nil {
+			phrasesOf[i], searchOf[i] = s.narrationPhrases(q.Narration, payee)
+			wanted = append(wanted, phrasesOf[i]...)
+		}
+	}
+	if len(wanted) == 0 {
+		return nil
+	}
+	aliasIDs, err := s.aliases.Find(ctx, types.AliasEntityTypeCustomer, lo.Uniq(wanted))
+	if err != nil {
+		return err
+	}
+
+	for i, phrases := range phrasesOf {
+		if len(phrases) == 0 {
+			continue
+		}
+		record, err := s.namedInNarration(ctx, phrases, searchOf[i], aliasIDs)
+		if err != nil {
+			return err
+		}
+		if record != nil {
+			suggestions[i] = s.ruleSuggestion(record, confidenceNarration, SignalNarration, "The narration names the customer")
+		}
+	}
+	return nil
+}
+
+// namedInNarration is the one published customer whose name or alias is among the phrases, or nil when none or
+// several are, or when the name search fills its page.
+func (s *CustomerSuggestionService) namedInNarration(ctx context.Context, phrases []string, search string, aliasIDs map[string]string) (*CustomerRecord, error) {
+	named := map[string]*CustomerRecord{}
+	for _, phrase := range phrases {
+		if id, ok := aliasIDs[phrase]; ok {
+			named[id] = nil
+		}
+	}
+	if search != "" {
+		rows, err := s.listCustomers(ctx, "name", search, resolveLimit)
+		if err != nil {
+			return nil, customerLookupFailed(err)
+		}
+		if len(rows) == resolveLimit {
+			return nil, nil
+		}
+		for _, c := range rows {
+			if lo.Contains(phrases, AliasKey(c.Name, types.SuggestionSubjectBankPayment)) {
+				named[c.ID] = NewCustomerRecord(c)
+			}
+		}
+	}
+	if len(named) != 1 {
+		return nil, nil
+	}
+	for id, record := range named {
+		if record != nil {
+			return record, nil
+		}
+		record, err := s.getCustomer(ctx, id)
+		if err != nil && !ierr.IsNotFound(err) {
+			return nil, customerLookupFailed(err)
+		}
+		return record, nil
+	}
+	return nil, nil
+}
+
+// narrationPhrases lists the runs of up to maxNarrationWords words of the normalized narration that could be a
+// customer's name: at least minNarrationName letters or digits, not bank or rail words only, and not inside the
+// payee's own name. It also returns the longest word without digits, other than a bank or rail word, to search
+// customers on.
+func (s *CustomerSuggestionService) narrationPhrases(narration, payee string) ([]string, string) {
+	text := " " + NormalizeName(narration) + " "
+	if payee != "" {
+		text = strings.ReplaceAll(text, " "+payee+" ", " | ")
+	}
+	words := strings.Fields(text)
+	bankWord := func(w string) bool {
+		return lo.Contains(narrationWords, w) || lo.Contains(bankPrefixes, strings.ToUpper(w))
+	}
+
+	phrases, search := []string{}, ""
+	for start := range words {
+		for end := start + 1; end <= len(words) && end-start <= maxNarrationWords; end++ {
+			run := words[start:end]
+			if lo.Contains(run, "|") {
+				break
+			}
+			if len(strings.Join(run, "")) >= minNarrationName && lo.SomeBy(run, func(w string) bool { return !bankWord(w) }) {
+				phrases = append(phrases, strings.Join(run, " "))
+			}
+		}
+		word := words[start]
+		if len(word) > len(search) && len(word) >= minNarrationName && !bankWord(word) &&
+			!strings.ContainsFunc(word, unicode.IsDigit) {
+			search = word
+		}
+	}
+	return phrases, search
 }
 
 // resolveByAI sends the items still without a suggestion to the matching agent in chunks. An item the agent does not
@@ -185,14 +299,14 @@ func (s *CustomerSuggestionService) resolveByAI(ctx context.Context, req *Custom
 	return nil
 }
 
-func (s *CustomerSuggestionService) ruleSuggestion(record *CustomerRecord, signal, reason string) *suggestiondomain.Suggestion {
+func (s *CustomerSuggestionService) ruleSuggestion(record *CustomerRecord, confidence int, signal, reason string) *suggestiondomain.Suggestion {
 	return s.customerSuggestion(&suggestiondomain.CustomerCandidate{
 		CustomerID: record.ID,
 		Name:       record.Name,
 		Email:      record.Email,
 		Evidence: &suggestiondomain.SuggestionEvidence{
 			Source:     types.SuggestionSourceRules,
-			Confidence: maxConfidence,
+			Confidence: confidence,
 			Signals:    []string{signal},
 			Reason:     reason,
 		},

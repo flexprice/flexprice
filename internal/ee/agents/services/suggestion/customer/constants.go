@@ -37,7 +37,27 @@ const (
 	SignalContactPerson = "contact_person"
 	// SignalAlias is a name a person confirmed for the customer before; only the rules set it.
 	SignalAlias = "alias"
+	// SignalNarration is a bank line's narration naming exactly one customer; only the rules set it.
+	SignalNarration = "narration"
 )
+
+const (
+	// confidenceNarration ranks a customer named in a narration below one named as the payer.
+	confidenceNarration = 90
+	// minNarrationName is the fewest letters and digits of a name read from a narration.
+	minNarrationName = 4
+	// maxNarrationWords is the most words of a name read from a narration.
+	maxNarrationWords = 5
+)
+
+// narrationWords are words banks write in a narration, the first words of the APPLE PAY and GOOGLE PAY rails
+// included; a name made of them only is never read as a customer.
+var narrationWords = []string{
+	"payment", "payments", "pay", "paid", "transfer", "trf", "txn", "transaction", "ref", "reference", "inv",
+	"invoice", "invoices", "bill", "credit", "cr", "debit", "dr", "bank", "from", "to", "by", "for", "the", "and",
+	"of", "via", "online", "deposit", "received", "incoming", "inward", "outward", "remittance", "fund", "funds",
+	"settlement", "account", "acct", "ac", "no", "customer", "client", "apple", "google",
+}
 
 // bankPrefixes are payment rails banks put before the payer's name in a narration: Indian (NEFT, IMPS, UPI, RTGS,
 // NACH), US (ACH, WIRE, ZELLE), European and UK (SEPA, SWIFT, BACS, CHAPS, FPS) transfers, card payments and card
