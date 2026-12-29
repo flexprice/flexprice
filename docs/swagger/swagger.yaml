@@ -8871,18 +8871,10 @@ definitions:
         type: string
       scheduled_at:
         type: string
-      superseded_schedules:
-        items:
-          type: string
-        type: array
       timing:
         $ref: '#/definitions/types.PlanChangeTiming'
       to_plan:
         $ref: '#/definitions/PlanSummary'
-      warnings:
-        items:
-          type: string
-        type: array
     type: object
   PortalPlanOption:
     properties:
@@ -25852,7 +25844,7 @@ paths:
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "409":
-          description: A plan change or checkout session is already pending
+          description: A checkout session is already pending
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "500":
@@ -25912,7 +25904,7 @@ paths:
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "409":
-          description: A plan change or checkout session is already pending
+          description: A checkout session is already pending
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "500":

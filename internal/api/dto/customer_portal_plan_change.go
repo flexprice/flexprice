@@ -53,17 +53,15 @@ type PortalRemovedAddon struct {
 }
 
 type PortalPlanChangeResponse struct {
-	ChangeType          types.SubscriptionChangeType   `json:"change_type"`
-	Timing              types.PlanChangeTiming         `json:"timing"`
-	FromPlan            PlanSummary                    `json:"from_plan"`
-	ToPlan              PlanSummary                    `json:"to_plan"`
-	EffectiveAt         time.Time                      `json:"effective_at"`
-	IsScheduled         bool                           `json:"is_scheduled"`
-	ScheduleID          *string                        `json:"schedule_id,omitempty"`
-	ScheduledAt         *time.Time                     `json:"scheduled_at,omitempty"`
-	SupersededSchedules []string                       `json:"superseded_schedules,omitempty"`
-	ChangedResources    ChangedResources               `json:"changed_resources"`
-	RemovedAddons       []*PortalRemovedAddon          `json:"removed_addons,omitempty"`
-	Warnings            []string                       `json:"warnings,omitempty"`
-	CheckoutSession     *PortalCheckoutSessionResponse `json:"checkout_session,omitempty"`
+	ChangeType       types.SubscriptionChangeType   `json:"change_type"`
+	Timing           types.PlanChangeTiming         `json:"timing"`
+	FromPlan         PlanSummary                    `json:"from_plan"`
+	ToPlan           PlanSummary                    `json:"to_plan"`
+	EffectiveAt      time.Time                      `json:"effective_at"`
+	IsScheduled      bool                           `json:"is_scheduled"`
+	ScheduleID       *string                        `json:"schedule_id,omitempty"`
+	ScheduledAt      *time.Time                     `json:"scheduled_at,omitempty"`
+	ChangedResources ChangedResources               `json:"changed_resources"`
+	RemovedAddons    []*PortalRemovedAddon          `json:"removed_addons,omitempty"`
+	CheckoutSession  *PortalCheckoutSessionResponse `json:"checkout_session,omitempty"`
 }

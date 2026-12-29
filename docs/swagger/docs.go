@@ -5651,7 +5651,7 @@ const docTemplate = `{
                         }
                     },
                     "409": {
-                        "description": "A plan change or checkout session is already pending",
+                        "description": "A checkout session is already pending",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -5739,7 +5739,7 @@ const docTemplate = `{
                         }
                     },
                     "409": {
-                        "description": "A plan change or checkout session is already pending",
+                        "description": "A checkout session is already pending",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -35022,23 +35022,11 @@ const docTemplate = `{
                 "scheduled_at": {
                     "type": "string"
                 },
-                "superseded_schedules": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                },
                 "timing": {
                     "$ref": "#/definitions/types.PlanChangeTiming"
                 },
                 "to_plan": {
                     "$ref": "#/definitions/PlanSummary"
-                },
-                "warnings": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
                 }
             }
         },

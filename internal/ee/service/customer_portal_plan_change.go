@@ -4,13 +4,11 @@ import (
 	"context"
 
 	"github.com/samber/lo"
-	"github.com/shopspring/decimal"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/addon"
 	"github.com/flexprice/flexprice/internal/domain/plan"
-	"github.com/flexprice/flexprice/internal/domain/price"
 	domainSettings "github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -20,11 +18,6 @@ import (
 type portalPlanChange struct {
 	sub    *subscription.Subscription
 	config domainSettings.CustomerPortalPlanChange
-}
-
-type portalPlanOptionState struct {
-	hasScheduledChange bool
-	eligible           bool
 }
 
 func (s *customerPortalService) ListPlanOptions(ctx context.Context, subscriptionID string) (*dto.PortalPlanOptionsResponse, error) {
@@ -43,20 +36,13 @@ func (s *customerPortalService) ListPlanOptions(ctx context.Context, subscriptio
 		return nil, err
 	}
 
-	storedSub, err := s.SubRepo.Get(ctx, pc.sub.ID)
+	pricesByPlanID, err := s.compatiblePricesByPlanID(ctx, pc.sub, pc.config.PlanIDs())
 	if err != nil {
 		return nil, err
 	}
 
-	pricesByPlanID, err := s.compatiblePricesByPlanID(ctx, pc.sub, storedSub.MarkupPercent, pc.config.PlanIDs())
-	if err != nil {
-		return nil, err
-	}
-
-	state := portalPlanOptionState{
-		hasScheduledChange: scheduled != nil,
-		eligible:           checkSubscriptionCanChangePlan(pc.sub) == nil,
-	}
+	hasScheduledChange := scheduled != nil
+	eligible := checkSubscriptionCanChangePlan(pc.sub) == nil
 	plansByID := lo.KeyBy(plans, func(p *plan.Plan) string { return p.ID })
 	options := make([]*dto.PortalPlanOption, 0, len(pc.config.Plans))
 	for _, offer := range pc.config.Plans {
@@ -66,7 +52,7 @@ func (s *customerPortalService) ListPlanOptions(ctx context.Context, subscriptio
 			continue
 		}
 
-		options = append(options, pc.option(offeredPlan, offer, prices, state))
+		options = append(options, pc.option(offeredPlan, offer, prices, hasScheduledChange, eligible))
 	}
 
 	return &dto.PortalPlanOptionsResponse{
@@ -192,18 +178,16 @@ func toPortalPlanChangeResponse(
 	session *dto.CheckoutSessionResponse,
 ) *dto.PortalPlanChangeResponse {
 	return &dto.PortalPlanChangeResponse{
-		ChangeType:          rule.ChangeType,
-		Timing:              rule.Timing,
-		FromPlan:            change.FromPlan,
-		ToPlan:              change.ToPlan,
-		EffectiveAt:         change.EffectiveAt,
-		IsScheduled:         change.IsScheduled,
-		ScheduleID:          change.ScheduleID,
-		ScheduledAt:         change.ScheduledAt,
-		SupersededSchedules: change.SupersededSchedules,
-		ChangedResources:    change.ChangedResources,
-		Warnings:            change.Warnings,
-		CheckoutSession:     toPortalCheckoutSession(session),
+		ChangeType:       rule.ChangeType,
+		Timing:           rule.Timing,
+		FromPlan:         change.FromPlan,
+		ToPlan:           change.ToPlan,
+		EffectiveAt:      change.EffectiveAt,
+		IsScheduled:      change.IsScheduled,
+		ScheduleID:       change.ScheduleID,
+		ScheduledAt:      change.ScheduledAt,
+		ChangedResources: change.ChangedResources,
+		CheckoutSession:  toPortalCheckoutSession(session),
 	}
 }
 
@@ -242,7 +226,7 @@ func (s *customerPortalService) CancelScheduledPlanChange(ctx context.Context, s
 }
 
 func (s *customerPortalService) loadPortalPlanChange(ctx context.Context, subscriptionID string) (*portalPlanChange, error) {
-	owned, err := s.GetSubscription(ctx, subscriptionID)
+	sub, err := s.authorizeSubscription(ctx, subscriptionID)
 	if err != nil {
 		return nil, err
 	}
@@ -258,7 +242,7 @@ func (s *customerPortalService) loadPortalPlanChange(ctx context.Context, subscr
 			Mark(ierr.ErrPermissionDenied)
 	}
 
-	return &portalPlanChange{sub: owned.Subscription, config: cfg.PlanChange}, nil
+	return &portalPlanChange{sub: sub, config: cfg.PlanChange}, nil
 }
 
 func (s *customerPortalService) allowedPlanChangeRule(
@@ -290,29 +274,12 @@ func (s *customerPortalService) allowedPlanChangeRule(
 			Mark(ierr.ErrPermissionDenied)
 	}
 
-	if pc.config.OnScheduledChange.OnPendingSchedule() == types.OnPendingSchedulePolicyReject {
-		scheduled, err := s.SubScheduleRepo.GetPendingBySubscriptionAndType(ctx, pc.sub.ID, types.SubscriptionScheduleChangeTypePlanChange)
-		if err != nil {
-			return domainSettings.PlanChangeRule{}, err
-		}
-		if scheduled != nil {
-			return domainSettings.PlanChangeRule{}, ierr.NewError("a plan change is already scheduled").
-				WithHint("Cancel the scheduled plan change before choosing another plan").
-				WithReportableDetails(map[string]any{
-					"subscription_id": pc.sub.ID,
-					"schedule_id":     scheduled.ID,
-				}).
-				Mark(ierr.ErrAlreadyExists)
-		}
-	}
-
 	return rule, nil
 }
 
 func (s *customerPortalService) compatiblePricesByPlanID(
 	ctx context.Context,
 	sub *subscription.Subscription,
-	markupPercent *decimal.Decimal,
 	planIDs []string,
 ) (map[string][]*dto.PriceResponse, error) {
 	if len(planIDs) == 0 {
@@ -331,65 +298,16 @@ func (s *customerPortalService) compatiblePricesByPlanID(
 	}
 
 	compatible := filterValidPricesForSubscription(prices.Items, sub, nil)
-	markedUp := markedUpPortalPrices(compatible, markupPercent)
+	markedUp := markupPlanPrices(compatible, sub.MarkupPercent)
 	return lo.GroupBy(markedUp, func(p *dto.PriceResponse) string { return p.Price.EntityID }), nil
-}
-
-func markedUpPortalPrices(prices []*dto.PriceResponse, markupPercent *decimal.Decimal) []*dto.PriceResponse {
-	if markupPercent == nil {
-		return prices
-	}
-
-	factor := decimal.NewFromInt(1).Add(markupPercent.Div(decimal.NewFromInt(100)))
-	out := make([]*dto.PriceResponse, len(prices))
-	for i, p := range prices {
-		if p.Type != types.PRICE_TYPE_USAGE {
-			out[i] = p
-			continue
-		}
-
-		markedUp := *p.Price
-		markedUp.Amount = markupAmount(markedUp.Amount, factor)
-		markedUp.DisplayAmount = markedUp.GetDisplayAmount()
-		markedUp.Tiers = markupPriceTiers(markedUp.Tiers, factor)
-		markedUp.PriceUnitTiers = markupPriceTiers(markedUp.PriceUnitTiers, factor)
-		if markedUp.PriceUnitAmount != nil {
-			markedUp.PriceUnitAmount = lo.ToPtr(markupAmount(*markedUp.PriceUnitAmount, factor))
-			symbol := ""
-			if p.PricingUnit != nil && p.PricingUnit.PriceUnit != nil {
-				symbol = p.PricingUnit.Symbol
-			}
-			markedUp.DisplayPriceUnitAmount = markedUp.GetDisplayPriceUnitAmount(symbol)
-		}
-
-		resp := *p
-		resp.Price = &markedUp
-		out[i] = &resp
-	}
-	return out
-}
-
-func markupPriceTiers(tiers price.JSONBTiers, factor decimal.Decimal) price.JSONBTiers {
-	if len(tiers) == 0 {
-		return tiers
-	}
-
-	scaled := make(price.JSONBTiers, len(tiers))
-	for i, t := range tiers {
-		scaled[i] = t
-		scaled[i].UnitAmount = markupAmount(t.UnitAmount, factor)
-		if t.FlatAmount != nil {
-			scaled[i].FlatAmount = lo.ToPtr(markupAmount(*t.FlatAmount, factor))
-		}
-	}
-	return scaled
 }
 
 func (pc *portalPlanChange) option(
 	offeredPlan *plan.Plan,
 	offer domainSettings.CustomerPortalPlanOffer,
 	prices []*dto.PriceResponse,
-	state portalPlanOptionState,
+	hasScheduledChange bool,
+	eligible bool,
 ) *dto.PortalPlanOption {
 	option := &dto.PortalPlanOption{
 		Plan:   planChangeSummary(offeredPlan),
@@ -409,9 +327,9 @@ func (pc *portalPlanChange) option(
 	switch {
 	case !rule.Allowed:
 		option.BlockedReason = lo.ToPtr(types.PlanChangeBlockedReasonNotAllowed)
-	case !state.eligible:
+	case !eligible:
 		option.BlockedReason = lo.ToPtr(types.PlanChangeBlockedReasonNotEligible)
-	case state.hasScheduledChange && pc.config.OnScheduledChange.OnPendingSchedule() == types.OnPendingSchedulePolicyReject:
+	case hasScheduledChange && pc.config.OnScheduledChange.OnPendingSchedule() == types.OnPendingSchedulePolicyReject:
 		option.BlockedReason = lo.ToPtr(types.PlanChangeBlockedReasonChangeScheduled)
 	}
 

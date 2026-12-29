@@ -6980,7 +6980,7 @@
             }
           },
           "409": {
-            "description": "A plan change or checkout session is already pending",
+            "description": "A checkout session is already pending",
             "content": {
               "application/json": {
                 "schema": {
@@ -7097,7 +7097,7 @@
             }
           },
           "409": {
-            "description": "A plan change or checkout session is already pending",
+            "description": "A checkout session is already pending",
             "content": {
               "application/json": {
                 "schema": {
@@ -37104,23 +37104,11 @@
             "type": "string",
             "format": "date-time"
           },
-          "superseded_schedules": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
           "timing": {
             "$ref": "#/components/schemas/types.PlanChangeTiming"
           },
           "to_plan": {
             "$ref": "#/components/schemas/PlanSummary"
-          },
-          "warnings": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
           }
         }
       },
