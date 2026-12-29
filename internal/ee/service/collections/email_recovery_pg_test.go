@@ -137,7 +137,7 @@ func newRecoveryFixture(t *testing.T) *recoveryFixture {
 		EmailThreadRepo: entrepo.NewEmailThreadRepository(db, log), InvoiceRepo: invoices,
 		SettingsRepo: testutil.NewInMemorySettingsStore(),
 	}, f.client)
-	f.svc = newReminderService(paramsOf(f.engine))
+	f.svc = newReminderService(NewServiceParams(f.engine, service.NewSettingsService(f.engine), service.NewEmailNotificationService(f.engine)))
 	meta, err := json.Marshal(map[string]string{"grant_hash": enc.Hash(recoveryGrant), "email_address": "ar@flex.test"})
 	require.NoError(t, err)
 	_, err = raw.Exec(`INSERT INTO connections (id, tenant_id, environment_id, name, provider_type, metadata, created_at, updated_at)

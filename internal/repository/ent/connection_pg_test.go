@@ -99,3 +99,32 @@ func TestConnectionLockingReads(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, types.StatusArchived, archived.Status)
 }
+
+// An empty status list is no status condition: Postgres skips it, so List and Count keep only published connections.
+func TestConnectionEmptyStatusListKeepsThePublishedDefault(t *testing.T) {
+	f, repo := connectionFixture(t)
+	live := createMailbox(f.ctx, t, repo, "live-"+f.run+"@flex.test", "hash-live-"+f.run)
+	gone := createMailbox(f.ctx, t, repo, "gone-"+f.run+"@flex.test", "hash-gone-"+f.run)
+	require.NoError(t, repo.Delete(f.ctx, gone))
+
+	filter := types.NewNoLimitConnectionFilter()
+	filter.ConnectionIDs = []string{live.ID, gone.ID}
+	for _, cond := range []*types.FilterCondition{
+		types.ConnectionStatusIn(),
+		{Field: lo.ToPtr("status"), Operator: lo.ToPtr(types.NOT_IN), DataType: lo.ToPtr(types.DataTypeArray), Value: &types.Value{Array: []string{}}},
+	} {
+		filter.Filters = []*types.FilterCondition{cond}
+		conns, err := repo.List(f.ctx, filter)
+		require.NoError(t, err)
+		require.Equal(t, []string{live.ID}, lo.Map(conns, func(c *domainConnection.Connection, _ int) string { return c.ID }), lo.FromPtr(cond.Operator))
+
+		n, err := repo.Count(f.ctx, filter)
+		require.NoError(t, err)
+		require.Equal(t, 1, n, lo.FromPtr(cond.Operator))
+	}
+
+	filter.Filters = []*types.FilterCondition{types.ConnectionStatusIn(types.StatusPublished, types.StatusArchived)}
+	conns, err := repo.List(f.ctx, filter)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{live.ID, gone.ID}, lo.Map(conns, func(c *domainConnection.Connection, _ int) string { return c.ID }))
+}

@@ -291,7 +291,8 @@ func (s *InMemoryConnectionStore) GetForUpdate(ctx context.Context, id string) (
 	return copyConnection(item), nil
 }
 
-// connectionMatchesConditions applies the id and status conditions services use: eq, in and not_in.
+// connectionMatchesConditions applies the id and status conditions services use: eq, in and not_in. An in with no
+// values is skipped, as Postgres skips it.
 func connectionMatchesConditions(c *connection.Connection, conditions []*types.FilterCondition) bool {
 	for _, cond := range conditions {
 		if cond == nil || cond.Value == nil {
@@ -315,7 +316,7 @@ func connectionMatchesConditions(c *connection.Connection, conditions []*types.F
 				return false
 			}
 		case types.IN:
-			if !lo.Contains(cond.Value.Array, value) {
+			if len(cond.Value.Array) > 0 && !lo.Contains(cond.Value.Array, value) {
 				return false
 			}
 		case types.NOT_IN:

@@ -39,17 +39,15 @@ func isMessage(e *emaillog.EmailLog) bool {
 	return e.Status == types.StatusPublished && e.SentAt != nil
 }
 
+// writtenAfter orders messages by send time, then by provider message id, so the order never depends on which row was
+// recorded first.
 func writtenAfter(a, b *emaillog.EmailLog) bool {
 	as, bs := lo.FromPtr(a.SentAt), lo.FromPtr(b.SentAt)
 	if !as.Equal(bs) {
 		return as.After(bs)
 	}
 
-	if !a.CreatedAt.Equal(b.CreatedAt) {
-		return a.CreatedAt.After(b.CreatedAt)
-	}
-
-	return a.ID > b.ID
+	return lo.FromPtr(a.ProviderMessageID) > lo.FromPtr(b.ProviderMessageID)
 }
 
 func latestWritten(logs []*emaillog.EmailLog, keep func(*emaillog.EmailLog) bool) *emaillog.EmailLog {
@@ -61,15 +59,6 @@ func latestWritten(logs []*emaillog.EmailLog, keep func(*emaillog.EmailLog) bool
 	}
 
 	return latest
-}
-
-func coverAtLeast(sentAt, createdAt time.Time, m *emaillog.EmailLog) bool {
-	ms := lo.FromPtr(m.SentAt)
-	if !sentAt.Equal(ms) {
-		return sentAt.After(ms)
-	}
-
-	return !createdAt.Before(m.CreatedAt)
 }
 
 func (p *conversationService) threadInvoiceID(ctx context.Context, threadID string) (string, error) {
@@ -155,8 +144,9 @@ type replyState struct {
 	lastReply *time.Time
 }
 
-// computeReplyState: a message the merchant sent from the mailbox answers the customer's messages up to it. A merchant
-// follow-up before any customer message answers nothing.
+// computeReplyState: a message the merchant sent from the mailbox answers the customer's messages sent before it. One
+// sent in the same second may have been written first, so it answers nothing and the customer stays awaiting. A
+// merchant follow-up before any customer message answers nothing.
 func computeReplyState(logs []*emaillog.EmailLog, mailbox string) replyState {
 	fromCustomer := func(e *emaillog.EmailLog) bool {
 		return isMessage(e) && e.Direction == types.EmailDirectionInbound && !strings.EqualFold(e.FromAddress, mailbox)
@@ -173,7 +163,7 @@ func computeReplyState(logs []*emaillog.EmailLog, mailbox string) replyState {
 			continue
 		}
 
-		if coverAtLeast(lo.FromPtr(m.SentAt), m.CreatedAt, customer) {
+		if lo.FromPtr(m.SentAt).After(lo.FromPtr(customer.SentAt)) {
 			state.awaiting = false
 		}
 	}
