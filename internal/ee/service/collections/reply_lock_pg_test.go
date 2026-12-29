@@ -88,10 +88,8 @@ func TestCustomerReplyRecordedAfterTheApprovalStopsTheReminder(t *testing.T) {
 		if _, err := db.Writer(txCtx).ExecContext(txCtx, `SELECT 1`); err != nil { // the reply's transaction has begun
 			return err
 		}
-		// The reminder is approved on another connection, by the database's clock, before the reply takes the lock.
-		if err := raw.QueryRow(`SELECT clock_timestamp()`).Scan(&approvedAt); err != nil {
-			return err
-		}
+		// The reminder is approved, by the app's clock that also stamps the reply, before the reply takes the lock.
+		approvedAt = time.Now()
 
 		if err := p.lockThreadInvoice(txCtx, threadID); err != nil {
 			return err
