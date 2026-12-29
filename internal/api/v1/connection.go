@@ -7,6 +7,7 @@ import (
 	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/nylas"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/gin-gonic/gin"
 	"github.com/samber/lo"
@@ -15,13 +16,13 @@ import (
 type ConnectionHandler struct {
 	service service.ConnectionService
 	// emailSenders connects mailboxes, each a Nylas connection, through their provider's sign-in.
-	emailSenders service.EmailSenderService
+	emailSenders nylas.EmailSenderService
 	log          *logger.Logger
 }
 
 func NewConnectionHandler(
 	service service.ConnectionService,
-	emailSenders service.EmailSenderService,
+	emailSenders nylas.EmailSenderService,
 	log *logger.Logger,
 ) *ConnectionHandler {
 	return &ConnectionHandler{

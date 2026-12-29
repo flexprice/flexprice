@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/payment"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
@@ -17,6 +18,20 @@ import (
 	"github.com/flexprice/flexprice/internal/webhook/publisher"
 	"github.com/shopspring/decimal"
 )
+
+// ConnectionService creates connections with the scope and ownership checks every connection gets.
+type ConnectionService interface {
+	CreateConnection(ctx context.Context, req dto.CreateConnectionRequest) (*dto.ConnectionResponse, error)
+}
+
+type FeatureFlags interface {
+	IsFeatureEnabled(ctx context.Context, flag types.FeatureFlag) (bool, error)
+}
+
+type ReminderEmailService interface {
+	QueueReminderEmail(ctx context.Context, reminder types.ReminderEmail) (*emaillog.EmailLog, error)
+	CancelReminderEmail(ctx context.Context, key string) error
+}
 
 // BillingEntityScope puts a record's billing entity in ctx so connection lookups find only that entity's connections.
 // Off tenants get ctx unchanged.

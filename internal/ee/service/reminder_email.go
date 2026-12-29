@@ -2,42 +2,15 @@ package service
 
 import (
 	"context"
-	"fmt"
-	"time"
 
-	"github.com/flexprice/flexprice/internal/api/dto"
-	"github.com/flexprice/flexprice/internal/domain/collections"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/email/render"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/samber/lo"
 )
 
-// Metadata keys on a payment reminder email's log.
-const (
-	emailMetaReminderBody = "reminder_body"
-	emailMetaReminderID   = "reminder_id"
-)
-
-// ReminderEmail is an approved payment reminder, frozen for sending.
-type ReminderEmail struct {
-	InvoiceID  string
-	CustomerID string
-	ReminderID string
-	Recipients []string
-	Subject    string
-	Body       string
-	ApprovedAt time.Time
-}
-
-// reminderEmailKey is stable for one approval: a repeated approval returns its email, a later one makes a new email.
-func reminderEmailKey(invoiceID, reminderID string, approvedAt time.Time) string {
-	return fmt.Sprintf("reminder:%s:%s:%d", invoiceID, reminderID, approvedAt.UnixMicro())
-}
-
-func (s *emailNotificationService) QueueReminderEmail(ctx context.Context, r ReminderEmail) (*emaillog.EmailLog, error) {
-	key := reminderEmailKey(r.InvoiceID, r.ReminderID, r.ApprovedAt)
+func (s *emailNotificationService) QueueReminderEmail(ctx context.Context, r types.ReminderEmail) (*emaillog.EmailLog, error) {
+	key := types.ReminderEmailKey(r.InvoiceID, r.ReminderID, r.ApprovedAt)
 	existing, err := s.EmailLogRepo.GetByIdempotencyKey(ctx, key)
 	if err == nil {
 		return existing, nil
@@ -65,7 +38,7 @@ func (s *emailNotificationService) QueueReminderEmail(ctx context.Context, r Rem
 		senderName:     merchant.Name,
 		replyTo:        merchant.BillingDetails.ReplyToEmail(),
 		idempotencyKey: &key,
-		metadata:       types.Metadata{emailMetaReminderBody: r.Body, emailMetaReminderID: r.ReminderID},
+		metadata:       types.Metadata{types.EmailMetaReminderBody: r.Body, types.EmailMetaReminderID: r.ReminderID},
 	})
 }
 
@@ -104,7 +77,7 @@ func (s *emailNotificationService) CancelReminderEmail(ctx context.Context, key 
 
 // composeReminderEmail lays the text frozen at approval into the shared layout; it never rewrites the text.
 func (s *emailNotificationService) composeReminderEmail(ctx context.Context, e *emaillog.EmailLog) (*composedEmail, error) {
-	body := e.Metadata[emailMetaReminderBody]
+	body := e.Metadata[types.EmailMetaReminderBody]
 	if body == "" {
 		return nil, ierr.NewError("reminder email has no text").
 			WithHint("The approved reminder text is missing from this email").
@@ -149,37 +122,4 @@ func (s *emailNotificationService) composeReminderEmail(ctx context.Context, e *
 // invoiceStillOwed reports an invoice a reminder can still be about: finalized and not paid.
 func invoiceStillOwed(status types.InvoiceStatus, payment types.PaymentStatus, hasBalance bool) bool {
 	return status == types.InvoiceStatusFinalized && payment != types.PaymentStatusSucceeded && hasBalance
-}
-
-// reminderEmails is the latest email of each approved reminder in rows, in one query; fresh reads from the primary.
-func (s *reminderService) reminderEmails(ctx context.Context, rows []collections.InvoiceWithReminder, fresh bool) (map[string]*dto.ReminderEmailStatus, error) {
-	keys := map[string]string{}
-	for _, r := range rows {
-		if rem := r.Reminder; rem != nil && rem.ReminderStatus == types.ReminderStatusApproved && rem.ApprovedAt != nil {
-			keys[r.InvoiceID] = reminderEmailKey(r.InvoiceID, rem.ID, *rem.ApprovedAt)
-		}
-	}
-	emails := map[string]*dto.ReminderEmailStatus{}
-	if len(keys) == 0 {
-		return emails, nil
-	}
-	if fresh {
-		ctx = types.WithForceWriter(ctx)
-	}
-	filter := types.NewEmailLogFilter()
-	filter.QueryFilter = types.NewNoLimitQueryFilter()
-	filter.EntityType = types.SystemEntityTypeInvoice
-	filter.EntityIDs = lo.Keys(keys)
-	logs, err := s.EmailLogRepo.List(ctx, filter)
-	if err != nil {
-		return nil, err
-	}
-	for _, e := range logs {
-		if e.TemplateKey == types.EmailTemplateInvoicePaymentReminder && lo.FromPtr(e.IdempotencyKey) == keys[e.EntityID] {
-			emails[e.EntityID] = &dto.ReminderEmailStatus{
-				Status: e.DeliveryStatus, To: e.ToAddresses, SentAt: e.SentAt, StatusReason: lo.FromPtr(e.StatusReason),
-			}
-		}
-	}
-	return emails, nil
 }

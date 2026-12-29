@@ -230,6 +230,12 @@ func resolvedValueMap[T any](key types.SettingKey, fetched map[string]interface{
 	return resolvedSettingMap, nil
 }
 
+// GetSettingFor reads the setting key of the environment in ctx as T, for packages built on this one that cannot
+// name the settings service's concrete type.
+func GetSettingFor[T any](ctx context.Context, p ServiceParams, key types.SettingKey) (T, error) {
+	return GetSetting[T](NewSettingsService(p).(*settingsService), ctx, key)
+}
+
 // GetSetting retrieves a setting and returns it as a typed struct
 //
 // WHEN TO USE:
