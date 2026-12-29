@@ -407,6 +407,7 @@ func (c *remoteClient) Summary(ctx context.Context, extID string) (*remoteSummar
 
 	invoices, err := c.sdk.Invoices.QueryInvoice(ctx, sdktypes.InvoiceFilter{
 		ExternalCustomerID: lo.ToPtr(extID),
+		InvoiceStatus:      []sdktypes.InvoiceStatus{sdktypes.InvoiceStatusDraft, sdktypes.InvoiceStatusFinalized},
 		Limit:              lo.ToPtr(int64(summaryInvoiceLimit)),
 	})
 	if sub == nil && isNotFound(err) {
