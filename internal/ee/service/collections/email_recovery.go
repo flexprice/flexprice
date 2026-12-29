@@ -196,7 +196,7 @@ func (s *reminderService) recordSentThread(ctx context.Context, logID, grantID s
 		}
 
 		sentText, _ := nylas.SplitQuoted(nylas.HTMLToText(sent.Body))
-		bodyText := lo.CoalesceOrEmpty(lo.FromPtr(cur.BodyText), cur.Metadata[types.EmailMetaReminderBody], sentText)
+		bodyText := lo.CoalesceOrEmpty(lo.FromPtr(cur.BodyText), cur.Metadata[emaillog.MetaReminderBody], sentText)
 
 		fromName := lo.FromPtr(cur.FromName)
 		if fromName == "" && len(sent.From) > 0 {

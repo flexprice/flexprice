@@ -124,7 +124,7 @@ func newMailboxFixture(t *testing.T) (*mailboxFixture, context.Context) {
 }
 
 // useNylas points the fixture's mailboxes at client.
-func (f *mailboxFixture) useNylas(client *nylas.Client) {
+func (f *mailboxFixture) useNylas(client nylas.Client) {
 	f.svc.Mailboxes = NewMailboxService(client, f.conns, f.svc.DB, f.svc.EncryptionService, f.svc.Config, f.svc.Logger)
 }
 
@@ -159,7 +159,7 @@ func (f *mailboxFixture) stored(ctx context.Context, t *testing.T) *emaillog.Ema
 }
 
 // nylasServer counts the calls Nylas receives and answers each with reply.
-func nylasServer(t *testing.T, reply string) (*nylas.Client, *int) {
+func nylasServer(t *testing.T, reply string) (nylas.Client, *int) {
 	t.Helper()
 
 	calls := 0
@@ -168,8 +168,7 @@ func nylasServer(t *testing.T, reply string) (*nylas.Client, *int) {
 		_, _ = w.Write([]byte(reply))
 	}))
 	t.Cleanup(srv.Close)
-	client, err := nylas.New(nylas.Config{APIKey: "key", BaseURL: srv.URL})
-	require.NoError(t, err)
+	client := testNylasClient(t, srv.URL)
 
 	return client, &calls
 }
@@ -299,7 +298,7 @@ func TestRateLimitedMailboxEmailIsListedOnceItsMailboxIsLost(t *testing.T) {
 	}
 	require.False(t, listed(), "waiting out the rate limit on a usable mailbox")
 
-	require.NoError(t, f.svc.Mailboxes.PatchMetadata(ctx, conn,
+	require.NoError(t, f.svc.Mailboxes.(*mailboxService).patchMetadata(ctx, conn,
 		map[string]interface{}{types.MailboxMetaSenderStatus: string(types.MailboxStatusReauthRequired)}, nil))
 	require.True(t, listed(), "the mailbox is lost, so the wait no longer applies")
 }
@@ -308,7 +307,7 @@ func TestRateLimitedMailboxEmailIsListedOnceItsMailboxIsLost(t *testing.T) {
 // files it carried; the layout around the text stays only in the stored HTML.
 func TestMailboxSendOpensTheInvoiceThreadAsWritten(t *testing.T) {
 	f, ctx := newMailboxFixture(t)
-	f.email.Metadata[types.EmailMetaReminderBody] = "Hi Acme,\n\nPlease pay INV-1."
+	f.email.Metadata[emaillog.MetaReminderBody] = "Hi Acme,\n\nPlease pay INV-1."
 	require.NoError(t, f.logs.Update(ctx, f.email))
 	conn := f.connect(ctx, t, "conn_gone", "grant")
 	send := &mailboxSend{conn: conn, composed: &composedEmail{
@@ -402,12 +401,11 @@ func TestRateLimitedMailboxSendWaitsOutItsRetryTime(t *testing.T) {
 		_, _ = w.Write([]byte(`{"error":{"type":"rate_limit","message":"slow down"}}`))
 	}))
 	t.Cleanup(srv.Close)
-	client, err := nylas.New(nylas.Config{APIKey: "key", BaseURL: srv.URL})
-	require.NoError(t, err)
+	client := testNylasClient(t, srv.URL)
 	f.useNylas(client)
 	f.connect(ctx, t, "conn_gone", "grant")
 
-	err = f.svc.deliverFromMailbox(ctx, f.email, &composedEmail{})
+	err := f.svc.deliverFromMailbox(ctx, f.email, &composedEmail{})
 	require.ErrorIs(t, err, errMailboxBackoff)
 	require.Equal(t, deliveryDeferred, classifyDelivery(err))
 
@@ -423,7 +421,7 @@ func TestMailboxSendStopsWhenTheMailboxIsBeingRemoved(t *testing.T) {
 	conn := f.connect(ctx, t, "conn_gone", "grant")
 	_, err := f.svc.noteMailboxKeyUse(ctx, f.email.ID, "conn_gone", "grant")
 	require.NoError(t, err)
-	require.NoError(t, f.svc.Mailboxes.PatchMetadata(ctx, conn,
+	require.NoError(t, f.svc.Mailboxes.(*mailboxService).patchMetadata(ctx, conn,
 		map[string]interface{}{types.MailboxMetaSenderStatus: string(types.MailboxStatusDisconnected)}, nil))
 
 	var a mailboxAttempt
@@ -462,8 +460,7 @@ func TestMailboxRetryKeepsThePDFLinkItsKeyWasUsedWith(t *testing.T) {
 		w.WriteHeader(http.StatusBadGateway) // the send may or may not have gone out
 	}))
 	t.Cleanup(srv.Close)
-	client, err := nylas.New(nylas.Config{APIKey: "key", BaseURL: srv.URL})
-	require.NoError(t, err)
+	client := testNylasClient(t, srv.URL)
 	f.useNylas(client)
 	f.connect(ctx, t, "conn_gone", "grant")
 

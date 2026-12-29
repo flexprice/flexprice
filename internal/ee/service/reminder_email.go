@@ -12,8 +12,8 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 )
 
-func (s *emailNotificationService) QueueReminderEmail(ctx context.Context, r types.ReminderEmail) (*emaillog.EmailLog, error) {
-	key := types.ReminderEmailKey(r.InvoiceID, r.ReminderID, r.ApprovedAt)
+func (s *emailNotificationService) QueueReminderEmail(ctx context.Context, r emaillog.ReminderEmail) (*emaillog.EmailLog, error) {
+	key := emaillog.ReminderEmailKey(r.InvoiceID, r.ReminderID, r.ApprovedAt)
 	existing, err := s.EmailLogRepo.GetByIdempotencyKey(ctx, key)
 	if err == nil && existing.TemplateKey != types.EmailTemplateInvoicePaymentReminder {
 		// The key space is shared with emails whose keys clients choose; another email holding it is not this one.
@@ -39,7 +39,7 @@ func (s *emailNotificationService) QueueReminderEmail(ctx context.Context, r typ
 	if err != nil {
 		return nil, err
 	}
-	mailbox, err := s.Mailboxes.DefaultSender(scopedCtx)
+	mailbox, err := s.Mailboxes.defaultSender(scopedCtx)
 	if err != nil {
 		return nil, err
 	}
@@ -57,9 +57,9 @@ func (s *emailNotificationService) QueueReminderEmail(ctx context.Context, r typ
 		idempotencyKey: &key,
 		bodyText:       r.Body,
 		metadata: types.Metadata{
-			types.EmailMetaReminderBody: r.Body,
-			types.EmailMetaReminderID:   r.ReminderID,
-			types.EmailMetaApprovedAt:   r.ApprovedAt.UTC().Format(time.RFC3339Nano),
+			emaillog.MetaReminderBody: r.Body,
+			emaillog.MetaReminderID:   r.ReminderID,
+			emaillog.MetaApprovedAt:   r.ApprovedAt.UTC().Format(time.RFC3339Nano),
 		},
 	})
 }
@@ -105,7 +105,7 @@ func (s *emailNotificationService) CancelReminderEmail(ctx context.Context, key 
 
 // composeReminderEmail lays the text frozen at approval into the shared layout; it never rewrites the text.
 func (s *emailNotificationService) composeReminderEmail(ctx context.Context, e *emaillog.EmailLog, linkPDF bool) (*composedEmail, error) {
-	body := e.Metadata[types.EmailMetaReminderBody]
+	body := e.Metadata[emaillog.MetaReminderBody]
 	if body == "" {
 		return nil, ierr.NewError("reminder email has no text").
 			WithHint("The approved reminder text is missing from this email").
@@ -169,7 +169,7 @@ func (s *emailNotificationService) replyStopsReminder(ctx context.Context, e *em
 	// Measured from the approval, not the queueing just after it. Emails queued before this was stored fall back to
 	// their creation time.
 	since := e.CreatedAt
-	if at, err := time.Parse(time.RFC3339Nano, e.Metadata[types.EmailMetaApprovedAt]); err == nil {
+	if at, err := time.Parse(time.RFC3339Nano, e.Metadata[emaillog.MetaApprovedAt]); err == nil {
 		since = at
 	}
 	if s.Collections == nil {
@@ -211,7 +211,7 @@ func (s *emailNotificationService) lockForSend(ctx context.Context, id string, r
 }
 
 func (s *emailNotificationService) ReminderEmailExtras(ctx context.Context, invoiceID string) (*dto.ReminderEmailExtras, error) {
-	cfg, err := GetSettingFor[settings.EmailNotificationConfig](ctx, s.ServiceParams, types.SettingKeyEmailNotificationConfig)
+	cfg, err := GetSetting[settings.EmailNotificationConfig](NewSettingsService(s.ServiceParams), ctx, types.SettingKeyEmailNotificationConfig)
 	if err != nil {
 		return nil, err
 	}

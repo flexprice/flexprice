@@ -1,8 +1,12 @@
 package nylas
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
 )
@@ -41,29 +45,6 @@ func (t WebhookType) Truncated() bool {
 	return t == WebhookMessageCreatedTruncated || t == WebhookMessageUpdatedTruncated
 }
 
-// WebhookEvent is read first to choose the struct the body is decoded into.
-type WebhookEvent struct {
-	Type WebhookType `json:"type"`
-}
-
-type MessageWebhook struct {
-	Type WebhookType `json:"type"`
-	Data struct {
-		Object Message `json:"object"`
-	} `json:"data"`
-}
-
-type GrantWebhook struct {
-	Type WebhookType `json:"type"`
-	// Time is when Nylas raised the notification, in Unix seconds; a redelivery keeps it.
-	Time int64 `json:"time"`
-	Data struct {
-		Object struct {
-			GrantID string `json:"grant_id"`
-		} `json:"object"`
-	} `json:"data"`
-}
-
 func ReadWebhook(body []byte, header http.Header, secret string) (WebhookEvent, error) {
 	var event WebhookEvent
 
@@ -87,4 +68,21 @@ func DecodeWebhook[T MessageWebhook | GrantWebhook](body []byte) (T, error) {
 	}
 
 	return event, nil
+}
+
+// VerifyWebhookSignature checks the hex HMAC-SHA256 Nylas puts in X-Nylas-Signature over the raw body.
+func VerifyWebhookSignature(body []byte, signature, secret string) bool {
+	if secret == "" || signature == "" {
+		return false
+	}
+
+	got, err := hex.DecodeString(strings.TrimSpace(signature))
+	if err != nil {
+		return false
+	}
+
+	mac := hmac.New(sha256.New, []byte(secret))
+	_, _ = mac.Write(body)
+
+	return hmac.Equal(got, mac.Sum(nil))
 }

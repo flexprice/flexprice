@@ -6,7 +6,6 @@ import (
 	"github.com/flexprice/flexprice/ent"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/flexprice/flexprice/internal/utils"
 )
 
 // Connection represents an integration connection in the system
@@ -25,16 +24,6 @@ type Connection struct {
 // IsFlexpriceManagedStorage reports a Flexprice-managed storage connection.
 func (c *Connection) IsFlexpriceManagedStorage() bool {
 	return c != nil && c.SyncConfig != nil && c.SyncConfig.Storage != nil && c.SyncConfig.Storage.IsFlexpriceManaged
-}
-
-// MailboxStatus reads a Nylas connection's MailboxStatus from its metadata.
-func (c *Connection) MailboxStatus() types.MailboxStatus {
-	return types.MailboxStatus(utils.MapString(c.Metadata, types.MailboxMetaSenderStatus))
-}
-
-// MailboxSendable reports a Nylas connection that email can be sent from.
-func (c *Connection) MailboxSendable() bool {
-	return c.MailboxStatus() == types.MailboxStatusConnected
 }
 
 // StripeConnection represents Stripe-specific connection metadata
@@ -396,6 +385,17 @@ func FromEnt(entConn *ent.Connection) *Connection {
 			UpdatedBy: entConn.UpdatedBy,
 		},
 	}
+}
+
+// MailboxStatus is a Nylas mailbox's sender status, read from its metadata.
+func (c *Connection) MailboxStatus() types.MailboxStatus {
+	status, _ := c.Metadata[types.MailboxMetaSenderStatus].(string)
+	return types.MailboxStatus(status)
+}
+
+// MailboxSendable reports a Nylas connection that email can be sent from.
+func (c *Connection) MailboxSendable() bool {
+	return c.MailboxStatus() == types.MailboxStatusConnected
 }
 
 // GetSyncConfig returns the sync config or default (all disabled) if not set
