@@ -10,6 +10,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	suggestiondomain "github.com/flexprice/flexprice/internal/domain/suggestion"
+	"github.com/flexprice/flexprice/internal/domain/tenant"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/suggestion"
 	customersuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/customer"
 	invoicesuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/invoice"
@@ -65,6 +66,7 @@ func (s *SuggestSuite) SetupTest() {
 	rules := customersuggestion.NewCustomerSuggestionService(nil, service.NewCustomerService(params), st.AliasRepo, cfg, s.GetLogger())
 	s.customers = &scriptedCustomers{SuggestionService: rules, ai: map[string]*suggestiondomain.CustomerSuggestion{}}
 	s.svc = NewBankTransactionService(params, s.customers, invoicesuggestion.NewInvoiceSuggestionService()).(*bankTransactionService)
+	s.Require().NoError(st.TenantRepo.Create(s.GetContext(), &tenant.Tenant{ID: types.GetTenantID(s.GetContext()), Name: "Kappa Billing"}))
 }
 
 func (s *SuggestSuite) customer(id, name string) {
@@ -97,13 +99,14 @@ func (s *SuggestSuite) aiPick(payerName, customerID string, confidence int) {
 		{CustomerID: customerID, Evidence: &suggestiondomain.SuggestionEvidence{Source: types.SuggestionSourceAI, Confidence: confidence}}}}
 }
 
-// One row per classification: the customer comes from an alias, the exact name or a sure AI pick, and the split
-// from the invoice rules.
+// One row per classification: the customer comes from an alias, the exact name or an AI pick (a guess below the
+// threshold), and the split from the invoice rules.
 func (s *SuggestSuite) TestClassify() {
 	ctx := s.GetContext()
 	for id, name := range map[string]string{
 		"cust_acme": "Acme Corp", "cust_beta": "Beta Labs", "cust_gamma": "Gamma Foods", "cust_delta": "Delta Retail",
 		"cust_eps": "Epsilon Ltd", "cust_zeta": "Zeta Systems", "cust_eta": "Eta Media", "cust_iota": "Iota Works",
+		"cust_kappa": "Kappa Billing",
 	} {
 		s.customer(id, name)
 	}
@@ -113,8 +116,8 @@ func (s *SuggestSuite) TestClassify() {
 	s.invoice("cust_gamma", "G-1", 200, "usd", 1)
 	s.invoice("cust_gamma", "G-2", 300, "usd", 2)
 	s.invoice("cust_delta", "D-1", 100, "usd", 1)
-	s.invoice("cust_eps", "E-1", 250, "usd", 1)
-	s.invoice("cust_eps", "E-2", 250, "usd", 2)
+	s.invoice("cust_eps", "E-1", 250, "usd", 2)
+	s.invoice("cust_eps", "E-2", 250, "usd", 1)
 	s.invoice("cust_zeta", "Z-7001", 100, "eur", 1)
 	s.invoice("cust_iota", "IOTA-55501", 300, "usd", 1)
 	s.invoice("cust_iota", "IOTA-2", 200, "usd", 2)
@@ -141,7 +144,7 @@ func (s *SuggestSuite) TestClassify() {
 		{line: &bankline.BankTransaction{ID: "btxn_over", PayerName: "DELTA RETAIL", Amount: decimal.NewFromInt(400)},
 			classification: types.MatchClassificationOverpayment, customerID: "cust_delta", split: map[string]int64{"inv_D-1": 100}, unapplied: 300},
 		{line: &bankline.BankTransaction{ID: "btxn_ambiguous", PayerName: "EPSILON LTD", Amount: decimal.NewFromInt(250)},
-			classification: types.MatchClassificationAmbiguousMatch, customerID: "cust_eps"},
+			classification: types.MatchClassificationAmbiguousMatch, customerID: "cust_eps", split: map[string]int64{"inv_E-2": 250}},
 		{line: &bankline.BankTransaction{ID: "btxn_currency", PayerName: "ZETA SYSTEMS", Narration: "INV Z-7001", Amount: decimal.NewFromInt(100)},
 			classification: types.MatchClassificationCurrencyMismatch, customerID: "cust_zeta"},
 		{line: &bankline.BankTransaction{ID: "btxn_noinvoice", PayerName: "ETA MEDIA", Amount: decimal.NewFromInt(100)},
@@ -151,8 +154,12 @@ func (s *SuggestSuite) TestClassify() {
 		{line: &bankline.BankTransaction{ID: "btxn_ai_sure", PayerName: "GAM FDS", Amount: decimal.NewFromInt(300)}, ai: 90, aiCustomer: "cust_gamma",
 			classification: types.MatchClassificationExactMatch, customerID: "cust_gamma", split: map[string]int64{"inv_G-2": 300}},
 		{line: &bankline.BankTransaction{ID: "btxn_ai_unsure", PayerName: "ACM", Amount: decimal.NewFromInt(100)}, ai: 60, aiCustomer: "cust_acme",
-			classification: types.MatchClassificationCustomerUnclear},
+			classification: types.MatchClassificationCustomerUnclear, customerID: "cust_acme", split: map[string]int64{"inv_A-1001": 100}},
 		{line: &bankline.BankTransaction{ID: "btxn_unknown", PayerName: "RANDOM PERSON", Amount: decimal.NewFromInt(100)},
+			classification: types.MatchClassificationUnknownCustomer},
+		{line: &bankline.BankTransaction{ID: "btxn_narration", Narration: "NEFT CR 0042 BETA LABS", Amount: decimal.NewFromInt(100)},
+			classification: types.MatchClassificationExactMatch, customerID: "cust_beta", split: map[string]int64{"inv_B-2001": 100}},
+		{line: &bankline.BankTransaction{ID: "btxn_payee", Narration: "TRANSFER TO KAPPA BILLING", Amount: decimal.NewFromInt(100)},
 			classification: types.MatchClassificationUnknownCustomer},
 		{line: &bankline.BankTransaction{ID: "btxn_blank", Amount: decimal.NewFromInt(100)},
 			classification: types.MatchClassificationUnknownCustomer},
