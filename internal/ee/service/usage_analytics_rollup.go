@@ -23,7 +23,7 @@ func (s *usageAnalyticsService) planRollup(ctx context.Context, q *usageanalytic
 	}
 	read := &usageanalytics.RollupRead{Slots: make(map[string]int), Zones: make(map[string]*time.Location)}
 	for slot, key := range cfg.PropertySlots {
-		read.Slots[key] = int(slot[1] - '0')
+		read.Slots[key] = rollupSlotNumber(slot)
 	}
 	for _, k := range q.Keys() {
 		switch k.Kind {

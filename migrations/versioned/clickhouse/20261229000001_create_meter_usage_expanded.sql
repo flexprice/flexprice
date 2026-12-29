@@ -11,14 +11,14 @@ CREATE TABLE IF NOT EXISTS flexprice.meter_usage_expanded
     local_day_start DateTime('UTC'),
     qty_total Decimal(38, 15),
     is_backfill UInt8 DEFAULT 0,
-    f1 LowCardinality(String) DEFAULT '',
-    f2 LowCardinality(String) DEFAULT '',
-    f3 LowCardinality(String) DEFAULT '',
-    f4 LowCardinality(String) DEFAULT '',
-    f5 LowCardinality(String) DEFAULT '',
-    f6 LowCardinality(String) DEFAULT '',
-    f7 LowCardinality(String) DEFAULT '',
-    f8 LowCardinality(String) DEFAULT ''
+    property_1 LowCardinality(String) DEFAULT '',
+    property_2 LowCardinality(String) DEFAULT '',
+    property_3 LowCardinality(String) DEFAULT '',
+    property_4 LowCardinality(String) DEFAULT '',
+    property_5 LowCardinality(String) DEFAULT '',
+    property_6 LowCardinality(String) DEFAULT '',
+    property_7 LowCardinality(String) DEFAULT '',
+    property_8 LowCardinality(String) DEFAULT ''
 )
 ENGINE = ReplacingMergeTree(ingested_at)
 PARTITION BY toYYYYMMDD(timestamp)

@@ -160,7 +160,7 @@ func flattenUsage(m *events.MeterUsage, cfg *usageanalytics.RollupConfig) ([8]st
 			}
 			value = string(raw)
 		}
-		slots[slot[1]-'1'] = value
+		slots[rollupSlotNumber(slot)-1] = value
 	}
 	return slots, nil
 }
