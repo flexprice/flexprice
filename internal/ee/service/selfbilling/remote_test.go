@@ -300,6 +300,9 @@ func (f *fakeCloud) handler(t *testing.T) http.Handler {
 			if subID, ok := body["subscription_id"].(string); ok {
 				items = lo.Filter(items, func(inv map[string]any, _ int) bool { return inv["subscription_id"] == subID })
 			}
+			if statuses, ok := body["invoice_status"].([]any); ok {
+				items = lo.Filter(items, func(inv map[string]any, _ int) bool { return lo.Contains(statuses, inv["invoice_status"]) })
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"items": items})
 
 		case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/invoices/") && strings.HasSuffix(r.URL.Path, "/void"):
@@ -1017,6 +1020,22 @@ func TestRemoteClient_SummaryInvoices(t *testing.T) {
 			assert.Equal(t, "0.001", lo.FromPtr(got.usage.Features[0].Feature.ReportingUnit.ConversionRate).String())
 		})
 	}
+}
+
+func TestRemoteClient_SummaryExcludesVoidedInvoices(t *testing.T) {
+	f := newFakeCloud(map[string]string{"in:t1": "cust_1"})
+	f.invoices = []map[string]any{
+		{"id": "inv_draft", "invoice_status": "DRAFT", "payment_status": "PENDING", "total": "10"},
+		{"id": "inv_voided", "invoice_status": "VOIDED", "payment_status": "PENDING", "total": "20"},
+		{"id": "inv_finalized", "invoice_status": "FINALIZED", "payment_status": "SUCCEEDED", "total": "30"},
+	}
+	c := newTestRemoteClient(t, f)
+
+	got, err := c.Summary(context.Background(), "in:t1")
+	require.NoError(t, err)
+
+	ids := lo.Map(got.invoices, func(inv remoteInvoice, _ int) string { return inv.id })
+	assert.Equal(t, []string{"inv_draft", "inv_finalized"}, ids)
 }
 
 func TestRemoteClient_IngestBulk(t *testing.T) {
