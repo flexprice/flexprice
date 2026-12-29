@@ -348,12 +348,14 @@ func main() {
 			service.NewInvoiceService,
 			service.NewFeatureService,
 			service.NewActivityService,
+
+			collections.NewServiceParams,
 			collections.NewCollectionsService,
+			collections.NewReminderService,
+
 			service.NewARRService,
 			service.NewAccountingEventsConsumer,
-			collections.NewReminderService,
 			service.NewEmailSenderService,
-			newCollectionsParams,
 			service.NewEntitlementService,
 			service.NewEntitlementGrantService,
 			service.NewPaymentService,
@@ -1117,21 +1119,6 @@ func enrichServiceParams(base service.ServiceParams, revenueFacts interfaces.Rev
 	base.SelfBilling = selfBilling
 	base.RBAC = rbacService
 	return base
-}
-
-// newCollectionsParams is what the collections services run on, from the ServiceParams the app consumes.
-func newCollectionsParams(p service.ServiceParams, settings service.SettingsService, emails service.EmailNotificationService) collections.Params {
-	return collections.Params{
-		Config:              p.Config,
-		DB:                  p.DB,
-		CollectionsRepo:     p.CollectionsRepo,
-		InvoiceReminderRepo: p.InvoiceReminderRepo,
-		CustomerRepo:        p.CustomerRepo,
-		EmailLogRepo:        p.EmailLogRepo,
-		TenantRepo:          p.TenantRepo,
-		FeatureFlags:        settings,
-		ReminderEmail:       emails,
-	}
 }
 
 func provideBillingEntityScope(s service.BillingEntityService) interfaces.BillingEntityScope {

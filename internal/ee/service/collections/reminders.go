@@ -25,11 +25,11 @@ type ReminderService interface {
 }
 
 type reminderService struct {
-	Params
+	ServiceParams
 }
 
-func NewReminderService(params Params) ReminderService {
-	return &reminderService{Params: params}
+func NewReminderService(params ServiceParams) ReminderService {
+	return &reminderService{ServiceParams: params}
 }
 
 var reminderTransitions = map[types.ReminderStatus][]types.ReminderStatus{
