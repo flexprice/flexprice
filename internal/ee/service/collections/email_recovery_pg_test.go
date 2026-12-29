@@ -1666,6 +1666,100 @@ func TestCopyOfAStalledConsoleReplyAnswersOnlyItsMessage(t *testing.T) {
 	require.True(t, awaiting(), "the copy answers the message the reply answered, not the newer one")
 }
 
+// A console reply still queued past the window, before the sweep takes it over, holds its copy: the copy cannot say
+// which message the reply answered, so a customer message written before the copy stays unanswered.
+func TestCopyOfAConsoleReplyQueuedPastTheWindowIsHeld(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := context.Background()
+	sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{pendingThreadColumn: "pthread-lost"})
+	answered := f.reply("pthread-lost")
+	answered.Date = time.Now().Add(-time.Hour).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, answered, false, false))
+	threadID, awaiting := f.threadState(t)
+	log := f.consoleReplyLog(sctx, t, threadID, answered.ID)
+	_, err := f.raw.Exec(`UPDATE email_logs SET created_at = created_at - interval '11 minutes' WHERE id = $1`, log.ID)
+	require.NoError(t, err)
+
+	next := f.reply("pthread-lost")
+	next.Date = time.Now().Add(-30 * time.Second).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, next, false, false))
+	require.NoError(t, f.svc.recordNylasMessage(ctx, f.copyOf(log), false, false))
+	require.True(t, awaiting(), "held until the reply is settled")
+
+	f.svc.settleStalledConsoleReplies(ctx)
+	require.True(t, awaiting(), "the copy answers the message the reply answered, not the newer one")
+
+	got, err := f.svc.EmailLogRepo.Get(sctx, log.ID)
+	require.NoError(t, err)
+	require.Equal(t, types.EmailDeliveryStatusSent, got.DeliveryStatus, "its copy confirms it went out")
+}
+
+// One headerless copy matching two console replies that may have been sent settles neither: either may be the one
+// that went out. The copy is held, so it does not answer the customer as the merchant's own message either, even once
+// the reply sending as it arrived fails.
+func TestHeaderlessCopyOfTwoUncertainConsoleRepliesSettlesNeither(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := context.Background()
+	sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{pendingThreadColumn: "pthread-lost"})
+	answered := f.reply("pthread-lost")
+	answered.Date = time.Now().Add(-time.Hour).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, answered, false, false))
+	threadID, awaiting := f.threadState(t)
+	first := f.consoleReplyLog(sctx, t, threadID, answered.ID)
+	f.svc.abandonThreadReply(sctx, first, threadID, true, context.DeadlineExceeded)
+	second := f.consoleReplyLog(sctx, t, threadID, answered.ID)
+
+	copied := f.copyOf(second)
+	delete(f.headers, copied.ID) // the mailbox returns no custom headers
+	require.NoError(t, f.svc.recordNylasMessage(ctx, copied, false, false))
+	require.True(t, awaiting(), "held while the second reply is sending")
+
+	f.svc.abandonThreadReply(sctx, second, threadID, true, context.DeadlineExceeded)
+	require.True(t, awaiting(), "the copy may be either reply's, so it answers nothing")
+
+	for _, l := range []*emaillog.EmailLog{first, second} {
+		got, err := f.svc.EmailLogRepo.Get(sctx, l.ID)
+		require.NoError(t, err)
+		require.Equal(t, types.EmailDeliveryStatusFailed, got.DeliveryStatus, "neither reply is confirmed")
+		require.True(t, replyMayHaveSent(got))
+		require.Empty(t, lo.FromPtr(got.ProviderMessageID))
+	}
+}
+
+// A mailbox answer with a console reply's text and recipient, sent after the window the reply could have gone out in,
+// is the merchant's own answer: it answers the customer's newer message and leaves the reply unconfirmed.
+func TestMailboxAnswerWithAnUncertainConsoleReplysTextAfterItsWindowIsNotItsCopy(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := context.Background()
+	sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{pendingThreadColumn: "pthread-lost"})
+	answered := f.reply("pthread-lost")
+	answered.Date = time.Now().Add(-time.Hour).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, answered, false, false))
+	threadID, awaiting := f.threadState(t)
+	log := f.consoleReplyLog(sctx, t, threadID, answered.ID)
+	_, err := f.raw.Exec(`UPDATE email_logs SET created_at = created_at - interval '20 minutes' WHERE id = $1`, log.ID)
+	require.NoError(t, err)
+	f.svc.settleStalledConsoleReplies(ctx)
+
+	again := f.reply("pthread-lost")
+	again.Date = time.Now().Add(-time.Minute).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, again, false, false))
+	require.True(t, awaiting())
+
+	answer := f.copyOf(log)
+	delete(f.headers, answer.ID) // written in the mailbox, so it carries no console reply's header
+	require.NoError(t, f.svc.recordNylasMessage(ctx, answer, false, false))
+	require.False(t, awaiting(), "the merchant answered the newer message from the mailbox")
+
+	got, err := f.svc.EmailLogRepo.Get(sctx, log.ID)
+	require.NoError(t, err)
+	require.Equal(t, types.EmailDeliveryStatusFailed, got.DeliveryStatus, "the answer does not confirm the console reply")
+	require.Empty(t, lo.FromPtr(got.ProviderMessageID))
+}
+
 // A reply whose request outlived the window is taken over by the sweep and confirmed by its copy; the request's late
 // send error then leaves that recorded outcome alone rather than writing the queued snapshot it started from.
 func TestLateSendErrorLeavesASettledConsoleReplyAlone(t *testing.T) {
@@ -1851,7 +1945,9 @@ func TestStalledConsoleReplyReleasesTheAnswerItHeld(t *testing.T) {
 			f.svc.settleStalledConsoleReplies(ctx)
 			require.True(t, replied(), "within the window the request may still finish it")
 
-			_, err = f.raw.Exec(`UPDATE email_logs SET created_at = created_at - interval '11 minutes' WHERE id = $1`, logID)
+			// The reply was queued 11 minutes ago, and every message in the thread came then too.
+			_, err = f.raw.Exec(`UPDATE email_logs SET created_at = created_at - interval '11 minutes',
+				sent_at = sent_at - interval '11 minutes' WHERE email_thread_id = $1`, threadID)
 			require.NoError(t, err)
 
 			if tc.anotherReplySending {

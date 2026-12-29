@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -380,26 +379,6 @@ func (p *conversationService) latestUnrecordedMessage(ctx context.Context, threa
 	}
 
 	return &latestMessage{id: m.ID, direction: m.Direction, afterChain: !recorded.Before(start)}, nil
-}
-
-func (p *conversationService) recentConsoleReplies(ctx context.Context, threadID string, window time.Duration) ([]*emaillog.EmailLog, error) {
-	t, err := p.EmailThreadRepo.Get(ctx, threadID)
-	if ierr.IsNotFound(err) || (err == nil && t.EntityType != types.SystemEntityTypeInvoice) {
-		return nil, nil
-	}
-
-	if err != nil {
-		return nil, err
-	}
-
-	filter := threadLogFilter(threadID)
-	filter.AnyStatus = false
-	filter.EntityType, filter.EntityIDs = types.SystemEntityTypeInvoice, []string{t.EntityID}
-	filter.TemplateKeys = []types.EmailTemplateKey{types.EmailTemplateDunningReply}
-	filter.DeliveryStatuses = []types.EmailDeliveryStatus{types.EmailDeliveryStatusQueued}
-	filter.TimeRangeFilter = &types.TimeRangeFilter{StartTime: lo.ToPtr(clock.Now().Add(-window))}
-
-	return p.EmailLogRepo.List(ctx, filter)
 }
 
 // recordThreadMessage returns the stored row's id and false for a repeat, or "" when the provider message is stored

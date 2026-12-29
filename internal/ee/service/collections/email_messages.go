@@ -181,7 +181,7 @@ func (s *reminderService) storeNylasMessage(ctx context.Context, messageLog *ema
 func (s *reminderService) applyMessageReplyState(ctx context.Context, messageLog *emaillog.EmailLog, id, mailbox string) error {
 	threadID := lo.FromPtr(messageLog.EmailThreadID)
 	if messageLog.Direction == types.EmailDirectionOutbound {
-		if err := s.recordConsoleReplyCopies(ctx, threadID, mailbox); err != nil {
+		if _, err := s.recordConsoleReplyCopies(ctx, threadID, mailbox); err != nil {
 			return err
 		}
 
@@ -328,40 +328,57 @@ func (p *conversationService) awaitsReplyCopy(ctx context.Context, threadID stri
 	}), err
 }
 
+// consoleAnswerHeld reports a console reply still sending, however long ago it was queued: until the stalled reply
+// sweep takes it over, a mailbox copy may be its copy and so cannot say which message it answered.
 func (p *conversationService) consoleAnswerHeld(ctx context.Context, threadID string) (bool, error) {
-	inFlight, err := p.recentConsoleReplies(ctx, threadID, consoleReplyWindow)
+	t, err := p.EmailThreadRepo.Get(ctx, threadID)
+	if ierr.IsNotFound(err) || (err == nil && t.EntityType != types.SystemEntityTypeInvoice) {
+		return false, nil
+	}
 
-	return len(inFlight) > 0, err
+	if err != nil {
+		return false, err
+	}
+
+	filter := threadLogFilter(threadID)
+	filter.AnyStatus = false
+	filter.EntityType, filter.EntityIDs = types.SystemEntityTypeInvoice, []string{t.EntityID}
+	filter.TemplateKeys = []types.EmailTemplateKey{types.EmailTemplateDunningReply}
+	filter.DeliveryStatuses = []types.EmailDeliveryStatus{types.EmailDeliveryStatusQueued}
+
+	queued, err := p.EmailLogRepo.Count(ctx, filter)
+
+	return queued > 0, err
 }
 
 // recordConsoleReplyCopies records each console reply that may have been sent by its copy in the mailbox's Sent
-// folder, however late the copy arrives, so the reply covers only the message it answered. Any other mailbox message
-// is the merchant's own answer.
-func (p *conversationService) recordConsoleReplyCopies(ctx context.Context, threadID, mailbox string) error {
+// folder, however late the copy arrives, so the reply covers only the message it answered. A copy that may belong to
+// more than one reply is held, answering nothing, and returned; any other mailbox message is the merchant's own answer.
+func (p *conversationService) recordConsoleReplyCopies(ctx context.Context, threadID, mailbox string) ([]string, error) {
 	logs, err := p.threadLogs(ctx, threadID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	sort.SliceStable(logs, func(i, j int) bool { return writtenAfter(logs[j], logs[i]) })
 
-	claimed := map[string]bool{}
-	for _, r := range logs {
-		if r.Status != types.StatusPublished || r.TemplateKey != types.EmailTemplateDunningReply ||
-			r.DeliveryStatus != types.EmailDeliveryStatusFailed || !replyMayHaveSent(r) {
+	// A queued reply may own a copy too; its own request records it.
+	replies := lo.Filter(logs, func(r *emaillog.EmailLog, _ int) bool {
+		return r.Status == types.StatusPublished && r.TemplateKey == types.EmailTemplateDunningReply &&
+			(r.DeliveryStatus == types.EmailDeliveryStatusQueued || (r.DeliveryStatus == types.EmailDeliveryStatusFailed && replyMayHaveSent(r)))
+	})
+
+	copies, ambiguous := consoleReplyCopies(replies, logs, mailbox)
+	for _, r := range replies {
+		copied := copies[r.ID]
+		if copied == nil || r.DeliveryStatus != types.EmailDeliveryStatusFailed {
 			continue
 		}
 
-		copied, ok := lo.Find(logs, func(m *emaillog.EmailLog) bool { return !claimed[m.ID] && copyOfReply(m, r, mailbox) })
-		if !ok {
-			continue
-		}
-
-		claimed[copied.ID] = true
 		providerMessageID := lo.FromPtr(copied.ProviderMessageID)
 
 		if err := p.supersedeMailboxCopy(ctx, threadID, providerMessageID, mailbox); err != nil {
-			return err
+			return nil, err
 		}
 
 		sent := emaillog.NewEmailLogBuilder(r).
@@ -372,16 +389,72 @@ func (p *conversationService) recordConsoleReplyCopies(ctx context.Context, thre
 		sent.StatusReason = nil
 
 		if err := p.EmailLogRepo.Update(ctx, sent); err != nil {
-			return err
+			return nil, err
 		}
 	}
 
-	return nil
+	for _, id := range ambiguous {
+		if err := p.setAnswerHeld(ctx, threadID, id, true); err != nil {
+			return nil, err
+		}
+	}
+
+	return ambiguous, nil
 }
+
+// consoleReplyCopies pairs replies with their copies among logs. A copy carrying a reply's header is that reply's. A
+// headerless copy is a reply's only when it matches no other reply and the reply matches no other copy; the headerless
+// copies left unpaired that match some reply are returned as ambiguous.
+func consoleReplyCopies(replies, logs []*emaillog.EmailLog, mailbox string) (map[string]*emaillog.EmailLog, []string) {
+	copies := map[string]*emaillog.EmailLog{}
+	claimed := map[string]bool{}
+	for _, r := range replies {
+		copied, ok := lo.Find(logs, func(m *emaillog.EmailLog) bool {
+			return !claimed[m.ID] && m.Metadata[emaillog.MetaConsoleReplyID] != "" && copyOfReply(m, r, mailbox)
+		})
+		if ok {
+			copies[r.ID], claimed[copied.ID] = copied, true
+		}
+	}
+
+	repliesOf := map[string][]string{}
+	copiesOf := map[string][]*emaillog.EmailLog{}
+	for _, r := range replies {
+		if copies[r.ID] != nil {
+			continue
+		}
+
+		for _, m := range logs {
+			if !claimed[m.ID] && m.Metadata[emaillog.MetaConsoleReplyID] == "" && copyOfReply(m, r, mailbox) {
+				repliesOf[m.ID] = append(repliesOf[m.ID], r.ID)
+				copiesOf[r.ID] = append(copiesOf[r.ID], m)
+			}
+		}
+	}
+
+	for _, r := range replies {
+		if found := copiesOf[r.ID]; len(found) == 1 && len(repliesOf[found[0].ID]) == 1 {
+			copies[r.ID], claimed[found[0].ID] = found[0], true
+		}
+	}
+
+	ambiguous := []string{}
+	for _, m := range logs {
+		if len(repliesOf[m.ID]) > 0 && !claimed[m.ID] {
+			ambiguous = append(ambiguous, m.ID)
+		}
+	}
+
+	return copies, ambiguous
+}
+
+// copyClockSkew allows for a provider's clock behind ours when dating a reply's copy.
+const copyClockSkew = time.Minute
 
 // copyOfReply matches the mailbox's Sent message to the console reply by the reply id the send put in its header.
 // A message without one, from a mailbox that does not return custom headers (IMAP, EWS) or written in the mailbox,
-// matches only by recipient and exactly the text Flexprice sent, quoted lines left out of both as intake stores it.
+// matches only by recipient, a send date within the window the reply could have been sent in, and exactly the text
+// Flexprice sent, quoted lines left out of both as intake stores it.
 func copyOfReply(m, reply *emaillog.EmailLog, mailbox string) bool {
 	if !isMessage(m) || m.Direction != types.EmailDirectionOutbound || m.Trigger != types.EmailTriggerExternal ||
 		lo.FromPtr(m.ProviderMessageID) == "" || !strings.EqualFold(m.FromAddress, mailbox) {
@@ -397,6 +470,10 @@ func copyOfReply(m, reply *emaillog.EmailLog, mailbox string) bool {
 		return false
 	}
 
+	if m.SentAt.Before(reply.CreatedAt.Add(-copyClockSkew)) || m.SentAt.After(reply.CreatedAt.Add(consoleReplyWindow)) {
+		return false
+	}
+
 	sentText, _ := nylas.SplitQuoted(lo.FromPtr(reply.BodyText))
 	want := strings.Join(strings.Fields(sentText), " ")
 
@@ -409,7 +486,8 @@ func (p *conversationService) settleAnswerHeldForConsoleReply(ctx context.Contex
 			return err
 		}
 
-		if err := p.recordConsoleReplyCopies(txCtx, threadID, mailbox); err != nil {
+		ambiguous, err := p.recordConsoleReplyCopies(txCtx, threadID, mailbox)
+		if err != nil {
 			return err
 		}
 
@@ -419,7 +497,7 @@ func (p *conversationService) settleAnswerHeldForConsoleReply(ctx context.Contex
 		}
 
 		if !held {
-			if err := p.releaseAnswerHeldForConsoleReply(txCtx, threadID, mailbox, queuedAt); err != nil {
+			if err := p.releaseAnswerHeldForConsoleReply(txCtx, threadID, mailbox, queuedAt, ambiguous); err != nil {
 				return err
 			}
 		}
@@ -428,13 +506,14 @@ func (p *conversationService) settleAnswerHeldForConsoleReply(ctx context.Contex
 	})
 }
 
-func (p *conversationService) releaseAnswerHeldForConsoleReply(ctx context.Context, threadID, mailbox string, queuedAt time.Time) error {
+// releaseAnswerHeldForConsoleReply leaves held a copy that may be one of several replies'.
+func (p *conversationService) releaseAnswerHeldForConsoleReply(ctx context.Context, threadID, mailbox string, queuedAt time.Time, ambiguous []string) error {
 	latest, err := p.latestUnrecordedMessage(ctx, threadID, mailbox, queuedAt, consoleReplyWindow)
 	if err != nil {
 		return err
 	}
 
-	if latest == nil || latest.direction != types.EmailDirectionOutbound || !latest.afterChain {
+	if latest == nil || latest.direction != types.EmailDirectionOutbound || !latest.afterChain || lo.Contains(ambiguous, latest.id) {
 		return nil
 	}
 
