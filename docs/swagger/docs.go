@@ -32728,6 +32728,10 @@ const docTemplate = `{
                 "quantity_display": {
                     "type": "string"
                 },
+                "round_off": {
+                    "description": "round_off is what amount differs by from the unit price times the quantity, rounded, on a fixed charge.\nIt makes up for the cents rounding adds or loses across the charge's invoices. Omitted when there is none.",
+                    "type": "string"
+                },
                 "status": {
                     "$ref": "#/definitions/types.Status"
                 },
