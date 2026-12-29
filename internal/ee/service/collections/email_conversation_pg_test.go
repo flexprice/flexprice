@@ -250,7 +250,7 @@ func TestConversationReplyStateConvergesWhateverTheArrivalOrder(t *testing.T) {
 				}
 
 				if key == "held" {
-					require.NoError(t, f.p.setAnswerHeld(f.ctx, threadID, rows[key].ID, true, false), name)
+					require.NoError(t, f.p.setAnswerHeld(f.ctx, threadID, rows[key].ID, true, nil), name)
 				}
 
 				require.NoError(t, f.p.recomputeReplyState(f.ctx, threadID, "ar@flex.test"), name)
@@ -417,11 +417,11 @@ func TestConversationWritesByIDReportAMissingRow(t *testing.T) {
 	for name, ctx := range map[string]context.Context{"missing": f.ctx, "other environment": f.other} {
 		id := lo.Ternary(name == "missing", "thread_missing", threadID)
 		require.True(t, ierr.IsNotFound(f.p.recomputeReplyState(ctx, id, "ar@flex.test")), name)
-		require.True(t, ierr.IsNotFound(f.p.setAnswerHeld(ctx, id, msgID, true, false)), name)
+		require.True(t, ierr.IsNotFound(f.p.setAnswerHeld(ctx, id, msgID, true, nil)), name)
 	}
 
-	require.True(t, ierr.IsNotFound(f.p.setAnswerHeld(f.ctx, threadID, "log_missing", true, false)))
-	require.NoError(t, f.p.setAnswerHeld(f.ctx, threadID, msgID, true, false))
+	require.True(t, ierr.IsNotFound(f.p.setAnswerHeld(f.ctx, threadID, "log_missing", true, nil)))
+	require.NoError(t, f.p.setAnswerHeld(f.ctx, threadID, msgID, true, nil))
 }
 
 // A removed mailbox's copies of its own messages still are not customer replies: its address is read from the

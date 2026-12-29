@@ -497,9 +497,9 @@ func (p *conversationService) supersedeMailboxCopy(ctx context.Context, threadID
 	return nil
 }
 
-// setAnswerHeld holds a mailbox answer out of the reply state, marked ambiguous when it may be any of several console
-// replies' copies, or releases it.
-func (p *conversationService) setAnswerHeld(ctx context.Context, threadID, id string, held, ambiguous bool) error {
+// setAnswerHeld holds a mailbox answer out of the reply state, marked ambiguous with the console replies it may be a
+// copy of, or releases it.
+func (p *conversationService) setAnswerHeld(ctx context.Context, threadID, id string, held bool, ambiguousFor []string) error {
 	e, err := p.EmailLogRepo.Get(ctx, id)
 	if err == nil && lo.FromPtr(e.EmailThreadID) != threadID {
 		err = ierr.NewError("email not in thread").WithHint("Email was not found in the thread").Mark(ierr.ErrNotFound)
@@ -519,8 +519,8 @@ func (p *conversationService) setAnswerHeld(ctx context.Context, threadID, id st
 		delete(next.Metadata, emaillog.MetaAmbiguousReplyCopy)
 	}
 
-	if ambiguous {
-		next.Metadata[emaillog.MetaAmbiguousReplyCopy] = "true"
+	if len(ambiguousFor) > 0 {
+		next.Metadata[emaillog.MetaAmbiguousReplyCopy] = strings.Join(ambiguousFor, ",")
 	}
 
 	if maps.Equal(next.Metadata, e.Metadata) {

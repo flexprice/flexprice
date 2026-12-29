@@ -12,8 +12,9 @@ import (
 // state leaves it out until a settlement releases it.
 const MetaHeldForConsoleReply = "held_for_console_reply"
 
-// MetaAmbiguousReplyCopy marks a held mailbox message that matched more than one console reply as their copy: it is
-// never taken as one reply's copy, and is released once every reply it matched is settled.
+// MetaAmbiguousReplyCopy marks a held mailbox message that matched more than one console reply as their copy, listing
+// those replies' ids comma-separated: it is never taken as one reply's copy unless every other reply it matched was
+// rejected, and is released once every reply it matched is settled.
 const MetaAmbiguousReplyCopy = "ambiguous_reply_copy"
 
 // MetaConsoleReplyID is the console reply whose id a mailbox's Sent message carried in its header: that reply's copy.

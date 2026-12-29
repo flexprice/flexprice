@@ -192,7 +192,7 @@ func (s *reminderService) applyMessageReplyState(ctx context.Context, messageLog
 		}
 
 		if held {
-			if err := s.setAnswerHeld(ctx, threadID, id, true, false); err != nil {
+			if err := s.setAnswerHeld(ctx, threadID, id, true, nil); err != nil {
 				return err
 			}
 		}
@@ -394,37 +394,44 @@ func (p *conversationService) recordConsoleReplyCopies(ctx context.Context, thre
 		}
 	}
 
-	for _, id := range ambiguous {
-		if err := p.setAnswerHeld(ctx, threadID, id, true, true); err != nil {
-			return nil, err
+	ambiguousIDs := []string{}
+	for _, m := range logs {
+		if matched := ambiguous[m.ID]; len(matched) > 0 {
+			if err := p.setAnswerHeld(ctx, threadID, m.ID, true, matched); err != nil {
+				return nil, err
+			}
+
+			ambiguousIDs = append(ambiguousIDs, m.ID)
 		}
 	}
 
+	settled := lo.MapToSlice(copies, func(_ string, m *emaillog.EmailLog) string { return m.ID })
 	resolved := lo.FilterMap(logs, func(m *emaillog.EmailLog, _ int) (string, bool) {
-		return m.ID, isMessage(m) && m.Metadata[emaillog.MetaAmbiguousReplyCopy] == "true" && !lo.Contains(ambiguous, m.ID)
+		return m.ID, isMessage(m) && m.Metadata[emaillog.MetaAmbiguousReplyCopy] != "" && ambiguous[m.ID] == nil && !lo.Contains(settled, m.ID)
 	})
 	if len(resolved) == 0 {
-		return ambiguous, nil
+		return ambiguousIDs, nil
 	}
 
 	sending, err := p.consoleAnswerHeld(ctx, threadID)
 	if err != nil || sending {
-		return ambiguous, err
+		return ambiguousIDs, err
 	}
 
 	for _, id := range resolved {
-		if err := p.setAnswerHeld(ctx, threadID, id, false, false); err != nil {
+		if err := p.setAnswerHeld(ctx, threadID, id, false, nil); err != nil {
 			return nil, err
 		}
 	}
 
-	return ambiguous, nil
+	return ambiguousIDs, nil
 }
 
 // consoleReplyCopies pairs replies with their copies among logs. A copy carrying a reply's header is that reply's. A
 // headerless copy is a reply's only when it matches no other reply, the reply matches no other copy, and it was never
-// ambiguous; the headerless copies left unpaired that match some reply are returned as ambiguous.
-func consoleReplyCopies(replies, logs []*emaillog.EmailLog, mailbox string) (map[string]*emaillog.EmailLog, []string) {
+// ambiguous, unless every other reply it once matched was rejected and so sent nothing. The headerless copies left
+// unpaired that match some reply are returned with every reply they have matched.
+func consoleReplyCopies(replies, logs []*emaillog.EmailLog, mailbox string) (map[string]*emaillog.EmailLog, map[string][]string) {
 	copies := map[string]*emaillog.EmailLog{}
 	claimed := map[string]bool{}
 	for _, r := range replies {
@@ -451,21 +458,37 @@ func consoleReplyCopies(replies, logs []*emaillog.EmailLog, mailbox string) (map
 		}
 	}
 
+	// A mark left by one reply's several copies still stands: only a rival reply ruled out lifts it.
+	rejected := lo.FilterMap(logs, func(l *emaillog.EmailLog, _ int) (string, bool) {
+		return l.ID, l.TemplateKey == types.EmailTemplateDunningReply && l.DeliveryStatus == types.EmailDeliveryStatusFailed && !replyMayHaveSent(l)
+	})
 	for _, r := range replies {
-		if found := copiesOf[r.ID]; len(found) == 1 && len(repliesOf[found[0].ID]) == 1 &&
-			found[0].Metadata[emaillog.MetaAmbiguousReplyCopy] != "true" {
+		found := copiesOf[r.ID]
+		if len(found) != 1 || len(repliesOf[found[0].ID]) != 1 {
+			continue
+		}
+
+		if matched := ambiguousReplies(found[0]); len(matched) == 0 || (len(matched) > 1 && lo.Every(append(rejected, r.ID), matched)) {
 			copies[r.ID], claimed[found[0].ID] = found[0], true
 		}
 	}
 
-	ambiguous := []string{}
+	ambiguous := map[string][]string{}
 	for _, m := range logs {
 		if len(repliesOf[m.ID]) > 0 && !claimed[m.ID] {
-			ambiguous = append(ambiguous, m.ID)
+			matched := lo.Uniq(append(ambiguousReplies(m), repliesOf[m.ID]...))
+			sort.Strings(matched)
+			ambiguous[m.ID] = matched
 		}
 	}
 
 	return copies, ambiguous
+}
+
+// ambiguousReplies is every console reply a held copy matched while it matched more than one reply or the reply
+// matched more than one copy.
+func ambiguousReplies(m *emaillog.EmailLog) []string {
+	return lo.Compact(strings.Split(m.Metadata[emaillog.MetaAmbiguousReplyCopy], ","))
 }
 
 // copyClockSkew allows for a provider's clock behind ours when dating a reply's copy.
@@ -538,5 +561,5 @@ func (p *conversationService) releaseAnswerHeldForConsoleReply(ctx context.Conte
 		return nil
 	}
 
-	return p.setAnswerHeld(ctx, threadID, latest.id, false, false)
+	return p.setAnswerHeld(ctx, threadID, latest.id, false, nil)
 }

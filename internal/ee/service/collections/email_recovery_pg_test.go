@@ -1728,6 +1728,48 @@ func TestHeaderlessCopyOfTwoUncertainConsoleRepliesSettlesNeither(t *testing.T) 
 	}
 }
 
+// A headerless copy matching a timed-out console reply and its retry is the first reply's once the retry is rejected,
+// which sends nothing: the reply is confirmed and answers the customer, whether the copy arrives before the rejection
+// or after it.
+func TestHeaderlessCopySettlesTheReplyLeftOnceItsRetryIsRejected(t *testing.T) {
+	for name, copyFirst := range map[string]bool{"copy before the rejection": true, "copy after the rejection": false} {
+		t.Run(name, func(t *testing.T) {
+			f := newRecoveryFixture(t)
+			ctx := context.Background()
+			sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
+			f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{pendingThreadColumn: "pthread-lost"})
+			answered := f.reply("pthread-lost")
+			answered.Date = time.Now().Add(-time.Hour).Unix()
+			require.NoError(t, f.svc.recordNylasMessage(ctx, answered, false, false))
+			threadID, awaiting := f.threadState(t)
+			first := f.consoleReplyLog(sctx, t, threadID, answered.ID)
+			f.svc.abandonThreadReply(sctx, first, threadID, true, context.DeadlineExceeded)
+			retry := f.consoleReplyLog(sctx, t, threadID, answered.ID)
+
+			copied := f.copyOf(first)
+			delete(f.headers, copied.ID) // the mailbox returns no custom headers
+			reject := func() {
+				f.svc.abandonThreadReply(sctx, retry, threadID, true, ierr.NewError("rejected").Mark(ierr.ErrValidation))
+			}
+
+			if copyFirst {
+				require.NoError(t, f.svc.recordNylasMessage(ctx, copied, false, false))
+				require.True(t, awaiting(), "the copy may be the retry's while it is sending")
+				reject()
+			} else {
+				reject()
+				require.NoError(t, f.svc.recordNylasMessage(ctx, copied, false, false))
+			}
+
+			got, err := f.svc.EmailLogRepo.Get(sctx, first.ID)
+			require.NoError(t, err)
+			require.Equal(t, types.EmailDeliveryStatusSent, got.DeliveryStatus, "its copy confirms it went out")
+			require.Equal(t, copied.ID, lo.FromPtr(got.ProviderMessageID))
+			require.False(t, awaiting(), "the confirmed reply answered the customer")
+		})
+	}
+}
+
 // A copy held because it may be either of two console replies' does not hide the merchant's own earlier answer: once
 // the reply sending as it arrived fails, the mailbox answer to the customer's newer message is released.
 func TestAmbiguousCopyLeavesAnEarlierMailboxAnswerToAnswer(t *testing.T) {

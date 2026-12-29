@@ -51,7 +51,7 @@ func TestConsoleReplyCopiesPairsAHeaderlessCopyOnlyWhenUnambiguous(t *testing.T)
 		c := mailboxCopy("msg-copy", noon.Add(5*time.Second), text, "")
 		copies, ambiguous := consoleReplyCopies([]*emaillog.EmailLog{a, b}, []*emaillog.EmailLog{a, b, c}, "ar@flex.test")
 		require.Empty(t, copies, "the copy settles neither reply")
-		require.Equal(t, []string{c.ID}, ambiguous)
+		require.ElementsMatch(t, []string{a.ID, b.ID}, ambiguous[c.ID])
 	})
 
 	t.Run("one reply, two copies with its text", func(t *testing.T) {
@@ -60,7 +60,7 @@ func TestConsoleReplyCopiesPairsAHeaderlessCopyOnlyWhenUnambiguous(t *testing.T)
 		c2 := mailboxCopy("msg-copy-2", noon.Add(time.Minute), text, "")
 		copies, ambiguous := consoleReplyCopies([]*emaillog.EmailLog{r}, []*emaillog.EmailLog{r, c1, c2}, "ar@flex.test")
 		require.Empty(t, copies, "an independent answer may share the reply's text")
-		require.ElementsMatch(t, []string{c1.ID, c2.ID}, ambiguous)
+		require.Equal(t, map[string][]string{c1.ID: {r.ID}, c2.ID: {r.ID}}, ambiguous)
 	})
 
 	t.Run("copy sent after the reply's window", func(t *testing.T) {
@@ -81,12 +81,32 @@ func TestConsoleReplyCopiesPairsAHeaderlessCopyOnlyWhenUnambiguous(t *testing.T)
 	})
 
 	t.Run("copy once ambiguous, left matching one reply", func(t *testing.T) {
+		r, other := uncertainReply(noon, text), uncertainReply(noon.Add(time.Second), text)
+		other.DeliveryStatus, other.StatusReason = types.EmailDeliveryStatusSent, nil
+		c := mailboxCopy("msg-copy", noon.Add(5*time.Second), text, "")
+		c.Metadata[emaillog.MetaAmbiguousReplyCopy] = r.ID + "," + other.ID
+		copies, ambiguous := consoleReplyCopies([]*emaillog.EmailLog{r}, []*emaillog.EmailLog{r, other, c}, "ar@flex.test")
+		require.Empty(t, copies, "the other reply settling by its own copy does not make this one the reply's")
+		require.ElementsMatch(t, []string{r.ID, other.ID}, ambiguous[c.ID])
+	})
+
+	t.Run("copy once ambiguous, the other reply rejected", func(t *testing.T) {
+		r, other := uncertainReply(noon, text), uncertainReply(noon.Add(time.Second), text)
+		other.StatusReason = lo.ToPtr("rejected")
+		c := mailboxCopy("msg-copy", noon.Add(5*time.Second), text, "")
+		c.Metadata[emaillog.MetaAmbiguousReplyCopy] = r.ID + "," + other.ID
+		copies, ambiguous := consoleReplyCopies([]*emaillog.EmailLog{r}, []*emaillog.EmailLog{r, other, c}, "ar@flex.test")
+		require.Equal(t, c, copies[r.ID], "a rejected reply sent nothing, so the copy is the one left's")
+		require.Empty(t, ambiguous)
+	})
+
+	t.Run("copy once one of a reply's several copies", func(t *testing.T) {
 		r := uncertainReply(noon, text)
 		c := mailboxCopy("msg-copy", noon.Add(5*time.Second), text, "")
-		c.Metadata[emaillog.MetaAmbiguousReplyCopy] = "true"
+		c.Metadata[emaillog.MetaAmbiguousReplyCopy] = r.ID
 		copies, ambiguous := consoleReplyCopies([]*emaillog.EmailLog{r}, []*emaillog.EmailLog{r, c}, "ar@flex.test")
-		require.Empty(t, copies, "the other reply settling by its own copy does not make this one the reply's")
-		require.Equal(t, []string{c.ID}, ambiguous)
+		require.Empty(t, copies, "an independent answer may share the reply's text")
+		require.Equal(t, []string{r.ID}, ambiguous[c.ID])
 	})
 
 	t.Run("header copy among replies with the same text", func(t *testing.T) {
