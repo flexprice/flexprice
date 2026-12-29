@@ -308,6 +308,7 @@ migrate-check-clickhouse-replication:
 
 .PHONY: migrate-check-clickhouse-parity
 migrate-check-clickhouse-parity:
+	@python3 -B -m unittest discover -s scripts/migrations -p test_clickhouse_parity.py
 	@./scripts/migrations/clickhouse-parity-check.sh
 
 .PHONY: generate-migration

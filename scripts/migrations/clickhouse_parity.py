@@ -56,12 +56,12 @@ def split_top(s, sep=","):
     return parts
 
 
-def norm(s):
+def norm(s, *, preserve_identifiers=False):
     def normalize(match):
         token = match.group()
         if token.isspace():
             return " "
-        if re.fullmatch(r"`[A-Za-z_][A-Za-z_0-9]*`", token):
+        if not preserve_identifiers and re.fullmatch(r"`[A-Za-z_][A-Za-z_0-9]*`", token):
             return token[1:-1]
         return token
 
@@ -127,7 +127,7 @@ def load(path, dbmate):
             # Check the full target and SELECT, ignoring the replicated cluster clause.
             view = re.fullmatch(
                 r"CREATE MATERIALIZED VIEW (?:IF NOT EXISTS )?flexprice\.(\w+)"
-                r"(?: ON CLUSTER '[^']*')? (TO flexprice\.\w+ AS SELECT .+)", norm(stmt), re.I | re.S)
+                r"(?: ON CLUSTER '[^']*')? (TO flexprice\.\w+ AS SELECT .+)", norm(stmt, preserve_identifiers=True), re.I | re.S)
             if view:
                 name, definition = view.groups()
                 if name in tables:
@@ -148,6 +148,8 @@ def load(path, dbmate):
                 sys.exit("unrecognised statement in %s: %s" % (f, norm(stmt)[:80]))
             if m.group(1) not in tables:
                 sys.exit("ALTER before CREATE for %s in %s" % (m.group(1), f))
+            if "view" in tables[m.group(1)]:
+                sys.exit(f"unsupported ALTER on materialized view {m.group(1)} in {f}")
             for item in split_top(m.group(2)):
                 apply_item(tables[m.group(1)], item)
     return tables

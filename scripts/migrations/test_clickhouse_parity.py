@@ -50,7 +50,7 @@ class MaterializedViewParityTest(unittest.TestCase):
             self.assertEqual(view, "TO flexprice.daily AS SELECT 'a;-- migrate:down' FROM flexprice.usage")
 
     def test_quoted_identifiers_in_views(self):
-        self.assertEqual(self.load_view(), self.load_view(aggregate="`sum`"))
+        self.assertIn("`sum`(qty)", self.load_view(aggregate="`sum`"))
         for quote in ('"', "`"):
             for name in ("a--x", "a  b", "O'Brien", "a;/*b*/", "a" + quote * 2 + "--b"):
                 identifier = quote + name + quote
@@ -85,3 +85,22 @@ DROP TABLE flexprice.t;
         with tempfile.TemporaryDirectory() as directory:
             Path(directory, "table.sql").write_text(sql)
             self.assertEqual(parity.load(directory, True)["t"]["cols"], {"a"})
+
+    def test_quoted_null_is_not_a_null_literal(self):
+        self.assertNotEqual(
+            self.load_view(aggregate="`NULL`, sum"),
+            self.load_view(aggregate="NULL, sum"),
+        )
+
+    def test_alter_materialized_view_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            Path(directory, "01.sql").write_text(
+                "CREATE MATERIALIZED VIEW flexprice.mv "
+                "TO flexprice.daily AS SELECT sum(qty) FROM flexprice.usage;"
+            )
+            Path(directory, "02.sql").write_text(
+                "ALTER TABLE flexprice.mv ON CLUSTER '{cluster}' "
+                "MODIFY QUERY SELECT max(qty) FROM flexprice.usage;"
+            )
+            with self.assertRaisesRegex(SystemExit, "unsupported ALTER on materialized view mv"):
+                parity.load(directory, False)
