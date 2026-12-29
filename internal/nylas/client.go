@@ -11,63 +11,83 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/config"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/logger"
 )
 
-const DefaultBaseURL = "https://api.us.nylas.com"
+const defaultBaseURL = "https://api.us.nylas.com"
 
-type Config struct {
-	APIKey  string
-	BaseURL string
+// Client is the Nylas API the connected mailboxes use.
+type Client interface {
+	// AuthorizationURL is the Hosted Auth sign-in page for query.
+	AuthorizationURL(query url.Values) string
+
+	// ExchangeCode trades a Hosted Auth code for its grant ID.
+	ExchangeCode(ctx context.Context, clientID, code, redirectURI string) (string, error)
+
+	// GetGrant reads the mailbox behind grantID.
+	GetGrant(ctx context.Context, grantID string) (*Grant, error)
+
+	// RevokeGrant deletes a grant so Nylas stops syncing a disconnected mailbox. A grant already gone is not an error.
+	RevokeGrant(ctx context.Context, grantID string) error
 }
 
-type Client struct {
-	cfg        Config
+type client struct {
+	apiKey     string
+	baseURL    string
 	httpClient *http.Client
 }
 
-func New(cfg Config) (*Client, error) {
-	if strings.TrimSpace(cfg.APIKey) == "" {
-		return nil, fmt.Errorf("nylas API key is not configured")
+// NewClient builds the client connected mailboxes use. Without a valid Nylas configuration it returns nil, so mailbox
+// operations report that Nylas is not configured while the rest of the server still starts.
+func NewClient(cfg *config.Configuration, log *logger.Logger) Client {
+	nylasCfg := cfg.Email.Nylas
+	if strings.TrimSpace(nylasCfg.APIKey) == "" {
+		return nil
 	}
 
-	if cfg.BaseURL == "" {
-		cfg.BaseURL = DefaultBaseURL
+	baseURL := nylasCfg.BaseURL
+	if baseURL == "" {
+		baseURL = defaultBaseURL
 	}
 
-	cfg.BaseURL = strings.TrimRight(cfg.BaseURL, "/")
-	if err := ValidateBaseURL(cfg.BaseURL); err != nil {
-		return nil, err
+	baseURL = strings.TrimRight(baseURL, "/")
+	if err := validateBaseURL(baseURL); err != nil {
+		log.Error(context.Background(), "nylas is configured but invalid; connected mailboxes are off", "error", err)
+		return nil
 	}
 
-	return &Client{cfg: cfg, httpClient: &http.Client{Timeout: 30 * time.Second, CheckRedirect: CheckRedirect}}, nil
+	// Nylas sends the authorization code and state to the redirect URL in the browser, so that hop may not be plain
+	// HTTP. Checked once here rather than on every sign-in.
+	if redirectURL := nylasCfg.RedirectURL; redirectURL != "" {
+		if err := validateBaseURL(redirectURL); err != nil {
+			log.Error(context.Background(), "nylas redirect_url must use https; connected mailboxes are off", "error", err)
+			return nil
+		}
+	}
+
+	return &client{
+		apiKey:     nylasCfg.APIKey,
+		baseURL:    baseURL,
+		httpClient: &http.Client{Timeout: 30 * time.Second, CheckRedirect: checkRedirect},
+	}
 }
 
-// CheckRedirect holds every redirect to ValidateBaseURL, so a downgrade to plain HTTP cannot carry the credentials.
-func CheckRedirect(req *http.Request, via []*http.Request) error {
+// checkRedirect holds every redirect to validateBaseURL, so a downgrade to plain HTTP cannot carry the credentials.
+func checkRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= 10 {
 		return errors.New("nylas request stopped after 10 redirects")
 	}
 
-	return ValidateBaseURL(req.URL.String())
+	return validateBaseURL(req.URL.String())
 }
 
-// TransportError is a failed Nylas round trip without the request URL, which carries the grant ID.
-func TransportError(err error) error {
-	var urlErr *url.Error
-	if errors.As(err, &urlErr) {
-		err = urlErr.Err
-	}
-
-	return ierr.WithError(err).WithHint("Could not reach Nylas, try again shortly").Mark(ierr.ErrHTTPClient)
-}
-
-// ValidateBaseURL refuses a base URL that would send credentials in the clear: https, or http only to loopback.
-func ValidateBaseURL(raw string) error {
+// validateBaseURL refuses a base URL that would send credentials in the clear: https, or http only to loopback.
+func validateBaseURL(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
 		return fmt.Errorf("nylas base URL %q is not a valid URL", raw)
@@ -91,68 +111,7 @@ func ValidateBaseURL(raw string) error {
 	return fmt.Errorf("nylas base URL must use https")
 }
 
-// RevokeGrant deletes a grant so Nylas stops syncing a disconnected mailbox. A grant already gone is not an error.
-func (c *Client) RevokeGrant(ctx context.Context, grantID string) error {
-	err := c.do(ctx, http.MethodDelete, "/v3/grants/"+url.PathEscape(grantID), nil, nil, nil)
-	if ierr.IsNotFound(err) {
-		return nil
-	}
-
-	return err
-}
-
-// AuthorizationURL is the Hosted Auth sign-in page for query.
-func (c *Client) AuthorizationURL(query url.Values) string {
-	return c.cfg.BaseURL + "/v3/connect/auth?" + query.Encode()
-}
-
-// ExchangeCode trades a Hosted Auth code for its grant ID. The API key is the client secret, sent in the body only.
-func (c *Client) ExchangeCode(ctx context.Context, clientID, code, redirectURI string) (string, error) {
-	body := map[string]string{
-		"client_id": clientID, "client_secret": c.cfg.APIKey,
-		"grant_type": "authorization_code", "code": code, "redirect_uri": redirectURI,
-	}
-
-	var out struct {
-		GrantID string `json:"grant_id"`
-	}
-
-	if err := c.do(ctx, http.MethodPost, "/v3/connect/token", body, map[string]string{"Authorization": ""}, &out); err != nil {
-		return "", err
-	}
-
-	if out.GrantID == "" {
-		return "", fmt.Errorf("nylas returned no grant id")
-	}
-
-	return out.GrantID, nil
-}
-
-// Grant is the mailbox a grant reads and sends from.
-type Grant struct {
-	Email    string `json:"email"`
-	Name     string `json:"name"`
-	Provider string `json:"provider"`
-}
-
-// GetGrant reads the mailbox behind grantID.
-func (c *Client) GetGrant(ctx context.Context, grantID string) (*Grant, error) {
-	var out struct {
-		Data Grant `json:"data"`
-	}
-
-	if err := c.do(ctx, http.MethodGet, "/v3/grants/"+url.PathEscape(grantID), nil, nil, &out); err != nil {
-		return nil, err
-	}
-
-	if out.Data.Email == "" {
-		return nil, fmt.Errorf("nylas grant has no email address")
-	}
-
-	return &out.Data, nil
-}
-
-func (c *Client) do(ctx context.Context, method, path string, body any, headers map[string]string, out any) error {
+func (c *client) do(ctx context.Context, method, path string, body any, headers map[string]string, out any) error {
 	var reader io.Reader
 
 	if body != nil {
@@ -164,12 +123,12 @@ func (c *Client) do(ctx context.Context, method, path string, body any, headers 
 		reader = bytes.NewReader(data)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, method, c.cfg.BaseURL+path, reader)
+	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, reader)
 	if err != nil {
 		return err
 	}
 
-	req.Header.Set("Authorization", "Bearer "+c.cfg.APIKey)
+	req.Header.Set("Authorization", "Bearer "+c.apiKey)
 	req.Header.Set("Accept", "application/json")
 
 	if body != nil {
@@ -187,7 +146,13 @@ func (c *Client) do(ctx context.Context, method, path string, body any, headers 
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return TransportError(err)
+		// The request URL carries the grant ID, so the error leaves it out.
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			err = urlErr.Err
+		}
+
+		return ierr.WithError(err).WithHint("Could not reach Nylas, try again shortly").Mark(ierr.ErrHTTPClient)
 	}
 
 	defer resp.Body.Close()
@@ -201,77 +166,4 @@ func (c *Client) do(ctx context.Context, method, path string, body any, headers 
 	}
 
 	return json.NewDecoder(resp.Body).Decode(out)
-}
-
-// rateLimitedError marks a 429. Nylas caches the rejection against the idempotency key, so a retry needs a new key.
-type rateLimitedError struct {
-	retryAfter time.Duration
-}
-
-func (e *rateLimitedError) Error() string { return "nylas rate limited the request" }
-
-// IsRateLimited reports whether Nylas definitively rejected the request with a 429, so nothing was sent.
-func IsRateLimited(err error) bool {
-	var rl *rateLimitedError
-	return errors.As(err, &rl)
-}
-
-// RetryAfter is how long Nylas asked a rate-limited caller to wait, or zero when it did not say.
-func RetryAfter(err error) time.Duration {
-	var rl *rateLimitedError
-	if errors.As(err, &rl) {
-		return rl.retryAfter
-	}
-
-	return 0
-}
-
-// parseRetryAfter reads a Retry-After header in seconds or as an HTTP date.
-func parseRetryAfter(v string, now time.Time) time.Duration {
-	v = strings.TrimSpace(v)
-	if v == "" {
-		return 0
-	}
-
-	if secs, err := strconv.Atoi(v); err == nil {
-		return max(time.Duration(secs)*time.Second, 0)
-	}
-
-	if at, err := http.ParseTime(v); err == nil {
-		return max(at.Sub(now), 0)
-	}
-
-	return 0
-}
-
-// statusError maps a Nylas error response: 404 is not found, other 4xx except 429 cannot succeed on retry.
-func statusError(resp *http.Response) error {
-	var payload struct {
-		Error struct {
-			Type    string `json:"type"`
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-
-	_ = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&payload)
-
-	err := ierr.NewErrorf("nylas returned HTTP %d: %s", resp.StatusCode, payload.Error.Message)
-	if resp.StatusCode == http.StatusTooManyRequests {
-		rl := &rateLimitedError{retryAfter: parseRetryAfter(resp.Header.Get("Retry-After"), time.Now())}
-		err = ierr.WithError(rl).WithMessagef("nylas returned HTTP 429: %s", payload.Error.Message)
-	}
-
-	switch {
-	case resp.StatusCode == http.StatusNotFound:
-		return err.WithHint("The mailbox or message was not found at Nylas").Mark(ierr.ErrNotFound)
-	case resp.StatusCode == http.StatusConflict && payload.Error.Type == "api.concurrent_idempotent_request":
-		// The same idempotency key is still in flight at Nylas; retrying later is safe.
-		return err.WithHint("This email is already being sent, try again shortly").Mark(ierr.ErrServiceUnavailable)
-	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
-		return err.WithHint("The connected mailbox needs to be reconnected").Mark(ierr.ErrInvalidOperation)
-	case resp.StatusCode >= 400 && resp.StatusCode < 500 && resp.StatusCode != http.StatusTooManyRequests:
-		return err.WithHint("The mailbox provider rejected the email").Mark(ierr.ErrValidation)
-	}
-
-	return err.WithHint("Nylas is unavailable, try again shortly").Mark(ierr.ErrServiceUnavailable)
 }

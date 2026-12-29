@@ -11,7 +11,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/flexprice/flexprice/internal/config"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/logger"
 )
 
 func TestHTMLToText(t *testing.T) {
@@ -52,9 +54,8 @@ func TestConcurrentIdempotentRequestIsRetryable(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c, err := New(Config{APIKey: "key", BaseURL: srv.URL})
-	require.NoError(t, err)
-	err = c.RevokeGrant(context.Background(), "g")
+	c := testClient(t, srv.URL)
+	err := c.RevokeGrant(context.Background(), "g")
 	assert.True(t, ierr.IsServiceUnavailable(err), "in-flight duplicate should be retried, got %v", err)
 }
 
@@ -68,9 +69,8 @@ func TestRateLimitKeepsRetryAfter(t *testing.T) {
 			w.WriteHeader(http.StatusTooManyRequests)
 			_, _ = w.Write([]byte(`{"error":{"type":"rate_limit","message":"slow down"}}`))
 		}))
-		c, err := New(Config{APIKey: "key", BaseURL: srv.URL})
-		require.NoError(t, err)
-		err = c.RevokeGrant(context.Background(), "g")
+		c := testClient(t, srv.URL)
+		err := c.RevokeGrant(context.Background(), "g")
 
 		srv.Close()
 		require.True(t, IsRateLimited(err), "Retry-After %q", header)
@@ -90,15 +90,15 @@ func TestNewRejectsPlainHTTPBaseURL(t *testing.T) {
 		"http://api.nylas.com":     false,
 		"ftp://api.nylas.com":      false,
 	} {
-		_, err := New(Config{APIKey: "key", BaseURL: raw})
-		assert.Equal(t, ok, err == nil, raw)
+		cfg := &config.Configuration{}
+		cfg.Email.Nylas = config.NylasEmailConfig{APIKey: "key", BaseURL: raw}
+		assert.Equal(t, ok, NewClient(cfg, logger.NewNoopLogger()) != nil, raw)
 	}
 }
 
 func TestTransportFailureLeavesTheGrantIDOutOfTheError(t *testing.T) {
-	c, err := New(Config{APIKey: "key", BaseURL: "http://127.0.0.1:1"})
-	require.NoError(t, err)
-	err = c.RevokeGrant(context.Background(), "grant-secret-123")
+	c := testClient(t, "http://127.0.0.1:1")
+	err := c.RevokeGrant(context.Background(), "grant-secret-123")
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "grant-secret-123")
 }
@@ -109,11 +109,10 @@ func TestRedirectToPlainHTTPIsRefused(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c, err := New(Config{APIKey: "key", BaseURL: srv.URL})
-	require.NoError(t, err)
+	c := testClient(t, srv.URL)
 
 	c.httpClient.Transport = srv.Client().Transport
-	err = c.RevokeGrant(context.Background(), "grant-secret-123")
+	err := c.RevokeGrant(context.Background(), "grant-secret-123")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "must use https", "refused before following, not a failed dial")
 	assert.NotContains(t, err.Error(), "grant-secret-123")
@@ -143,8 +142,7 @@ func TestExchangeCodeAndGetGrant(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c, err := New(Config{APIKey: "key", BaseURL: srv.URL})
-	require.NoError(t, err)
+	c := testClient(t, srv.URL)
 
 	grantID, err := c.ExchangeCode(context.Background(), "client", "code-1", "https://console.test/integrations")
 	require.NoError(t, err)

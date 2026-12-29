@@ -308,7 +308,7 @@ func main() {
 			provideStorageResolver,
 			// Customer email provider (resend or log), chosen by email.provider.
 			email.NewProvider,
-			nylas.NewClientFromConfig,
+			nylas.NewClient,
 			service.NewMailboxService,
 			syncExport.NewExportService,
 			fx.Annotate(service.NewServiceParams, fx.ResultTags(`name:"base"`)),

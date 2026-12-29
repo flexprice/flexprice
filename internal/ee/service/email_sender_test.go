@@ -416,11 +416,14 @@ func TestDeleteEmailSender_LeavesAMailboxReconnectedMidRemoval(t *testing.T) {
 	require.Equal(t, "connected", kept.Metadata[types.MailboxMetaSenderStatus])
 }
 
-func testNylasClient(t *testing.T, baseURL string) *nylas.Client {
+func testNylasClient(t *testing.T, baseURL string) nylas.Client {
 	t.Helper()
 
-	client, err := nylas.New(nylas.Config{APIKey: "api-key", BaseURL: baseURL})
-	require.NoError(t, err)
+	cfg := &config.Configuration{}
+	cfg.Email.Nylas = config.NylasEmailConfig{APIKey: "api-key", BaseURL: baseURL}
+	client := nylas.NewClient(cfg, logger.NewNoopLogger())
+	require.NotNil(t, client)
+
 	return client
 }
 

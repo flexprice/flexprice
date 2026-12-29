@@ -387,6 +387,12 @@ func FromEnt(entConn *ent.Connection) *Connection {
 	}
 }
 
+// MailboxStatus is a Nylas mailbox's sender status, read from its metadata.
+func (c *Connection) MailboxStatus() types.MailboxStatus {
+	status, _ := c.Metadata[types.MailboxMetaSenderStatus].(string)
+	return types.MailboxStatus(status)
+}
+
 // GetSyncConfig returns the sync config or default (all disabled) if not set
 func (c *Connection) GetSyncConfig() *types.SyncConfig {
 	if c.SyncConfig == nil {
