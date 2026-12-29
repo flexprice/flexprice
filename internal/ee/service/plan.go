@@ -1138,17 +1138,10 @@ func (s *planService) ClonePlan(ctx context.Context, id string, req dto.ClonePla
 	}, nil
 }
 
-// ApplyPlanVersion is the publish run of the plan's latest version. It is SyncPlanPricesV2 with these
-// changes, so the sync stays as it is:
-//   - the subscriptions are the ones the version targets: on an earlier version, or on this version
-//     below its price_sequence;
-//   - the version's price_sequence is the target, so a price written while the run is going waits
-//     for the next version;
-//   - a New contracts version only stamps its targets, it adds and ends no line items;
-//   - stamping also sets plan_version.
-//
-// Each page is handled as discover → create → terminate → stamp. No transactions: every step is
-// idempotent, so a failed run resumes on the next one.
+// ApplyPlanVersion is the publish run of the plan's latest version: SyncPlanPricesV2 aimed at subs on
+// an earlier version or below this version's price_sequence, capped at that price_sequence so a price
+// written mid-run waits for the next version, and stamping plan_version too. A New contracts version
+// only stamps. Steps run without transactions because each is idempotent, so a failed run resumes.
 func (s *planService) ApplyPlanVersion(ctx context.Context, planID string) (*dto.SyncPlanPricesResponse, error) {
 	plan, err := s.PlanRepo.Get(ctx, planID)
 	if err != nil {
@@ -1221,7 +1214,7 @@ func (s *planService) createPublishedLineItems(
 	if err != nil {
 		return 0, err
 	}
-	priceMap := lo.KeyBy(prices, func(p *domainPrice.Price) string { return p.ID })
+	priceByID := lo.KeyBy(prices, func(p *domainPrice.Price) string { return p.ID })
 
 	subFilter := types.NewNoLimitSubscriptionFilter()
 	subFilter.SubscriptionIDs = subscriptionIDs
@@ -1239,13 +1232,13 @@ func (s *planService) createPublishedLineItems(
 	if err != nil {
 		return 0, err
 	}
-	subMap := lo.KeyBy(subs, func(sub *subscription.Subscription) string { return sub.ID })
+	subByID := lo.KeyBy(subs, func(sub *subscription.Subscription) string { return sub.ID })
 
 	created := 0
 	lineItems := make([]*subscription.SubscriptionLineItem, 0, len(missingPairs))
 	for _, pair := range missingPairs {
-		price, okPrice := priceMap[pair.PriceID]
-		sub, okSub := subMap[pair.SubscriptionID]
+		price, okPrice := priceByID[pair.PriceID]
+		sub, okSub := subByID[pair.SubscriptionID]
 		if !okPrice || !okSub {
 			return 0, ierr.NewError("price or subscription not found for plan version").
 				WithHint("Price or subscription not found").

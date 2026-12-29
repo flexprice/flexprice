@@ -281,19 +281,19 @@ func (r *InMemoryPlanPriceSyncStore) TerminatePlanPricesLineItemsV2(
 		}
 		r.subStore.mu.RUnlock()
 	}
-	return r.terminateEndedLineItems(ctx, p.PlanID, syncedSeqs, r.markupCopies(ctx)), nil
+	return r.terminateEndedLineItems(ctx, p.PlanID, math.MaxInt64, syncedSeqs, r.markupCopies(ctx)), nil
 }
 
 // terminateEndedLineItems ends live plan line items of the subs in syncedSeqs whose
-// price ended with a sequence above that sub's synced sequence. A line item on one of
-// markupCopies ends with the plan price that copy was made from.
-func (r *InMemoryPlanPriceSyncStore) terminateEndedLineItems(ctx context.Context, planID string, syncedSeqs map[string]int64, markupCopies map[string]*price.Price) int {
+// price ended with a sequence above that sub's synced sequence and up to throughSequence. A
+// line item on one of markupCopies ends with the plan price that copy was made from.
+func (r *InMemoryPlanPriceSyncStore) terminateEndedLineItems(ctx context.Context, planID string, throughSequence int64, syncedSeqs map[string]int64, markupCopies map[string]*price.Price) int {
 	if r.lineItemStore == nil {
 		return 0
 	}
 	priceByID := make(map[string]*price.Price)
 	for _, pp := range r.planPrices(ctx, planID) {
-		if pp.EndDate != nil {
+		if pp.EndDate != nil && pp.Sequence <= throughSequence {
 			priceByID[pp.ID] = pp
 		}
 	}
@@ -358,7 +358,7 @@ func (r *InMemoryPlanPriceSyncStore) TerminateExpiredPlanPricesLineItems(
 	}
 	// V1 ignores synced sequences: every ended price applies.
 	syncedSeqs := lo.SliceToMap(r.allSubscriptions(), func(s *subscription.Subscription) (string, int64) { return s.ID, math.MinInt64 })
-	return r.terminateEndedLineItems(ctx, p.PlanID, syncedSeqs, nil), nil
+	return r.terminateEndedLineItems(ctx, p.PlanID, math.MaxInt64, syncedSeqs, nil), nil
 }
 
 // ListPlanLineItemsToCreate returns missing (sub, price) pairs for a plan,
@@ -700,8 +700,7 @@ func (r *InMemoryPlanPriceSyncStore) ListPlanVersionLineItemsToCreate(
 }
 
 // TerminatePlanVersionLineItems ends live plan line items of the given subs whose price ended with a
-// sequence above the sub's synced sequence and up to the version's price_sequence. Mirrors
-// terminateEndedLineItems with the upper bound.
+// sequence above the sub's synced sequence and up to the version's price_sequence.
 func (r *InMemoryPlanPriceSyncStore) TerminatePlanVersionLineItems(
 	ctx context.Context,
 	p planpricesync.TerminatePlanVersionLineItemsParams,
@@ -724,58 +723,7 @@ func (r *InMemoryPlanPriceSyncStore) TerminatePlanVersionLineItems(
 		r.subStore.mu.RUnlock()
 	}
 
-	priceByID := make(map[string]*price.Price)
-	for _, pp := range r.planPrices(ctx, p.Version.PlanID) {
-		if pp.EndDate != nil && pp.Sequence <= p.Version.PriceSequence {
-			priceByID[pp.ID] = pp
-		}
-	}
-	if len(priceByID) == 0 {
-		return 0, nil
-	}
-	markupCopies := r.markupCopies(ctx)
-
-	r.lineItemStore.mu.Lock()
-	defer r.lineItemStore.mu.Unlock()
-
-	updated := 0
-	for _, li := range r.lineItemStore.items {
-		if li == nil || li.Status != types.StatusPublished || li.EntityType != types.SubscriptionLineItemEntityTypePlan {
-			continue
-		}
-		syncedSeq, ok := syncedSeqs[li.SubscriptionID]
-		if !ok {
-			continue
-		}
-		planPriceID := li.PriceID
-		copied, isCopy := markupCopies[li.PriceID]
-		isCopy = isCopy && copied.EntityID == li.SubscriptionID
-		if isCopy {
-			planPriceID = copied.OverriddenPriceID
-		}
-		pp, ok := priceByID[planPriceID]
-		if !ok || pp.Sequence <= syncedSeq {
-			continue
-		}
-		// Mirrors the SQL: a plain line ends only while open, a marked-up copy's line also when it runs past the price.
-		if !li.EndDate.IsZero() && (!isCopy || !li.EndDate.After(*pp.EndDate)) {
-			continue
-		}
-		if !scopedByCtx(ctx, li.TenantID, li.EnvironmentID) {
-			continue
-		}
-		endDate := *pp.EndDate
-		if !li.StartDate.IsZero() && li.StartDate.After(endDate) {
-			endDate = li.StartDate
-		}
-		li.EndDate = endDate
-		li.UpdatedAt = time.Now().UTC()
-		if uid := types.GetUserID(ctx); uid != "" {
-			li.UpdatedBy = uid
-		}
-		updated++
-	}
-	return updated, nil
+	return r.terminateEndedLineItems(ctx, p.Version.PlanID, p.Version.PriceSequence, syncedSeqs, r.markupCopies(ctx)), nil
 }
 
 // StampSubsAsPublished moves the given subs of the plan below the version, or on it below its

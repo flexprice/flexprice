@@ -58,11 +58,9 @@ func FromEntList(list []*ent.PlanVersion) []*PlanVersion {
 	return out
 }
 
-// PriceChanges identifies the plan prices a version created or ended, for listing versions.
-// Creating, ending and critically editing a price all move its sequence, so every price the version
-// touched has its sequence in (AfterSequence, ThroughSequence]. Creating and ending both land a
-// price there, so created_at tells them apart: every plan price write takes the plan lock before it
-// sets created_at, and publishing a version takes the same lock, so a price written after the
+// PriceChanges identifies the prices a version created or ended: every price it touched has its
+// sequence in (AfterSequence, ThroughSequence]. created_at tells a create from an end, because price
+// writes set created_at under the plan lock that publishing also takes, so a price written after the
 // previous version is created after that version's published_at.
 type PriceChanges struct {
 	// AfterSequence is nil for a plan's first version, whose range starts at 0.

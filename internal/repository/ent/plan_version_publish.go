@@ -20,14 +20,10 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 )
 
-// The plan version publish queries are copies of the V2 price sync queries in plan_price_sync_v2.go
-// with these changes, so the sync stays as it is:
-//   - the subscriptions are the ones the version targets, on an earlier version or on this version
-//     below its price_sequence, instead of synced_price_sequence below the plan's current sequence;
-//   - a price's sequence is bounded above by the version's price_sequence;
-//   - only a price still active at the publish is added, because ending a price moves its sequence
-//     into later windows and a subscription without it would get a line item that is already over;
-//   - stamping also sets plan_version.
+// The plan version publish queries copy the V2 price sync queries in plan_price_sync_v2.go, which stay
+// as they are. They target subs on an earlier version or below this version's price_sequence, cap a
+// price's sequence at that price_sequence, add only prices still active at the publish (ending a price
+// moves its sequence into later windows), and also set plan_version when stamping.
 
 // ListPlanVersionLineItemsToCreate returns one page of the subscriptions a publish of p.Version
 // targets and the missing (sub, price) pairs among them. Pagination is driven by stamping: stamped

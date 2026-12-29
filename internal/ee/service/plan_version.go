@@ -14,12 +14,10 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 )
 
-// PublishPlanVersion publishes the plan's unpublished price changes as its next version, to the
-// request's audience, and returns ErrInvalidOperation when there are none. The caller starts the
-// publish run after it returns.
-//
-// It holds the exclusive plan pricing lock, which every plan price write and subscription creation
-// also take, so the version's price_sequence covers exactly the price writes before it.
+// PublishPlanVersion publishes the plan's unpublished price changes as its next version to the
+// request's audience, or returns ErrInvalidOperation when there are none. The caller starts the run.
+// It holds the plan pricing lock that every plan price write and subscription creation also take, so
+// the version's price_sequence covers exactly the price writes before it.
 func (s *planService) PublishPlanVersion(ctx context.Context, planID string, req dto.PublishPlanVersionRequest) (*dto.PublishPlanVersionResponse, error) {
 	if err := req.Validate(); err != nil {
 		return nil, err

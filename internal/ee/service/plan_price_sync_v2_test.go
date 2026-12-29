@@ -419,12 +419,10 @@ var (
 	futurePriceEnd = time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC)
 )
 
-// seedVersionTwoEndingP2 publishes v1 with p1 and p2, then records v2, which ends p2, adds its
-// replacement p2_1 and adds p3 created with an end date. Every sub starts on v1:
-//   - sub_p1 skipped p2 and holds p1 only
-//   - sub_p1_p2 and the draft sub_draft hold p1 and p2
-//   - sub_override holds p1 and its own override of p2
-//   - sub_inherited is an inherited child with no line items
+// seedVersionTwoEndingP2 publishes v1 with p1 and p2, then records v2, which ends p2 and adds p2_1
+// and a p3 created with an end date. Every sub starts on v1: sub_p1 holds p1 only, sub_p1_p2 and the
+// draft sub_draft hold p1 and p2, sub_override holds p1 and its own override of p2, and sub_inherited
+// is an inherited child with no line items.
 func (s *PlanPriceSyncV2Suite) seedVersionTwoEndingP2(audience types.PlanVersionAudience) {
 	ctx := s.GetContext()
 	prices := s.GetStores().PriceRepo
