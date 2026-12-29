@@ -144,23 +144,6 @@ func (r *contractRecognizer) Recognize(ctx context.Context, id string, asOf time
 		return nil, err
 	}
 
-	today := utils.LocalDay(asOf, loc)
-	openMonthStart := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC)
-	first := utils.LocalDay(lo.Earliest(lo.Map(pobs, func(p *domainPOB.PerformanceObligation, _ int) time.Time { return p.ServiceStart() })...), loc)
-	ends, err := r.periodService.PeriodEnds(ctx, first, today, true)
-	if err != nil || len(ends) == 0 {
-		return nil, err
-	}
-
-	earned, err := r.pobService.EarnedToDate(ctx, dto.EarnedToDateRequest{
-		ContractID: id,
-		AsOfs:      lo.Map(ends, func(m time.Time, _ int) time.Time { return localMidnight(m, loc) }),
-		Today:      today,
-	})
-	if err != nil {
-		return nil, err
-	}
-
 	sums, err := r.journals.SumEntryLines(ctx, &journalRepo.EntrySumFilter{
 		POBIDs: lo.Map(pobs, func(p *domainPOB.PerformanceObligation, _ int) string { return p.ID() }),
 	})
@@ -172,8 +155,35 @@ func (r *contractRecognizer) Recognize(ctx context.Context, id string, asOf time
 	})
 	sumsByPOB := lo.GroupBy(sums, func(s *journalRepo.EntryLineSum) string { return s.POBID })
 
-	precision := types.GetCurrencyPrecision(c.Currency())
+	today := utils.LocalDay(asOf, loc)
+	invoiced, pobs := lo.FilterReject(pobs, func(p *domainPOB.PerformanceObligation, _ int) bool {
+		return p.RecognitionMethod() == types.RecognitionMethodAsInvoiced
+	})
 	var missing []*domainJournal.Entry
+	for _, p := range invoiced {
+		missing = append(missing, recognizeAsInvoiced(c, p, sumsByPOB[p.ID()], today)...)
+	}
+	if len(pobs) == 0 {
+		return missing, nil
+	}
+
+	openMonthStart := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC)
+	first := utils.LocalDay(lo.Earliest(lo.Map(pobs, func(p *domainPOB.PerformanceObligation, _ int) time.Time { return p.ServiceStart() })...), loc)
+	ends, err := r.periodService.PeriodEnds(ctx, first, today, true)
+	if err != nil || len(ends) == 0 {
+		return missing, err
+	}
+
+	earned, err := r.pobService.EarnedToDate(ctx, dto.EarnedToDateRequest{
+		ContractID: id,
+		AsOfs:      lo.Map(ends, func(m time.Time, _ int) time.Time { return localMidnight(m, loc) }),
+		Today:      today,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	precision := types.GetCurrencyPrecision(c.Currency())
 	for _, p := range pobs {
 		// The sums come oldest first, so each month adds the ones dated up to its last day to the running position.
 		pobSums := sumsByPOB[p.ID()]
@@ -240,6 +250,42 @@ func (r *contractRecognizer) Recognize(ctx context.Context, id string, asOf time
 		}
 	}
 	return missing, nil
+}
+
+// recognizeAsInvoiced earns whatever billing left in deferred, on the day it was billed.
+// e.g. December usage of 90 invoiced on Jan 1 and voided on Feb 3: revenue 90 dated Jan 1, then -90 dated Feb 3.
+func recognizeAsInvoiced(c *domainContract.Contract, p *domainPOB.PerformanceObligation, sums []*journalRepo.EntryLineSum, today time.Time) []*domainJournal.Entry {
+	var days []time.Time
+	deferredByDay := map[time.Time]decimal.Decimal{}
+	for _, s := range sums {
+		if s.Account != types.LedgerAccountDeferredRevenue || s.BusinessDate.After(today) {
+			continue
+		}
+		days = append(days, s.BusinessDate)
+		deferredByDay[s.BusinessDate] = deferredByDay[s.BusinessDate].Add(s.Net)
+	}
+
+	var entries []*domainJournal.Entry
+	for _, day := range lo.Uniq(days) {
+		amount := deferredByDay[day]
+		if amount.IsZero() {
+			continue
+		}
+		entries = append(entries, domainJournal.NewBuilder(nil).
+			WithEventType(types.JournalEventRevenueEarned).
+			WithSource(types.RevRecEntityTypePOB, p.ID()).
+			WithBusinessDate(day).
+			WithCustomerID(c.CustomerID()).
+			WithContractID(c.ID()).
+			WithCurrency(c.Currency()).
+			WithEntryStatus(types.JournalEntryStatusDraft).
+			WithLines(domainJournal.LinesFrom([]domainJournal.Posting{
+				{Account: types.LedgerAccountDeferredRevenue, Amount: amount.Neg(), POBID: p.ID(), ProductID: p.ProductID()},
+				{Account: types.LedgerAccountRevenue, Amount: amount, POBID: p.ID(), ProductID: p.ProductID()},
+			})).
+			Build())
+	}
+	return entries
 }
 
 type pobPosition struct {

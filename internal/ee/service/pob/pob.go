@@ -2,7 +2,6 @@ package pob
 
 import (
 	"context"
-	"maps"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
@@ -36,8 +35,8 @@ type PerformanceObligationService interface {
 	SyncForContract(ctx context.Context, c *domainContract.Contract) ([]*domainPOB.PerformanceObligation, error)
 	// EarnedToDate is what each of the contract's POBs earned before each asOf's local day, keyed by POB ID, less credit notes.
 	EarnedToDate(ctx context.Context, req dto.EarnedToDateRequest) ([]map[string]decimal.Decimal, error)
-	// POBIDsForInvoiceLines is the contract's POB for each invoice line's price; a line whose price has none is left out.
-	POBIDsForInvoiceLines(ctx context.Context, contractID string, lines []*invoice.InvoiceLineItem) (map[string]string, error)
+	// POBsForInvoiceLines is the contract's POB for each invoice line's price; a line whose price has none is left out.
+	POBsForInvoiceLines(ctx context.Context, contractID string, lines []*invoice.InvoiceLineItem) (map[string]*domainPOB.PerformanceObligation, error)
 	List(ctx context.Context, filter *pobRepo.Filter) ([]*domainPOB.PerformanceObligation, error)
 	GetPerformanceObligations(ctx context.Context, filter *pobRepo.Filter) (*dto.ListPerformanceObligationsResponse, error)
 }
@@ -215,7 +214,7 @@ func (s *performanceObligationService) addEarnedToDate(ctx context.Context, item
 }
 
 // EarnedToDate earns every POB of the contract for each asOf: a straight-line or point-in-time POB its allocation over
-// its service dates, an as-consumed or as-invoiced POB what its subscriptions bill, one load per subscription for all asOfs.
+// its service dates, an as-consumed POB what its subscriptions bill and accrue, one load per subscription for all asOfs.
 func (s *performanceObligationService) EarnedToDate(ctx context.Context, req dto.EarnedToDateRequest) ([]map[string]decimal.Decimal, error) {
 	pobs, err := s.pobRepo.List(ctx, &pobRepo.Filter{
 		QueryFilter: types.NewNoLimitQueryFilter(),
@@ -255,7 +254,7 @@ func (s *performanceObligationService) EarnedToDate(ctx context.Context, req dto
 		loc = types.LoadTimezone(subs[0].Timezone)
 	}
 	allocated, billed := lo.FilterReject(pobs, func(p *domainPOB.PerformanceObligation, _ int) bool {
-		return !p.RecognitionMethod().EarnsFromInvoices()
+		return p.RecognitionMethod() != types.RecognitionMethodAsConsumed
 	})
 	for _, p := range allocated {
 		end := lo.FromPtrOr(p.ServiceEnd(), p.ServiceStart())
@@ -263,6 +262,7 @@ func (s *performanceObligationService) EarnedToDate(ctx context.Context, req dto
 			earned[i][p.ID()] = domainRevrec.Earned(p.AllocatedAmount(), p.ServiceStart(), end, p.RecognitionMethod(), p.AmortizationMethod(), asOf, loc)
 		}
 	}
+	// Only an as-consumed POB earns from what its subscriptions bill.
 	if len(billed) == 0 {
 		subs = nil
 	}
@@ -271,14 +271,10 @@ func (s *performanceObligationService) EarnedToDate(ctx context.Context, req dto
 		if err != nil {
 			return nil, err
 		}
-		pricePOBs, err := s.pobsByPrice(ctx, pobs, inputs.priceIDs())
+		pricePOBs, err := s.pobsByPrice(ctx, billed, inputs.priceIDs())
 		if err != nil {
 			return nil, err
 		}
-		// e.g. a product's monthly fee is straight-line and its usage as-invoiced: the fee's lines earn nothing here.
-		maps.DeleteFunc(pricePOBs, func(_ string, p *domainPOB.PerformanceObligation) bool {
-			return !p.RecognitionMethod().EarnsFromInvoices()
-		})
 
 		for i, asOf := range req.AsOfs {
 			for pobID, amount := range earnedByPOB(pricePOBs, inputs, asOf, types.LoadTimezone(sub.Timezone)) {
@@ -321,7 +317,7 @@ func (s *performanceObligationService) EarnedToDate(ctx context.Context, req dto
 	return earned, nil
 }
 
-// e.g. 120 a year with 50 credited has earned 11.67 by end of February, not 20; a POB earned from invoices loses the 50 itself.
+// e.g. 120 a year with 50 credited has earned 11.67 by end of February, not 20; an as-consumed POB loses the 50 itself.
 func subtractCredits(earned map[string]decimal.Decimal, pobs []*domainPOB.PerformanceObligation, cnEntries []*domainJournal.Entry, asOfDay, today time.Time) {
 	countsAsOfDay := asOfDay.Equal(today) && asOfDay.Day() != 1
 	// Each POB's credits are netted first and floored once, so a void and its credit note cancel in any order.
@@ -340,7 +336,7 @@ func subtractCredits(earned map[string]decimal.Decimal, pobs []*domainPOB.Perfor
 		net, isCredited := credited[p.ID()]
 		switch {
 		case !isCredited:
-		case p.RecognitionMethod().EarnsFromInvoices():
+		case p.RecognitionMethod() == types.RecognitionMethodAsConsumed:
 			earned[p.ID()] = decimal.Max(earned[p.ID()].Add(net), decimal.Zero)
 		case p.AllocatedAmount().IsPositive():
 			left := decimal.Max(p.AllocatedAmount().Add(net), decimal.Zero)
@@ -388,8 +384,7 @@ func (s *performanceObligationService) loadEarningInputs(ctx context.Context, su
 	return &earningInputs{invoices: invoices, taxes: taxes}, nil
 }
 
-// earnedByPOB is what each POB earned before asOf's local day; each finalized invoice line earns over its own service
-// period, or in full on the invoice's date when as-invoiced.
+// earnedByPOB is what each POB earned before asOf's local day; each finalized invoice line earns over its own service period.
 // e.g. a $90 April line and a −$30 and a +$40 proration line over [Apr 21, May 1): by May 1 → 100.
 func earnedByPOB(pricePOBs map[string]*domainPOB.PerformanceObligation, inputs *earningInputs, asOf time.Time, loc *time.Location) map[string]decimal.Decimal {
 	earned := make(map[string]decimal.Decimal)
@@ -409,10 +404,6 @@ func earnedByPOB(pricePOBs map[string]*domainPOB.PerformanceObligation, inputs *
 			// e.g. a one-time line with no period earns in full when the invoice is finalized
 			start := lo.FromPtrOr(line.PeriodStart, lo.FromPtr(inv.FinalizedAt))
 			end := lo.FromPtrOr(line.PeriodEnd, start)
-			// e.g. December usage invoiced on Jan 1 is January revenue
-			if p.RecognitionMethod() == types.RecognitionMethodAsInvoiced {
-				start, end = inv.BillingDate(), inv.BillingDate()
-			}
 			// Usage earns on the days its line covers.
 			amortization := lo.Ternary(p.RecognitionMethod() == types.RecognitionMethodAsConsumed, types.AmortizationDaily, p.AmortizationMethod())
 			earned[p.ID()] = earned[p.ID()].Add(domainRevrec.Earned(nets[line.ID], start, end, p.RecognitionMethod(), amortization, asOf, loc))
@@ -422,12 +413,12 @@ func earnedByPOB(pricePOBs map[string]*domainPOB.PerformanceObligation, inputs *
 	return earned
 }
 
-func (s *performanceObligationService) POBIDsForInvoiceLines(ctx context.Context, contractID string, lines []*invoice.InvoiceLineItem) (map[string]string, error) {
+func (s *performanceObligationService) POBsForInvoiceLines(ctx context.Context, contractID string, lines []*invoice.InvoiceLineItem) (map[string]*domainPOB.PerformanceObligation, error) {
 	lines = lo.Filter(lines, func(li *invoice.InvoiceLineItem, _ int) bool {
 		return lo.FromPtr(li.SubscriptionLineItemID) != ""
 	})
 	if len(lines) == 0 {
-		return map[string]string{}, nil
+		return map[string]*domainPOB.PerformanceObligation{}, nil
 	}
 
 	pobs, err := s.pobRepo.List(ctx, &pobRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter(), ContractIDs: []string{contractID}})
@@ -440,13 +431,13 @@ func (s *performanceObligationService) POBIDsForInvoiceLines(ctx context.Context
 		return nil, err
 	}
 
-	pobIDs := make(map[string]string, len(lines))
+	pobByLine := make(map[string]*domainPOB.PerformanceObligation, len(lines))
 	for _, li := range lines {
 		if p, found := pricePOBs[lo.FromPtr(li.PriceID)]; found {
-			pobIDs[li.ID] = p.ID()
+			pobByLine[li.ID] = p
 		}
 	}
-	return pobIDs, nil
+	return pobByLine, nil
 }
 
 // pobsByPrice maps each price to the POB of its product and recognition method.

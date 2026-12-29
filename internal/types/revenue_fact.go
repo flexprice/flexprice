@@ -81,11 +81,6 @@ const (
 	RecognitionMethodAsInvoiced RecognitionMethod = "as_invoiced"
 )
 
-// EarnsFromInvoices reports whether the revenue is what is invoiced, not the allocated amount.
-func (m RecognitionMethod) EarnsFromInvoices() bool {
-	return m == RecognitionMethodAsConsumed || m == RecognitionMethodAsInvoiced
-}
-
 func (m RecognitionMethod) Validate() error {
 	switch m {
 	case RecognitionMethodPointInTime, RecognitionMethodStraightLine, RecognitionMethodAsConsumed, RecognitionMethodAsInvoiced:

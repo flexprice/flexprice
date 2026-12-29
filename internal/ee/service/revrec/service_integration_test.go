@@ -555,14 +555,14 @@ func TestBackfill(t *testing.T) {
 	backfill()
 	c, err := st.contracts.GetBySubscriptionID(ctx, "subs_2")
 	require.NoError(t, err)
-	pobIDs, err := st.pobService.POBIDsForInvoiceLines(ctx, c.ID(), annual.LineItems[:1])
+	pobs, err := st.pobService.POBsForInvoiceLines(ctx, c.ID(), annual.LineItems[:1])
 	require.NoError(t, err)
 
 	balances := map[types.LedgerAccountKey]decimal.Decimal{}
 	for _, e := range saved() {
 		require.True(t, e.ContractID() == c.ID() || e.ContractID() == "contract_1")
 		for _, l := range e.Lines() {
-			if l.POBID() == pobIDs[annual.LineItems[0].ID] && !e.BusinessDate().After(time.Date(2026, 2, 28, 0, 0, 0, 0, time.UTC)) {
+			if l.POBID() == pobs[annual.LineItems[0].ID].ID() && !e.BusinessDate().After(time.Date(2026, 2, 28, 0, 0, 0, 0, time.UTC)) {
 				balances[l.Account()] = balances[l.Account()].Add(l.Account().NormalBalance(l.Net()))
 			}
 		}

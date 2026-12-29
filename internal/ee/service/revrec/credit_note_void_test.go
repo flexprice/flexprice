@@ -648,6 +648,7 @@ func TestHandleRecalculatesRevenue(t *testing.T) {
 	tests := []struct {
 		charge, event                           string
 		wantDeferred, wantUnbilled, wantRevenue string
+		wantContra                              string // empty is 0
 	}{
 		{charge: standalone, event: creditNote, wantDeferred: "58.33", wantUnbilled: "0", wantRevenue: "11.67"},
 		{charge: standalone, event: creditNoteVoided, wantDeferred: "90", wantUnbilled: "0", wantRevenue: "30"},
@@ -665,14 +666,13 @@ func TestHandleRecalculatesRevenue(t *testing.T) {
 		{charge: usage, event: invoiceVoided, wantDeferred: "0", wantUnbilled: "0", wantRevenue: "0"},
 		// A payment starts no run, so the Feb 1 invoice is not yet set against January's unbilled 100.
 		{charge: usage, event: paymentAndRefund, wantDeferred: "100", wantUnbilled: "100", wantRevenue: "100"},
-		// The whole year is January's revenue.
+		// The whole year is earned on Jan 1, and a credit goes to contra revenue.
 		{charge: fixedAsInvoiced, event: paymentAndRefund, wantDeferred: "0", wantUnbilled: "0", wantRevenue: "120"},
-		{charge: fixedAsInvoiced, event: creditNote, wantDeferred: "0", wantUnbilled: "0", wantRevenue: "70"},
+		{charge: fixedAsInvoiced, event: creditNote, wantDeferred: "0", wantUnbilled: "0", wantRevenue: "120", wantContra: "50"},
 		{charge: fixedAsInvoiced, event: creditNoteVoided, wantDeferred: "0", wantUnbilled: "0", wantRevenue: "120"},
 		{charge: fixedAsInvoiced, event: invoiceVoided, wantDeferred: "0", wantUnbilled: "0", wantRevenue: "0"},
-		// January's usage, invoiced on Feb 1, is no revenue of January's.
-		{charge: usageAsInvoiced, event: paymentAndRefund, wantDeferred: "100", wantUnbilled: "0", wantRevenue: "0"},
-		{charge: usageAsInvoiced, event: creditNote, wantDeferred: "0", wantUnbilled: "0", wantRevenue: "70"},
+		{charge: usageAsInvoiced, event: paymentAndRefund, wantDeferred: "0", wantUnbilled: "0", wantRevenue: "100"},
+		{charge: usageAsInvoiced, event: creditNote, wantDeferred: "0", wantUnbilled: "0", wantRevenue: "100", wantContra: "30"},
 		{charge: usageAsInvoiced, event: invoiceVoided, wantDeferred: "0", wantUnbilled: "0", wantRevenue: "0"},
 	}
 
@@ -702,8 +702,8 @@ func TestHandleRecalculatesRevenue(t *testing.T) {
 			st := newTestStack(t, ctx, src)
 			require.NoError(t, st.subs.Create(ctx, &subscription.Subscription{SubscriptionStatus: types.SubscriptionStatusActive, ID: "subs_standalone", Timezone: "Asia/Kolkata", BaseModel: base}))
 
-			// The charge's own deferred, unbilled and revenue: its POB's lines, or outside a contract the invoice's.
-			balances := func() (deferred, unbilled, revenue string) {
+			// The charge's own deferred, unbilled, revenue and contra revenue: its POB's lines, or outside a contract the invoice's.
+			balances := func() [4]string {
 				entries, err := st.store.InMemoryStore.List(ctx, nil, nil, nil)
 				require.NoError(t, err)
 				sums := map[types.LedgerAccountKey]decimal.Decimal{}
@@ -714,7 +714,8 @@ func TestHandleRecalculatesRevenue(t *testing.T) {
 						}
 					}
 				}
-				return sums[types.LedgerAccountDeferredRevenue].String(), sums[types.LedgerAccountUnbilledReceivable].String(), sums[types.LedgerAccountRevenue].String()
+				return [4]string{sums[types.LedgerAccountDeferredRevenue].String(), sums[types.LedgerAccountUnbilledReceivable].String(),
+					sums[types.LedgerAccountRevenue].String(), sums[types.LedgerAccountContraRevenue].String()}
 			}
 			handle := func(asOf time.Time, events []domainAccounting.Event) {
 				st.revenue.asOf = asOf.Add(2 * time.Hour)
@@ -760,10 +761,48 @@ func TestHandleRecalculatesRevenue(t *testing.T) {
 				handle(feb5, billingsvc.RefundEvents(r))
 			}
 
-			deferred, unbilled, revenue := balances()
-			require.Equal(t, [3]string{tt.wantDeferred, tt.wantUnbilled, tt.wantRevenue}, [3]string{deferred, unbilled, revenue}, "deferred, unbilled, revenue")
+			want := [4]string{tt.wantDeferred, tt.wantUnbilled, tt.wantRevenue, lo.CoalesceOrEmpty(tt.wantContra, "0")}
+			require.Equal(t, want, balances(), "deferred, unbilled, revenue, contra revenue")
 		})
 	}
+}
+
+// e.g. a year from Jan 1 invoiced on Dec 20: its revenue entry is dated Dec 20, before the service starts.
+func TestAsInvoicedRevenueIsDatedLikeTheInvoice(t *testing.T) {
+	jan1, dec20, feb5 := inIST(time.January, 1), inIST(time.January, -11), inIST(time.February, 5)
+	ctx := testutil.SetupContext()
+	inv := subscriptionInvoice(ctx, "inv_1", types.InvoiceTypeSubscription, 120, dec20, jan1, jan1.AddDate(1, 0, 0))
+	pob := domainPOB.NewBuilder(testPOB1(decimal.NewFromInt(120), jan1.AddDate(1, 0, 0))).WithRecognitionMethod(types.RecognitionMethodAsInvoiced).Build()
+	st := newTestStack(t, ctx, testSources{invoices: []*invoice.Invoice{inv}, pob1: pob})
+
+	revenue := func(asOf time.Time) []string {
+		st.revenue.asOf = asOf
+		require.NoError(t, st.accounting.Handle(ctx, billingsvc.InvoiceEvents(inv)))
+		entries, err := st.store.List(ctx, &journalRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter(),
+			EventTypes: []types.JournalEventType{types.JournalEventRevenueEarned, types.JournalEventRevenueOffset}})
+		require.NoError(t, err)
+		var got []string
+		for _, e := range entries {
+			for _, l := range e.Lines() {
+				if l.Account() == types.LedgerAccountRevenue {
+					got = append(got, fmt.Sprintf("%s %s %s", e.BusinessDate().Format(time.DateOnly), e.EntryStatus(), l.Net()))
+				}
+			}
+		}
+		sort.Strings(got)
+		return got
+	}
+
+	require.Equal(t, []string{"2025-12-20 draft 120"}, revenue(dec20.Add(2*time.Hour)), "the day it is invoiced")
+	require.Equal(t, []string{"2025-12-20 draft 120"}, revenue(feb5), "later runs add nothing")
+
+	inv.InvoiceStatus, inv.VoidedAt = types.InvoiceStatusVoided, lo.ToPtr(feb5)
+	require.NoError(t, st.invoices.Update(ctx, inv))
+	require.Equal(t, []string{"2025-12-20 draft 120", "2026-02-05 draft -120"}, revenue(feb5.Add(2*time.Hour)), "a void takes it back on the day it is voided")
+
+	forecast, err := st.contractRec.Recognize(ctx, "contract_1", inIST(time.June, 1), revrec.RecognizeOptions{ExcludeStatuses: []types.JournalEntryStatus{types.JournalEntryStatusPreview}})
+	require.NoError(t, err)
+	require.Empty(t, forecast, "a forecast on top of the saved entries adds nothing")
 }
 
 // e.g. three invoices and a credit note of one contract: handled live one by one, or rebuilt in one run, same entries.

@@ -174,8 +174,7 @@ func TestEarnedByPOB(t *testing.T) {
 	at := func(m time.Month, day int) time.Time { return time.Date(2026, m, day, 0, 0, 0, 0, time.UTC) }
 	seats := domainPOB.NewBuilder(nil).WithID("pob_seats").WithRecognitionMethod(types.RecognitionMethodStraightLine).WithAmortizationMethod(types.AmortizationDaily).Build()
 	setup := domainPOB.NewBuilder(nil).WithID("pob_setup").WithRecognitionMethod(types.RecognitionMethodPointInTime).WithAmortizationMethod(types.AmortizationDaily).Build()
-	asInvoiced := domainPOB.NewBuilder(nil).WithID("pob_invoiced").WithRecognitionMethod(types.RecognitionMethodAsInvoiced).WithAmortizationMethod(types.AmortizationDaily).Build()
-	pricePOBs := map[string]*domainPOB.PerformanceObligation{"price_sli_seats": seats, "price_sli_setup": setup, "price_sli_invoiced": asInvoiced}
+	pricePOBs := map[string]*domainPOB.PerformanceObligation{"price_sli_seats": seats, "price_sli_setup": setup}
 
 	line := func(id, sli, amount string, start, end *time.Time) *invoice.InvoiceLineItem {
 		return &invoice.InvoiceLineItem{ID: id, SubscriptionLineItemID: lo.ToPtr(sli), PriceID: lo.ToPtr("price_" + sli), Amount: d(amount), PeriodStart: start, PeriodEnd: end}
@@ -191,11 +190,6 @@ func TestEarnedByPOB(t *testing.T) {
 	upgrade := inv("inv_upgrade", types.InvoiceTypeOneOff, at(4, 21),
 		line("l_credit", "sli_seats", "-30", lo.ToPtr(at(4, 21)), lo.ToPtr(at(5, 1))),
 		line("l_charge", "sli_seats", "40", lo.ToPtr(at(4, 21)), lo.ToPtr(at(5, 1))))
-	// Issued on May 1 and finalized two days later: its journal entry is dated May 1.
-	may := inv("inv_may", types.InvoiceTypeSubscription, at(5, 3),
-		line("l_usage", "sli_invoiced", "90", lo.ToPtr(at(4, 1)), lo.ToPtr(at(5, 1))),
-		line("l_yearly", "sli_invoiced", "1200", lo.ToPtr(at(5, 1)), lo.ToPtr(at(17, 1))))
-	may.IssueDate = lo.ToPtr(at(5, 1))
 
 	tests := []struct {
 		name   string
@@ -221,18 +215,6 @@ func TestEarnedByPOB(t *testing.T) {
 				&invoice.InvoiceLineItem{ID: "l_manual", PriceID: lo.ToPtr("price_sli_seats"), Amount: d("500"), PeriodStart: lo.ToPtr(at(4, 1)), PeriodEnd: lo.ToPtr(at(5, 1))})}},
 			asOf: at(5, 1),
 			want: map[string]string{"pob_seats": "90", "pob_setup": "50"},
-		},
-		{
-			name:   "as-invoiced: April usage invoiced on May 1 earns nothing in April",
-			inputs: &earningInputs{invoices: []*invoice.Invoice{may}},
-			asOf:   at(5, 1),
-			want:   map[string]string{"pob_invoiced": "0"},
-		},
-		{
-			name:   "as-invoiced: the usage and the year billed in advance earn in full on the issue date",
-			inputs: &earningInputs{invoices: []*invoice.Invoice{may}},
-			asOf:   at(5, 2),
-			want:   map[string]string{"pob_invoiced": "1290"},
 		},
 		{
 			name: "inclusive tax comes off through the invoice's line nets",
@@ -295,11 +277,6 @@ func TestEarnedToDate(t *testing.T) {
 			WithAmortizationMethod(types.AmortizationPeriodEvenProrated).WithPOBStatus(types.PerformanceObligationStatusActive).WithStatus(types.StatusPublished).Build()))
 	}
 
-	// The seats product also has an as-invoiced POB, as for its usage: the seats' lines must not earn there too.
-	require.NoError(t, pobs.Create(ctx, domainPOB.NewBuilder(nil).WithID("pob_seats_invoiced").WithContractID(c.ID()).WithProductID("prod_sli_seats").
-		WithRecognitionMethod(types.RecognitionMethodAsInvoiced).WithServiceStart(at(4, 1)).WithServiceEnd(lo.ToPtr(at(5, 1))).
-		WithPOBStatus(types.PerformanceObligationStatusActive).WithStatus(types.StatusPublished).Build()))
-
 	newInvoice := func(id string, status types.InvoiceStatus, lines ...*invoice.InvoiceLineItem) *invoice.Invoice {
 		return &invoice.Invoice{ID: id, SubscriptionID: lo.ToPtr(sub.ID), InvoiceType: types.InvoiceTypeSubscription, InvoiceStatus: status,
 			Currency: "usd", FinalizedAt: lo.ToPtr(at(4, 1)), LineItems: lines, EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx)}
@@ -336,8 +313,7 @@ func TestEarnedToDate(t *testing.T) {
 	require.NoError(t, err)
 	usage, err := pobs.GetByID(ctx, "pob_sli_usage")
 	require.NoError(t, err)
-	require.Len(t, earned, 3, "every POB of the contract is present")
-	require.Equal(t, "0", earned["pob_seats_invoiced"].String(), "the seats' lines belong to their straight-line POB only")
+	require.Len(t, earned, 2, "every POB of the contract is present")
 	require.Equal(t, "90", earned[seats.ID()].String(), "seats earn their allocation over April, whatever is billed")
 	require.Equal(t, "50", earned[usage.ID()].String(), "usage: April's invoiced 50 only; the voided credit note nets out")
 	require.Equal(t, "45", midApril[seats.ID()].String(), "15 of April's 30 days of the allocation")
@@ -423,7 +399,7 @@ func TestSyncAndRead(t *testing.T) {
 	require.Empty(t, none.Items)
 }
 
-func TestPOBIDsForInvoiceLines(t *testing.T) {
+func TestPOBsForInvoiceLines(t *testing.T) {
 	ctx := testutil.SetupContext()
 	contracts := testutil.NewInMemoryContractStore()
 	pobs := testutil.NewInMemoryPOBStore(contracts)
@@ -480,9 +456,9 @@ func TestPOBIDsForInvoiceLines(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := service.POBIDsForInvoiceLines(ctx, "contract_1", []*invoice.InvoiceLineItem{tt.line})
+			got, err := service.POBsForInvoiceLines(ctx, "contract_1", []*invoice.InvoiceLineItem{tt.line})
 			require.NoError(t, err)
-			require.Equal(t, tt.want, got[tt.line.ID])
+			require.Equal(t, tt.want, got[tt.line.ID].ID())
 		})
 	}
 }
