@@ -19,7 +19,7 @@ SQL_TOKEN = re.compile(
 
 def statements(sql, dbmate):
     if dbmate:
-        marker = re.search(r"(?m)^[ \t]*-- migrate:up\b", sql)
+        marker = re.search(r"(?m)^[ \t]*-- migrate:up\b[^\n]*", sql)
         if not marker:
             return
         sql = sql[marker.end():]

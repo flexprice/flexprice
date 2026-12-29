@@ -75,3 +75,13 @@ class MaterializedViewParityTest(unittest.TestCase):
                     f"CREATE TABLE flexprice.t (a String DEFAULT {default}, b String);"
                 )
                 self.assertEqual(parity.load(directory, False)["t"]["cols"], {"a", "b"})
+
+    def test_dbmate_transaction_option_is_not_sql(self):
+        sql = """-- migrate:up transaction:false
+CREATE TABLE flexprice.t (a String);
+-- migrate:down transaction:false
+DROP TABLE flexprice.t;
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            Path(directory, "table.sql").write_text(sql)
+            self.assertEqual(parity.load(directory, True)["t"]["cols"], {"a"})
