@@ -411,7 +411,7 @@ func (s *checkoutSessionService) completeChangePlanCheckout(
 	}
 
 	subSvc := &subscriptionService{ServiceParams: s.ServiceParams}
-	if err := subSvc.applyChangePlanCheckoutParams(ctx, params, *session.CheckoutInvoiceID); err != nil {
+	if err := subSvc.applyChangePlanCheckoutParams(ctx, params); err != nil {
 		if ierr.IsInvalidOperation(err) {
 			if cleanupErr := s.cleanupCheckoutSession(ctx, session, err, false); cleanupErr != nil {
 				s.Logger.Error(ctx, "failed to fail plan change checkout that no longer applies",

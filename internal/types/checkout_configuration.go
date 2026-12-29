@@ -566,16 +566,16 @@ func (c *CheckoutPaymentProviderConfig) Validate() error {
 }
 
 type ChangePlanParams struct {
-	SubscriptionID    string                           `json:"subscription_id" validate:"required"`
-	FromPlanID        string                           `json:"from_plan_id" validate:"required"`
-	TargetPlanID      string                           `json:"target_plan_id" validate:"required"`
-	QuotedPriceIDs    []string                         `json:"quoted_price_ids" validate:"required"`
-	ProrationBehavior ProrationBehavior                `json:"proration_behavior" validate:"required"`
-	AddonBehaviour    EntityChangeBehaviour            `json:"addon_behaviour" validate:"required"`
-	AddonOverrides    map[string]EntityChangeBehaviour `json:"addon_overrides,omitempty"`
-	OnPendingSchedule OnPendingSchedulePolicy          `json:"on_pending_schedule" validate:"required"`
-	EffectiveAt       time.Time                        `json:"effective_at" validate:"required"`
-	IdempotencyKey    *string                          `json:"idempotency_key,omitempty"`
+	SubscriptionID       string                           `json:"subscription_id" validate:"required"`
+	FromPlanID           string                           `json:"from_plan_id" validate:"required"`
+	TargetPlanID         string                           `json:"target_plan_id" validate:"required"`
+	LineItemIDsByPriceID map[string]string                `json:"line_item_ids_by_price_id" validate:"required"`
+	ClosingLineItemIDs   []string                         `json:"closing_line_item_ids,omitempty"`
+	ProrationBehavior    ProrationBehavior                `json:"proration_behavior" validate:"required"`
+	AddonBehaviour       EntityChangeBehaviour            `json:"addon_behaviour" validate:"required"`
+	AddonOverrides       map[string]EntityChangeBehaviour `json:"addon_overrides,omitempty"`
+	OnPendingSchedule    OnPendingSchedulePolicy          `json:"on_pending_schedule" validate:"required"`
+	EffectiveAt          time.Time                        `json:"effective_at" validate:"required"`
 }
 
 func (p *ChangePlanParams) Validate() error {

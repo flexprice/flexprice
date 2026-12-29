@@ -1285,15 +1285,24 @@ func (s *SubscriptionChangeV2Suite) subPlanID() string {
 }
 
 func (s *SubscriptionChangeV2Suite) startUpgradeCheckout() (string, string) {
+	return s.startUpgradeCheckoutWithKey(nil)
+}
+
+func (s *SubscriptionChangeV2Suite) startUpgradeCheckoutWithKey(idempotencyKey *string) (string, string) {
 	s.enablePayFirstCheckout()
-	result, err := s.payFirstService().executePlanChangePayFirst(
-		s.GetContext(), s.td.sub.ID,
-		s.changeRequest(s.td.pro.ID, types.ProrationBehaviorCreateProrations),
-		s.payFirstCheckout(),
-	)
+	req := s.changeRequest(s.td.pro.ID, types.ProrationBehaviorCreateProrations)
+	req.IdempotencyKey = idempotencyKey
+	result, err := s.payFirstService().executePlanChangePayFirst(s.GetContext(), s.td.sub.ID, req, s.payFirstCheckout())
 	s.Require().NoError(err)
 	s.Require().NotNil(result, "a prorated upgrade with a charge is paid first")
 	return result.checkoutSession.ID, lo.FromPtr(result.checkoutSession.CheckoutInvoiceID)
+}
+
+func (s *SubscriptionChangeV2Suite) setCheckoutAction(sessionID string, action types.CheckoutAction) {
+	session, err := s.GetStores().CheckoutSessionRepo.Get(s.GetContext(), sessionID)
+	s.Require().NoError(err)
+	session.Action = action
+	s.Require().NoError(s.GetStores().CheckoutSessionRepo.Update(s.GetContext(), session))
 }
 
 func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_ChargedUpgradeWaitsForPayment() {
@@ -1318,6 +1327,7 @@ func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_ChargedUpgradeWaitsFo
 	params := session.Configuration.ChangePlanParams
 	s.Require().NotNil(params)
 	s.Equal(s.td.starter.ID, params.FromPlanID)
+	s.Equal([]string{s.td.baseLine.ID}, params.ClosingLineItemIDs)
 
 	_, err = s.payFirstService().executePlanChangePayFirst(
 		s.GetContext(), s.td.sub.ID,
@@ -1338,7 +1348,7 @@ func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_PaidCheckoutAppliesTh
 
 	session, err := s.GetStores().CheckoutSessionRepo.Get(ctx, sessionID)
 	s.Require().NoError(err)
-	s.Require().NoError(s.payFirstService().applyChangePlanCheckoutParams(ctx, session.Configuration.ChangePlanParams, invoiceID), "an earlier delivery applied the change and stopped before finalizing")
+	s.Require().NoError(s.payFirstService().applyChangePlanCheckoutParams(ctx, session.Configuration.ChangePlanParams), "an earlier delivery applied the change and stopped before finalizing")
 
 	s.Require().NoError(checkoutSvc.CompleteCheckoutSession(ctx, sessionID, &types.CheckoutProviderResult{ProviderPaymentIntentID: "pi_plan_change"}),
 		"the next delivery resumes at finalization instead of refusing its own change")
@@ -1349,6 +1359,7 @@ func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_PaidCheckoutAppliesTh
 	live := s.liveLineItems()
 	s.Require().Len(live, 1, "the second completion must not swap the plan again")
 	s.Equal(s.td.proBase.ID, live[0].PriceID)
+	s.Equal(map[string]string{s.td.proBase.ID: live[0].ID}, session.Configuration.ChangePlanParams.LineItemIDsByPriceID)
 
 	paid, err := s.GetStores().InvoiceRepo.Get(ctx, invoiceID)
 	s.Require().NoError(err)
@@ -1565,52 +1576,68 @@ func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_NothingDueIsLeftToThe
 	}
 }
 
-func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_RenewalBetweenQuoteAndApplyIsRefused() {
+func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_RepeatedRequestLeavesTheOpenCheckoutPayable() {
 	ctx := s.GetContext()
-	s.enablePayFirstCheckout()
-	req := s.changeRequest(s.td.pro.ID, types.ProrationBehaviorCreateProrations)
-	sub := s.currentSub()
-	periodStart, periodEnd := sub.CurrentPeriodStart, sub.CurrentPeriodEnd
-	sub.CurrentPeriodStart = periodStart.AddDate(0, 0, -30)
-	sub.CurrentPeriodEnd = periodStart
-	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
-
-	result, err := s.payFirstService().executePlanChangePayFirst(ctx, sub.ID, req, s.payFirstCheckout())
+	sessionID, invoiceID := s.startUpgradeCheckout()
+	checkoutSvc := &checkoutSessionService{ServiceParams: s.payFirstParams()}
+	draft, err := s.GetStores().InvoiceRepo.Get(ctx, invoiceID)
 	s.Require().NoError(err)
-	s.Require().Nil(result, "the ended period leaves nothing to charge")
-
-	sub = s.currentSub()
-	sub.CurrentPeriodStart, sub.CurrentPeriodEnd = periodStart, periodEnd
-	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
-
-	_, err = s.payFirstService().executeUnchargedPlanChange(ctx, sub.ID, req)
-
-	s.True(ierr.IsVersionConflict(err), "error: %v", err)
-	s.Equal(s.td.starter.ID, s.subPlanID(), "an unpaid upgrade is never applied")
-	s.Equal(s.td.starterBase.ID, s.liveLineItems()[0].PriceID)
-	s.Equal(0, s.countInvoices())
-
-	retried, err := s.payFirstService().executePlanChangePayFirst(ctx, sub.ID, req, s.payFirstCheckout())
+	session, err := s.GetStores().CheckoutSessionRepo.Get(ctx, sessionID)
 	s.Require().NoError(err)
-	s.Require().NotNil(retried, "trying again collects the payment first")
-	s.Equal(s.td.starter.ID, s.subPlanID())
+
+	s.setCheckoutAction(sessionID, types.CheckoutActionPayInvoice)
+	_, err = s.payFirstService().executePlanChangePayFirst(ctx, s.td.sub.ID,
+		s.changeRequest(s.td.pro.ID, types.ProrationBehaviorCreateProrations), s.payFirstCheckout())
+	s.setCheckoutAction(sessionID, types.CheckoutActionChangePlan)
+	s.Require().ErrorContains(err, "gated by an active checkout session", "the repeat finds the first request's draft")
+
+	_, err = checkoutSvc.StartPayFirstCheckoutSession(ctx, &dto.PayFirstCheckoutRequest{
+		CustomerID:    s.td.sub.CustomerID,
+		Action:        types.CheckoutActionChangePlan,
+		Configuration: session.Configuration.ToCheckoutConfiguration(),
+		DraftInvoice:  draft,
+		Checkout:      s.payFirstCheckout(),
+	})
+	s.Require().True(ierr.IsAlreadyExists(err), "error: %v", err)
+
+	unchanged, err := s.GetStores().InvoiceRepo.Get(ctx, invoiceID)
+	s.Require().NoError(err)
+	s.Equal(types.StatusPublished, unchanged.Status, "the losing request must not archive the draft being paid")
+	s.Equal(1, s.countInvoices())
+	s.Require().NoError(checkoutSvc.CompleteCheckoutSession(ctx, sessionID, &types.CheckoutProviderResult{ProviderPaymentIntentID: "pi_first"}))
+	s.Equal(s.td.pro.ID, s.subPlanID())
+}
+
+func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_RetryAfterCancelOpensANewCheckout() {
+	ctx := s.GetContext()
+	for _, key := range []*string{nil, lo.ToPtr("client-key")} {
+		s.Run(lo.FromPtr(key), func() {
+			s.SetupTest()
+			checkoutSvc := &checkoutSessionService{ServiceParams: s.payFirstParams()}
+			firstSession, firstInvoice := s.startUpgradeCheckoutWithKey(key)
+			_, err := checkoutSvc.Cancel(ctx, firstSession)
+			s.Require().NoError(err)
+
+			retrySession, retryInvoice := s.startUpgradeCheckoutWithKey(key)
+
+			s.NotEqual(firstInvoice, retryInvoice, "the cancelled draft is not reused")
+			s.Require().NoError(checkoutSvc.CompleteCheckoutSession(ctx, retrySession, &types.CheckoutProviderResult{ProviderPaymentIntentID: "pi_retry"}))
+			s.Equal(s.td.pro.ID, s.subPlanID())
+		})
+	}
 }
 
 func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_SecondPaidCheckoutIsRefused() {
 	ctx := s.GetContext()
-	firstSession, firstInvoice := s.startUpgradeCheckout()
-	hidden, err := s.GetStores().CheckoutSessionRepo.Get(ctx, firstSession)
-	s.Require().NoError(err)
-	hidden.Action = types.CheckoutActionPayInvoice
-	s.Require().NoError(s.GetStores().CheckoutSessionRepo.Update(ctx, hidden))
-	secondSession, secondInvoice := s.startUpgradeCheckout()
-	hidden.Action = types.CheckoutActionChangePlan
-	s.Require().NoError(s.GetStores().CheckoutSessionRepo.Update(ctx, hidden))
-	s.NotEqual(firstInvoice, secondInvoice, "two racing checkouts must not share a draft")
+	firstSession, firstInvoice := s.startUpgradeCheckoutWithKey(lo.ToPtr("first"))
+	s.setCheckoutAction(firstSession, types.CheckoutActionPayInvoice)
+	secondSession, secondInvoice := s.startUpgradeCheckoutWithKey(lo.ToPtr("second"))
+	s.setCheckoutAction(firstSession, types.CheckoutActionChangePlan)
+	s.NotEqual(firstInvoice, secondInvoice, "different client keys are different requests")
 	checkoutSvc := &checkoutSessionService{ServiceParams: s.payFirstParams()}
 
 	s.Require().NoError(checkoutSvc.CompleteCheckoutSession(ctx, firstSession, &types.CheckoutProviderResult{ProviderPaymentIntentID: "pi_first"}))
-	err = checkoutSvc.CompleteCheckoutSession(ctx, secondSession, &types.CheckoutProviderResult{ProviderPaymentIntentID: "pi_second"})
+	err := checkoutSvc.CompleteCheckoutSession(ctx, secondSession, &types.CheckoutProviderResult{ProviderPaymentIntentID: "pi_second"})
 
 	s.True(ierr.IsInvalidOperation(err), "error: %v", err)
 	second, err := s.GetStores().CheckoutSessionRepo.Get(ctx, secondSession)
@@ -1630,9 +1657,7 @@ func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_RefusesPaymentThatNoL
 			meantime: func(ctx context.Context) {
 				lateral := s.createPlan("Lateral", "lateral")
 				s.createFixedPrice(lateral.ID, "base_fee", 20)
-				_, err := s.payFirstService().executePlanChangeAt(ctx, s.td.sub.ID, s.changeRequest(lateral.ID, types.ProrationBehaviorNone), planChangeExecution{
-					effectiveAt: time.Now().UTC(), executingScheduleID: "sched_running",
-				})
+				_, err := s.payFirstService().executePlanChangeAt(ctx, s.td.sub.ID, s.changeRequest(lateral.ID, types.ProrationBehaviorNone), time.Now().UTC(), "sched_running")
 				s.Require().NoError(err)
 			},
 		},
