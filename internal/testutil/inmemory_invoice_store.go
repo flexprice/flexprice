@@ -355,6 +355,9 @@ func (s *InMemoryInvoiceStore) Delete(ctx context.Context, id string) error {
 	inv.Status = types.StatusDeleted
 	for _, item := range inv.LineItems {
 		item.Status = types.StatusDeleted
+		if s.lineItemStore != nil {
+			_ = s.lineItemStore.Delete(ctx, item.ID)
+		}
 	}
 
 	return s.InMemoryStore.Update(ctx, id, inv)

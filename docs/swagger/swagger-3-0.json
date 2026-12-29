@@ -18718,7 +18718,7 @@
             }
           },
           "409": {
-            "description": "An invoice already exists for the cancellation period",
+            "description": "An invoice already exists for the cancellation period, or a checkout is already open for this subscription",
             "content": {
               "application/json": {
                 "schema": {
@@ -18807,6 +18807,16 @@
               }
             }
           },
+          "409": {
+            "description": "A checkout is already open for this subscription",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Server error",
             "content": {
@@ -18880,6 +18890,16 @@
           },
           "404": {
             "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A checkout is already open for this subscription",
             "content": {
               "application/json": {
                 "schema": {
@@ -18970,6 +18990,16 @@
               }
             }
           },
+          "409": {
+            "description": "A checkout is already open for this subscription",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Server error",
             "content": {
@@ -19043,6 +19073,16 @@
           },
           "404": {
             "description": "Subscription or plan not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A checkout is already open for this subscription",
             "content": {
               "application/json": {
                 "schema": {
@@ -44989,14 +45029,16 @@
           "modify_subscription",
           "wallet_topup",
           "add_addon",
-          "pay_invoice"
+          "pay_invoice",
+          "change_plan"
         ],
         "x-enum-varnames": [
           "CheckoutActionCreateSubscription",
           "CheckoutActionModifySubscription",
           "CheckoutActionWalletTopup",
           "CheckoutActionAddAddon",
-          "CheckoutActionPayInvoice"
+          "CheckoutActionPayInvoice",
+          "CheckoutActionChangePlan"
         ],
         "x-speakeasy-name-override": "CheckoutAction",
         "x-speakeasy-unknown-values": "allow"
@@ -45012,6 +45054,9 @@
           },
           "add_addon_params": {
             "$ref": "#/components/schemas/types.AddAddonParams"
+          },
+          "change_plan_params": {
+            "$ref": "#/components/schemas/types.ChangePlanParams"
           },
           "create_subscription_params": {
             "$ref": "#/components/schemas/types.CreateSubscriptionParams"
@@ -51529,6 +51574,58 @@
           }
         },
         "x-speakeasy-name-override": "CardDetails"
+      },
+      "types.ChangePlanParams": {
+        "required": [
+          "addon_behaviour",
+          "effective_at",
+          "from_plan_id",
+          "line_item_ids_by_price_id",
+          "on_pending_schedule",
+          "subscription_id",
+          "target_plan_id"
+        ],
+        "type": "object",
+        "properties": {
+          "addon_behaviour": {
+            "$ref": "#/components/schemas/types.EntityChangeBehaviour"
+          },
+          "addon_overrides": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/types.EntityChangeBehaviour"
+            }
+          },
+          "closing_line_item_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "effective_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "from_plan_id": {
+            "type": "string"
+          },
+          "line_item_ids_by_price_id": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "on_pending_schedule": {
+            "$ref": "#/components/schemas/types.OnPendingSchedulePolicy"
+          },
+          "subscription_id": {
+            "type": "string"
+          },
+          "target_plan_id": {
+            "type": "string"
+          }
+        },
+        "x-speakeasy-name-override": "ChangePlanParams"
       },
       "types.CheckoutConfigurationFilter": {
         "type": "object",
