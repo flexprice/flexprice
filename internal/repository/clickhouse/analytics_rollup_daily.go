@@ -30,7 +30,15 @@ func (r *analyticsRollupDailyRepository) RebuildDailyRollupPartition(ctx context
 		defer cancel()
 		_ = conn.Exec(cleanup, "DROP TABLE IF EXISTS "+stage)
 	}()
-	if err := conn.Exec(ctx, "CREATE TABLE "+stage+" AS analytics_rollup_daily ENGINE = AggregatingMergeTree()"); err != nil {
+	// Keep staging local even on replicated deployments. Overriding the engine
+	// requires restating the destination keys for REPLACE PARTITION.
+	if err := conn.Exec(ctx, "CREATE TABLE "+stage+` AS analytics_rollup_daily
+ ENGINE = AggregatingMergeTree()
+ PARTITION BY (tenant_id, environment_id, toYYYYMMDD(bucket_start))
+ PRIMARY KEY (tenant_id, environment_id, external_customer_id, meter_id, bucket_start)
+ ORDER BY (tenant_id, environment_id, external_customer_id, meter_id, bucket_start,
+           property_1, property_2, property_3, property_4, property_5, property_6, property_7, property_8)
+ SETTINGS index_granularity = 8192`); err != nil {
 		return err
 	}
 	if err := conn.Exec(backfillQuery(ctx), `INSERT INTO `+stage+`
