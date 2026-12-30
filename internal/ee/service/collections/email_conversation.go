@@ -7,6 +7,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
@@ -16,7 +17,7 @@ import (
 // conversationService writes run in the caller's transaction after lockInvoiceConversation, except
 // closeEntityThreads. Queued console replies share a thread but are not messages until sent.
 type conversationService struct {
-	ServiceParams
+	service.ServiceParams
 }
 
 func threadLogFilter(threadIDs ...string) *types.EmailLogFilter {

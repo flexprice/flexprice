@@ -9,6 +9,7 @@ import (
 	"github.com/flexprice/flexprice/internal/clock"
 	collectionsdomain "github.com/flexprice/flexprice/internal/domain/collections"
 	"github.com/flexprice/flexprice/internal/domain/customer"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -27,10 +28,10 @@ type CollectionsService interface {
 }
 
 type collectionsService struct {
-	ServiceParams
+	service.ServiceParams
 }
 
-func NewCollectionsService(params ServiceParams) CollectionsService {
+func NewCollectionsService(params service.ServiceParams) CollectionsService {
 	return &collectionsService{ServiceParams: params}
 }
 
@@ -57,8 +58,8 @@ func boardQuery(asOf time.Time, req *dto.CollectionsBoardRequest) collectionsdom
 }
 
 // requireCollectionsEnabled refuses Collections requests in an environment where it is not turned on.
-func (params ServiceParams) requireCollectionsEnabled(ctx context.Context) error {
-	enabled, err := params.FeatureFlags.IsFeatureEnabled(ctx, types.FeatureFlagDunning)
+func requireCollectionsEnabled(ctx context.Context, params service.ServiceParams) error {
+	enabled, err := service.NewSettingsService(params).IsFeatureEnabled(ctx, types.FeatureFlagDunning)
 	if err != nil {
 		return err
 	}
@@ -73,7 +74,7 @@ func (params ServiceParams) requireCollectionsEnabled(ctx context.Context) error
 }
 
 func (s *collectionsService) GetBoard(ctx context.Context, req *dto.CollectionsBoardRequest) (*dto.CollectionsBoardResponse, error) {
-	if err := s.requireCollectionsEnabled(ctx); err != nil {
+	if err := requireCollectionsEnabled(ctx, s.ServiceParams); err != nil {
 		return nil, err
 	}
 
@@ -124,7 +125,7 @@ func (s *collectionsService) GetBoard(ctx context.Context, req *dto.CollectionsB
 }
 
 func (s *collectionsService) GetColumn(ctx context.Context, key string, req *dto.CollectionsBoardRequest) (*dto.CollectionsColumnPageResponse, error) {
-	if err := s.requireCollectionsEnabled(ctx); err != nil {
+	if err := requireCollectionsEnabled(ctx, s.ServiceParams); err != nil {
 		return nil, err
 	}
 

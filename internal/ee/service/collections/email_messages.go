@@ -8,6 +8,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/nylas"
 	"github.com/flexprice/flexprice/internal/types"
@@ -37,7 +38,7 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 
 	ctx = types.SetEnvironmentID(types.SetTenantID(ctx, match.TenantID), match.EnvironmentID)
 
-	client, err := s.Mailboxes.Client()
+	client, err := service.NewMailboxService(s.ServiceParams).Client()
 	if err != nil {
 		return err
 	}
@@ -100,7 +101,7 @@ func (s *reminderService) storeNylasMessage(ctx context.Context, messageLog *ema
 	threadID, providerMessageID := lo.FromPtr(messageLog.EmailThreadID), lo.FromPtr(messageLog.ProviderMessageID)
 	outbound := messageLog.Direction == types.EmailDirectionOutbound
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		live, err := s.Mailboxes.HoldsGrant(txCtx, lo.FromPtr(messageLog.ConnectionID), s.EncryptionService.Hash(grantID), false)
+		live, err := service.NewMailboxService(s.ServiceParams).HoldsGrant(txCtx, lo.FromPtr(messageLog.ConnectionID), s.EncryptionService.Hash(grantID), false)
 		if err != nil {
 			return err
 		}

@@ -139,7 +139,7 @@ func newRecoveryFixture(t *testing.T) *recoveryFixture {
 		EmailThreadRepo: entrepo.NewEmailThreadRepository(db, log), InvoiceRepo: invoices,
 		SettingsRepo: testutil.NewInMemorySettingsStore(),
 	}, f.client)
-	f.svc = newReminderService(NewServiceParams(f.engine, service.NewSettingsService(f.engine), service.NewEmailNotificationService(f.engine)))
+	f.svc = newReminderService(f.engine)
 	meta, err := json.Marshal(map[string]string{"grant_hash": enc.Hash(recoveryGrant), "email_address": "ar@flex.test"})
 	require.NoError(t, err)
 	_, err = raw.Exec(`INSERT INTO connections (id, tenant_id, environment_id, name, provider_type, metadata, created_at, updated_at)
@@ -760,7 +760,7 @@ func TestRemovingAMailboxRetiresTheGrantItRead(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, patchMailbox(ctx, conns, conn, map[string]interface{}{"grant_hash": f.svc.EncryptionService.Hash(tc.storedHash)}))
 
-			err = f.svc.Mailboxes.Delete(ctx, f.connID)
+			err = service.NewMailboxService(f.svc.ServiceParams).Delete(ctx, f.connID)
 			_, getErr := conns.Get(ctx, f.connID)
 
 			if tc.archived {
@@ -866,7 +866,7 @@ func TestRemovingAMailboxAwaitingReconnectionIsStillFenced(t *testing.T) {
 	require.NoError(t, patchMailbox(ctx, conns, conn, map[string]interface{}{
 		types.MailboxMetaSenderStatus: string(types.MailboxStatusReauthRequired), "grant_hash": f.svc.EncryptionService.Hash("newer-grant"),
 	}))
-	_, _, grantErr := f.svc.Mailboxes.Grant(ctx, f.connID)
+	_, _, grantErr := service.NewMailboxService(f.svc.ServiceParams).Grant(ctx, f.connID)
 	require.Error(t, grantErr, "the mailbox cannot send")
 
 	stale := f.mailboxes(staleConnections{Repository: conns, hash: f.svc.EncryptionService.Hash(recoveryGrant), encryptedGrant: encryptedOld})
@@ -900,14 +900,14 @@ func TestGrantRevokeAndMailboxConnectTakeTheGrantLock(t *testing.T) {
 	_, err = holder.Exec(`SELECT pg_advisory_xact_lock(hashtext($1))`, "nylas_grant:"+f.svc.EncryptionService.Hash(recoveryGrant))
 	require.NoError(t, err)
 
-	err = f.svc.Mailboxes.Delete(ctx, f.connID)
+	err = service.NewMailboxService(f.svc.ServiceParams).Delete(ctx, f.connID)
 	require.True(t, ierr.IsServiceUnavailable(err), "the removal waits for the grant's lock: %v", err)
 	require.Zero(t, f.revokes, "nothing is revoked while another holds the grant's lock")
 	_, err = f.svc.ConnectionRepo.Get(ctx, f.connID)
 	require.NoError(t, err, "the mailbox is kept to remove again")
 
 	require.NoError(t, holder.Rollback())
-	require.NoError(t, f.svc.Mailboxes.Delete(ctx, f.connID), "the mailbox is removed once the lock is free")
+	require.NoError(t, service.NewMailboxService(f.svc.ServiceParams).Delete(ctx, f.connID), "the mailbox is removed once the lock is free")
 	require.Equal(t, 1, f.revokes)
 }
 

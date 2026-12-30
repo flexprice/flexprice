@@ -5,6 +5,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -31,7 +32,7 @@ func TestRecordInvoiceThread_ReusesTheProviderThread(t *testing.T) {
 			}))
 
 			threads := testutil.NewInMemoryEmailThreadStore(testutil.NewInMemoryEmailLogStore())
-			p := &conversationService{ServiceParams{InvoiceRepo: invoices, EmailThreadRepo: threads}}
+			p := &conversationService{service.ServiceParams{InvoiceRepo: invoices, EmailThreadRepo: threads}}
 
 			record := func() string {
 				id, err := p.recordInvoiceThread(ctx, &emailthread.EmailThread{
@@ -70,7 +71,7 @@ func TestCloseSettledInvoiceThreads(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := reminderCtxFor("tenant_a", "env_a")
-			p := &conversationService{ServiceParams{EmailThreadRepo: testutil.NewInMemoryEmailThreadStore(testutil.NewInMemoryEmailLogStore())}}
+			p := &conversationService{service.ServiceParams{EmailThreadRepo: testutil.NewInMemoryEmailThreadStore(testutil.NewInMemoryEmailLogStore())}}
 			thread := func(invoiceID string) string {
 				id, err := p.upsertProviderThread(ctx, &emailthread.EmailThread{
 					ID: types.GenerateUUIDWithPrefix(types.UUIDPrefixEmailThread), EntityType: types.SystemEntityTypeInvoice, EntityID: invoiceID,

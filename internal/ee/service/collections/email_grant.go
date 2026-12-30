@@ -6,6 +6,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
 	"github.com/samber/lo"
@@ -148,7 +149,7 @@ type unmatchedGrantThread struct {
 // readUnmatchedGrantThread reads sends, then marks, then the thread: a send records or marks in one commit and a
 // mark clears only once its thread exists, so this order misses no send moving on between reads.
 func (p *conversationService) readUnmatchedGrantThread(ctx context.Context, grantHash, providerThreadID string) (*unmatchedGrantThread, error) {
-	holders, err := p.Mailboxes.GrantHolders(ctx, grantHash)
+	holders, err := service.NewMailboxService(p.ServiceParams).GrantHolders(ctx, grantHash)
 	if err != nil {
 		return nil, err
 	}

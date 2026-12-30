@@ -13,7 +13,7 @@ import (
 // wire completes engine params as the server does: the Nylas client, then the collections hooks.
 func wire(sp service.ServiceParams, client nylas.Client) service.ServiceParams {
 	sp.NylasClient = client
-	sp.Collections = NewHooks(NewServiceParams(sp, service.NewSettingsService(sp), service.NewEmailNotificationService(sp)))
+	sp.Collections = NewHooks(sp)
 
 	return sp
 }

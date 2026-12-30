@@ -7,6 +7,7 @@ import (
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/nylas"
 	"github.com/flexprice/flexprice/internal/types"
@@ -66,12 +67,12 @@ func (s *reminderService) reconcileMailboxThread(ctx context.Context, logID stri
 
 	connID := lo.FromPtr(e.ConnectionID)
 
-	_, grantID, err := s.Mailboxes.Grant(ctx, connID)
+	_, grantID, err := service.NewMailboxService(s.ServiceParams).Grant(ctx, connID)
 	if err != nil {
 		return err
 	}
 
-	client, err := s.Mailboxes.Client()
+	client, err := service.NewMailboxService(s.ServiceParams).Client()
 	if err != nil {
 		return err
 	}
@@ -214,7 +215,7 @@ func (s *reminderService) recordSentThread(ctx context.Context, logID, grantID s
 
 // mailboxStillHolds keeps the mailbox's shared lock for the transaction, so it cannot change before commit.
 func (s *reminderService) mailboxStillHolds(ctx context.Context, connID, grantID string) error {
-	live, err := s.Mailboxes.HoldsGrant(ctx, connID, s.EncryptionService.Hash(grantID), false)
+	live, err := service.NewMailboxService(s.ServiceParams).HoldsGrant(ctx, connID, s.EncryptionService.Hash(grantID), false)
 	if err != nil {
 		return err
 	}

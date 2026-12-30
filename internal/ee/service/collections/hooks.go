@@ -6,6 +6,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -14,7 +15,7 @@ type hooks struct {
 	s *reminderService
 }
 
-func NewHooks(p ServiceParams) interfaces.CollectionsHook {
+func NewHooks(p service.ServiceParams) interfaces.CollectionsHook {
 	return &hooks{s: newReminderService(p)}
 }
 

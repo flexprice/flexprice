@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
-	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/payment"
@@ -19,17 +18,6 @@ import (
 	"github.com/flexprice/flexprice/internal/webhook/publisher"
 	"github.com/shopspring/decimal"
 )
-
-type FeatureFlags interface {
-	IsFeatureEnabled(ctx context.Context, flag types.FeatureFlag) (bool, error)
-}
-
-type ReminderEmailService interface {
-	QueueReminderEmail(ctx context.Context, reminder emaillog.ReminderEmail) (*emaillog.EmailLog, error)
-	CancelReminderEmail(ctx context.Context, key string) error
-	RequireCustomerEmailsEnabled(ctx context.Context) error
-	ReminderEmailExtras(ctx context.Context, invoiceID string) (*dto.ReminderEmailExtras, error)
-}
 
 // BillingEntityScope puts a record's billing entity in ctx so connection lookups find only that entity's connections.
 // Off tenants get ctx unchanged.

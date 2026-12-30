@@ -348,7 +348,6 @@ func main() {
 			service.NewInvoiceService,
 			service.NewFeatureService,
 			service.NewActivityService,
-			collections.NewServiceParams,
 			collections.NewCollectionsService,
 			collections.NewReminderService,
 			service.NewARRService,
@@ -1118,7 +1117,7 @@ func enrichServiceParams(base service.ServiceParams, revenueFacts interfaces.Rev
 	base.RBAC = rbacService
 	// Last, so the collections hooks run with every other dependency in place. The hooks never queue reminder emails,
 	// so the engine services they are given here need not carry the hooks themselves.
-	base.Collections = collections.NewHooks(collections.NewServiceParams(base, service.NewSettingsService(base), service.NewEmailNotificationService(base)))
+	base.Collections = collections.NewHooks(base)
 
 	return base
 }
