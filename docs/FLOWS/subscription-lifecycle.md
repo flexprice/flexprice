@@ -69,14 +69,15 @@ HTTP-level subscription endpoints remain single-shot requiring client retry sema
 
 ## State transitions
 
-Approximate arcs (consult domain enums for authoritative wording):
+Statuses are `types.SubscriptionStatus`:
 
 ```
-pending_activation → active
-active → paused
-active → cancelled (immediate / end_of_period semantics)
-trial → converted / expired
-scheduled changes materialize affecting future phases
+draft → active / trialing / incomplete   activation, or checkout completion
+trialing → incomplete → active           trial end; active once the first invoice is paid or is zero
+incomplete → active                      the owed invoice is paid
+active → incomplete                      a renewal invoice goes unpaid under an incomplete-type payment behaviour
+active ↔ paused
+any live status → cancelled              immediately, or at period end
 ```
 
 ## Related flows

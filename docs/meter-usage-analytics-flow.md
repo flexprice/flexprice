@@ -1,5 +1,7 @@
 # Meter Usage Detailed Analytics — Complete Flow
 
+> **Status: historical (June 2026).** Only the route is unchanged. The service now queries usage per subscription and returns an empty response when the customer has none. The cost and commitment sections describe `feature_usage_tracking.go`, which was removed in 9c1eb3f85. Read `GetDetailedAnalytics` and `calculateCosts` in `internal/ee/service/meter_usage.go` instead.
+
 This document traces the full execution path of the `POST /v1/meter-usage/detailed-analytics` endpoint, from HTTP request through every function call and SQL query fired to ClickHouse.
 
 ---

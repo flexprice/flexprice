@@ -31,7 +31,7 @@ Shared workflows live in [Flexprice Harness](https://github.com/flexprice/harnes
 - **billing entity**: the legal entity a connection belongs to when billing entities are on. See [Billing entity scope](#billing-entity-scope).
 - **customer**, **plan**, **price**, **subscription**, **line item**: who is billed, the catalogue, one charge, the customer's active plan, one priced row on it.
 - **period edge**: a billing period boundary. Edges are whole seconds; see [Time precision](#time-precision).
-- **invoice**: `draft` is recomputable, `finalized` is a document, `voided` is dead. Finalize and void are one-way.
+- **invoice**: `draft` is recomputable, `skipped` is a draft with nothing to bill, `finalized` is a document, `voided` is dead. Finalize and void are one-way. Whether it is paid is its separate `payment_status`.
 - **wallet**, **credit grant**, **commitment**: prepaid balance, an allocation into it, and a promise to spend that is billed by **billing terms** and **instalments**.
 - **meter**, **event**, **meter_usage**: what we measure, one raw usage record, the windowed aggregate ClickHouse serves.
 - **feature**, **entitlement**: a capability and the customer's allowance for it.
@@ -45,7 +45,7 @@ Shared workflows live in [Flexprice Harness](https://github.com/flexprice/harnes
 2. **A query without both tenant filters.** It is a data leak, not a bug. Every repository method takes them from ctx through `types.GetTenantID` and `types.GetEnvironmentID`; new queries copy that pattern.
 3. **A provider call outside its billing entity.** Before any `IntegrationFactory.Get*`, `connectionRepo.GetByProvider` or provider client, put the owning entity in ctx with `BillingEntityService.ScopeTo*`. Never fall back to the default entity or the first connection.
 4. **A count-only bulk write on a tracked entity.** `Update()…Save()` and `Delete()…Exec()` hide their rows from the activity log. Use `SaveReturning` / `ExecReturning`. Lint CL004.
-5. **Hand-editing generated code.** `ent/` (except `ent/schema`), `api/{go,python,typescript}` and `docs/swagger` are outputs; edit the schema or the handler annotations and run the `make` target. `make generate-migration` is a legacy target; migrations follow `ent/schema/AGENTS.md`.
+5. **Hand-editing generated code.** `ent/` (except `ent/schema` and `ent/template`), `api/{go,python,typescript}` and `docs/swagger` are outputs; edit the schema or the handler annotations and run the `make` target. `make generate-migration` is a legacy target; migrations follow `ent/schema/AGENTS.md`.
 6. **`time.Now()` in business code.** Use `clock.Now()`. Lint LL010.
 7. **Running repo-wide checks in a loop.** `make test` runs thousands of tests. While iterating, run the suite beside your change (`go test ./internal/ee/service -run TestWalletServiceSuite`), then the checks under [Verifying](#verifying) before you push. CI runs the full suite.
 
@@ -56,7 +56,7 @@ Shared workflows live in [Flexprice Harness](https://github.com/flexprice/harnes
 | `internal/domain/<entity>/` | Models, repository interfaces, builders, `FromEnt` | Depends on nothing above it |
 | `internal/repository/ent/`, `internal/repository/clickhouse/` | Repository implementations | The only packages that run queries; see `internal/repository/ent/AGENTS.md` |
 | `internal/ee/service/` | All business logic; `ServiceParams` in `factory.go` wires it | Keep related helpers with their service. Name new files for distinct responsibilities. |
-| `internal/ee/service/{admin,revenue,selfbilling}/` | Sub-domains with their own `AGENTS.md` | |
+| `internal/ee/service/{admin,revenue}/` | Sub-domains with their own `AGENTS.md` | |
 | `internal/api/v1/`, `internal/api/dto/` | Public handlers and wire types | Parse, validate, delegate, respond |
 | `internal/api/admin/` | Operator handlers, admin mode only | Never mounted on the public router |
 | `internal/integration/<provider>/` | Provider adapters behind `internal/integration/factory.go` | Gateway SDK types stay here |
@@ -69,6 +69,7 @@ Shared workflows live in [Flexprice Harness](https://github.com/flexprice/harnes
 | `ent/schema/` | Data model | See `ent/schema/AGENTS.md` |
 | `migrations/versioned/` | dbmate SQL, Postgres and ClickHouse | New file sorts last; `make migrate-check` passes |
 | `docs/FLOWS/`, `docs/design/` | How a flow works end to end; dated design docs | Update the flow doc when the flow changes |
+| `docs/map/` | What a change to a subscription, line item, price or invoice reaches | Read `docs/map/README.md` before changing one; fix the card when it is wrong |
 
 There is no internal/service package any more; business logic lives in `internal/ee/service/`.
 
@@ -169,7 +170,8 @@ Severity as reviewers use it: `critical` is data loss, a cross-tenant leak, wron
 - Most changes need no documentation; agents and people can read the code.
 - `docs/FLOWS/` explains how a flow works across layers. Update it when the flow changes; do not append a second account.
 - `docs/design/` holds dated design docs. Decisions and their reasons go there, not in code comments.
-- An `AGENTS.md` carries constraints, invariants and traps for its directory, with a one-line `CLAUDE.md` beside it containing `@AGENTS.md`. Never a feature list, a file catalog or a command dump. Every repository path it names in backticks (one that starts with a tracked top-level directory, such as `internal/` or `docs/`) or a relative link must exist (`make check-agent-docs`); a bare filename may live anywhere in the tree. For any tracked file matching the glob `.agents/skills/*/SKILL.md`, the check also verifies that the frontmatter names the skill after its directory and describes when to use it.
+- `docs/prds/` is historical, except the files its `README.md` lists. Never use it as evidence of how the code behaves today.
+- An `AGENTS.md` carries constraints, invariants and traps for its directory, with a one-line `CLAUDE.md` beside it containing `@AGENTS.md`. Never a feature list, a file catalog or a command dump. Every repository path it names in backticks (one that starts with a tracked top-level directory, such as `internal/` or `docs/`) or a relative link must exist (`make check-agent-docs`); a bare filename may live anywhere in the tree. `docs/map` cards follow the same rule and cite code as `<path>.go:Symbol`, which must name something that file declares. For any tracked file matching the glob `.agents/skills/*/SKILL.md`, the check also verifies that the frontmatter names the skill after its directory and describes when to use it.
 - Do not commit plans, research notes or agent scratch files. The merged PR is the record.
 
 ## Enforcement
@@ -182,7 +184,7 @@ Use `correct` when the same mistake appears in two independent PRs. Prefer a typ
 | `make lint-changed` | [Blocking codelint rules CL000–CL011](tools/lint/README.md#codelint-rules) and loglint | codelint on lines changed from the PR base, loglint on all of `internal/` |
 | `make lint-changed` (advisory) | CL012 flags competing expansion enums, CL013 missing Ent enum typing in mappers and CL014 literal enum defaults in `ent/schema`. | Changed lines only. Warnings do not block. |
 | `make lint-go` (golangci-lint, `.golangci.yml`) | function size (100 lines or 60 statements), cognitive and nesting complexity (gocognit, nestif), Go naming and guard-clause shape (revive), `//nolint` with a reason (nolintlint), no `lo.Reduce`/`FlatMap`/`TernaryF`/`Must` (forbidigo), gofmt and goimports | lines changed from the PR base, except on PRs into `main` |
-| `make check-agent-docs` | every backticked path under a tracked top-level directory, brace group, bare filename and relative link in an `AGENTS.md` or skill file resolves; a skill's frontmatter names it after its directory and has a description | tracked `AGENTS.md` files and matches for the `.agents/skills/*/SKILL.md` glob, CI |
+| `make check-agent-docs` | every backticked path under a tracked top-level directory, brace group, bare filename, `<path>.go:Symbol` and relative link in an `AGENTS.md`, `docs/map` card or skill file resolves; a skill's frontmatter names it after its directory and has a description | tracked `AGENTS.md` files, `docs/map/`, and matches for the `.agents/skills/*/SKILL.md` glob, CI |
 | `make migrate-check` | migration order, checksums, Ent/SQL sync, ClickHouse parity | `migrations/`, CI |
 | CodeRabbit (`.coderabbit.config.ts`) | the review themes above, on changed lines only | pull requests |
 | Harness reviewer (`flexprice/harness`) | the six angles under [What review will check](#what-review-will-check) | pull requests it is pointed at, while piloted |

@@ -39,7 +39,7 @@ Temporal integration points noted in hotspots: **`internal/api/v1/invoice`** dir
 - `internal/ee/service/invoice.go` (dominant orchestrator)
 - `internal/api/v1/invoice.go`
 - `internal/domain/invoice/**`
-- `internal/repository/ent` invoice + line entities
+- `internal/repository/ent` invoice + line item repositories
 - `internal/temporal/workflows/invoice*` + correlated activities (`internal/temporal/activities/invoice`)
 - PSP-specific sync workflows (QuickBooks/Zoho/etc.)
 
@@ -83,13 +83,18 @@ Poison/partial commit prevention requires explicit compensation patterns impleme
 
 ## State transitions
 
-Consult `internal/types` + invoice domain enums; typical arcs:
+`invoice_status` (`types.InvoiceStatus`) and `payment_status` (`types.PaymentStatus`) move separately. There is no "open" or "paid" invoice status.
 
 ```
-draft → open/pending_payment → paid
-draft → void
-paid → refunded / credited (via credit notes)
+DRAFT ↔ SKIPPED                      compute finds nothing to bill; a later compute can reopen it
+DRAFT → FINALIZED                    one-way
+DRAFT / SKIPPED / FINALIZED → VOIDED one-way; value the customer already paid is refunded
 ```
+
+Paid means `payment_status` is `SUCCEEDED` or `OVERPAID`. It does not mean finalized: a draft can be marked paid too. Credit notes never change `invoice_status`, and a draft credit note changes nothing on the invoice. Once finalized:
+
+- A **refund** credit note raises the refunded amount and sets `payment_status` to `PARTIALLY_REFUNDED` or `REFUNDED`.
+- An **adjustment** credit note raises the adjustment amount, which lowers the amount due and the amount remaining. It sets `payment_status` to `SUCCEEDED` only when nothing is left to pay, and leaves the refunded amount alone.
 
 ## Related flows
 
