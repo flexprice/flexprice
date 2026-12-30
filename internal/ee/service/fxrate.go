@@ -444,7 +444,7 @@ func (s *fxRateService) validateCurrencies(ctx context.Context, from, to string)
 
 func (s *fxRateService) customCurrencyConfig(ctx context.Context) (types.CustomCurrencyConfig, error) {
 	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-	return GetSetting[types.CustomCurrencyConfig](settingsSvc, ctx, types.SettingKeyCustomCurrencyConfig)
+	return GetSetting[types.CustomCurrencyConfig](ctx, settingsSvc, types.SettingKeyCustomCurrencyConfig)
 }
 
 // conversionAvailable reports whether from converts to the billing currency (custom factor or

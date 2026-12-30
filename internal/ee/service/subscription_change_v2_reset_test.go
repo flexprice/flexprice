@@ -637,7 +637,7 @@ func (s *SubscriptionChangeV2Suite) TestExecute_ResetBillsTheCutShortPeriodOnIts
 			ctx := s.GetContext()
 
 			settingsSvc := NewSettingsService(s.serviceParams()).(*settingsService)
-			cfg, err := GetSetting[types.InvoiceConfig](settingsSvc, ctx, types.SettingKeyInvoiceConfig)
+			cfg, err := GetSetting[types.InvoiceConfig](ctx, settingsSvc, types.SettingKeyInvoiceConfig)
 			s.Require().NoError(err)
 			cfg.AutoFinalize = tt.autoFinalize
 			s.Require().NoError(UpdateSetting(settingsSvc, ctx, types.SettingKeyInvoiceConfig, cfg))

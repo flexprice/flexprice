@@ -89,7 +89,7 @@ func (s *emailNotificationService) attachInvoiceFile(ctx context.Context, e *ema
 		return nil
 	}
 
-	cfg, err := GetSetting[settings.EmailNotificationConfig](NewSettingsService(s.ServiceParams).(*settingsService), ctx, types.SettingKeyEmailNotificationConfig)
+	cfg, err := GetSetting[settings.EmailNotificationConfig](ctx, NewSettingsService(s.ServiceParams).(*settingsService), types.SettingKeyEmailNotificationConfig)
 	if err != nil {
 		return err
 	}

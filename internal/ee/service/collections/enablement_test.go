@@ -23,7 +23,7 @@ func TestCollectionsConfig_DefaultsToOff(t *testing.T) {
 	ctx := reminderCtxFor("tenant_a", "env_a")
 	f := newReminderFixture(t, ctx)
 	f.settings.Clear()
-	got, err := service.GetSetting[settings.CollectionsConfig](service.NewSettingsService(f.params(f.reminders)), ctx, types.SettingKeyCollectionsConfig)
+	got, err := service.GetSetting[settings.CollectionsConfig](ctx, service.NewSettingsService(f.params(f.reminders)), types.SettingKeyCollectionsConfig)
 	require.NoError(t, err)
 	require.False(t, got.Enabled)
 }
