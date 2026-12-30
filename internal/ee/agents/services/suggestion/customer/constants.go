@@ -37,10 +37,42 @@ const (
 	SignalContactPerson = "contact_person"
 	// SignalAlias is a name a person confirmed for the customer before; only the rules set it.
 	SignalAlias = "alias"
+	// SignalNarration is a bank line's narration naming exactly one customer; only the rules set it.
+	SignalNarration = "narration"
 )
 
-// bankPrefixes are payment rails banks put before the payer's name in a narration.
-var bankPrefixes = []string{"NEFT", "IMPS", "UPI", "RTGS"}
+const (
+	// confidenceNarration ranks a customer named in a narration below one named as the payer.
+	confidenceNarration = 90
+	// minNarrationName is the fewest letters and digits of a name read from a narration.
+	minNarrationName = 4
+	// maxNarrationWords is the most words of a name read from a narration.
+	maxNarrationWords = 5
+	// maxNarrationSearches is the most words of one narration customers are searched on; a narration with more
+	// resolves nothing by rule.
+	maxNarrationSearches = 6
+)
+
+// narrationWords are words banks write in a narration, the first words of the APPLE PAY and GOOGLE PAY rails
+// included; a name made of them only is never read as a customer.
+var narrationWords = []string{
+	"payment", "payments", "pay", "paid", "transfer", "trf", "txn", "transaction", "ref", "reference", "inv",
+	"invoice", "invoices", "bill", "credit", "cr", "debit", "dr", "bank", "from", "to", "by", "for", "the", "and",
+	"of", "via", "online", "deposit", "received", "incoming", "inward", "outward", "remittance", "fund", "funds",
+	"settlement", "account", "acct", "ac", "no", "customer", "client", "apple", "google",
+}
+
+// storedRailPrefixes are the rails a confirmed payer's alias key drops. The longer list is tried only at lookup, so a
+// word like CARD stays in a stored name ("card factory" is not "factory").
+var storedRailPrefixes = []string{"NEFT", "IMPS", "UPI", "RTGS"}
+
+// bankPrefixes are payment rails banks put before the payer's name in a narration: Indian (NEFT, IMPS, UPI, RTGS,
+// NACH), US (ACH, WIRE, ZELLE), European and UK (SEPA, SWIFT, BACS, CHAPS, FPS) transfers, card payments and card
+// wallets.
+var bankPrefixes = []string{
+	"NEFT", "IMPS", "UPI", "RTGS", "NACH", "ACH", "WIRE", "ZELLE", "SEPA", "SWIFT", "BACS", "CHAPS", "FPS", "CARD", "POS",
+	"APPLE PAY", "GOOGLE PAY",
+}
 
 var customerSignals = []string{
 	SignalExactName, SignalNameVariant, SignalEmailExact, SignalEmailDomain,

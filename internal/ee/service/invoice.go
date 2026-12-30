@@ -2035,11 +2035,7 @@ func (s *invoiceService) SyncInvoiceToStripeIfEnabled(ctx context.Context, invoi
 	customerService := NewCustomerService(s.ServiceParams)
 	customerResp, err := stripeIntegration.CustomerSvc.EnsureCustomerSyncedToStripe(ctx, inv.CustomerID, customerService)
 	if err != nil {
-		s.Logger.Error(ctx, "failed to ensure customer is synced to Stripe, skipping invoice sync",
-			"invoice_id", inv.ID,
-			"customer_id", inv.CustomerID,
-			"error", err)
-		return nil // Don't fail the entire process, just skip invoice sync
+		return err
 	}
 
 	s.Logger.Info(ctx, "customer synced to Stripe, proceeding with invoice sync",

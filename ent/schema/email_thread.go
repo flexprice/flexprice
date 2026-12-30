@@ -91,6 +91,6 @@ func (EmailThread) Indexes() []ent.Index {
 		index.Fields("tenant_id", "environment_id", "connection_id", "provider_thread_id").
 			Unique().
 			StorageKey(Idx_email_threads_provider_thread).
-			Annotations(entsql.IndexWhere("connection_id IS NOT NULL AND ((status)::text = 'published'::text)")),
+			Annotations(entsql.IndexWhere("((connection_id IS NOT NULL) AND ((status)::text = 'published'::text))")),
 	}
 }
