@@ -7563,8 +7563,8 @@ definitions:
       due_date:
         type: string
       edited:
-        description: Edited is true when the mail differs from what the system wrote;
-          the Original fields then hold the system's version.
+        description: Edited is true when a person changed the tone, subject or body
+          from what the system wrote.
         type: boolean
       email:
         allOf:
@@ -7584,25 +7584,12 @@ definitions:
         type: string
       invoice_number:
         type: string
-      original_body:
-        type: string
-      original_subject:
-        type: string
-      original_tone:
-        $ref: '#/definitions/types.ReminderTone'
       status:
         $ref: '#/definitions/types.ReminderStatus'
       status_reason:
         type: string
       subject:
         type: string
-      suggested_reason:
-        type: string
-      suggested_tone:
-        allOf:
-        - $ref: '#/definitions/types.ReminderTone'
-        description: SuggestedTone and SuggestedReason are the tone Ferry picks for
-          the invoice's age and why, whatever was chosen since.
       tone:
         $ref: '#/definitions/types.ReminderTone'
       tone_reason:
@@ -15852,8 +15839,8 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 7200000000000
     - 604800000000000
+    - 7200000000000
     - 3600000000000
     properties:
       unit:
@@ -15862,8 +15849,8 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - ExportWorkflowTimeout
     - CollectionsPaidWindow
+    - ExportWorkflowTimeout
     - EntitlementGrantMinDuration
   types.DurationUnit:
     enum:

@@ -585,45 +585,28 @@ func (s *reminderService) view(r collectionsdomain.InvoiceWithReminder, c *custo
 		view.UpdatedAt = &rem.UpdatedAt
 
 		view.Edited = rem.Edited()
-		if view.Edited {
-			original := rem.Original()
-			view.OriginalTone = original.OriginalTone
-			view.OriginalSubject = original.OriginalSubject
-
-			view.OriginalBody = original.OriginalBody
-		}
 	}
 
+	toneChosen := r.Reminder != nil && r.Reminder.Tone != r.Reminder.Original().OriginalTone
 	view.Email = rc.emails[r.InvoiceID]
-	view.ToneReason = toneReason(view, days)
-	view.SuggestedTone = reminderToneForDays(days)
-	view.SuggestedReason = ageToneReason(days)
+	view.ToneReason = toneReason(view.Status, view.Tone, toneChosen, days)
 
 	return view, nil
 }
 
-// toneReason says why the reminder shows the tone it does: its age, the person who chose it, or the approval that froze it.
-func toneReason(v dto.InvoiceReminderResponse, days int) string {
+// toneReason says why the reminder shows the tone it does: the approval that froze it, the person who chose it, or its age.
+func toneReason(status types.ReminderStatus, tone types.ReminderTone, toneChosen bool, days int) string {
 	age := fmt.Sprintf("invoice is %s", overdueLabel(days))
 	if days == 0 {
 		age = "invoice became overdue today"
 	}
 
 	switch {
-	case v.Status == types.ReminderStatusApproved:
-		return fmt.Sprintf("Approved with a %s tone, kept as approved (%s).", reminderToneLabel(v.Tone), overdueLabel(days))
+	case status == types.ReminderStatusApproved:
+		return fmt.Sprintf("Approved with a %s tone, kept as approved (%s).", reminderToneLabel(tone), overdueLabel(days))
 
-	case v.Edited && v.Tone != v.OriginalTone:
-		return fmt.Sprintf("Tone set to %s by you (%s).", reminderToneLabel(v.Tone), age)
-	}
-
-	return ageToneReason(days)
-}
-
-func ageToneReason(days int) string {
-	age := fmt.Sprintf("invoice is %s", overdueLabel(days))
-	if days == 0 {
-		age = "invoice became overdue today"
+	case toneChosen:
+		return fmt.Sprintf("Tone set to %s by you (%s).", reminderToneLabel(tone), age)
 	}
 
 	return fmt.Sprintf("%s, so a %s tone.", strings.ToUpper(age[:1])+age[1:], reminderToneLabel(reminderToneForDays(days)))
