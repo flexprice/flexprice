@@ -176,7 +176,9 @@ func (b *reminderSummaryBuilder) WithStatuses(statuses map[types.ReminderStatus]
 }
 
 func (b *reminderSummaryBuilder) WithReplies(awaiting, answered int) *reminderSummaryBuilder {
-	b.s.Replies, b.s.RepliesAnswered = awaiting, answered
+	b.s.Replies = awaiting
+	b.s.RepliesAnswered = answered
+
 	return b
 }
 

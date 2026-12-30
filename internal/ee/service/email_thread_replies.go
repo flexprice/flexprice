@@ -121,8 +121,10 @@ func (s *emailThreadService) AwaitingReplySince(ctx context.Context, invoiceID s
 	return lo.ContainsBy(replies, func(e *emaillog.EmailLog) bool { return e.CreatedAt.After(since) }), nil
 }
 
-func (s *emailThreadService) AttachReplies(ctx context.Context, rows []collectionsdomain.InvoiceWithReminder) error {
-	threads, err := s.listInvoiceThreadRows(ctx, lo.Map(rows, func(r collectionsdomain.InvoiceWithReminder, _ int) string { return r.InvoiceID }))
+func (s *emailThreadService) AttachReplies(ctx context.Context, invoices []collectionsdomain.InvoiceWithReminder) error {
+	invoiceIDs := lo.Map(invoices, func(r collectionsdomain.InvoiceWithReminder, _ int) string { return r.InvoiceID })
+
+	threads, err := s.listInvoiceThreadRows(ctx, invoiceIDs)
 	if err != nil {
 		return err
 	}
@@ -133,7 +135,8 @@ func (s *emailThreadService) AttachReplies(ctx context.Context, rows []collectio
 	}
 
 	invoiceOf := lo.SliceToMap(threads, func(t *emailthread.EmailThread) (string, string) { return t.ID, t.EntityID })
-	counts, latest := map[string]int{}, map[string]*time.Time{}
+	counts := map[string]int{}
+	latest := map[string]*time.Time{}
 
 	for _, e := range replies {
 		invoiceID := invoiceOf[lo.FromPtr(e.EmailThreadID)]
@@ -144,8 +147,9 @@ func (s *emailThreadService) AttachReplies(ctx context.Context, rows []collectio
 		}
 	}
 
-	for i := range rows {
-		rows[i].ReplyCount, rows[i].LastReplyAt = counts[rows[i].InvoiceID], latest[rows[i].InvoiceID]
+	for i := range invoices {
+		invoices[i].ReplyCount = counts[invoices[i].InvoiceID]
+		invoices[i].LastReplyAt = latest[invoices[i].InvoiceID]
 	}
 
 	return nil

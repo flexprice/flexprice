@@ -333,7 +333,7 @@ func (s *mailboxService) markGrantDisconnected(ctx context.Context, grantID stri
 	return firstErr
 }
 
-// markReauthRequired re-checks the grant under the row lock, so a reconnect that installed a new grant meanwhile is
+// markReauthRequired re-checks the grant under the mailbox's lock, so a reconnect that installed a new grant meanwhile is
 // left alone. A mailbox being removed stays marked so. Nylas keeps the grant ID through a reauthorization, so an
 // expiry delivered late or again must not undo a reauthorization made after it.
 func (s *mailboxService) markReauthRequired(ctx context.Context, id, grantHash string, expiredAt time.Time) error {

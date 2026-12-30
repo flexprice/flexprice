@@ -48,12 +48,15 @@ func TestRecordInvoiceThread_ReusesTheProviderThread(t *testing.T) {
 			require.Equal(t, threadID, record(), "a replay reuses the thread")
 
 			p.EmailLogRepo = testutil.NewInMemoryEmailLogStore()
-			listed, err := p.listInvoiceThreads(ctx, "inv_1")
+			stored, err := p.EmailThreadRepo.Get(ctx, threadID)
 			require.NoError(t, err)
-			require.Len(t, listed, 1)
-			require.Equal(t, threadID, listed[0].thread.ID)
-			require.Equal(t, "pthread-1", listed[0].thread.ProviderThreadID)
-			require.Equal(t, tt.wantStatus, listed[0].thread.ThreadStatus)
+			require.Equal(t, "pthread-1", stored.ProviderThreadID)
+
+			listed, err := p.ListInvoiceThreads(ctx, "inv_1")
+			require.NoError(t, err)
+			require.Len(t, listed.Threads, 1)
+			require.Equal(t, threadID, listed.Threads[0].ID)
+			require.Equal(t, string(tt.wantStatus), listed.Threads[0].Status)
 		})
 	}
 }

@@ -79,12 +79,11 @@ func (s *reminderService) List(ctx context.Context, req *dto.ListRemindersReques
 	switch req.Status {
 	case "":
 	case types.ReminderFilterNeedsReply:
-		awaiting := true
-		filter.AwaitingReply = &awaiting
+		filter.AwaitingReply = lo.ToPtr(true)
 	default:
 		// The tabs are exclusive: an invoice awaiting an answer is in Replies, not its status tab, until answered.
-		awaiting := false
-		filter.Statuses, filter.AwaitingReply = []types.ReminderStatus{types.ReminderStatus(req.Status)}, &awaiting
+		filter.Statuses = []types.ReminderStatus{types.ReminderStatus(req.Status)}
+		filter.AwaitingReply = lo.ToPtr(false)
 	}
 
 	query := collectionsdomain.Query{
