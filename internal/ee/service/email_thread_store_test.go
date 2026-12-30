@@ -47,7 +47,7 @@ func TestRecordInvoiceThread_ReusesTheProviderThread(t *testing.T) {
 			threadID := record()
 			require.Equal(t, threadID, record(), "a replay reuses the thread")
 
-			listed, err := p.listInvoiceThreadRows(ctx, []string{"inv_1"})
+			listed, err := p.listThreadsOfInvoices(ctx, []string{"inv_1"})
 			require.NoError(t, err)
 			require.Len(t, listed, 1)
 			require.Equal(t, threadID, listed[0].ID)

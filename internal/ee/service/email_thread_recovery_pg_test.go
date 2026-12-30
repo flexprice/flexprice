@@ -392,7 +392,7 @@ func TestMailboxReminderShowsInItsThreadAsWritten(t *testing.T) {
 	logID := f.emailLog(t, types.EmailDeliveryStatusQueued, map[string]string{emaillog.MetaReminderBody: "Hi Acme,\n\nPlease pay INV-1."})
 	f.recordedSend(ctx, t, logID, emailtypes.SendResult{ProviderMessageID: "msg-out", ProviderThreadID: "pthread-1"}, false,
 		"Hi Acme,\n\nPlease pay INV-1.", []string{"INV-1.pdf"})
-	threads, err := f.svc.listInvoiceThreadRows(ctx, []string{"inv_recover"})
+	threads, err := f.svc.listThreadsOfInvoices(ctx, []string{"inv_recover"})
 	require.NoError(t, err)
 	require.Len(t, threads, 1)
 	filter := threadLogFilter(threads[0].ID)

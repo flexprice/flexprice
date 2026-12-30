@@ -15,7 +15,7 @@ import (
 // A customer reply excludes inbound messages claiming the thread's mailbox as sender: an unconfirmed copy of the
 // mailbox's own message is stored inbound.
 
-func (s *emailThreadService) listInvoiceThreadRows(ctx context.Context, invoiceIDs []string) ([]*emailthread.EmailThread, error) {
+func (s *emailThreadService) listThreadsOfInvoices(ctx context.Context, invoiceIDs []string) ([]*emailthread.EmailThread, error) {
 	if len(invoiceIDs) == 0 {
 		return []*emailthread.EmailThread{}, nil
 	}
@@ -104,7 +104,7 @@ func (s *emailThreadService) AwaitingReplySince(ctx context.Context, invoiceID s
 
 	ctx = types.WithForceWriter(ctx)
 
-	threads, err := s.listInvoiceThreadRows(ctx, []string{invoiceID})
+	threads, err := s.listThreadsOfInvoices(ctx, []string{invoiceID})
 	if err != nil {
 		return false, err
 	}

@@ -150,7 +150,7 @@ func TestConversationUpsertAndRecordAreIdempotent(t *testing.T) {
 		require.Equal(t, msg, dup, direction)
 	}
 
-	threads, err := f.p.listInvoiceThreadRows(f.ctx, []string{"inv_thread"})
+	threads, err := f.p.listThreadsOfInvoices(f.ctx, []string{"inv_thread"})
 	require.NoError(t, err)
 	require.Len(t, threads, 1)
 	messages, err := f.p.EmailLogRepo.List(f.ctx, threadLogFilter(threads[0].ID))
@@ -163,7 +163,7 @@ func TestConversationUpsertAndRecordAreIdempotent(t *testing.T) {
 	require.Equal(t, []string{"INV-1.pdf"}, listed.Attachments)
 	require.True(t, lo.FromPtr(listed.SentAt).Equal(base))
 
-	threads, err = f.p.listInvoiceThreadRows(f.other, []string{"inv_thread"})
+	threads, err = f.p.listThreadsOfInvoices(f.other, []string{"inv_thread"})
 	require.NoError(t, err)
 	require.Empty(t, threads, "another environment sees none of the tenant's threads")
 }
@@ -227,7 +227,7 @@ func TestConversationRemovedMailboxCopiesAreNotCustomerReplies(t *testing.T) {
 	_, _, err = f.p.recordThreadMessage(f.ctx, copyRow)
 	require.NoError(t, err)
 
-	threads, err := f.p.listInvoiceThreadRows(f.ctx, []string{"inv_thread"})
+	threads, err := f.p.listThreadsOfInvoices(f.ctx, []string{"inv_thread"})
 	require.NoError(t, err)
 	replies, err := f.p.listCustomerReplies(f.ctx, threads)
 	require.NoError(t, err)
