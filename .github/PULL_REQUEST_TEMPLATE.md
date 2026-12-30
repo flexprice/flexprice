@@ -2,6 +2,8 @@
 Title: conventional commit in plain language, e.g. "fix(wallet): compute balance changes from the locked row".
 One problem per PR. Read AGENTS.md "Pull requests" before opening.
 Run the self-review skill before opening and before every push; say under Verification what it found.
+Review new helpers across the full diff. Inline simple logic unless four distinct production callers
+need the same rule or the helper isolates a complex decision.
 -->
 
 ## Problem

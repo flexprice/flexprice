@@ -97,7 +97,7 @@ func (CustomerDeletionRequest) Indexes() []ent.Index {
 		index.Fields("tenant_id", "environment_id", "customer_id").
 			Unique().
 			Annotations(entsql.IndexWhere(
-				"((state)::text = ANY (ARRAY['pending_suppression'::text, 'suppressed'::text, 'redacting'::text]) AND (status)::text = 'published'::text)",
+				"(((state)::text = ANY (ARRAY['pending_suppression'::text, 'suppressed'::text, 'redacting'::text])) AND ((status)::text = 'published'::text))",
 			)),
 		// Not unique: external IDs are reusable
 		index.Fields("tenant_id", "environment_id", "external_id"),

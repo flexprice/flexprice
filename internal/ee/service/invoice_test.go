@@ -5058,3 +5058,26 @@ func (s *InvoiceServiceSuite) TestInvoiceLineProduct_KeptAfterFinalize() {
 	s.Require().NoError(err)
 	s.Equal(lo.ToPtr("prod_price"), edited.ProductID, "an edited line keeps its product")
 }
+
+func (s *InvoiceServiceSuite) TestSyncInvoiceToStripeIfEnabled_CustomerSyncFailureIsReturned() {
+	ctx := s.GetContext()
+	s.Require().NoError(s.GetStores().ConnectionRepo.Create(ctx, &connection.Connection{
+		ID:            "conn_stripe_no_key",
+		ProviderType:  types.SecretProviderStripe,
+		EnvironmentID: types.GetEnvironmentID(ctx),
+		SyncConfig:    &types.SyncConfig{Invoice: &types.EntitySyncConfig{Outbound: true}},
+		BaseModel:     types.GetDefaultBaseModel(ctx),
+	}))
+	inv := &invoice.Invoice{
+		ID:            types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE),
+		CustomerID:    s.testData.customer.ID,
+		InvoiceType:   types.InvoiceTypeOneOff,
+		InvoiceStatus: types.InvoiceStatusFinalized,
+		PaymentStatus: types.PaymentStatusPending,
+		Currency:      "usd",
+		BaseModel:     types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, inv))
+
+	s.Require().Error(s.service.SyncInvoiceToStripeIfEnabled(ctx, inv.ID, ""))
+}

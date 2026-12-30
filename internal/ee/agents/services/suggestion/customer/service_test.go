@@ -56,14 +56,21 @@ type fakeCustomers struct {
 	*testutil.StoreCustomerService
 	aliases   *testutil.InMemoryAliasStore
 	nameCalls []string
-	err       error
+	// anyCalls holds the words of each search for any of several name words.
+	anyCalls [][]string
+	err      error
 }
 
 // learn records name as an alias of customerID, as a confirmation would.
 func (f *fakeCustomers) learn(t *testing.T, name string, subject types.SuggestionSubject, customerID string) {
+	f.learnKey(t, AliasKey(name, subject), customerID)
+}
+
+// learnKey records an alias under a key as stored, such as one saved before a rail prefix was stripped.
+func (f *fakeCustomers) learnKey(t *testing.T, key, customerID string) {
 	ctx := testutil.SetupContext()
 	require.NoError(t, f.aliases.Create(ctx, &alias.Alias{ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_ALIAS), EntityID: customerID,
-		EntityType: types.AliasEntityTypeCustomer, ValueNormalized: AliasKey(name, subject), SourceType: types.AliasSourceContract,
+		EntityType: types.AliasEntityTypeCustomer, ValueNormalized: key, SourceType: types.AliasSourceContract,
 		SourceID: "contract_1", EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx)}))
 }
 
@@ -73,21 +80,38 @@ func (f *fakeCustomers) GetCustomers(ctx context.Context, filter *types.Customer
 			f.nameCalls = append(f.nameCalls, lo.FromPtr(cond.Value.String))
 		}
 	}
+	if len(filter.NameContainsAny) > 0 {
+		f.anyCalls = append(f.anyCalls, filter.NameContainsAny)
+	}
 	if f.err != nil {
 		return nil, f.err
 	}
 	return f.StoreCustomerService.GetCustomers(ctx, filter)
 }
 
-func customers(t *testing.T) *fakeCustomers {
+// customers is the fixture, plus any extra customers a test needs.
+func customers(t *testing.T, extra ...*domainCustomer.Customer) *fakeCustomers {
 	ctx := testutil.SetupContext()
 	store := testutil.NewInMemoryCustomerStore()
-	for i, c := range []*domainCustomer.Customer{
+	for i, c := range append([]*domainCustomer.Customer{
 		{ID: "cust_supp", Name: "Suppmayer GmbH", Email: "billing@suppmayer.de", AddressCountry: "DE"},
 		{ID: "cust_supp_us", Name: "Suppmayer USA Inc", Email: "ap@suppmayer.com", AddressCountry: "US"},
 		{ID: "cust_other", Name: "Northwind Traders"},
+		{ID: "cust_card", Name: "Card Factory Ltd"},
+		{ID: "cust_abc", Name: "Abc"},
+		{ID: "cust_payments", Name: "Payments Inc"},
+		{ID: "cust_own", Name: "Optimality Labs"},
+		{ID: "cust_apple", Name: "Apple"},
+		{ID: "cust_optimality", Name: "Optimality"},
+		{ID: "cust_factory", Name: "Factory"},
+		{ID: "cust_quill", Name: "Quill"},
+		{ID: "cust_obb", Name: "ÖBB"},
+		{ID: "cust_optimality_ai", Name: "Optimality AI"},
+		{ID: "cust_acme_dots", Name: "A.C.M.E."},
+		{ID: "cust_ibm", Name: "IBM USA"},
+		{ID: "cust_abc_de", Name: "ABC DE"},
 		{ID: "cust_old", Name: "Oldco", BaseModel: types.BaseModel{Status: types.StatusArchived}},
-	} {
+	}, extra...) {
 		c.TenantID, c.EnvironmentID, c.Status = types.GetTenantID(ctx), types.GetEnvironmentID(ctx), lo.CoalesceOrEmpty(c.Status, types.StatusPublished)
 		c.CreatedAt = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(-time.Duration(i) * time.Minute)
 		require.NoError(t, store.Create(ctx, c))
@@ -290,23 +314,47 @@ func TestSuggest_WithoutTheAgentOnlyRulesPick(t *testing.T) {
 }
 
 func TestSuggest_ResolvedItemsNeedNoAgent(t *testing.T) {
-	llm := &fakeLLM{}
-	req := &CustomerRequest{Subject: types.SuggestionSubjectBankPayment, Items: []*CustomerQuery{{Name: "UPI-Northwind Traders"}}}
+	for payer, want := range map[string]string{
+		"UPI-Northwind Traders":  "cust_other",
+		"CARD NORTHWIND TRADERS": "cust_other",
+		// The full name is tried before the name less its rail word: a customer named so wins over "Factory" and its
+		// alias.
+		"CARD FACTORY LTD":    "cust_card",
+		"Card Factory":        "cust_card",
+		"NEFT CARD FACTORY":   "cust_card",
+		"FACTORY":             "cust_factory",
+		"CARD SUPPMAYER GMBH": "cust_supp",
+	} {
+		llm := &fakeLLM{}
+		req := &CustomerRequest{Subject: types.SuggestionSubjectBankPayment, Items: []*CustomerQuery{{Name: payer}}}
+		f := customers(t)
+		f.learn(t, "FACTORY", types.SuggestionSubjectBankPayment, "cust_factory")
 
-	got, err := newService(llm, customers(t), config.CustomerMatchConfig{Model: "m"}).Suggest(testutil.SetupContext(), req)
-	require.NoError(t, err)
-	require.Equal(t, "cust_other", got[0].GetCustomer().GetBestCustomerID())
-	require.Empty(t, llm.requests)
+		got, err := newService(llm, f, config.CustomerMatchConfig{Model: "m"}).Suggest(testutil.SetupContext(), req)
+		require.NoError(t, err)
+		require.Equal(t, want, got[0].GetCustomer().GetBestCustomerID(), payer)
+		require.Empty(t, llm.requests, payer)
+	}
 }
 
 func TestAliasKey_BankPrefixes(t *testing.T) {
 	for in, want := range map[string]string{
-		"NEFT/ACME-Corp.":       "acme",
-		"upi  imps Acme":        "acme",
-		"Müller & Söhne":        "müller söhne",
-		"RTGS":                  "rtgs",
-		"A.B. Corp":             "ab",
-		"Acme UPI Payments Ltd": "acme upi payments",
+		"NEFT/ACME-Corp.":           "acme",
+		"upi  imps Acme":            "acme",
+		"Müller & Söhne":            "müller söhne",
+		"RTGS":                      "rtgs",
+		"A.B. Corp":                 "ab",
+		"Acme UPI Payments Ltd":     "acme upi payments",
+		"CARD OPTIMALITY":           "optimality",
+		"POS/ACH Optimality":        "optimality",
+		"WIRE-SEPA Optimality":      "optimality",
+		"CARDINAL HEALTH":           "cardinal health",
+		"Optimality Card":           "optimality card",
+		"CARD":                      "card",
+		"APPLE PAY YASER I. TAWASH": "yaser i tawash",
+		"GOOGLE PAY CARD Acme":      "acme",
+		"APPLE PAY":                 "apple pay",
+		"Apple Bees":                "apple bees",
 	} {
 		require.Equal(t, want, AliasKey(in, types.SuggestionSubjectBankPayment), in)
 	}
@@ -542,16 +590,25 @@ func TestSuggest_AliasHitSkipsTheAgent(t *testing.T) {
 	for _, tt := range []struct {
 		subject types.SuggestionSubject
 		learned string
+		key     string
 		asked   string
 		want    string
 	}{
 		{subject: types.SuggestionSubjectContract, learned: "Suppmayer GmbH", asked: "SUPPMAYER G.m.b.H", want: "cust_supp_us"},
 		{subject: types.SuggestionSubjectBankPayment, learned: "NORTHWIND TRAD", asked: "NEFT/Northwind Trad", want: "cust_other"},
+		// Saved before CARD was a rail prefix: the stored key still has it.
+		{subject: types.SuggestionSubjectBankPayment, key: "card nw trading", asked: "NEFT CARD NW TRADING", want: "cust_other"},
+		// A person's confirmation beats another customer's exact name: Card Factory Ltd exists.
+		{subject: types.SuggestionSubjectBankPayment, key: "card factory", asked: "CARD FACTORY LTD", want: "cust_factory"},
 	} {
-		t.Run(string(tt.subject), func(t *testing.T) {
+		t.Run(string(tt.subject)+"/"+tt.asked, func(t *testing.T) {
 			llm := &fakeLLM{configured: true}
 			f := customers(t)
-			f.learn(t, tt.learned, tt.subject, tt.want)
+			if tt.key != "" {
+				f.learnKey(t, tt.key, tt.want)
+			} else {
+				f.learn(t, tt.learned, tt.subject, tt.want)
+			}
 
 			got, err := newService(llm, f, config.CustomerMatchConfig{Model: "m"}).Suggest(testutil.SetupContext(),
 				&CustomerRequest{Subject: tt.subject, Items: []*CustomerQuery{{Name: tt.asked}}})
@@ -563,6 +620,80 @@ func TestSuggest_AliasHitSkipsTheAgent(t *testing.T) {
 				Reason: "A person confirmed this name for the customer"}, c.Candidates[0].Evidence)
 		})
 	}
+}
+
+// A narration that names exactly one customer, by its name or a confirmed alias, as whole words resolves it by rule,
+// ranked below a payer-name match; short names, bank words, the payee's own name and two named customers do not.
+func TestSuggest_NarrationNamesTheCustomer(t *testing.T) {
+	const payee = "Optimality Labs Inc"
+	narration := &suggestion.SuggestionEvidence{Source: types.SuggestionSourceRules, Confidence: confidenceNarration,
+		Signals: []string{SignalNarration}, Reason: "The narration names the customer"}
+	for _, tt := range []struct {
+		name      string
+		payer     string
+		narration string
+		want      string
+		signal    string
+	}{
+		{name: "name in the narration", payer: "HDFC0001234", narration: "NEFT CR NORTHWIND TRADERS INV 12", want: "cust_other", signal: SignalNarration},
+		{name: "confirmed alias in the narration", narration: "IMPS 5521 NW TRADING", want: "cust_other", signal: SignalNarration},
+		{name: "payer name wins over the narration", payer: "CARD FACTORY LTD", narration: "NORTHWIND TRADERS", want: "cust_card", signal: SignalExactName},
+		{name: "short name", narration: "PAYMENT FROM ABC"},
+		{name: "bank words only", narration: "PAYMENTS RECEIVED"},
+		{name: "a wallet rail is not a name", narration: "APPLE PAY 4412"},
+		{name: "the payee's own name", narration: "TRANSFER TO OPTIMALITY LABS"},
+		{name: "the payee's name shortened", narration: "TRANSFER TO OPTIMALITY"},
+		{name: "the payee's name shortened, as an alias", narration: "TRANSFER TO LABS REF 7"},
+		{name: "an alias of an archived customer does not make it ambiguous", narration: "NORTHWIND TRADERS OLDCO VENTURES",
+			want: "cust_other", signal: SignalNarration},
+		{name: "part of a longer word", narration: "NORTHWINDTRADERS 55"},
+		{name: "two customers named", narration: "SUPPMAYER USA"},
+		{name: "two customers named, found on different words", narration: "NORTHWIND TRADERS QUILL"},
+		{name: "too many words to search them all", narration: "NORTHWIND TRADERS ALPHA BRAVO CHARLIE DELTA ECHO"},
+		{name: "short name in another script", narration: "PAYMENT FROM ÖBB"},
+		{name: "the payee's name twice", narration: "OPTIMALITY LABS OPTIMALITY LABS NORTHWIND TRADERS",
+			want: "cust_other", signal: SignalNarration},
+		{name: "a name that starts with a payee word still counts", narration: "OPTIMALITY AI AND QUILL"},
+		{name: "a punctuated name still counts", narration: "NORTHWIND TRADERS ACME"},
+		{name: "a name of short words still counts", narration: "NORTHWIND TRADERS IBM USA"},
+		{name: "a name of shorter words still counts", narration: "NORTHWIND TRADERS ABC DE"},
+		{name: "a long reference is not a search word", payer: "HDFC0001234",
+			narration: "NEFT CREDIT FROM NORTHWIND TRADERS MONTHLY SOFTWARE SUPPORT DECEMBER REF 123456789012",
+			want:      "cust_other", signal: SignalNarration},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := customers(t)
+			f.learn(t, "NW TRADING", types.SuggestionSubjectBankPayment, "cust_other")
+			f.learn(t, "OPTIMALITY LABS", types.SuggestionSubjectBankPayment, "cust_own")
+			f.learn(t, "LABS", types.SuggestionSubjectBankPayment, "cust_own")
+			f.learn(t, "OLDCO VENTURES", types.SuggestionSubjectBankPayment, "cust_old")
+
+			got, err := newService(&fakeLLM{}, f, config.CustomerMatchConfig{Model: "m"}).Suggest(testutil.SetupContext(),
+				&CustomerRequest{Subject: types.SuggestionSubjectBankPayment, Payee: payee,
+					Items: []*CustomerQuery{{Name: tt.payer, Narration: tt.narration}}})
+			require.NoError(t, err)
+			require.LessOrEqual(t, len(f.anyCalls), 1, "one customer search for the narration")
+			c := got[0].GetCustomer()
+			require.Equal(t, tt.want, c.GetBestCustomerID())
+			if tt.want == "" {
+				return
+			}
+			require.Equal(t, []string{tt.signal}, c.Candidates[0].Evidence.Signals)
+			if tt.signal == SignalNarration {
+				require.Equal(t, narration, c.Candidates[0].Evidence)
+			}
+		})
+	}
+}
+
+// A full name several customers have stops there: the name less its rail word does not then pick Factory.
+func TestSuggest_AnAmbiguousFullNameIsNotShortened(t *testing.T) {
+	f := customers(t, &domainCustomer.Customer{ID: "cust_card_llc", Name: "Card Factory LLC"})
+
+	got, err := newService(&fakeLLM{}, f, config.CustomerMatchConfig{Model: "m"}).Suggest(testutil.SetupContext(),
+		&CustomerRequest{Subject: types.SuggestionSubjectBankPayment, Items: []*CustomerQuery{{Name: "CARD FACTORY"}}})
+	require.NoError(t, err)
+	require.Empty(t, got[0].GetCustomer().GetBestCustomerID())
 }
 
 // A contract's name never resolves by the exact-name rule: it goes to the agent even when one customer has it.
@@ -587,4 +718,12 @@ func TestSuggest_AliasOfAnUnpublishedCustomerFallsBack(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, llm.requests, 1)
 	require.Empty(t, got[0].GetCustomer().Candidates)
+}
+
+// The payee's name is cut out wherever it appears, twice in a row included, so no phrase runs across it.
+func TestNarrationPhrases_DropsThePayeeEachTime(t *testing.T) {
+	s := &CustomerSuggestionService{}
+	phrases, searches := s.narrationPhrases("OPTIMALITY LABS OPTIMALITY LABS NORTHWIND TRADERS", "optimality labs")
+	require.Equal(t, []string{"northwind", "northwind traders", "traders"}, phrases)
+	require.Equal(t, []string{"northwind", "traders"}, searches)
 }

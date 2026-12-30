@@ -94,7 +94,7 @@ jobs:
             exit 1
           }
 
-      - name: Sync check — is any schema change missing a migration?
+      - name: Check for missing migrations and recurring Ent changes
         run: make migrate-check-sync
 
       - name: Checksum — was a shipped migration edited?
