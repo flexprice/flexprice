@@ -82,7 +82,12 @@ func checkRedirect(req *http.Request, via []*http.Request) error {
 		return ierr.NewError("nylas request stopped after 10 redirects").Mark(ierr.ErrHTTPClient)
 	}
 
-	return validateBaseURL(req.URL.String())
+	// The refusal is the provider's failure, so the URL check's validation mark stays out of its cause chain.
+	if err := validateBaseURL(req.URL.String()); err != nil {
+		return ierr.NewError("nylas redirected to a URL that would send credentials in the clear").Mark(ierr.ErrHTTPClient)
+	}
+
+	return nil
 }
 
 // validateBaseURL refuses a base URL that would send credentials in the clear: https, or http only to loopback.
