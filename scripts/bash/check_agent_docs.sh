@@ -78,26 +78,35 @@ missing_paths() {
 }
 
 # declares is true when a Go file declares the name at top level: a function, a
-# method, or a type, var or const, alone or inside a parenthesised block.
+# method, or a type, var or const, alone, in a `First, Second` list or inside a
+# parenthesised block. Block comments are skipped.
 declares() {
-  local file=$1 symbol=$2
-  grep -qE "^func (\([^)]*\) )?$symbol[[(]|^(type|var|const) $symbol([^A-Za-z0-9_]|\$)" "$file" && return 0
-  awk -v symbol="$symbol" '
+  awk -v symbol="$2" '
+    function names(text,   list, count, i) {
+      if (!match(text, /^[A-Za-z_][A-Za-z0-9_]*(, [A-Za-z_][A-Za-z0-9_]*)*/)) return
+      count = split(substr(text, 1, RLENGTH), list, ", ")
+      for (i = 1; i <= count; i++) if (list[i] == symbol) found = 1
+    }
+    comment { if (/\*\//) comment = 0; next }
+    /^[ \t]*\/\*/ { if (!/\*\//) comment = 1; next }
     /^(type|var|const) \($/ { block = 1; next }
     /^\)/ { block = 0 }
-    block && $0 ~ ("^\t" symbol "([^A-Za-z0-9_]|$)") { found = 1 }
-    END { exit !found }' "$file"
+    block && /^\t[A-Za-z_]/ { names(substr($0, 2)) }
+    sub(/^func (\([^)]*\) )?/, "") || sub(/^(type|var|const) /, "") { names($0) }
+    END { exit !found }' "$1"
 }
 
 missing_symbols() {
   local doc file symbol
   while IFS= read -r doc; do
-    { grep -oE '`[A-Za-z0-9_./-]+\.go:[A-Za-z0-9_]+`' "$doc" || true; } | tr -d '`' | sort -u |
+    { grep -oE '`[A-Za-z0-9_./-]+\.go:[^`]+`' "$doc" || true; } | tr -d '`' | sort -u |
       while IFS=: read -r file symbol; do
         if [ ! -f "$file" ]; then
           echo "$doc: \`$file:$symbol\` names a file that does not exist"
-        elif [[ $symbol =~ ^[0-9]+$ ]]; then
+        elif [[ $symbol =~ ^[0-9] ]]; then
           echo "$doc: \`$file:$symbol\` cites a line number; name the symbol instead"
+        elif [[ ! $symbol =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+          echo "$doc: \`$file:$symbol\` is not a single name; cite one function, method, type, var or const"
         elif ! declares "$file" "$symbol"; then
           echo "$doc: \`$file\` does not declare \`$symbol\`"
         fi
