@@ -14,6 +14,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/payment"
 	"github.com/flexprice/flexprice/internal/domain/suggestion"
+	"github.com/flexprice/flexprice/internal/domain/tenant"
 	customersuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/customer"
 	invoicesuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/invoice"
 	"github.com/flexprice/flexprice/internal/ee/service"
@@ -52,6 +53,7 @@ func (s *BankTransactionServiceSuite) SetupTest() {
 	}
 	customers := customersuggestion.NewCustomerSuggestionService(nil, service.NewCustomerService(params), st.AliasRepo, s.GetConfig(), s.GetLogger())
 	s.svc = NewBankTransactionService(params, customers, invoicesuggestion.NewInvoiceSuggestionService())
+	s.Require().NoError(st.TenantRepo.Create(s.GetContext(), &tenant.Tenant{ID: types.GetTenantID(s.GetContext()), Name: "Kappa Billing"}))
 }
 
 func (s *BankTransactionServiceSuite) upload(name string, data []byte) *bankline.StatementImportRequest {
@@ -522,6 +524,46 @@ func (s *BankTransactionServiceSuite) TestConfirm() {
 	payments, err = s.GetStores().PaymentRepo.List(ctx, &types.PaymentFilter{QueryFilter: types.NewNoLimitQueryFilter(), BankTransactionID: lo.ToPtr(line.ID)})
 	s.Require().NoError(err)
 	s.Len(payments, 2, "a repeated confirm pays nothing more")
+}
+
+// Confirming a payer stores one alias, the name less NEFT, IMPS, UPI and RTGS: a correction away from another
+// customer's exact name sticks, and the payer on another rail resolves through the name less its rail.
+func (s *BankTransactionServiceSuite) TestConfirm_LearnsThePayerName() {
+	ctx := s.GetContext()
+	s.seed(100)
+	base := types.GetDefaultBaseModel(ctx)
+	for _, c := range []*customer.Customer{{ID: "cust_factory", Name: "Factory Ltd"}, {ID: "cust_cardf", Name: "Card Factory Ltd"}} {
+		c.ExternalID, c.BaseModel = c.ID, base
+		s.Require().NoError(s.GetStores().CustomerRepo.Create(ctx, c))
+	}
+	s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, &invoice.Invoice{ID: "inv_f", CustomerID: "cust_factory", Currency: "usd",
+		InvoiceType: types.InvoiceTypeOneOff, InvoiceNumber: lo.ToPtr("INV-F"), InvoiceStatus: types.InvoiceStatusFinalized,
+		PaymentStatus: types.PaymentStatusPending, AmountDue: decimal.NewFromInt(100), AmountRemaining: decimal.NewFromInt(100), BaseModel: base}))
+	lines := []*bankline.BankTransaction{
+		{ID: "btxn_card", PayerName: "CARD FACTORY LTD"}, {ID: "btxn_neft", PayerName: "NEFT OPTI LABS"},
+		{ID: "btxn_card_again", PayerName: "CARD FACTORY LTD"}, {ID: "btxn_imps", PayerName: "IMPS OPTI LABS"},
+		{ID: "btxn_card_opti", PayerName: "CARD OPTI LABS"},
+	}
+	for _, l := range lines {
+		l.IdempotencyKey, l.FileSHA256, l.FileName, l.Amount, l.Currency = "key_"+l.ID, "sha", "a.csv", decimal.NewFromInt(100), "usd"
+		l.Source, l.ReconciliationStatus, l.BaseModel = types.BankTransactionSourceStatementUpload, types.BankTransactionStatusPending, base
+	}
+	s.Require().NoError(s.GetStores().BankTransactionRepo.CreateBulk(ctx, lines))
+
+	_, err := s.svc.Confirm(ctx, "btxn_card", "cust_factory", []bankline.Line{{InvoiceID: "inv_f", Amount: decimal.NewFromInt(30)}})
+	s.Require().NoError(err)
+	_, err = s.svc.Confirm(ctx, "btxn_neft", "cust_acme", []bankline.Line{{InvoiceID: "inv_a", Amount: decimal.NewFromInt(30)}})
+	s.Require().NoError(err)
+	learned, err := s.GetStores().AliasRepo.Find(ctx, types.AliasEntityTypeCustomer, []string{"card factory", "factory", "neft opti labs", "opti labs"})
+	s.Require().NoError(err)
+	s.Equal(map[string]string{"card factory": "cust_factory", "opti labs": "cust_acme"}, learned)
+
+	s.Require().NoError(s.svc.(*bankTransactionService).classify(ctx, []string{"btxn_card_again", "btxn_imps", "btxn_card_opti"}))
+	for id, want := range map[string]string{"btxn_card_again": "cust_factory", "btxn_imps": "cust_acme", "btxn_card_opti": "cust_acme"} {
+		got, err := s.GetStores().BankTransactionRepo.Get(ctx, id)
+		s.Require().NoError(err)
+		s.Equal(want, suggestionOf(got, types.SuggestionTypeCustomer).GetCustomer().GetBestCustomerID(), id)
+	}
 }
 
 func (s *BankTransactionServiceSuite) TestConfirm_Refuses() {
