@@ -183,7 +183,8 @@ wt-ports:
 # Run Ent schema migrations against local Docker postgres
 .PHONY: migrate-local
 migrate-local:
-	@set -a && [ -f .env.local ] && . ./.env.local; set +a; \
+	@[ -f .env.local ] || { echo "ERROR: .env.local not found. Refusing to migrate, because .env may point at a shared database." >&2; exit 1; }
+	@set -a && . ./.env.local && set +a && \
 	go run ./cmd/migrate postgres
 
 .PHONY: test test-verbose test-coverage
