@@ -3,6 +3,8 @@ package types
 import (
 	"slices"
 	"time"
+
+	"github.com/samber/lo"
 )
 
 // CollectionsColumnKey identifies a column on the collections board.
@@ -37,11 +39,9 @@ const ReminderFilterNeedsReply = "needs_reply"
 func ColumnAwaitingReply(column CollectionsColumnKey) *bool {
 	switch column {
 	case CollectionsColumnReplied:
-		v := true
-		return &v
+		return lo.ToPtr(true)
 	case CollectionsColumnOverdue, CollectionsColumnChasing, CollectionsColumnHeld:
-		v := false
-		return &v
+		return lo.ToPtr(false)
 	}
 	return nil
 }

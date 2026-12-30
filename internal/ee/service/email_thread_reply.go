@@ -62,7 +62,7 @@ func (s *emailThreadService) ReplyToThread(ctx context.Context, invoiceID, threa
 		return nil, err
 	}
 
-	client, err := NewMailboxService(s.ServiceParams).Client()
+	client, err := requireNylasClient(s.NylasClient)
 	if err != nil {
 		return nil, err
 	}
@@ -162,7 +162,7 @@ func (s *emailThreadService) replyMailbox(ctx context.Context, connectionID stri
 		return nil, "", ierr.NewError("thread mailbox is unavailable").WithHint("Reconnect the mailbox used by this conversation").Mark(ierr.ErrInvalidOperation)
 	}
 
-	conn, grantID, err := NewMailboxService(s.ServiceParams).Grant(ctx, connectionID)
+	conn, grantID, err := NewMailboxService(s.ServiceParams).grant(ctx, connectionID)
 	if err != nil {
 		return nil, "", err
 	}
@@ -346,12 +346,12 @@ func (s *emailThreadService) sendThreadReply(ctx context.Context, client nylas.C
 
 	sent := false
 	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		live, err := NewMailboxService(s.ServiceParams).HoldsGrant(txCtx, connectionID, s.EncryptionService.Hash(grantID), false)
+		held, err := NewMailboxService(s.ServiceParams).holdsGrant(txCtx, connectionID, s.EncryptionService.Hash(grantID), false)
 		if err != nil {
 			return err
 		}
 
-		if !live {
+		if held == nil {
 			sendErr = ierr.NewError("thread mailbox is unavailable").
 				WithHint("The mailbox used by this conversation was removed or reconnected; reconnect it to reply").
 				Mark(ierr.ErrInvalidOperation)

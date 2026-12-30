@@ -34,7 +34,7 @@ func (s *emailThreadService) HandleNylasWebhook(ctx context.Context, body []byte
 			expiredAt = time.Unix(grant.Time, 0).UTC()
 		}
 
-		return NewMailboxService(s.ServiceParams).MarkGrantDisconnected(ctx, grant.Data.Object.GrantID, expiredAt)
+		return NewMailboxService(s.ServiceParams).markGrantDisconnected(ctx, grant.Data.Object.GrantID, expiredAt)
 	}
 
 	return nil

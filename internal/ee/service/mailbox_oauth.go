@@ -145,7 +145,7 @@ func (s *mailboxService) CompleteOAuth(ctx context.Context, req *dto.CompleteMai
 }
 
 func (s *mailboxService) connectGrant(ctx context.Context, code string, state mailboxOAuthState) (types.MailboxConnectResult, error) {
-	client, err := s.Client()
+	client, err := requireNylasClient(s.client)
 	if err != nil {
 		return "", err
 	}
@@ -189,7 +189,7 @@ func (s *mailboxService) connectGrant(ctx context.Context, code string, state ma
 func (s *mailboxService) revokeUnheldGrant(ctx context.Context, grantID string) {
 	hash := s.encryption.Hash(grantID)
 
-	client, err := s.Client()
+	client, err := requireNylasClient(s.client)
 	if err == nil {
 		err = s.db.WithTx(ctx, func(txCtx context.Context) error {
 			lock := postgres.LockRequest{Key: grantLockKeyPrefix + hash, Timeout: lo.ToPtr(MailboxLockWait)}
@@ -223,7 +223,7 @@ func (s *mailboxService) storeGrant(ctx context.Context, client nylas.Client, gr
 	grantHash := s.encryption.Hash(grantID)
 
 	for _, conn := range existing {
-		if conn.ProviderType != types.SecretProviderNylas || !strings.EqualFold(utils.MapString(conn.Metadata, "email_address"), mailbox.Email) {
+		if conn.ProviderType != types.SecretProviderNylas || !strings.EqualFold(utils.MapString(conn.Metadata, types.MailboxMetaEmailAddress), mailbox.Email) {
 			continue
 		}
 
@@ -236,7 +236,7 @@ func (s *mailboxService) storeGrant(ctx context.Context, client nylas.Client, gr
 
 		// Nylas keeps the grant ID when an expired grant is reauthorized and issues a new one after a delete, so a
 		// different grant replaces the stored one even while the mailbox still reads as connected.
-		if conn.MailboxStatus() == types.MailboxStatusConnected && utils.MapString(conn.Metadata, "grant_hash") == grantHash {
+		if conn.MailboxStatus() == types.MailboxStatusConnected && utils.MapString(conn.Metadata, types.MailboxMetaGrantHash) == grantHash {
 			if err := s.patchMetadata(ctx, conn, map[string]interface{}{types.MailboxMetaAuthorizedAt: authorizedAt}, nil); err != nil {
 				return "", err
 			}
@@ -253,7 +253,7 @@ func (s *mailboxService) storeGrant(ctx context.Context, client nylas.Client, gr
 		secret.Nylas = &types.NylasConnectionMetadata{GrantID: encrypted}
 
 		patch := map[string]interface{}{
-			"grant_hash":                  grantHash,
+			types.MailboxMetaGrantHash:    grantHash,
 			types.MailboxMetaSenderStatus: string(types.MailboxStatusConnected),
 			types.MailboxMetaAuthorizedAt: authorizedAt,
 		}
@@ -265,11 +265,11 @@ func (s *mailboxService) storeGrant(ctx context.Context, client nylas.Client, gr
 	}
 
 	metadata := map[string]interface{}{
-		"provider":                    string(state.Provider),
-		"email_address":               mailbox.Email,
-		"display_name":                mailbox.Name,
+		types.MailboxMetaProvider:     string(state.Provider),
+		types.MailboxMetaEmailAddress: mailbox.Email,
+		types.MailboxMetaDisplayName:  mailbox.Name,
 		types.MailboxMetaSenderStatus: string(types.MailboxStatusConnected),
-		"grant_hash":                  grantHash,
+		types.MailboxMetaGrantHash:    grantHash,
 		types.MailboxMetaAuthorizedAt: authorizedAt,
 	}
 

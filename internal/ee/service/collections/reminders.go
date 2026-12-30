@@ -80,12 +80,11 @@ func (s *reminderService) List(ctx context.Context, req *dto.ListRemindersReques
 	switch req.Status {
 	case "":
 	case types.ReminderFilterNeedsReply:
-		awaiting := true
-		filter.AwaitingReply = &awaiting
+		filter.AwaitingReply = lo.ToPtr(true)
 	default:
 		// The tabs are exclusive: an invoice awaiting an answer is in Replies, not its status tab, until answered.
-		awaiting := false
-		filter.Statuses, filter.AwaitingReply = []types.ReminderStatus{types.ReminderStatus(req.Status)}, &awaiting
+		filter.Statuses = []types.ReminderStatus{types.ReminderStatus(req.Status)}
+		filter.AwaitingReply = lo.ToPtr(false)
 	}
 
 	query := collectionsdomain.Query{
@@ -396,14 +395,7 @@ func (s *reminderService) plan(ctx context.Context, row collectionsdomain.Invoic
 	next := collectionsdomain.NewInvoiceReminderBuilder(cur)
 
 	if mail != shown {
-		// Typed is decided now, against the template as it renders today: a later day's render must not decide it.
-		written, err := s.render(row, c, rc, mail.tone)
-		if err != nil {
-			return nil, err
-		}
-
-		typed := written.subject != mail.subject || written.body != mail.body
-		next = next.WithText(mail.tone, mail.subject, mail.body).WithTextEdited(typed)
+		next = next.WithText(mail.tone, mail.subject, mail.body)
 	}
 
 	return next.WithStatus(target, reason, approvedAt).Build(), nil
@@ -609,55 +601,28 @@ func (s *reminderService) view(r collectionsdomain.InvoiceWithReminder, c *custo
 		view.UpdatedAt = &rem.UpdatedAt
 
 		view.Edited = rem.Edited()
-		if view.Edited {
-			original := rem.Original()
-			view.OriginalTone = original.OriginalTone
-			view.OriginalSubject = original.OriginalSubject
-
-			view.OriginalBody = original.OriginalBody
-			if typed, ok := rem.SavedTextEdited(); ok {
-				view.TextEdited = typed
-			} else {
-				// Saved before the flag: compare with the template at the reminder's tone, as reads did then.
-				written, err := s.render(r, c, rc, mail.tone)
-				if err != nil {
-					return dto.InvoiceReminderResponse{}, err
-				}
-
-				view.TextEdited = written.subject != mail.subject || written.body != mail.body
-			}
-		}
 	}
 
+	toneChosen := r.Reminder != nil && r.Reminder.Tone != r.Reminder.Original().OriginalTone
 	view.Email = rc.emails[r.InvoiceID]
-	view.ToneReason = toneReason(view, days)
-	view.SuggestedTone, view.SuggestedReason = reminderToneForDays(days), ageToneReason(days)
+	view.ToneReason = toneReason(view.Status, view.Tone, toneChosen, days)
 
 	return view, nil
 }
 
-// toneReason says why the reminder shows the tone it does: its age, the person who chose it, or the approval that froze it.
-func toneReason(v dto.InvoiceReminderResponse, days int) string {
+// toneReason says why the reminder shows the tone it does: the approval that froze it, the person who chose it, or its age.
+func toneReason(status types.ReminderStatus, tone types.ReminderTone, toneChosen bool, days int) string {
 	age := fmt.Sprintf("invoice is %s", overdueLabel(days))
 	if days == 0 {
 		age = "invoice became overdue today"
 	}
 
 	switch {
-	case v.Status == types.ReminderStatusApproved:
-		return fmt.Sprintf("Approved with a %s tone, kept as approved (%s).", reminderToneLabel(v.Tone), overdueLabel(days))
+	case status == types.ReminderStatusApproved:
+		return fmt.Sprintf("Approved with a %s tone, kept as approved (%s).", reminderToneLabel(tone), overdueLabel(days))
 
-	case v.Edited && v.Tone != v.OriginalTone:
-		return fmt.Sprintf("Tone set to %s by you (%s).", reminderToneLabel(v.Tone), age)
-	}
-
-	return ageToneReason(days)
-}
-
-func ageToneReason(days int) string {
-	age := fmt.Sprintf("invoice is %s", overdueLabel(days))
-	if days == 0 {
-		age = "invoice became overdue today"
+	case toneChosen:
+		return fmt.Sprintf("Tone set to %s by you (%s).", reminderToneLabel(tone), age)
 	}
 
 	return fmt.Sprintf("%s, so a %s tone.", strings.ToUpper(age[:1])+age[1:], reminderToneLabel(reminderToneForDays(days)))

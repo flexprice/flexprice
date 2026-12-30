@@ -187,7 +187,7 @@ func TestMarkGrantDisconnected_TriesEveryMailboxOfTheGrant(t *testing.T) {
 		EncryptionService: enc,
 	})
 
-	require.Error(t, svc.MarkGrantDisconnected(context.Background(), "grant-expired", time.Now()))
+	require.Error(t, svc.markGrantDisconnected(context.Background(), "grant-expired", time.Now()))
 
 	statuses := []string{}
 
@@ -226,7 +226,7 @@ func TestMarkGrantDisconnected_LeavesAMailboxBeingRemoved(t *testing.T) {
 		EncryptionService: enc,
 	})
 
-	require.NoError(t, svc.MarkGrantDisconnected(context.Background(), "grant-expired", time.Now()))
+	require.NoError(t, svc.markGrantDisconnected(context.Background(), "grant-expired", time.Now()))
 
 	for id, want := range map[string]string{"conn_live": "reauth_required", "conn_removing": string(types.MailboxStatusDisconnected)} {
 		c, err := conns.Get(ctx, id)
@@ -270,7 +270,7 @@ func TestMarkGrantDisconnected_KeepsAMailboxAuthorizedAfterTheExpiry(t *testing.
 				DB:                testutil.NewMockPostgresClient(log),
 				EncryptionService: enc,
 			})
-			require.NoError(t, svc.MarkGrantDisconnected(context.Background(), "grant-expired", tc.expiredAt))
+			require.NoError(t, svc.markGrantDisconnected(context.Background(), "grant-expired", tc.expiredAt))
 
 			c, err := conns.Get(ctx, "conn_a")
 			require.NoError(t, err)
@@ -319,7 +319,7 @@ func TestMarkGrantDisconnected_ReadsTheLockedRowPastAStaleCopy(t *testing.T) {
 		DB:                testutil.NewMockPostgresClient(log),
 		EncryptionService: enc,
 	})
-	require.NoError(t, svc.MarkGrantDisconnected(context.Background(), "grant-expired", time.Now()))
+	require.NoError(t, svc.markGrantDisconnected(context.Background(), "grant-expired", time.Now()))
 
 	c, err := conns.Get(ctx, live.ID)
 	require.NoError(t, err)
@@ -334,7 +334,7 @@ func TestNylasGrant_ReadsTheReconnectedMailboxPastAStaleCopy(t *testing.T) {
 	expired.Metadata = lo.Assign(map[string]interface{}{}, conn.Metadata, map[string]interface{}{types.MailboxMetaSenderStatus: string(types.MailboxStatusReauthRequired)})
 	s.connections = &staleConnectionReads{InMemoryConnectionStore: repo, stale: map[string]*connection.Connection{conn.ID: &expired}}
 
-	_, grantID, err := s.Grant(ctx, conn.ID)
+	_, grantID, err := s.grant(ctx, conn.ID)
 	require.NoError(t, err, "the primary shows the mailbox connected again")
 	require.Equal(t, "grant-new", grantID)
 
@@ -342,7 +342,7 @@ func TestNylasGrant_ReadsTheReconnectedMailboxPastAStaleCopy(t *testing.T) {
 	connected := *conn
 	s.connections = &staleConnectionReads{InMemoryConnectionStore: repo, stale: map[string]*connection.Connection{conn.ID: &connected}}
 	require.NoError(t, repo.Update(ctx, &expired))
-	_, _, err = s.Grant(ctx, conn.ID)
+	_, _, err = s.grant(ctx, conn.ID)
 	require.True(t, ierr.IsInvalidOperation(err), "got %v", err)
 }
 

@@ -781,7 +781,7 @@ func (s *connectionService) CreateConnection(ctx context.Context, req dto.Create
 			return err
 		}
 		if conn.ProviderType == types.SecretProviderNylas {
-			if err := requireNewMailbox(txCtx, s.ServiceParams, utils.MapString(conn.Metadata, "email_address")); err != nil {
+			if err := requireNewMailbox(txCtx, s.ServiceParams, utils.MapString(conn.Metadata, types.MailboxMetaEmailAddress)); err != nil {
 				return err
 			}
 		}

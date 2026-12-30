@@ -33407,7 +33407,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "edited": {
-                    "description": "Edited is true when the mail differs from what the system wrote; the Original fields then hold the system's version.",
+                    "description": "Edited is true when a person changed the tone, subject or body from what the system wrote.",
                     "type": "boolean"
                 },
                 "email": {
@@ -33437,15 +33437,6 @@ const docTemplate = `{
                 "last_reply_at": {
                     "type": "string"
                 },
-                "original_body": {
-                    "type": "string"
-                },
-                "original_subject": {
-                    "type": "string"
-                },
-                "original_tone": {
-                    "$ref": "#/definitions/types.ReminderTone"
-                },
                 "reply_count": {
                     "type": "integer"
                 },
@@ -33457,21 +33448,6 @@ const docTemplate = `{
                 },
                 "subject": {
                     "type": "string"
-                },
-                "suggested_reason": {
-                    "type": "string"
-                },
-                "suggested_tone": {
-                    "description": "SuggestedTone and SuggestedReason are the tone Ferry picks for the invoice's age and why, whatever was chosen since.",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/types.ReminderTone"
-                        }
-                    ]
-                },
-                "text_edited": {
-                    "description": "TextEdited is true when a person typed in the subject or body: the text differs from its tone's template.",
-                    "type": "boolean"
                 },
                 "tone": {
                     "$ref": "#/definitions/types.ReminderTone"
@@ -45037,9 +45013,9 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
+                7200000000000,
                 604800000000000,
-                3600000000000,
-                7200000000000
+                3600000000000
             ],
             "properties": {
                 "unit": {
@@ -45050,9 +45026,9 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
+                "ExportWorkflowTimeout",
                 "CollectionsPaidWindow",
-                "EntitlementGrantMinDuration",
-                "ExportWorkflowTimeout"
+                "EntitlementGrantMinDuration"
             ]
         },
         "types.DurationUnit": {

@@ -708,7 +708,10 @@ func (r *collectionsRepository) SummarizeReminders(ctx context.Context, q collec
 
 	statuses := map[types.ReminderStatus]int{}
 	totals := map[string]decimal.Decimal{}
-	invoices, customers, replies, answered := 0, 0, 0, 0
+	invoices := 0
+	customers := 0
+	replies := 0
+	answered := 0
 	err = scanRows(rows, func() error {
 		var (
 			grandTotal       int
@@ -726,7 +729,8 @@ func (r *collectionsRepository) SummarizeReminders(ctx context.Context, q collec
 		// The grand-total row only carries the distinct customer and reply-state invoice counts.
 		if grandTotal != 0 {
 			customers = distinct
-			replies, answered = awaitingCount, answeredCount
+			replies = awaitingCount
+			answered = answeredCount
 			return nil
 		}
 

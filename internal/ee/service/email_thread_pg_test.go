@@ -170,20 +170,20 @@ func TestConversationUpsertAndRecordAreIdempotent(t *testing.T) {
 		require.Equal(t, msg, dup, direction)
 	}
 
-	threads, err := f.p.listInvoiceThreads(f.ctx, "inv_thread")
+	threads, err := f.p.ListInvoiceThreads(f.ctx, "inv_thread")
 	require.NoError(t, err)
-	require.Len(t, threads, 1)
-	require.Len(t, threads[0].messages, 1, "the copies were not stored")
-	listed := threads[0].messages[0]
+	require.Len(t, threads.Threads, 1)
+	require.Len(t, threads.Threads[0].Messages, 1, "the copies were not stored")
+	listed := threads.Threads[0].Messages[0]
 	require.Equal(t, msg, listed.ID, "listed by its email log id")
-	require.Equal(t, types.EmailDirectionInbound, listed.Direction)
-	require.Equal(t, "Acme AP", lo.FromPtr(listed.FromName))
+	require.Equal(t, string(types.EmailDirectionInbound), listed.Direction)
+	require.Equal(t, "Acme AP", listed.FromName)
 	require.Equal(t, []string{"INV-1.pdf"}, listed.Attachments)
 	require.True(t, lo.FromPtr(listed.SentAt).Equal(base))
 
-	threads, err = f.p.listInvoiceThreads(f.other, "inv_thread")
+	threads, err = f.p.ListInvoiceThreads(f.other, "inv_thread")
 	require.NoError(t, err)
-	require.Empty(t, threads, "another environment sees none of the tenant's threads")
+	require.Empty(t, threads.Threads, "another environment sees none of the tenant's threads")
 }
 
 // Closing an invoice's threads closes each of them in its environment only; a later message in a closed thread does not
@@ -375,7 +375,7 @@ func TestConversationRemovedMailboxCopiesAreNotCustomerReplies(t *testing.T) {
 	_, _, err = f.p.recordThreadMessage(f.ctx, copyRow)
 	require.NoError(t, err)
 
-	threads, err := f.p.listInvoiceThreadRows(f.ctx, []string{"inv_thread"})
+	threads, err := f.p.listThreadsOfInvoices(f.ctx, []string{"inv_thread"})
 	require.NoError(t, err)
 	replies, err := f.p.listCustomerReplies(f.ctx, threads)
 	require.NoError(t, err)

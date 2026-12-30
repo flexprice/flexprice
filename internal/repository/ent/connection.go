@@ -799,7 +799,7 @@ func (o ConnectionQueryOptions) applyEntityQueryOptions(_ context.Context, f *ty
 
 	if f.GrantHash != "" {
 		query = query.Where(predicate.Connection(func(s *sql.Selector) {
-			s.Where(sqljson.ValueEQ(connection.FieldMetadata, f.GrantHash, sqljson.Path("grant_hash")))
+			s.Where(sqljson.ValueEQ(connection.FieldMetadata, f.GrantHash, sqljson.Path(types.MailboxMetaGrantHash)))
 		}))
 	}
 

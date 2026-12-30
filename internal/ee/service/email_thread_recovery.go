@@ -65,12 +65,12 @@ func (s *emailThreadService) ReconcileMailboxThread(ctx context.Context, logID s
 
 	connID := lo.FromPtr(e.ConnectionID)
 
-	_, grantID, err := NewMailboxService(s.ServiceParams).Grant(ctx, connID)
+	_, grantID, err := NewMailboxService(s.ServiceParams).grant(ctx, connID)
 	if err != nil {
 		return err
 	}
 
-	client, err := NewMailboxService(s.ServiceParams).Client()
+	client, err := requireNylasClient(s.NylasClient)
 	if err != nil {
 		return err
 	}
@@ -84,7 +84,8 @@ func (s *emailThreadService) ReconcileMailboxThread(ctx context.Context, logID s
 		return err
 	}
 
-	cursor, recorded := lo.FromPtr(e.PendingProviderThreadCursor), 0
+	cursor := lo.FromPtr(e.PendingProviderThreadCursor)
+	recorded := 0
 	for range mailboxReconcilePages {
 		page, err := client.ListThreadMessagesPage(ctx, grantID, providerThreadID, cursor)
 		if err != nil {
@@ -94,7 +95,8 @@ func (s *emailThreadService) ReconcileMailboxThread(ctx context.Context, logID s
 		for i := range page.Messages {
 			msg := page.Messages[i]
 
-			msg.GrantID, msg.ThreadID = grantID, providerThreadID
+			msg.GrantID = grantID
+			msg.ThreadID = providerThreadID
 			if err := s.recordNylasMessage(ctx, &msg, false, false); err != nil {
 				return err
 			}
@@ -189,12 +191,12 @@ func (s *emailThreadService) recordSentThread(ctx context.Context, logID, grantI
 
 // mailboxStillHolds keeps the mailbox's shared lock for the transaction, so it cannot change before commit.
 func (s *emailThreadService) mailboxStillHolds(ctx context.Context, connID, grantID string) error {
-	live, err := NewMailboxService(s.ServiceParams).HoldsGrant(ctx, connID, s.EncryptionService.Hash(grantID), false)
+	held, err := NewMailboxService(s.ServiceParams).holdsGrant(ctx, connID, s.EncryptionService.Hash(grantID), false)
 	if err != nil {
 		return err
 	}
 
-	if !live {
+	if held == nil {
 		return ierr.NewError("mailbox changed while its thread was read").
 			WithHint("The thread is read again with the mailbox's current connection").
 			Mark(ierr.ErrVersionConflict)
@@ -211,7 +213,8 @@ func (s *emailThreadService) clearReconcileMark(ctx context.Context, logID, prov
 		}
 
 		next := *cur
-		next.PendingProviderThreadID, next.PendingProviderThreadCursor = nil, nil
+		next.PendingProviderThreadID = nil
+		next.PendingProviderThreadCursor = nil
 		next.Metadata = lo.Assign(types.Metadata{}, cur.Metadata)
 		delete(next.Metadata, emailMetaReconcileFailedAt)
 

@@ -259,18 +259,10 @@ type InvoiceReminderResponse struct {
 	Body          string               `json:"body"`
 	StatusReason  string               `json:"status_reason,omitempty"`
 	ApprovedAt    *time.Time           `json:"approved_at,omitempty"`
-	// Edited is true when the mail differs from what the system wrote; the Original fields then hold the system's version.
+	// Edited is true when a person changed the tone, subject or body from what the system wrote.
 	Edited bool `json:"edited"`
-	// TextEdited is true when a person typed in the subject or body: the text differs from its tone's template.
-	TextEdited      bool               `json:"text_edited"`
-	OriginalTone    types.ReminderTone `json:"original_tone,omitempty"`
-	OriginalSubject string             `json:"original_subject,omitempty"`
-	OriginalBody    string             `json:"original_body,omitempty"`
 	// ToneReason explains the tone shown: the invoice's age, "Tone set to firm by you", or "Approved with a firm tone, kept as approved". It says nothing about edits or status; use edited and status_reason.
 	ToneReason string `json:"tone_reason"`
-	// SuggestedTone and SuggestedReason are the tone Ferry picks for the invoice's age and why, whatever was chosen since.
-	SuggestedTone   types.ReminderTone `json:"suggested_tone"`
-	SuggestedReason string             `json:"suggested_reason"`
 	// Email is where the email of an approved reminder stands; absent until one was queued.
 	Email *ReminderEmailStatus `json:"email,omitempty"`
 	// EmailExtras is what the email adds around its text, one entry per invoice it covers; only

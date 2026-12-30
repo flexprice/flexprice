@@ -11,8 +11,8 @@ import (
 	"github.com/samber/lo"
 )
 
-// A Nylas notification names only the grant, so these reads go across tenants, keep only rows in their mailbox's
-// tenant and environment, and read the writer since a replica may lag.
+// A Nylas notification names only the grant, so these reads go across tenants, keep only threads and emails in their
+// mailbox's tenant and environment, and read the writer since a replica may lag.
 
 type grantThreadMatch struct {
 	ThreadID       string
@@ -88,7 +88,7 @@ func (s *emailThreadService) grantThreadMailboxes(ctx context.Context, threads [
 	}
 
 	held := lo.Filter(conns, func(c *connection.Connection, _ int) bool {
-		return utils.MapString(c.Metadata, "grant_hash") == grantHash
+		return utils.MapString(c.Metadata, types.MailboxMetaGrantHash) == grantHash
 	})
 
 	return lo.KeyBy(held, func(c *connection.Connection) string { return c.ID }), nil
@@ -110,7 +110,7 @@ func matchGrantThreads(threads []*emailthread.EmailThread, mailboxes grantMailbo
 			EntityType:     t.EntityType,
 			EntityID:       t.EntityID,
 			ConnectionID:   c.ID,
-			MailboxAddress: utils.MapString(c.Metadata, "email_address"),
+			MailboxAddress: utils.MapString(c.Metadata, types.MailboxMetaEmailAddress),
 		})
 
 		if len(matches) == 2 {
@@ -126,8 +126,10 @@ func (s *emailThreadService) grantEmails(ctx context.Context, mailboxes grantMai
 		return nil, nil
 	}
 
-	filter.AcrossTenants, filter.AllDirections = true, true
-	filter.ConnectionIDs, filter.Provider = lo.Keys(mailboxes), types.EmailProviderNylas
+	filter.AcrossTenants = true
+	filter.AllDirections = true
+	filter.ConnectionIDs = lo.Keys(mailboxes)
+	filter.Provider = types.EmailProviderNylas
 
 	logs, err := s.EmailLogRepo.List(types.WithForceWriter(ctx), filter)
 	if err != nil {
@@ -148,7 +150,7 @@ type unmatchedGrantThread struct {
 // readUnmatchedGrantThread reads sends, then marks, then the thread: a send records or marks in one commit and a
 // mark clears only once its thread exists, so this order misses no send moving on between reads.
 func (s *emailThreadService) readUnmatchedGrantThread(ctx context.Context, grantHash, providerThreadID string) (*unmatchedGrantThread, error) {
-	holders, err := NewMailboxService(s.ServiceParams).GrantHolders(ctx, grantHash)
+	holders, err := NewMailboxService(s.ServiceParams).grantHolders(ctx, grantHash)
 	if err != nil {
 		return nil, err
 	}
