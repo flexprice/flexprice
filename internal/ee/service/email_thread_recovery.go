@@ -6,7 +6,6 @@ import (
 
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
-	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/nylas"
 	"github.com/flexprice/flexprice/internal/types"
@@ -168,33 +167,12 @@ func (s *emailThreadService) recordSentThread(ctx context.Context, logID, grantI
 			return err
 		}
 
-		sentAt := lo.FromPtr(cur.SentAt)
-		if err := s.LockInvoiceConversation(txCtx, cur.EntityID); err != nil {
-			return err
-		}
-
-		threadID, err := s.RecordInvoiceThread(txCtx, &emailthread.EmailThread{
-			ID:               types.GenerateUUIDWithPrefix(types.UUIDPrefixEmailThread),
-			EntityType:       types.SystemEntityTypeInvoice,
-			EntityID:         cur.EntityID,
-			ConnectionID:     cur.ConnectionID,
-			Provider:         types.EmailProviderNylas,
-			ProviderThreadID: providerThreadID,
-			Subject:          lo.ToPtr(cur.Subject),
-			BaseModel:        types.BaseModel{CreatedAt: sentAt},
-		})
-		if err != nil {
-			return err
-		}
-
-		if lo.FromPtr(cur.EmailThreadID) == threadID {
+		// A send places its log in the thread it was sent in, so a log already in a thread has it recorded.
+		if cur.EmailThreadID != nil {
 			return nil
 		}
-		// As recordMailboxSend does: a reminder shows the approved text, not its rendered layout.
-		if err := s.SupersedeMailboxCopy(txCtx, threadID, lo.FromPtr(cur.ProviderMessageID), types.BareAddress(cur.FromAddress)); err != nil {
-			return err
-		}
 
+		// As recordMailboxSend does: a reminder shows the approved text, not its rendered layout.
 		sentText, _ := nylas.SplitQuoted(nylas.HTMLToText(sent.Body))
 		bodyText := lo.CoalesceOrEmpty(lo.FromPtr(cur.BodyText), cur.Metadata[emaillog.MetaReminderBody], sentText)
 
@@ -203,12 +181,9 @@ func (s *emailThreadService) recordSentThread(ctx context.Context, logID, grantI
 			fromName = sent.From[0].Name
 		}
 
-		next := emaillog.NewEmailLogBuilder(cur).WithThreadMessage(threadID, fromName, bodyText, cur.Attachments).Build()
-		if err := s.EmailLogRepo.Update(txCtx, next); err != nil {
-			return err
-		}
-		// A copy superseded above may have counted as the merchant's answer; the email replacing it never does.
-		return s.RecomputeReplyState(txCtx, threadID, types.BareAddress(cur.FromAddress))
+		next := emaillog.NewEmailLogBuilder(cur).WithThreadMessage(fromName, bodyText, cur.Attachments).Build()
+
+		return s.RecordMailboxSend(txCtx, next, providerThreadID)
 	})
 }
 

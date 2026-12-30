@@ -198,7 +198,7 @@ func (s *emailThreadService) applyMessageReplyState(ctx context.Context, message
 		}
 	}
 
-	return s.RecomputeReplyState(ctx, threadID, mailbox)
+	return s.recomputeReplyState(ctx, threadID, mailbox)
 }
 
 func newMessageLog(match *grantThreadMatch, customerID string, msg *nylas.Message) *emaillog.EmailLog {
@@ -380,7 +380,7 @@ func (s *emailThreadService) recordConsoleReplyCopies(ctx context.Context, threa
 
 		providerMessageID := lo.FromPtr(copied.ProviderMessageID)
 
-		if err := s.SupersedeMailboxCopy(ctx, threadID, providerMessageID, mailbox); err != nil {
+		if err := s.supersedeMailboxCopy(ctx, threadID, providerMessageID, mailbox); err != nil {
 			return err
 		}
 
@@ -543,7 +543,7 @@ func (s *emailThreadService) settleAnswerHeldForConsoleReply(ctx context.Context
 			}
 		}
 
-		return s.RecomputeReplyState(txCtx, threadID, mailbox)
+		return s.recomputeReplyState(txCtx, threadID, mailbox)
 	})
 }
 

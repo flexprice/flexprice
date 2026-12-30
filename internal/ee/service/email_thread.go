@@ -20,20 +20,11 @@ import (
 
 // EmailThreadService keeps the email threads with an invoice's customer: the thread a mailbox send opens, the messages
 // read back from the mailbox, and whether the customer is waiting for an answer. Its writes run in the caller's
-// transaction after LockInvoiceConversation, except CloseEntityThreads.
+// transaction, under the invoice's conversation lock, except CloseEntityThreads.
 type EmailThreadService interface {
-	// LockInvoiceConversation takes the invoice's conversation lock, before any thread or message row is written.
-	LockInvoiceConversation(ctx context.Context, invoiceID string) error
-
-	// RecordInvoiceThread stores the thread a mailbox send opened or joined and returns its id; a settled invoice's
-	// thread starts closed.
-	RecordInvoiceThread(ctx context.Context, t *emailthread.EmailThread) (string, error)
-
-	// SupersedeMailboxCopy archives the mailbox's copy of a message the send just recorded.
-	SupersedeMailboxCopy(ctx context.Context, threadID, providerMessageID, mailbox string) error
-
-	// RecomputeReplyState stores whether the thread's customer is awaiting an answer, and its reply count.
-	RecomputeReplyState(ctx context.Context, threadID, mailbox string) error
+	// RecordMailboxSend stores a sent mailbox email to an invoice's customer as a message of the thread it opened or
+	// joined in providerThreadID. sent is the log as stored once sent, with what the thread shows of it.
+	RecordMailboxSend(ctx context.Context, sent *emaillog.EmailLog, providerThreadID string) error
 
 	// ReconcileMailboxThread reads a mailbox send's thread from the mailbox and records what it finds.
 	ReconcileMailboxThread(ctx context.Context, emailLogID string) error
@@ -257,7 +248,7 @@ func answerCovers(m *emaillog.EmailLog, sent map[string]*emaillog.EmailLog) *ema
 	return nil
 }
 
-func (s *emailThreadService) RecomputeReplyState(ctx context.Context, threadID, mailbox string) error {
+func (s *emailThreadService) recomputeReplyState(ctx context.Context, threadID, mailbox string) error {
 	t, err := s.EmailThreadRepo.GetForUpdate(ctx, threadID)
 	if err != nil {
 		return err
@@ -500,9 +491,9 @@ func (s *emailThreadService) markMessageSent(ctx context.Context, sent *emaillog
 	return id, err
 }
 
-// SupersedeMailboxCopy archives a copy recorded from the mailbox before the log that sent it reached the thread,
+// supersedeMailboxCopy archives a copy recorded from the mailbox before the log that sent it reached the thread,
 // freeing its provider id for that log.
-func (s *emailThreadService) SupersedeMailboxCopy(ctx context.Context, threadID, providerMessageID, mailbox string) error {
+func (s *emailThreadService) supersedeMailboxCopy(ctx context.Context, threadID, providerMessageID, mailbox string) error {
 	if providerMessageID == "" {
 		return nil
 	}

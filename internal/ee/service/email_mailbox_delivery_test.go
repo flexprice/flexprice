@@ -81,6 +81,7 @@ func newMailboxFixture(t *testing.T) (*mailboxFixture, context.Context) {
 		ConnectionRepo:    f.conns,
 		EmailThreadRepo:   f.threads,
 		InvoiceRepo:       invoices,
+		SettingsRepo:      testutil.NewInMemorySettingsStore(),
 	}}
 	f.useNylas(nil)
 	f.email = &emaillog.EmailLog{

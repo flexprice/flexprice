@@ -133,7 +133,7 @@ func (s *emailThreadService) recordSentReply(ctx context.Context, log *emaillog.
 		if err := s.lockThreadInvoice(txCtx, threadID); err != nil {
 			return err
 		}
-		if err := s.SupersedeMailboxCopy(txCtx, threadID, providerMessageID, log.FromAddress); err != nil {
+		if err := s.supersedeMailboxCopy(txCtx, threadID, providerMessageID, log.FromAddress); err != nil {
 			return err
 		}
 
