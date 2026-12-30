@@ -77,7 +77,7 @@ func NewClient(cfg *config.Configuration, log *logger.Logger) Client {
 		return nil
 	}
 
-	// A non-https redirect URL only stops new connections (StartEmailSenderOAuth); connected mailboxes keep working.
+	// A non-https redirect URL only stops new connections (MailboxService.StartOAuth); connected mailboxes keep working.
 	if redirectURL := nylasCfg.RedirectURL; redirectURL != "" {
 		if err := ValidateBaseURL(redirectURL); err != nil {
 			log.Error(context.Background(), "nylas redirect_url must use https; new mailboxes cannot connect", "error", err)

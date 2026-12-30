@@ -4324,19 +4324,19 @@
         "x-codegen-request-body-name": "request"
       }
     },
-    "/connections/email-sender/oauth/complete": {
+    "/connections/mailbox/oauth/complete": {
       "post": {
         "tags": [
           "Connections"
         ],
         "summary": "Complete a Nylas mailbox connection",
-        "operationId": "completeEmailSenderOAuth",
+        "operationId": "completeMailboxOAuth",
         "requestBody": {
           "description": "Code and state returned by Nylas",
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CompleteEmailSenderOAuthRequest"
+                "$ref": "#/components/schemas/CompleteMailboxOAuthRequest"
               }
             }
           },
@@ -4348,7 +4348,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CompleteEmailSenderOAuthResponse"
+                  "$ref": "#/components/schemas/CompleteMailboxOAuthResponse"
                 }
               }
             }
@@ -4383,19 +4383,19 @@
         "x-codegen-request-body-name": "request"
       }
     },
-    "/connections/email-sender/oauth/start": {
+    "/connections/mailbox/oauth/start": {
       "post": {
         "tags": [
           "Connections"
         ],
         "summary": "Start a Nylas mailbox connection",
-        "operationId": "startEmailSenderOAuth",
+        "operationId": "startMailboxOAuth",
         "requestBody": {
           "description": "Mailbox provider",
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/StartEmailSenderOAuthRequest"
+                "$ref": "#/components/schemas/StartMailboxOAuthRequest"
               }
             }
           },
@@ -4407,7 +4407,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/StartEmailSenderOAuthResponse"
+                  "$ref": "#/components/schemas/StartMailboxOAuthResponse"
                 }
               }
             }
@@ -28996,7 +28996,7 @@
           }
         }
       },
-      "CompleteEmailSenderOAuthRequest": {
+      "CompleteMailboxOAuthRequest": {
         "required": [
           "code",
           "state"
@@ -29013,7 +29013,7 @@
           }
         }
       },
-      "CompleteEmailSenderOAuthResponse": {
+      "CompleteMailboxOAuthResponse": {
         "type": "object",
         "properties": {
           "result": {
@@ -38858,7 +38858,7 @@
           }
         }
       },
-      "StartEmailSenderOAuthRequest": {
+      "StartMailboxOAuthRequest": {
         "required": [
           "provider"
         ],
@@ -38869,7 +38869,7 @@
           }
         }
       },
-      "StartEmailSenderOAuthResponse": {
+      "StartMailboxOAuthResponse": {
         "type": "object",
         "properties": {
           "authorization_url": {
