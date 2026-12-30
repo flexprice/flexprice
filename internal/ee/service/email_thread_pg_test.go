@@ -169,7 +169,7 @@ func TestConversationUpsertAndRecordAreIdempotent(t *testing.T) {
 
 // Closing an invoice's threads closes each of them in its environment only; a later message in a closed thread does not
 // reopen it.
-func TestConversationCloseEntityThreadsClosesOnlyThatInvoice(t *testing.T) {
+func TestConversationCloseInvoiceThreadsClosesOnlyThatInvoice(t *testing.T) {
 	f := newConversationFixture(t)
 	base := time.Now().UTC().Truncate(time.Second)
 	first := f.upsert(f.ctx, t, "inv_paid", "pthread-paid-1", base)
@@ -178,9 +178,9 @@ func TestConversationCloseEntityThreadsClosesOnlyThatInvoice(t *testing.T) {
 	otherEnv := f.upsert(f.other, t, "inv_paid", "pthread-paid-1", base)
 
 	require.NoError(t, f.p.DB.WithTx(f.ctx, func(txCtx context.Context) error {
-		return f.p.CloseEntityThreads(txCtx, types.SystemEntityTypeInvoice, "inv_paid")
+		return f.p.CloseInvoiceThreads(txCtx, "inv_paid")
 	}))
-	require.NoError(t, f.p.CloseEntityThreads(f.ctx, types.SystemEntityTypeInvoice, "inv_paid"), "closing again is a no-op")
+	require.NoError(t, f.p.CloseInvoiceThreads(f.ctx, "inv_paid"), "closing again is a no-op")
 
 	require.Equal(t, types.EmailThreadStatusClosed, f.threadStatus(t, first))
 	require.Equal(t, types.EmailThreadStatusClosed, f.threadStatus(t, second))

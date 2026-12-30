@@ -49,10 +49,8 @@ type Message struct {
 	From     []Address `json:"from"`
 	ReplyTo  []Address `json:"reply_to"`
 	To       []Address `json:"to"`
-	CC       []Address `json:"cc"`
 	Date     int64     `json:"date"`
 	Body     string    `json:"body"`
-	Snippet  string    `json:"snippet"`
 	// Folders are the message's folder (Microsoft, IMAP) or label (Google) ids; Google's sent label is "SENT".
 	Folders []string `json:"folders"`
 }
@@ -78,10 +76,8 @@ type ThreadPage struct {
 
 // Folder is a mailbox folder or label.
 type Folder struct {
-	ID           string   `json:"id"`
-	Name         string   `json:"name"`
-	SystemFolder bool     `json:"system_folder"`
-	Attributes   []string `json:"attributes"`
+	ID         string   `json:"id"`
+	Attributes []string `json:"attributes"`
 }
 
 type sendAttachment struct {

@@ -218,17 +218,12 @@ func (s *hostedInvoiceService) payGateway(ctx context.Context, inv *dto.InvoiceR
 		return "", false, nil
 	}
 
-	return paymentLinkGateway(ctx, s.ServiceParams, inv)
-}
-
-// paymentLinkGateway returns the first connected gateway, alphabetically, that can create a payment link for the invoice.
-func paymentLinkGateway(ctx context.Context, params ServiceParams, inv *dto.InvoiceResponse) (types.PaymentGatewayType, bool, error) {
-	ctx, err := NewBillingEntityService(params).ScopeToInvoice(ctx, inv.ID)
+	ctx, err := NewBillingEntityService(s.ServiceParams).ScopeToInvoice(ctx, inv.ID)
 	if err != nil {
 		return "", false, err
 	}
 
-	providers, err := NewPaymentProviderResolver(params).ListProviders(ctx, inv.CustomerID)
+	providers, err := NewPaymentProviderResolver(s.ServiceParams).ListProviders(ctx, inv.CustomerID)
 	if err != nil {
 		return "", false, err
 	}
@@ -239,7 +234,7 @@ func paymentLinkGateway(ctx context.Context, params ServiceParams, inv *dto.Invo
 		if !canLink {
 			continue
 		}
-		connected, err := providerConnected(ctx, params, types.SecretProvider(p.Gateway))
+		connected, err := providerConnected(ctx, s.ServiceParams, types.SecretProvider(p.Gateway))
 		if err != nil {
 			return "", false, err
 		}

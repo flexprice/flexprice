@@ -11,7 +11,6 @@ import (
 	collectionsdomain "github.com/flexprice/flexprice/internal/domain/collections"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
-	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
 	"github.com/samber/lo"
@@ -19,7 +18,7 @@ import (
 
 // EmailThreadService keeps the email threads with an invoice's customer: the thread a mailbox send opens, the messages
 // read back from the mailbox, and whether the customer is waiting for an answer. Its writes run in the caller's
-// transaction, under the invoice's conversation lock, except CloseEntityThreads.
+// transaction, under the invoice's conversation lock, except CloseInvoiceThreads.
 type EmailThreadService interface {
 	// RecordMailboxSend stores a sent mailbox email to an invoice's customer as a message of the thread it opened or
 	// joined in providerThreadID. sent is the log as stored once sent, with what the thread shows of it.
@@ -44,8 +43,8 @@ type EmailThreadService interface {
 	// deleted grant for reconnection.
 	HandleNylasWebhook(ctx context.Context, body []byte, header http.Header) error
 
-	// CloseEntityThreads closes the entity's open threads.
-	CloseEntityThreads(ctx context.Context, entityType types.SystemEntityType, entityID string) error
+	// CloseInvoiceThreads closes the invoice's open threads.
+	CloseInvoiceThreads(ctx context.Context, invoiceID string) error
 }
 
 type emailThreadService struct {
@@ -98,10 +97,6 @@ func (s *emailThreadService) threadInvoiceID(ctx context.Context, threadID strin
 		return "", err
 	}
 
-	if t.EntityType != types.SystemEntityTypeInvoice {
-		return "", ierr.NewError("email thread not found").WithHint("Email thread was not found").Mark(ierr.ErrNotFound)
-	}
-
 	return t.EntityID, nil
 }
 
@@ -138,13 +133,13 @@ func (s *emailThreadService) upsertProviderThread(ctx context.Context, t *emailt
 	return t.ID, nil
 }
 
-// CloseEntityThreads skips the conversation lock so payment paths never wait on a send; no conversation write reads
+// CloseInvoiceThreads skips the conversation lock so payment paths never wait on a send; no conversation write reads
 // thread_status, and each thread is locked before it is written.
-func (s *emailThreadService) CloseEntityThreads(ctx context.Context, entityType types.SystemEntityType, entityID string) error {
+func (s *emailThreadService) CloseInvoiceThreads(ctx context.Context, invoiceID string) error {
 	threads, err := s.EmailThreadRepo.List(ctx, &types.EmailThreadFilter{
 		QueryFilter: types.NewNoLimitQueryFilter(),
-		EntityType:  entityType,
-		EntityIDs:   []string{entityID},
+		EntityType:  types.SystemEntityTypeInvoice,
+		EntityIDs:   []string{invoiceID},
 	})
 	if err != nil {
 		return err
