@@ -42,13 +42,10 @@ type connectionService struct {
 }
 
 // NewConnectionService creates a new connection service
-func NewConnectionService(
-	params ServiceParams,
-	encryptionService security.EncryptionService,
-) ConnectionService {
+func NewConnectionService(params ServiceParams) ConnectionService {
 	return &connectionService{
 		ServiceParams:     params,
-		encryptionService: encryptionService,
+		encryptionService: params.EncryptionService,
 	}
 }
 
