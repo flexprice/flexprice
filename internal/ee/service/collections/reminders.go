@@ -14,6 +14,7 @@ import (
 	collectionsdomain "github.com/flexprice/flexprice/internal/domain/collections"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -26,10 +27,10 @@ type ReminderService interface {
 }
 
 type reminderService struct {
-	ServiceParams
+	service.ServiceParams
 }
 
-func NewReminderService(params ServiceParams) ReminderService {
+func NewReminderService(params service.ServiceParams) ReminderService {
 	return &reminderService{ServiceParams: params}
 }
 
@@ -60,7 +61,7 @@ func reminderStatusOf(r collectionsdomain.InvoiceWithReminder) types.ReminderSta
 }
 
 func (s *reminderService) List(ctx context.Context, req *dto.ListRemindersRequest) (*dto.ListRemindersResponse, error) {
-	if err := s.requireCollectionsEnabled(ctx); err != nil {
+	if err := requireCollectionsEnabled(ctx, s.ServiceParams); err != nil {
 		return nil, err
 	}
 
@@ -139,7 +140,7 @@ func (s *reminderService) List(ctx context.Context, req *dto.ListRemindersReques
 }
 
 func (s *reminderService) Get(ctx context.Context, invoiceID string) (*dto.InvoiceReminderResponse, error) {
-	if err := s.requireCollectionsEnabled(ctx); err != nil {
+	if err := requireCollectionsEnabled(ctx, s.ServiceParams); err != nil {
 		return nil, err
 	}
 
@@ -155,7 +156,7 @@ func (s *reminderService) Get(ctx context.Context, invoiceID string) (*dto.Invoi
 }
 
 func (s *reminderService) UpdateReminder(ctx context.Context, invoiceID string, req *dto.UpdateReminderRequest) (*dto.InvoiceReminderResponse, error) {
-	if err := s.requireCollectionsEnabled(ctx); err != nil {
+	if err := requireCollectionsEnabled(ctx, s.ServiceParams); err != nil {
 		return nil, err
 	}
 
@@ -187,7 +188,7 @@ func (s *reminderService) UpdateReminder(ctx context.Context, invoiceID string, 
 
 // BulkUpdateReminders applies one change to every invoice in one transaction: if any invoice fails, none changes.
 func (s *reminderService) BulkUpdateReminders(ctx context.Context, req *dto.BulkUpdateRemindersRequest) (*dto.BulkUpdateRemindersResponse, error) {
-	if err := s.requireCollectionsEnabled(ctx); err != nil {
+	if err := requireCollectionsEnabled(ctx, s.ServiceParams); err != nil {
 		return nil, err
 	}
 
@@ -481,7 +482,7 @@ func (s *reminderService) queueEmail(ctx context.Context, row collectionsdomain.
 		return nil
 	}
 
-	_, err := s.ReminderEmail.QueueReminderEmail(ctx, emaillog.ReminderEmail{
+	_, err := service.NewEmailNotificationService(s.ServiceParams).QueueReminderEmail(ctx, emaillog.ReminderEmail{
 		InvoiceID:  row.InvoiceID,
 		CustomerID: row.CustomerID,
 		ReminderID: next.ID,
@@ -500,7 +501,7 @@ func (s *reminderService) cancelEmail(ctx context.Context, row collectionsdomain
 		return nil
 	}
 
-	return s.ReminderEmail.CancelReminderEmail(ctx, emaillog.ReminderEmailKey(row.InvoiceID, prev.ID, *prev.ApprovedAt))
+	return service.NewEmailNotificationService(s.ServiceParams).CancelReminderEmail(ctx, emaillog.ReminderEmailKey(row.InvoiceID, prev.ID, *prev.ApprovedAt))
 }
 
 func (s *reminderService) render(r collectionsdomain.InvoiceWithReminder, c *customer.Customer, rc reminderCtx, tone types.ReminderTone) (reminderMail, error) {

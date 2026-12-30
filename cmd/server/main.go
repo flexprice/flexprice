@@ -347,7 +347,6 @@ func main() {
 			service.NewInvoiceService,
 			service.NewFeatureService,
 			service.NewActivityService,
-			collections.NewServiceParams,
 			collections.NewCollectionsService,
 			collections.NewReminderService,
 			service.NewARRService,

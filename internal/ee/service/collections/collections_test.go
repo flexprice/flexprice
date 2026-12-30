@@ -15,7 +15,6 @@ import (
 	"github.com/flexprice/flexprice/internal/clock"
 	collectionsdomain "github.com/flexprice/flexprice/internal/domain/collections"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
-	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -28,7 +27,7 @@ func boardFixture(t *testing.T) (CollectionsService, *reminderFixture, context.C
 	f.customer(t, ctx, "cust_1", "Acme", "ap@acme.example")
 
 	sp := f.params(f.reminders)
-	return NewCollectionsService(NewServiceParams(sp, service.NewSettingsService(sp), service.NewEmailNotificationService(sp))), f, ctx
+	return NewCollectionsService(sp), f, ctx
 }
 
 // notDue adds an open invoice due at noon UTC daysAhead days from today.
