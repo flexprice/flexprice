@@ -240,7 +240,19 @@ func (s *emailThreadService) markedMailboxEmails(ctx context.Context, limit int)
 // SettleStalledConsoleReplies fails replies stuck past the window as possibly sent and applies any answer held for
 // them. It reads only the database, so it works without Nylas configured.
 func (s *emailThreadService) SettleStalledConsoleReplies(ctx context.Context) {
-	logs, err := s.stalledConsoleReplies(ctx)
+	// Reads across tenants; each follow-up runs scoped to the reply's tenant and environment.
+	logs, err := s.EmailLogRepo.List(types.WithForceWriter(ctx), &types.EmailLogFilter{
+		QueryFilter: &types.QueryFilter{
+			Limit: lo.ToPtr(mailboxReconcileBatch),
+			Sort:  lo.ToPtr("created_at"),
+			Order: lo.ToPtr(types.OrderAsc),
+		},
+		TimeRangeFilter:  &types.TimeRangeFilter{EndTime: lo.ToPtr(clock.Now().Add(-consoleReplyWindow))},
+		AcrossTenants:    true,
+		AllDirections:    true,
+		TemplateKeys:     []types.EmailTemplateKey{types.EmailTemplateDunningReply},
+		DeliveryStatuses: []types.EmailDeliveryStatus{types.EmailDeliveryStatusQueued},
+	})
 	if err != nil {
 		s.Logger.Error(ctx, "could not list stalled console replies", "error", err)
 		return
@@ -254,23 +266,7 @@ func (s *emailThreadService) SettleStalledConsoleReplies(ctx context.Context) {
 	}
 }
 
-// stalledConsoleReplies reads across tenants; each follow-up runs scoped to the reply's tenant and environment.
-func (s *emailThreadService) stalledConsoleReplies(ctx context.Context) ([]*emaillog.EmailLog, error) {
-	return s.EmailLogRepo.List(types.WithForceWriter(ctx), &types.EmailLogFilter{
-		QueryFilter: &types.QueryFilter{
-			Limit: lo.ToPtr(mailboxReconcileBatch),
-			Sort:  lo.ToPtr("created_at"),
-			Order: lo.ToPtr(types.OrderAsc),
-		},
-		TimeRangeFilter:  &types.TimeRangeFilter{EndTime: lo.ToPtr(clock.Now().Add(-consoleReplyWindow))},
-		AcrossTenants:    true,
-		AllDirections:    true,
-		TemplateKeys:     []types.EmailTemplateKey{types.EmailTemplateDunningReply},
-		DeliveryStatuses: []types.EmailDeliveryStatus{types.EmailDeliveryStatusQueued},
-	})
-}
-
-// takeOverStalledReply locks the invoice before the log row, as recording a reply does; both writes commit together.
+// takeOverStalledReply locks the invoice before the email, as recording a reply does; both writes commit together.
 func (s *emailThreadService) takeOverStalledReply(ctx context.Context, logID string) error {
 	log, err := s.EmailLogRepo.Get(ctx, logID)
 	if err != nil {

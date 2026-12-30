@@ -2115,10 +2115,6 @@ func TestStalledConsoleReplyReleasesTheAnswerItHeld(t *testing.T) {
 				require.Equal(t, "failed", status, "taken over once, so it is not listed again")
 				require.True(t, replyMayHaveSent(&emaillog.EmailLog{StatusReason: &reason.String}), "so a retry says to check the conversation: %v", reason.String)
 			}
-
-			again, err := f.svc.stalledConsoleReplies(ctx)
-			require.NoError(t, err)
-			require.NotContains(t, lo.Map(again, func(e *emaillog.EmailLog, _ int) string { return e.ID }), logID)
 		})
 	}
 }

@@ -102,12 +102,21 @@ func (s *emailThreadService) applySentFolder(ctx context.Context, client nylas.C
 	}
 
 	if msg.Headers == nil {
-		// A notification carries no headers; they are read only while a console reply's copy may be this message.
-		awaits, err := s.awaitsReplyCopy(ctx, match.ThreadID)
+		// A notification carries no headers; they are read only while a console reply in the thread is sending or may
+		// have been sent, so its Sent copy may be this message.
+		filter := threadLogFilter(match.ThreadID)
+		filter.AnyStatus = false
+		filter.TemplateKeys = []types.EmailTemplateKey{types.EmailTemplateDunningReply}
+		filter.DeliveryStatuses = []types.EmailDeliveryStatus{types.EmailDeliveryStatusQueued, types.EmailDeliveryStatusFailed}
+
+		replies, err := s.EmailLogRepo.List(types.WithForceWriter(ctx), filter)
 		if err != nil {
 			return err
 		}
 
+		awaits := lo.ContainsBy(replies, func(l *emaillog.EmailLog) bool {
+			return l.DeliveryStatus == types.EmailDeliveryStatusQueued || replyMayHaveSent(l)
+		})
 		if awaits {
 			if msg, err = client.GetMessage(ctx, grantID, msg.ID); err != nil {
 				return err
@@ -193,7 +202,7 @@ func (s *emailThreadService) applyMessageReplyState(ctx context.Context, message
 		}
 
 		if held {
-			if err := s.setAnswerHeld(ctx, threadID, id, true, nil); err != nil {
+			if err := s.holdAnswer(ctx, threadID, id, nil); err != nil {
 				return err
 			}
 		}
@@ -318,26 +327,11 @@ func (s *emailThreadService) findNylasThread(ctx context.Context, grantID, provi
 
 const consoleReplyWindow = 10 * time.Minute
 
-// awaitsReplyCopy reports a console reply in the thread that is sending or may have been sent, whose Sent copy is
-// still to be recorded.
-func (s *emailThreadService) awaitsReplyCopy(ctx context.Context, threadID string) (bool, error) {
-	filter := threadLogFilter(threadID)
-	filter.AnyStatus = false
-	filter.TemplateKeys = []types.EmailTemplateKey{types.EmailTemplateDunningReply}
-	filter.DeliveryStatuses = []types.EmailDeliveryStatus{types.EmailDeliveryStatusQueued, types.EmailDeliveryStatusFailed}
-
-	logs, err := s.EmailLogRepo.List(types.WithForceWriter(ctx), filter)
-
-	return lo.ContainsBy(logs, func(l *emaillog.EmailLog) bool {
-		return l.DeliveryStatus == types.EmailDeliveryStatusQueued || replyMayHaveSent(l)
-	}), err
-}
-
 // consoleAnswerHeld reports a console reply still sending, however long ago it was queued: until the stalled reply
 // sweep takes it over, a mailbox copy may be its copy and so cannot say which message it answered.
 func (s *emailThreadService) consoleAnswerHeld(ctx context.Context, threadID string) (bool, error) {
 	t, err := s.EmailThreadRepo.Get(ctx, threadID)
-	if ierr.IsNotFound(err) || (err == nil && t.EntityType != types.SystemEntityTypeInvoice) {
+	if ierr.IsNotFound(err) {
 		return false, nil
 	}
 
@@ -345,9 +339,14 @@ func (s *emailThreadService) consoleAnswerHeld(ctx context.Context, threadID str
 		return false, err
 	}
 
+	if t.EntityType != types.SystemEntityTypeInvoice {
+		return false, nil
+	}
+
 	filter := threadLogFilter(threadID)
 	filter.AnyStatus = false
-	filter.EntityType, filter.EntityIDs = types.SystemEntityTypeInvoice, []string{t.EntityID}
+	filter.EntityType = types.SystemEntityTypeInvoice
+	filter.EntityIDs = []string{t.EntityID}
 	filter.TemplateKeys = []types.EmailTemplateKey{types.EmailTemplateDunningReply}
 	filter.DeliveryStatuses = []types.EmailDeliveryStatus{types.EmailDeliveryStatusQueued}
 
@@ -391,8 +390,8 @@ func (s *emailThreadService) recordConsoleReplyCopies(ctx context.Context, threa
 			WithProviderMessageID(providerMessageID).
 			WithSentAt(lo.FromPtr(copied.SentAt)).
 			WithDeliveryStatus(types.EmailDeliveryStatusSent).
+			WithoutStatusReason().
 			Build()
-		sent.StatusReason = nil
 
 		if err := s.EmailLogRepo.Update(ctx, sent); err != nil {
 			return err
@@ -401,7 +400,7 @@ func (s *emailThreadService) recordConsoleReplyCopies(ctx context.Context, threa
 
 	for _, m := range logs {
 		if matched := ambiguous[m.ID]; len(matched) > 0 {
-			if err := s.setAnswerHeld(ctx, threadID, m.ID, true, matched); err != nil {
+			if err := s.holdAnswer(ctx, threadID, m.ID, matched); err != nil {
 				return err
 			}
 		}
@@ -421,7 +420,7 @@ func (s *emailThreadService) recordConsoleReplyCopies(ctx context.Context, threa
 	}
 
 	for _, id := range resolved {
-		if err := s.setAnswerHeld(ctx, threadID, id, false, nil); err != nil {
+		if err := s.releaseAnswer(ctx, threadID, id); err != nil {
 			return err
 		}
 	}
@@ -441,7 +440,8 @@ func consoleReplyCopies(replies, logs []*emaillog.EmailLog, mailbox string) (map
 			return !claimed[m.ID] && m.Metadata[emaillog.MetaConsoleReplyID] != "" && copyOfReply(m, r, mailbox)
 		})
 		if ok {
-			copies[r.ID], claimed[copied.ID] = copied, true
+			copies[r.ID] = copied
+			claimed[copied.ID] = true
 		}
 	}
 
@@ -470,8 +470,10 @@ func consoleReplyCopies(replies, logs []*emaillog.EmailLog, mailbox string) (map
 			continue
 		}
 
-		if matched := ambiguousReplies(found[0]); len(matched) == 0 || (len(matched) > 1 && lo.Every(append(rejected, r.ID), matched)) {
-			copies[r.ID], claimed[found[0].ID] = found[0], true
+		ruledOut := append([]string{r.ID}, rejected...)
+		if matched := ambiguousReplies(found[0]); len(matched) == 0 || (len(matched) > 1 && lo.Every(ruledOut, matched)) {
+			copies[r.ID] = found[0]
+			claimed[found[0].ID] = true
 		}
 	}
 
@@ -540,34 +542,27 @@ func (s *emailThreadService) settleAnswerHeldForConsoleReply(ctx context.Context
 			return err
 		}
 
-		if !held {
-			if err := s.releaseAnswersHeldForConsoleReply(txCtx, threadID); err != nil {
+		if held {
+			return s.recomputeReplyState(txCtx, threadID, mailbox)
+		}
+
+		// No reply is sending, however long ago each was queued, so every answer held for one is released. A copy that
+		// may be one of several replies' stays held until every reply it matched is settled.
+		logs, err := s.EmailLogRepo.List(txCtx, threadLogFilter(threadID))
+		if err != nil {
+			return err
+		}
+
+		for _, m := range logs {
+			if !isMessage(m) || m.Metadata[emaillog.MetaHeldForConsoleReply] != "true" || m.Metadata[emaillog.MetaAmbiguousReplyCopy] != "" {
+				continue
+			}
+
+			if err := s.releaseAnswer(txCtx, threadID, m.ID); err != nil {
 				return err
 			}
 		}
 
 		return s.recomputeReplyState(txCtx, threadID, mailbox)
 	})
-}
-
-// releaseAnswersHeldForConsoleReply releases every mailbox answer held while a console reply was sending, however long
-// ago each reply was queued, once no reply is sending. A copy that may be one of several replies' stays held: it is
-// released only once every reply it matched is settled.
-func (s *emailThreadService) releaseAnswersHeldForConsoleReply(ctx context.Context, threadID string) error {
-	logs, err := s.EmailLogRepo.List(ctx, threadLogFilter(threadID))
-	if err != nil {
-		return err
-	}
-
-	for _, m := range logs {
-		if !isMessage(m) || m.Metadata[emaillog.MetaHeldForConsoleReply] != "true" || m.Metadata[emaillog.MetaAmbiguousReplyCopy] != "" {
-			continue
-		}
-
-		if err := s.setAnswerHeld(ctx, threadID, m.ID, false, nil); err != nil {
-			return err
-		}
-	}
-
-	return nil
 }

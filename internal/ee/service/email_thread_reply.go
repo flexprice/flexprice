@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/cockroachdb/errors"
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/connection"
@@ -80,8 +81,8 @@ func (s *emailThreadService) ReplyToThread(ctx context.Context, invoiceID, threa
 		CustomerID:         inv.CustomerID,
 		TemplateKey:        types.EmailTemplateDunningReply,
 		Trigger:            types.EmailTriggerManual,
-		FromAddress:        utils.MapString(conn.Metadata, "email_address"),
-		ReplyTo:            utils.MapString(conn.Metadata, "email_address"),
+		FromAddress:        utils.MapString(conn.Metadata, types.MailboxMetaEmailAddress),
+		ReplyTo:            utils.MapString(conn.Metadata, types.MailboxMetaEmailAddress),
 		ToAddresses:        []string{thread.recipient},
 		Subject:            thread.subject,
 		Provider:           types.EmailProviderNylas,
@@ -91,7 +92,7 @@ func (s *emailThreadService) ReplyToThread(ctx context.Context, invoiceID, threa
 		Direction:          types.EmailDirectionOutbound,
 		EmailThreadID:      &threadID,
 		ConnectionID:       &conn.ID,
-		FromName:           lo.EmptyableToPtr(utils.MapString(conn.Metadata, "display_name")),
+		FromName:           lo.EmptyableToPtr(utils.MapString(conn.Metadata, types.MailboxMetaDisplayName)),
 		BodyText:           &bodyText,
 		AnsweredEmailLogID: lo.EmptyableToPtr(thread.answeredID),
 		BaseModel:          types.GetDefaultBaseModel(ctx),
@@ -159,7 +160,9 @@ func (s *emailThreadService) recordSentReply(ctx context.Context, log *emaillog.
 // the invoice's, where a reminder picks its mailbox.
 func (s *emailThreadService) replyMailbox(ctx context.Context, connectionID string) (*connection.Connection, string, error) {
 	if connectionID == "" {
-		return nil, "", ierr.NewError("thread mailbox is unavailable").WithHint("Reconnect the mailbox used by this conversation").Mark(ierr.ErrInvalidOperation)
+		return nil, "", ierr.NewError("thread mailbox is unavailable").
+			WithHint("Reconnect the mailbox used by this conversation").
+			Mark(ierr.ErrInvalidOperation)
 	}
 
 	conn, grantID, err := NewMailboxService(s.ServiceParams).grant(ctx, connectionID)
@@ -215,7 +218,9 @@ func (s *emailThreadService) replayThreadReply(ctx context.Context, invoiceID, k
 	}
 	// The key is scoped to the thread; a retry naming another invoice is not shown this thread's reply.
 	if existing.EntityID != invoiceID {
-		return nil, ierr.NewError("email thread not found").WithHint("The conversation was not found for this invoice").Mark(ierr.ErrNotFound)
+		return nil, ierr.NewError("email thread not found").
+			WithHint("The conversation was not found for this invoice").
+			Mark(ierr.ErrNotFound)
 	}
 
 	if existing.DeliveryStatus != types.EmailDeliveryStatusSent || existing.SentAt == nil {
@@ -224,29 +229,76 @@ func (s *emailThreadService) replayThreadReply(ctx context.Context, invoiceID, k
 			hint = "This reply may already have been sent. Check the conversation before sending it again."
 		}
 
-		return nil, ierr.NewError("reply already attempted").WithHint(hint).Mark(ierr.ErrVersionConflict)
+		return nil, ierr.NewError("reply already attempted").
+			WithHint(hint).
+			Mark(ierr.ErrVersionConflict)
 	}
+
 	return replyResponse(existing), nil
 }
 
 type replyThread struct {
 	connectionID     string
-	providerThreadID string
 	subject          string
 	answeredID       string
 	replyToMessageID string
 	recipient        string
 }
 
+// loadReplyThread answers the customer's unanswered message while the thread awaits a reply, even when a reply
+// recorded after it was written later; otherwise the latest message. It skips an inbound message claiming the thread's
+// mailbox as sender: whoever forged it chose its recipients.
 func (s *emailThreadService) loadReplyThread(ctx context.Context, invoiceID, threadID string) (*replyThread, error) {
-	thread, latest, err := s.replyTarget(ctx, invoiceID, threadID)
+	notFound := ierr.NewError("email thread not found").
+		WithHint("This invoice has no matching email thread").
+		Mark(ierr.ErrNotFound)
+
+	thread, err := s.EmailThreadRepo.Get(ctx, threadID)
+	if ierr.IsNotFound(err) {
+		return nil, notFound
+	}
+
 	if err != nil {
 		return nil, err
 	}
 
+	if thread.EntityType != types.SystemEntityTypeInvoice || thread.EntityID != invoiceID || thread.Status != types.StatusPublished {
+		return nil, notFound
+	}
+
+	mailbox := ""
+
+	if id := lo.FromPtr(thread.ConnectionID); id != "" {
+		conn, err := s.ConnectionRepo.Get(ctx, id)
+		if err != nil && !ierr.IsNotFound(err) {
+			return nil, err
+		}
+
+		if conn != nil {
+			mailbox = utils.MapString(conn.Metadata, types.MailboxMetaEmailAddress)
+		}
+	}
+
+	logs, err := s.EmailLogRepo.List(ctx, threadLogFilter(threadID))
+	if err != nil {
+		return nil, err
+	}
+
+	// An inbound copy claiming the mailbox as sender is skipped: only the provider's Sent folder makes it the merchant's.
+	latest := latestWritten(logs, func(e *emaillog.EmailLog) bool {
+		claimsMailbox := e.Direction == types.EmailDirectionInbound && strings.EqualFold(e.FromAddress, mailbox)
+		return isMessage(e) && !claimsMailbox
+	})
+	if computeReplyState(logs, mailbox).awaiting {
+		latest = latestWritten(logs, func(e *emaillog.EmailLog) bool { return fromTheCustomer(e, mailbox) })
+	}
+
+	if latest == nil {
+		return nil, notFound
+	}
+
 	result := replyThread{
 		connectionID:     lo.FromPtr(thread.ConnectionID),
-		providerThreadID: thread.ProviderThreadID,
 		subject:          lo.FromPtr(thread.Subject),
 		answeredID:       latest.ID,
 		replyToMessageID: lo.FromPtr(latest.ProviderMessageID),
@@ -271,11 +323,15 @@ func replyRecipient(latest *emaillog.EmailLog) string {
 func validateThreadReply(threadID, idempotencyKey string, req *dto.SendEmailThreadReplyRequest) (string, string, error) {
 	bodyText := strings.TrimSpace(req.BodyText)
 	if bodyText == "" || utf8.RuneCountInString(bodyText) > 50000 {
-		return "", "", ierr.NewError("invalid reply body").WithHint("body_text must contain 1 to 50000 characters").Mark(ierr.ErrValidation)
+		return "", "", ierr.NewError("invalid reply body").
+			WithHint("body_text must contain 1 to 50000 characters").
+			Mark(ierr.ErrValidation)
 	}
 
 	if idempotencyKey == "" || utf8.RuneCountInString(idempotencyKey) > 128 {
-		return "", "", ierr.NewError("idempotency key required").WithHint("Send an idempotency_key (or Idempotency-Key header) of up to 128 characters").Mark(ierr.ErrValidation)
+		return "", "", ierr.NewError("idempotency key required").
+			WithHint("Send an idempotency_key (or Idempotency-Key header) of up to 128 characters").
+			Mark(ierr.ErrValidation)
 	}
 
 	sum := sha256.Sum256([]byte(idempotencyKey))
@@ -308,6 +364,12 @@ func (s *emailThreadService) abandonThreadReply(ctx context.Context, log *emaill
 
 	uncertain := reached && replySendUncertain(sendErr)
 
+	// The reason is shown with the email, so it carries the error's hints, never its message.
+	reason := errors.FlattenHints(sendErr)
+	if reason == "" {
+		reason = "The reply could not be sent"
+	}
+
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		if err := s.lockThreadInvoice(txCtx, threadID); err != nil {
 			return err
@@ -318,9 +380,12 @@ func (s *emailThreadService) abandonThreadReply(ctx context.Context, log *emaill
 			return err
 		}
 
-		next := emaillog.NewEmailLogBuilder(cur).WithDeliveryStatus(types.EmailDeliveryStatusFailed).WithStatusReason(sendErr.Error()).Build()
+		next := emaillog.NewEmailLogBuilder(cur).
+			WithDeliveryStatus(types.EmailDeliveryStatusFailed).
+			WithStatusReason(reason).
+			Build()
 		if uncertain {
-			next = failReplyMaybeSent(cur, sendErr.Error())
+			next = failReplyMaybeSent(cur, reason)
 		}
 
 		if err := s.EmailLogRepo.Update(txCtx, next); err != nil {

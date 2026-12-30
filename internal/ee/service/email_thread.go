@@ -202,20 +202,31 @@ func computeReplyState(logs []*emaillog.EmailLog, mailbox string) replyState {
 		}
 	}
 
-	fromCustomer := func(e *emaillog.EmailLog) bool { return fromTheCustomer(e, mailbox) }
-
-	customer := latestWritten(logs, fromCustomer)
+	customer := latestWritten(logs, func(e *emaillog.EmailLog) bool { return fromTheCustomer(e, mailbox) })
 	if customer == nil {
 		return replyState{}
 	}
 
 	state := replyState{
 		awaiting:  true,
-		replies:   lo.CountBy(logs, fromCustomer),
+		replies:   lo.CountBy(logs, func(e *emaillog.EmailLog) bool { return fromTheCustomer(e, mailbox) }),
 		lastReply: customer.SentAt,
 	}
 	for _, m := range logs {
-		covers := answerCovers(m, sent)
+		if !isMessage(m) {
+			continue
+		}
+
+		var covers *emaillog.EmailLog
+		switch {
+		case m.Direction == types.EmailDirectionOutbound && m.Trigger == types.EmailTriggerExternal &&
+			m.Metadata[emaillog.MetaHeldForConsoleReply] != "true":
+			covers = m
+
+		case m.TemplateKey == types.EmailTemplateDunningReply && m.DeliveryStatus == types.EmailDeliveryStatusSent:
+			covers = sent[lo.FromPtr(m.AnsweredEmailLogID)]
+		}
+
 		if covers == nil {
 			continue
 		}
@@ -226,23 +237,6 @@ func computeReplyState(logs []*emaillog.EmailLog, mailbox string) replyState {
 	}
 
 	return state
-}
-
-func answerCovers(m *emaillog.EmailLog, sent map[string]*emaillog.EmailLog) *emaillog.EmailLog {
-	if !isMessage(m) {
-		return nil
-	}
-
-	if m.Direction == types.EmailDirectionOutbound && m.Trigger == types.EmailTriggerExternal &&
-		m.Metadata[emaillog.MetaHeldForConsoleReply] != "true" {
-		return m
-	}
-
-	if m.TemplateKey == types.EmailTemplateDunningReply && m.DeliveryStatus == types.EmailDeliveryStatusSent {
-		return sent[lo.FromPtr(m.AnsweredEmailLogID)]
-	}
-
-	return nil
 }
 
 func (s *emailThreadService) recomputeReplyState(ctx context.Context, threadID, mailbox string) error {
@@ -266,59 +260,6 @@ func (s *emailThreadService) recomputeReplyState(ctx context.Context, threadID, 
 	t.LastReplyAt = state.lastReply
 
 	return s.EmailThreadRepo.Update(ctx, t)
-}
-
-// replyTarget is the customer's unanswered message while the thread awaits a reply, even when a reply recorded after
-// it was written later; otherwise the latest message. It skips an inbound message claiming the thread's mailbox as
-// sender: whoever forged it chose its recipients.
-func (s *emailThreadService) replyTarget(ctx context.Context, invoiceID, threadID string) (*emailthread.EmailThread, *emaillog.EmailLog, error) {
-	notFound := ierr.NewError("email thread not found").WithHint("This invoice has no matching email thread").Mark(ierr.ErrNotFound)
-
-	t, err := s.EmailThreadRepo.Get(ctx, threadID)
-	if ierr.IsNotFound(err) {
-		return nil, nil, notFound
-	}
-
-	if err != nil {
-		return nil, nil, err
-	}
-
-	if t.EntityType != types.SystemEntityTypeInvoice || t.EntityID != invoiceID || t.Status != types.StatusPublished {
-		return nil, nil, notFound
-	}
-
-	mailbox := ""
-
-	if id := lo.FromPtr(t.ConnectionID); id != "" {
-		conn, err := s.ConnectionRepo.Get(ctx, id)
-		if err != nil && !ierr.IsNotFound(err) {
-			return nil, nil, err
-		}
-
-		if conn != nil {
-			mailbox = utils.MapString(conn.Metadata, "email_address")
-		}
-	}
-
-	logs, err := s.EmailLogRepo.List(ctx, threadLogFilter(threadID))
-	if err != nil {
-		return nil, nil, err
-	}
-
-	// An inbound copy claiming the mailbox as sender is skipped: only the provider's Sent folder makes it the merchant's.
-	latest := latestWritten(logs, func(e *emaillog.EmailLog) bool {
-		claimsMailbox := e.Direction == types.EmailDirectionInbound && strings.EqualFold(e.FromAddress, mailbox)
-		return isMessage(e) && !claimsMailbox
-	})
-	if computeReplyState(logs, mailbox).awaiting {
-		latest = latestWritten(logs, func(e *emaillog.EmailLog) bool { return fromTheCustomer(e, mailbox) })
-	}
-
-	if latest == nil {
-		return nil, nil, notFound
-	}
-
-	return t, latest, nil
 }
 
 func (s *emailThreadService) ListInvoiceThreads(ctx context.Context, invoiceID string) (*dto.EmailThreadsResponse, error) {
@@ -480,7 +421,8 @@ func (s *emailThreadService) markMessageSent(ctx context.Context, sent *emaillog
 	}
 
 	next := *copyLog
-	next.ID, next.Metadata = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_LOG), sent.Metadata
+	next.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_LOG)
+	next.Metadata = sent.Metadata
 	asMailboxMessage(&next, mailbox)
 	id, _, err := s.recordThreadMessage(ctx, &next)
 
@@ -519,14 +461,10 @@ func (s *emailThreadService) supersedeMailboxCopy(ctx context.Context, threadID,
 	return nil
 }
 
-// setAnswerHeld holds a mailbox answer out of the reply state, marked ambiguous with the console replies it may be a
-// copy of, or releases it.
-func (s *emailThreadService) setAnswerHeld(ctx context.Context, threadID, id string, held bool, ambiguousFor []string) error {
-	e, err := s.EmailLogRepo.Get(ctx, id)
-	if err == nil && lo.FromPtr(e.EmailThreadID) != threadID {
-		err = ierr.NewError("email not in thread").WithHint("Email was not found in the thread").Mark(ierr.ErrNotFound)
-	}
-
+// holdAnswer holds a mailbox answer out of the reply state, marked ambiguous with the console replies it may be a copy
+// of when there are any.
+func (s *emailThreadService) holdAnswer(ctx context.Context, threadID, id string, ambiguousFor []string) error {
+	e, err := s.threadMessage(ctx, threadID, id)
 	if err != nil {
 		return err
 	}
@@ -534,13 +472,7 @@ func (s *emailThreadService) setAnswerHeld(ctx context.Context, threadID, id str
 	next := *e
 
 	next.Metadata = lo.Assign(types.Metadata{}, e.Metadata)
-	if held {
-		next.Metadata[emaillog.MetaHeldForConsoleReply] = "true"
-	} else {
-		delete(next.Metadata, emaillog.MetaHeldForConsoleReply)
-		delete(next.Metadata, emaillog.MetaAmbiguousReplyCopy)
-	}
-
+	next.Metadata[emaillog.MetaHeldForConsoleReply] = "true"
 	if len(ambiguousFor) > 0 {
 		next.Metadata[emaillog.MetaAmbiguousReplyCopy] = strings.Join(ambiguousFor, ",")
 	}
@@ -550,4 +482,42 @@ func (s *emailThreadService) setAnswerHeld(ctx context.Context, threadID, id str
 	}
 
 	return s.EmailLogRepo.Update(ctx, &next)
+}
+
+// releaseAnswer puts a held mailbox answer back into the reply state.
+func (s *emailThreadService) releaseAnswer(ctx context.Context, threadID, id string) error {
+	e, err := s.threadMessage(ctx, threadID, id)
+	if err != nil {
+		return err
+	}
+
+	_, held := e.Metadata[emaillog.MetaHeldForConsoleReply]
+	_, ambiguous := e.Metadata[emaillog.MetaAmbiguousReplyCopy]
+	if !held && !ambiguous {
+		return nil
+	}
+
+	next := *e
+
+	next.Metadata = lo.Assign(types.Metadata{}, e.Metadata)
+	delete(next.Metadata, emaillog.MetaHeldForConsoleReply)
+	delete(next.Metadata, emaillog.MetaAmbiguousReplyCopy)
+
+	return s.EmailLogRepo.Update(ctx, &next)
+}
+
+// threadMessage is the email id, refused unless it belongs to the thread.
+func (s *emailThreadService) threadMessage(ctx context.Context, threadID, id string) (*emaillog.EmailLog, error) {
+	e, err := s.EmailLogRepo.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+
+	if lo.FromPtr(e.EmailThreadID) != threadID {
+		return nil, ierr.NewError("email not in thread").
+			WithHint("Email was not found in the thread").
+			Mark(ierr.ErrNotFound)
+	}
+
+	return e, nil
 }

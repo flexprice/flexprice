@@ -41,6 +41,12 @@ func (b *emailLogBuilder) WithStatusReason(v string) *emailLogBuilder {
 	return b
 }
 
+// WithoutStatusReason clears the reason, for an email that turned out to be sent.
+func (b *emailLogBuilder) WithoutStatusReason() *emailLogBuilder {
+	b.e.StatusReason = nil
+	return b
+}
+
 func (b *emailLogBuilder) WithSentAt(v time.Time) *emailLogBuilder {
 	b.e.SentAt = lo.ToPtr(v)
 	return b
