@@ -14,9 +14,21 @@
 -- Ent creates the new index from the schema but does not drop the old one, so
 -- the drop has to be explicit — without it both exist and the collision
 -- remains.
+--
+-- On a fresh database the init scripts run before Ent creates the settings
+-- table, and Ent then builds the correct index itself, so there is nothing to
+-- migrate. The block skips in that case instead of failing the init.
 
-CREATE UNIQUE INDEX IF NOT EXISTS settings_tenant_id_environment_id_key
-    ON public.settings USING btree (tenant_id, environment_id, key)
-    WHERE ((status)::text = 'published'::text);
+DO $$
+BEGIN
+    IF to_regclass('public.settings') IS NULL THEN
+        RETURN;
+    END IF;
 
-DROP INDEX IF EXISTS settings_tenant_id_environment_id_status_key;
+    CREATE UNIQUE INDEX IF NOT EXISTS settings_tenant_id_environment_id_key
+        ON public.settings USING btree (tenant_id, environment_id, key)
+        WHERE ((status)::text = 'published'::text);
+
+    DROP INDEX IF EXISTS settings_tenant_id_environment_id_status_key;
+END
+$$;
