@@ -36,8 +36,9 @@ Last checked against `e76989e96` on 2026-12-30. Struct: `internal/domain/invoice
   | Subscription activation, when nothing is left to pay | `internal/ee/service/invoice.go:HandleIncompleteSubscriptionPayment` |
 
 - **What void does.** `internal/ee/service/invoice.go:VoidInvoice` also returns what the customer paid, credits included and earlier refunds deducted, to the wallet, reschedules instalments, closes payment links, voids the invoice at each vendor, fails a pending credit purchase and reverses filed tax. Vendor voids are direct calls, not reactions to the event.
+- **A new way to void or fully pay an invoice.** It has to call `internal/ee/service/payment.go:VoidOpenPaymentLinks`, or the customer can still pay through an old link. That skips links owned by a checkout session, which checkout closes itself.
 - **Totals.** Compute, finalize, line-item edits, credit notes, refunds, payments and expiring credits each write them. `Total`, `AmountDue` and `AmountRemaining` move together.
-- **A new field.** Set it in `internal/api/dto/invoice.go:ToDraftInvoice` and `internal/api/dto/invoice.go:ToInvoice`, save it in the create and update lists of `internal/repository/ent/invoice.go`, and load it in `internal/domain/invoice/model.go:FromEnt`. Customers see it only if it is also in `internal/webhook/dto/invoice.go:NewInvoice` or the PDF data in `internal/ee/service/invoice.go:getInvoiceDataForPDFGen`.
+- **A new field.** Search for `dto.CreateInvoiceRequest{` to find the code that builds an invoice. Set the field in `internal/api/dto/invoice.go:ToDraftInvoice` and `internal/api/dto/invoice.go:ToInvoice`, save it in the create and update lists of `internal/repository/ent/invoice.go`, and load it in `internal/domain/invoice/model.go:FromEnt`. Customers see it only if it is also in `internal/webhook/dto/invoice.go:NewInvoice` or the PDF data in `internal/ee/service/invoice.go:getInvoiceDataForPDFGen`.
 - **Who can touch it.** An open checkout or an event deletion blocks changes, in `internal/ee/service/invoice_checkout.go:isInvoiceGatedOnCheckout` and `internal/ee/service/invoice_event_deletion.go:isInvoiceGatedOnEventDeletion`. A new write path has to ask as well.
 
 **Does not hit**
@@ -57,3 +58,9 @@ Last checked against `e76989e96` on 2026-12-30. Struct: `internal/domain/invoice
 | `internal/ee/service/creditnote.go:RecalculateInvoiceAmountsForCreditNote` | Credit notes |
 | `internal/ee/service/invoice_line_item_edit.go:UpdateLineItem` | Manual edits |
 | `internal/integration/chargebee/invoice.go`, `internal/integration/stripe/invoice_sync.go`, `internal/integration/zoho/invoice.go` and other vendors | Vendor ids, links and sometimes tax, **straight to the repository** |
+
+A starting point for finding the others:
+
+```bash
+git grep -niE 'invoice(lineitem)?repo\.(create|update|delete|add|remove|assign|set)|\.invoice(lineitem)?\.(create|update|delete)[a-z]*\(|update +invoices( |$)' -- 'internal/**/*.go' 'scripts/**/*.go' ':!*_test.go' ':!internal/testutil'
+```

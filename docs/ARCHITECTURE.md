@@ -4,6 +4,7 @@ What the backend is built on and why, for people new to the project. Other quest
 
 - The rules for writing code, and where each kind of code lives: [AGENTS.md](../AGENTS.md)
 - How one path works end to end: [FLOWS](FLOWS/README.md)
+- What a change to a billing object reaches: [the billing map](map/README.md)
 - Running it: [operations/development.md](operations/development.md)
 - Changing the database: [migrations/versioned/README.md](../migrations/versioned/README.md)
 

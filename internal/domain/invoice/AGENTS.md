@@ -30,7 +30,7 @@ Core invoice models, repository interface, and domain logic. Ent is imported onl
 ## Invariants (must hold)
 - Repository interface changes require coordinated update to `internal/repository/` implementation.
 - No imports of `internal/ee/service/`, `internal/api/`, or any infrastructure package.
-- Adding a field to `Invoice` struct → also update `ent/schema/invoice.go`, `FromEnt`, the repository's create and update, and `internal/testutil/inmemory_invoice_store.go`. The schema change ships in its own PR.
+- Adding a field to `Invoice` struct → also update `ent/schema/invoice.go`, `FromEnt`, the repository's create and update, and `internal/testutil/inmemory_invoice_store.go`. The schema change ships in its own PR. Then follow "A new field" in `docs/map/billing/invoice.md`, which lists the copies outside this directory.
 
 ## Common pitfalls
 - Forgetting `SubscriptionCustomerID` vs `CustomerID` distinction: subscription invoices may use a different invoicing customer.
