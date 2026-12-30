@@ -1094,6 +1094,11 @@ func (s *CreditNoteServiceSuite) createSettlingCreditNote(amountPaid, adjustment
 	s.Require().NoError(err)
 	s.Require().Equal(types.PaymentStatusSucceeded, settled.PaymentStatus, "credit note should settle the invoice")
 
+	published := lo.ContainsBy(s.GetWebhookPublisher().(*testutil.InMemoryWebhookPublisher).Events(), func(e *types.WebhookEvent) bool {
+		return e.EventName == types.WebhookEventInvoiceUpdatePayment && e.EntityID == inv.ID
+	})
+	s.Require().True(published, "settling by credit note publishes the invoice's payment update")
+
 	return inv.ID, creditNote
 }
 

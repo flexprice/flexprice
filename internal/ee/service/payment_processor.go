@@ -986,6 +986,8 @@ func (p *paymentProcessor) handleInvoicePostProcessing(ctx context.Context, paym
 		return err
 	}
 
+	paymentStatusBefore := invoice.PaymentStatus
+
 	// Get all successful payments for this invoice
 	filter := &types.PaymentFilter{
 		DestinationType: lo.ToPtr(string(types.PaymentDestinationTypeInvoice)),
@@ -1069,14 +1071,14 @@ func (p *paymentProcessor) handleInvoicePostProcessing(ctx context.Context, paym
 			}
 			unclaimed = stale
 		}
-		if err := p.InvoiceRepo.Update(txCtx, invoice); err != nil {
-			return err
-		}
-		closeSettledInvoiceThreads(txCtx, p.ServiceParams, invoice)
-		return nil
+		return p.InvoiceRepo.Update(txCtx, invoice)
 	})
 	if err != nil {
 		return err
+	}
+
+	if invoice.PaymentStatus != paymentStatusBefore {
+		publishInvoicePaymentUpdate(ctx, p.ServiceParams, invoice.ID)
 	}
 	if len(unclaimed) > 0 {
 		p.Logger.Error(ctx, "finalized a paid invoice carrying instalments that are no longer scheduled",

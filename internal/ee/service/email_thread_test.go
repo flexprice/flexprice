@@ -30,7 +30,6 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
 	"github.com/samber/lo"
-	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
 )
 
@@ -128,62 +127,6 @@ func TestRecordInvoiceThread_ReusesTheProviderThread(t *testing.T) {
 			require.Len(t, listed.Threads, 1)
 			require.Equal(t, threadID, listed.Threads[0].ID)
 			require.Equal(t, string(tt.wantStatus), listed.Threads[0].Status)
-		})
-	}
-}
-
-func TestCloseSettledInvoiceThreads(t *testing.T) {
-	tests := []struct {
-		name       string
-		payment    types.PaymentStatus
-		remaining  int64
-		wantClosed bool
-	}{
-		{name: "paid in full closes the thread", payment: types.PaymentStatusSucceeded, wantClosed: true},
-		{name: "overpaid closes the thread", payment: types.PaymentStatusOverpaid, wantClosed: true},
-		{name: "succeeded with money owed keeps the thread open", payment: types.PaymentStatusSucceeded, remaining: 5},
-		{name: "partial payment keeps the thread open", payment: types.PaymentStatusPending, remaining: 5},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_a"), "env_a")
-			log := logger.NewNoopLogger()
-			p := &emailThreadService{ServiceParams{
-				Logger:          log,
-				DB:              testutil.NewMockPostgresClient(log),
-				EmailThreadRepo: testutil.NewInMemoryEmailThreadStore(testutil.NewInMemoryEmailLogStore()),
-			}}
-			thread := func(invoiceID string) string {
-				id, err := p.upsertProviderThread(ctx, &emailthread.EmailThread{
-					ID: types.GenerateUUIDWithPrefix(types.UUIDPrefixEmailThread), EntityType: types.SystemEntityTypeInvoice, EntityID: invoiceID,
-					ConnectionID: lo.ToPtr("conn_1"), Provider: types.EmailProviderNylas, ProviderThreadID: "pthread-" + invoiceID,
-					ThreadStatus: types.EmailThreadStatusOpen,
-				})
-				require.NoError(t, err)
-
-				return id
-			}
-			paid, other := thread("inv_paid"), thread("inv_other")
-			status := func(id string) types.EmailThreadStatus {
-				got, err := p.EmailThreadRepo.Get(ctx, id)
-				require.NoError(t, err)
-
-				return got.ThreadStatus
-			}
-
-			closeSettledInvoiceThreads(ctx, p.ServiceParams, &invoice.Invoice{
-				ID:              "inv_paid",
-				PaymentStatus:   tt.payment,
-				AmountRemaining: decimal.NewFromInt(tt.remaining),
-			})
-
-			want := types.EmailThreadStatusOpen
-			if tt.wantClosed {
-				want = types.EmailThreadStatusClosed
-			}
-
-			require.Equal(t, want, status(paid))
-			require.Equal(t, types.EmailThreadStatusOpen, status(other), "another invoice's thread stays open")
 		})
 	}
 }

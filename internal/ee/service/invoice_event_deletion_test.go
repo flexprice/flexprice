@@ -39,6 +39,7 @@ func (s *InvoiceEventDeletionGateSuite) SetupTest() {
 
 	s.svc = NewInvoiceService(ServiceParams{
 		Logger:                   s.GetLogger(),
+		WebhookPublisher:         s.GetWebhookPublisher(),
 		Config:                   s.GetConfig(),
 		DB:                       s.GetDB(),
 		Locker:                   s.GetLocker(),
