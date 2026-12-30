@@ -7,7 +7,7 @@ Last checked against `e76989e96` on 2026-12-30. Struct: `internal/domain/subscri
 ## Why it is shaped this way
 
 - **It has one current period, not a history.** Past periods exist only on invoices. Anything that bills an old period reloads line items by the invoice's own period start, because the subscription has already moved on.
-- **Type decides who bills.** `standalone` and `parent` bill themselves. `inherited` has no line items and never bills. `grouped_invoicing` has its own line items but bills inside its parent's invoice. `delegated_invoicing` is in the enum but no code assigns it: a subscription billed to another customer is `standalone` with `InvoicingCustomerID` set.
+- **Type decides who bills.** `standalone` and `parent` bill themselves. `inherited` has no line items and never bills. `grouped_invoicing` has its own line items but bills inside its parent's invoice. `delegated_invoicing` is in the enum but no code assigns it: a subscription billed to another customer has `InvoicingCustomerID` set and keeps its own type, so a `parent` can have one too.
 - **Pricing mode decides where line items come from.** `manual` stores them. `latest` derives them from the plan's price history on every read. See [plan price resolution](../../FLOWS/billing.md#plan-price-resolution).
 
 ## Connected to
