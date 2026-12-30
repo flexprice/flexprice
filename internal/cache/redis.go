@@ -324,6 +324,23 @@ func (c *redisCacheImpl) ForceCacheGet(ctx context.Context, key string) (interfa
 	return value, true
 }
 
+// ForceCacheGetWithError retrieves a value bypassing configuration checks and returns a Redis
+// failure as an error, so a caller can tell an outage from a missing key.
+func (c *redisCacheImpl) ForceCacheGetWithError(ctx context.Context, key string) (interface{}, bool, error) {
+	if c == nil {
+		return nil, false, errors.New("redis cache is not initialized")
+	}
+
+	value, err := c.client.Get(ctx, c.GetRedisKey(key)).Result()
+	if errors.Is(err, redis.Nil) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	return value, true, nil
+}
+
 // ForceCacheGetWithTTL retrieves a value and its remaining TTL from the cache bypassing configuration checks
 func (c *redisCacheImpl) ForceCacheGetWithTTL(ctx context.Context, key string) (interface{}, time.Duration, bool) {
 	if c == nil {

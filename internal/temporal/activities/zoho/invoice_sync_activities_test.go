@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
 
@@ -28,6 +29,7 @@ import (
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/testsuite"
+	"go.temporal.io/sdk/worker"
 )
 
 func buildZohoActivityTestContext() context.Context {
@@ -213,6 +215,10 @@ func TestZohoBooksInvoiceSyncWorkflow_NoLines(t *testing.T) {
 			scope := &cnActivityEntityScope{}
 			act := zohoactivities.NewInvoiceSyncActivities(factory, scope, logger.NewNoopLogger())
 			env := (&testsuite.WorkflowTestSuite{}).NewTestWorkflowEnvironment()
+			// The SDK fails a workflow whose goroutine does not yield for one second of wall time. A
+			// loaded machine running the race detector can pass that, and the workflow then fails
+			// before its activity runs. This test checks the sync outcome, not workflow CPU time.
+			env.SetWorkerOptions(worker.Options{DeadlockDetectionTimeout: time.Minute})
 			env.RegisterActivity(act.SyncInvoiceToZoho)
 			var published []models.InvoiceSyncWebhookInput
 			env.RegisterActivityWithOptions(func(_ context.Context, input models.InvoiceSyncWebhookInput) error {

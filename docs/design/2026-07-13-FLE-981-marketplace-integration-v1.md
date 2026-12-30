@@ -205,6 +205,8 @@ sequenceDiagram
 ```
 `role_arn` and `external_id` are both submitted by the tenant (the frontend derives `external_id` deterministically from `tenant_id`, displays it inline with the static IAM/trust policy templates, and the tenant pastes the identical value into their own AWS trust policy) and both stored encrypted, so a single decrypt at cron time yields everything `AssumeRole` needs.
 
+> **Superseded in part.** Flexprice now issues `external_id`. `POST /v1/connections/setup` returns a random value that stays valid for a limited time, the tenant puts it in the trust policy, and create stores that issued value and ignores any `external_id` in the request. `role_arn` is still submitted by the tenant.
+
 ```go
 type AWSMarketplaceConnectionSecrets struct {
     RoleArn    string `json:"role_arn"`

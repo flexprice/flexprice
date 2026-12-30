@@ -52,6 +52,10 @@ type RedisCache interface {
 
 	ForceCacheGetWithTTL(ctx context.Context, key string) (interface{}, time.Duration, bool)
 
+	// ForceCacheGetWithError reads a value without checking if the cache is enabled. Unlike
+	// ForceCacheGet it returns a Redis failure as an error instead of reporting a miss.
+	ForceCacheGetWithError(ctx context.Context, key string) (_ interface{}, found bool, _ error)
+
 	// GetBulk retrieves many keys in one round trip, returning the values
 	// found (keyed by the original key) and the keys not found — callers
 	// fetch those from the DB and Set them back. A disabled cache reports
@@ -158,6 +162,9 @@ const (
 	PrefixUsageRollupEligibility = "usage_rollup_eligibility:v1:"
 	// Kept apart from PrefixEvent dedup keys.
 	PrefixRejectedWebhook = "rejected_webhook:v1:"
+	// PrefixConnectionIssuedValues holds the JSON of types.ConnectionIssuedValues for a connection
+	// not yet created (used with the provider type), until it is created or the values expire.
+	PrefixConnectionIssuedValues = "connection_issued_values:v1:"
 	// Usage rollup: a customer's hourly SUM/COUNT hash and MAX sorted set.
 	PrefixUsageRollupQty = "usage_rollup_qty:v1:"
 	PrefixUsageRollupMax = "usage_rollup_max:v1:"
