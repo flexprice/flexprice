@@ -172,11 +172,7 @@ func (s *emailNotificationService) replyStopsReminder(ctx context.Context, e *em
 	if at, err := time.Parse(time.RFC3339Nano, e.Metadata[emaillog.MetaApprovedAt]); err == nil {
 		since = at
 	}
-	if s.Collections == nil {
-		return nil
-	}
-
-	awaiting, err := s.Collections.AwaitingReplySince(ctx, e.EntityID, since)
+	awaiting, err := NewEmailThreadService(s.ServiceParams).AwaitingReplySince(ctx, e.EntityID, since)
 	if err != nil {
 		return err
 	}

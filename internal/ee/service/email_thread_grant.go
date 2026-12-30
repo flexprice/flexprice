@@ -1,4 +1,4 @@
-package collections
+package service
 
 import (
 	"context"
@@ -35,12 +35,12 @@ func (m grantMailboxes) holder(connectionID, tenantID, environmentID string) *co
 	return c
 }
 
-func (p *conversationService) grantThreads(ctx context.Context, mailboxes grantMailboxes, providerThreadID string) ([]*grantThreadMatch, error) {
+func (s *emailThreadService) grantThreads(ctx context.Context, mailboxes grantMailboxes, providerThreadID string) ([]*grantThreadMatch, error) {
 	if len(mailboxes) == 0 {
 		return nil, nil
 	}
 
-	threads, err := p.EmailThreadRepo.List(types.WithForceWriter(ctx), &types.EmailThreadFilter{
+	threads, err := s.EmailThreadRepo.List(types.WithForceWriter(ctx), &types.EmailThreadFilter{
 		QueryFilter:       types.NewNoLimitQueryFilter(),
 		AcrossTenants:     true,
 		ConnectionIDs:     lo.Keys(mailboxes),
@@ -72,13 +72,13 @@ func threadConnectionIDs(threads []*emailthread.EmailThread) []string {
 	return ids
 }
 
-func (p *conversationService) grantThreadMailboxes(ctx context.Context, threads []*emailthread.EmailThread, grantHash string) (grantMailboxes, error) {
+func (s *emailThreadService) grantThreadMailboxes(ctx context.Context, threads []*emailthread.EmailThread, grantHash string) (grantMailboxes, error) {
 	ids := threadConnectionIDs(threads)
 	if len(ids) == 0 {
 		return nil, nil
 	}
 
-	conns, err := p.ConnectionRepo.List(types.WithForceWriter(ctx), &types.ConnectionFilter{
+	conns, err := s.ConnectionRepo.List(types.WithForceWriter(ctx), &types.ConnectionFilter{
 		ProviderType:  types.SecretProviderNylas,
 		ConnectionIDs: ids,
 		AcrossTenants: true,
@@ -121,7 +121,7 @@ func matchGrantThreads(threads []*emailthread.EmailThread, mailboxes grantMailbo
 	return matches
 }
 
-func (p *conversationService) grantEmails(ctx context.Context, mailboxes grantMailboxes, filter *types.EmailLogFilter) ([]*emaillog.EmailLog, error) {
+func (s *emailThreadService) grantEmails(ctx context.Context, mailboxes grantMailboxes, filter *types.EmailLogFilter) ([]*emaillog.EmailLog, error) {
 	if len(mailboxes) == 0 {
 		return nil, nil
 	}
@@ -129,7 +129,7 @@ func (p *conversationService) grantEmails(ctx context.Context, mailboxes grantMa
 	filter.AcrossTenants, filter.AllDirections = true, true
 	filter.ConnectionIDs, filter.Provider = lo.Keys(mailboxes), types.EmailProviderNylas
 
-	logs, err := p.EmailLogRepo.List(types.WithForceWriter(ctx), filter)
+	logs, err := s.EmailLogRepo.List(types.WithForceWriter(ctx), filter)
 	if err != nil {
 		return nil, err
 	}
@@ -147,15 +147,15 @@ type unmatchedGrantThread struct {
 
 // readUnmatchedGrantThread reads sends, then marks, then the thread: a send records or marks in one commit and a
 // mark clears only once its thread exists, so this order misses no send moving on between reads.
-func (p *conversationService) readUnmatchedGrantThread(ctx context.Context, grantHash, providerThreadID string) (*unmatchedGrantThread, error) {
-	holders, err := p.Mailboxes.GrantHolders(ctx, grantHash)
+func (s *emailThreadService) readUnmatchedGrantThread(ctx context.Context, grantHash, providerThreadID string) (*unmatchedGrantThread, error) {
+	holders, err := NewMailboxService(s.ServiceParams).GrantHolders(ctx, grantHash)
 	if err != nil {
 		return nil, err
 	}
 
 	mailboxes := grantMailboxes(holders)
 	// A queued email with a stamped key may be out unrecorded: the stamp is committed before each send.
-	queued, err := p.grantEmails(ctx, mailboxes, &types.EmailLogFilter{
+	queued, err := s.grantEmails(ctx, mailboxes, &types.EmailLogFilter{
 		QueryFilter:      types.NewNoLimitQueryFilter(),
 		DeliveryStatuses: []types.EmailDeliveryStatus{types.EmailDeliveryStatusQueued},
 	})
@@ -167,7 +167,7 @@ func (p *conversationService) readUnmatchedGrantThread(ctx context.Context, gran
 		sendActive: lo.SomeBy(queued, func(l *emaillog.EmailLog) bool { return l.Metadata[types.EmailMetaKeyFirstUsed] != "" }),
 	}
 
-	marked, err := p.grantEmails(ctx, mailboxes, &types.EmailLogFilter{
+	marked, err := s.grantEmails(ctx, mailboxes, &types.EmailLogFilter{
 		QueryFilter:              &types.QueryFilter{Limit: lo.ToPtr(2)},
 		PendingProviderThreadIDs: []string{providerThreadID},
 	})
@@ -177,7 +177,7 @@ func (p *conversationService) readUnmatchedGrantThread(ctx context.Context, gran
 
 	state.marked = marked
 
-	threads, err := p.grantThreads(ctx, mailboxes, providerThreadID)
+	threads, err := s.grantThreads(ctx, mailboxes, providerThreadID)
 	if err != nil {
 		return nil, err
 	}

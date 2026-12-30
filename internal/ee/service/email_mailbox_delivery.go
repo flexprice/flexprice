@@ -73,9 +73,9 @@ func (s *emailNotificationService) deliverFromMailbox(ctx context.Context, e *em
 	case attempt.sent:
 		s.Logger.Info(ctx, "email sent from connected mailbox", "email_log_id", e.ID, "connection_id", conn.ID)
 
-		if send.resumed && s.Collections != nil {
+		if send.resumed {
 			// Read at once; the mark saved with the sent status has the dispatcher retry until it succeeds.
-			if err := s.Collections.ReconcileMailboxThread(ctx, e.ID); err != nil {
+			if err := NewEmailThreadService(s.ServiceParams).ReconcileMailboxThread(ctx, e.ID); err != nil {
 				s.Logger.Error(ctx, "could not read the thread of a resumed mailbox send yet", "error", err, "email_log_id", e.ID)
 			}
 		}
@@ -224,17 +224,18 @@ func (s *emailNotificationService) recordMailboxSend(ctx context.Context, cur *e
 	for k, v := range send.composed.metadata {
 		b = b.WithMetadata(k, v)
 	}
+	threads := NewEmailThreadService(s.ServiceParams)
 	threadID := ""
 
-	if cur.EntityType == types.SystemEntityTypeInvoice && s.Collections != nil {
+	if cur.EntityType == types.SystemEntityTypeInvoice {
 		var err error
-		if threadID, err = s.openMailboxThread(ctx, cur, send, res, sentAt); err != nil {
+		if threadID, err = s.openMailboxThread(ctx, threads, cur, send, res, sentAt); err != nil {
 			return err
 		}
 	}
 	if threadID != "" {
 		// Its copy from the mailbox may have been recorded first, when the send joined a thread already recorded.
-		if err := s.Collections.SupersedeMailboxCopy(ctx, threadID, res.ProviderMessageID, types.BareAddress(cur.FromAddress)); err != nil {
+		if err := threads.SupersedeMailboxCopy(ctx, threadID, res.ProviderMessageID, types.BareAddress(cur.FromAddress)); err != nil {
 			return err
 		}
 
@@ -243,7 +244,7 @@ func (s *emailNotificationService) recordMailboxSend(ctx context.Context, cur *e
 		b = b.WithThreadMessage(threadID, utils.MapString(send.conn.Metadata, "display_name"), bodyText, send.attachmentNames())
 		if send.resumed && res.ProviderThreadID != "" {
 			// Saved with the sent status: replies may already be in the thread, and are read from the mailbox until
-			// that succeeds (reconcileMailboxThread).
+			// that succeeds (ReconcileMailboxThread).
 			b = b.WithPendingProviderThread(res.ProviderThreadID)
 		}
 	}
@@ -252,11 +253,17 @@ func (s *emailNotificationService) recordMailboxSend(ctx context.Context, cur *e
 		return err
 	}
 	// A copy superseded above may have counted as the merchant's answer; the email replacing it never does.
-	return s.Collections.RecomputeReplyState(ctx, threadID, types.BareAddress(cur.FromAddress))
+	return threads.RecomputeReplyState(ctx, threadID, types.BareAddress(cur.FromAddress))
 }
 
-func (s *emailNotificationService) openMailboxThread(ctx context.Context, e *emaillog.EmailLog, send *mailboxSend, res emailtypes.SendResult, sentAt time.Time) (string, error) {
-	return s.Collections.OpenMailboxThread(ctx, &emailthread.EmailThread{
+// openMailboxThread records the thread a mailbox send to an invoice's customer opened or joined, under the invoice's
+// conversation lock.
+func (s *emailNotificationService) openMailboxThread(ctx context.Context, threads EmailThreadService, e *emaillog.EmailLog, send *mailboxSend, res emailtypes.SendResult, sentAt time.Time) (string, error) {
+	if err := threads.LockInvoiceConversation(ctx, e.EntityID); err != nil {
+		return "", err
+	}
+
+	return threads.RecordInvoiceThread(ctx, &emailthread.EmailThread{
 		ID:               types.GenerateUUIDWithPrefix(types.UUIDPrefixEmailThread),
 		EntityType:       types.SystemEntityTypeInvoice,
 		EntityID:         e.EntityID,

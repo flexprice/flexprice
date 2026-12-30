@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -32,8 +33,9 @@ func TestVerifyNylasWebhookEchoesOnlyAChallenge(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, verify("?challenge="+strings.Repeat("a", nylasChallengeMaxLen+1)).Code)
 }
 
-// fakeMailboxWebhooks records what the handler hands to the mailbox webhook service.
+// fakeMailboxWebhooks records what the handler hands to the email thread service.
 type fakeMailboxWebhooks struct {
+	service.EmailThreadService
 	body      []byte
 	signature string
 	err       error

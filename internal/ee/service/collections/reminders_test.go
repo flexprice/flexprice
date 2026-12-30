@@ -172,7 +172,7 @@ func (f *reminderFixture) setCollections(t *testing.T, ctx context.Context, enab
 
 func (f *reminderFixture) serviceWith(repo collectionsdomain.InvoiceReminderRepository) ReminderService {
 	sp := f.params(repo)
-	return NewReminderService(NewServiceParams(sp, service.NewSettingsService(sp), service.NewEmailNotificationService(sp)))
+	return NewReminderService(sp)
 }
 
 func (f *reminderFixture) params(repo collectionsdomain.InvoiceReminderRepository) service.ServiceParams {
@@ -183,7 +183,7 @@ func (f *reminderFixture) params(repo collectionsdomain.InvoiceReminderRepositor
 		panic(err)
 	}
 
-	return wire(service.ServiceParams{
+	return service.ServiceParams{
 		EncryptionService: enc,
 		Logger:            log, DB: testutil.NewMockPostgresClient(log), CustomerRepo: f.customers, TenantRepo: f.tenants, InvoiceRepo: f.invoices,
 		InvoiceReminderRepo: repo, CollectionsRepo: f.board, SettingsRepo: f.settings, EmailLogRepo: &countingEmailLogs{Repository: f.logs, calls: &f.lists}, EmailThreadRepo: f.threads, EmailProvider: f.sent,
@@ -195,7 +195,7 @@ func (f *reminderFixture) params(repo collectionsdomain.InvoiceReminderRepositor
 			Email:         config.EmailConfig{Enabled: f.emailOn, Provider: string(types.EmailProviderLocal), SenderLocalPart: "billing", SenderDomain: "mail.test"},
 			HostedInvoice: config.HostedInvoiceConfig{BaseURL: f.hostedURL},
 		},
-	}, nil)
+	}
 }
 
 func (f *reminderFixture) customer(t *testing.T, ctx context.Context, id, name, email string) {
@@ -296,6 +296,21 @@ func TestReminder_GetRendersPendingWithoutWriting(t *testing.T) {
 	require.Nil(t, v.CreatedAt, "no timestamps until someone acts")
 	require.Equal(t, "Invoice is 40 days overdue, so a firm tone.", v.ToneReason)
 	require.Zero(t, f.reminders.Writes(), "reads store nothing")
+}
+
+// An invoice the caller cannot read is not found, rather than read as having no threads.
+func TestReminder_ThreadsOfAnUnknownInvoiceAreNotFound(t *testing.T) {
+	ctx := reminderCtxFor("tenant_a", "env_a")
+	f := newReminderFixture(t, ctx)
+	f.customer(t, ctx, "cust_1", "Acme", "ap@acme.test")
+	f.overdue(t, ctx, "a1", "cust_1", 100, 5)
+
+	resp, err := f.svc.ListThreads(ctx, "a1")
+	require.NoError(t, err)
+	require.Empty(t, resp.Threads)
+
+	_, err = f.svc.ListThreads(ctx, "missing")
+	requireKind(t, err, ierr.ErrNotFound)
 }
 
 func TestReminder_NotFoundWhenNotOpenAndOverdue(t *testing.T) {

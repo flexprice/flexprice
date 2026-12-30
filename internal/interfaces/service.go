@@ -2,12 +2,9 @@ package interfaces
 
 import (
 	"context"
-	"net/http"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
-	"github.com/flexprice/flexprice/internal/domain/emaillog"
-	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/payment"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
@@ -20,17 +17,6 @@ import (
 	"github.com/flexprice/flexprice/internal/webhook/publisher"
 	"github.com/shopspring/decimal"
 )
-
-type FeatureFlags interface {
-	IsFeatureEnabled(ctx context.Context, flag types.FeatureFlag) (bool, error)
-}
-
-type ReminderEmailService interface {
-	QueueReminderEmail(ctx context.Context, reminder emaillog.ReminderEmail) (*emaillog.EmailLog, error)
-	CancelReminderEmail(ctx context.Context, key string) error
-	RequireCustomerEmailsEnabled(ctx context.Context) error
-	ReminderEmailExtras(ctx context.Context, invoiceID string) (*dto.ReminderEmailExtras, error)
-}
 
 // BillingEntityScope puts a record's billing entity in ctx so connection lookups find only that entity's connections.
 // Off tenants get ctx unchanged.
@@ -404,31 +390,6 @@ type ServiceDependencies struct {
 	RefundService                   RefundService
 	WebhookPublisher                publisher.WebhookPublisher
 	DB                              postgres.IClient
-}
-
-// CollectionsHook is what billing and the email engine need from dunning collections, without importing it.
-type CollectionsHook interface {
-	// CloseSettledInvoiceThreads runs in its own transaction once the invoice update that settles it commits.
-	CloseSettledInvoiceThreads(ctx context.Context, inv *invoice.Invoice) error
-
-	// SweepMailboxReplies reconciles marked mailbox sends and settles stalled console replies.
-	SweepMailboxReplies(ctx context.Context)
-
-	ReconcileMailboxThread(ctx context.Context, emailLogID string) error
-
-	AwaitingReplySince(ctx context.Context, invoiceID string, since time.Time) (bool, error)
-
-	OpenMailboxThread(ctx context.Context, t *emailthread.EmailThread) (string, error)
-
-	SupersedeMailboxCopy(ctx context.Context, threadID, providerMessageID, mailbox string) error
-
-	RecomputeReplyState(ctx context.Context, threadID, mailbox string) error
-}
-
-// MailboxWebhookService is what the public webhook route needs from dunning collections, without importing it.
-type MailboxWebhookService interface {
-	// HandleNylasWebhook verifies a signed mailbox notification and records the reply or expired grant it reports.
-	HandleNylasWebhook(ctx context.Context, body []byte, header http.Header) error
 }
 
 // SelfBillingHook keeps a tenant's Flexprice Cloud customer in step with the tenant without importing self-billing.

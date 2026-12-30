@@ -55,7 +55,7 @@ type WebhookHandler struct {
 	billingEntityService            service.BillingEntityService
 	emailNotificationService        service.EmailNotificationService
 	webhookPublisher                publisher.WebhookPublisher
-	mailboxWebhookService           interfaces.MailboxWebhookService
+	emailThreadService              service.EmailThreadService
 }
 
 // NewWebhookHandler creates a new webhook handler
@@ -77,7 +77,7 @@ func NewWebhookHandler(
 	billingEntityService service.BillingEntityService,
 	emailNotificationService service.EmailNotificationService,
 	webhookPublisher publisher.WebhookPublisher,
-	mailboxWebhookService interfaces.MailboxWebhookService,
+	emailThreadService service.EmailThreadService,
 ) *WebhookHandler {
 	return &WebhookHandler{
 		config:                          cfg,
@@ -97,7 +97,7 @@ func NewWebhookHandler(
 		billingEntityService:            billingEntityService,
 		emailNotificationService:        emailNotificationService,
 		webhookPublisher:                webhookPublisher,
-		mailboxWebhookService:           mailboxWebhookService,
+		emailThreadService:              emailThreadService,
 	}
 }
 
@@ -1575,7 +1575,7 @@ func (h *WebhookHandler) HandleNylasWebhook(c *gin.Context) {
 		c.Error(ierr.WithError(err).WithHint("Failed to read request body").Mark(ierr.ErrValidation))
 		return
 	}
-	if err := h.mailboxWebhookService.HandleNylasWebhook(c.Request.Context(), body, c.Request.Header); err != nil {
+	if err := h.emailThreadService.HandleNylasWebhook(c.Request.Context(), body, c.Request.Header); err != nil {
 		c.Error(err)
 		return
 	}

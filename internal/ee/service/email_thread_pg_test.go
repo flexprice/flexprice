@@ -1,4 +1,4 @@
-package collections
+package service
 
 import (
 	"context"
@@ -11,6 +11,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	entrepo "github.com/flexprice/flexprice/internal/repository/ent"
+	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
@@ -21,17 +22,17 @@ import (
 type conversationFixture struct {
 	ctx, other context.Context
 	raw        *sql.DB
-	p          *conversationService
+	p          *emailThreadService
 	tenantID   string
 	connID     string
 }
 
 func newConversationFixture(t *testing.T) *conversationFixture {
 	t.Helper()
-	raw, db, log := realPostgres(t)
+	raw, db, log := testutil.RealPostgres(t)
 	f := &conversationFixture{
 		raw: raw, tenantID: types.GenerateUUIDWithPrefix("tenant"), connID: types.GenerateUUIDWithPrefix("conn"),
-		p: &conversationService{ServiceParams{DB: db, Logger: log, EmailLogRepo: entrepo.NewEmailLogRepository(db, log), EmailThreadRepo: entrepo.NewEmailThreadRepository(db, log)}},
+		p: &emailThreadService{ServiceParams{DB: db, Logger: log, EmailLogRepo: entrepo.NewEmailLogRepository(db, log), EmailThreadRepo: entrepo.NewEmailThreadRepository(db, log)}},
 	}
 	f.ctx = types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), "env_thread")
 	f.other = types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), "env_thread_other")
@@ -177,9 +178,9 @@ func TestConversationCloseEntityThreadsClosesOnlyThatInvoice(t *testing.T) {
 	otherEnv := f.upsert(f.other, t, "inv_paid", "pthread-paid-1", base)
 
 	require.NoError(t, f.p.DB.WithTx(f.ctx, func(txCtx context.Context) error {
-		return f.p.closeEntityThreads(txCtx, types.SystemEntityTypeInvoice, "inv_paid")
+		return f.p.CloseEntityThreads(txCtx, types.SystemEntityTypeInvoice, "inv_paid")
 	}))
-	require.NoError(t, f.p.closeEntityThreads(f.ctx, types.SystemEntityTypeInvoice, "inv_paid"), "closing again is a no-op")
+	require.NoError(t, f.p.CloseEntityThreads(f.ctx, types.SystemEntityTypeInvoice, "inv_paid"), "closing again is a no-op")
 
 	require.Equal(t, types.EmailThreadStatusClosed, f.threadStatus(t, first))
 	require.Equal(t, types.EmailThreadStatusClosed, f.threadStatus(t, second))
@@ -197,13 +198,13 @@ func TestConversationMerchantFollowUpAloneIsNoExchange(t *testing.T) {
 	noon := time.Now().UTC().Truncate(time.Hour)
 	threadID := f.upsert(f.ctx, t, "inv_thread", "pthread-follow-up", noon)
 	f.record(t, threadID, "msg-follow-up", types.EmailDirectionOutbound, noon.Add(time.Minute))
-	require.NoError(t, f.p.recomputeReplyState(f.ctx, threadID, "ar@flex.test"))
+	require.NoError(t, f.p.RecomputeReplyState(f.ctx, threadID, "ar@flex.test"))
 	awaiting, at := f.replyState(t, threadID)
 	require.False(t, awaiting)
 	require.Nil(t, at, "a follow-up alone is not a customer reply")
 
 	f.record(t, threadID, "msg-customer", types.EmailDirectionInbound, noon.Add(2*time.Minute))
-	require.NoError(t, f.p.recomputeReplyState(f.ctx, threadID, "ar@flex.test"))
+	require.NoError(t, f.p.RecomputeReplyState(f.ctx, threadID, "ar@flex.test"))
 	awaiting, at = f.replyState(t, threadID)
 	require.True(t, awaiting, "the customer's message after the follow-up awaits an answer")
 	require.True(t, lo.FromPtr(at).Equal(noon.Add(2*time.Minute)))
@@ -264,7 +265,7 @@ func TestConversationReplyStateConvergesWhateverTheArrivalOrder(t *testing.T) {
 				_, recorded, err := f.p.recordThreadMessage(f.ctx, rows[key])
 				require.NoError(t, err, name)
 				require.True(t, recorded, name)
-				require.NoError(t, f.p.recomputeReplyState(f.ctx, threadID, "ar@flex.test"), name)
+				require.NoError(t, f.p.RecomputeReplyState(f.ctx, threadID, "ar@flex.test"), name)
 			}
 
 			awaiting, at := f.replyState(t, threadID)
@@ -276,7 +277,7 @@ func TestConversationReplyStateConvergesWhateverTheArrivalOrder(t *testing.T) {
 		threadID := f.upsert(f.ctx, t, "inv_thread", "pthread-order-0", noon)
 		_, err := f.raw.Exec(`UPDATE email_threads SET awaiting_reply = $2 WHERE id = $1`, threadID, answered)
 		require.NoError(t, err)
-		require.True(t, ierr.IsNotFound(f.p.recomputeReplyState(f.other, threadID, "ar@flex.test")))
+		require.True(t, ierr.IsNotFound(f.p.RecomputeReplyState(f.other, threadID, "ar@flex.test")))
 		awaiting, _ := f.replyState(t, threadID)
 		require.Equal(t, answered, awaiting, "another environment cannot change the thread")
 	}
@@ -287,7 +288,7 @@ func TestConversationWritesByIDReportAMissingRow(t *testing.T) {
 	noon := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
 	threadID := f.upsert(f.ctx, t, "inv_thread", "pthread-missing", noon)
 	f.record(t, threadID, "msg-missing", types.EmailDirectionInbound, noon)
-	require.NoError(t, f.p.recomputeReplyState(f.ctx, threadID, "ar@flex.test"))
+	require.NoError(t, f.p.RecomputeReplyState(f.ctx, threadID, "ar@flex.test"))
 
 	readUpdatedAt := func() time.Time {
 		var updatedAt time.Time
@@ -297,11 +298,11 @@ func TestConversationWritesByIDReportAMissingRow(t *testing.T) {
 	}
 	before := readUpdatedAt()
 
-	require.NoError(t, f.p.recomputeReplyState(f.ctx, threadID, "ar@flex.test"), "an unchanged state is not an error")
+	require.NoError(t, f.p.RecomputeReplyState(f.ctx, threadID, "ar@flex.test"), "an unchanged state is not an error")
 	require.True(t, readUpdatedAt().Equal(before), "an unchanged state is not written")
 
 	for name, ctx := range map[string]context.Context{"missing": f.ctx, "other environment": f.other} {
 		id := lo.Ternary(name == "missing", "thread_missing", threadID)
-		require.True(t, ierr.IsNotFound(f.p.recomputeReplyState(ctx, id, "ar@flex.test")), name)
+		require.True(t, ierr.IsNotFound(f.p.RecomputeReplyState(ctx, id, "ar@flex.test")), name)
 	}
 }

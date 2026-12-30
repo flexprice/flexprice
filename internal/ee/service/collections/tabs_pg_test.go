@@ -7,6 +7,7 @@ import (
 
 	collectionsdomain "github.com/flexprice/flexprice/internal/domain/collections"
 	entrepo "github.com/flexprice/flexprice/internal/repository/ent"
+	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
@@ -14,7 +15,7 @@ import (
 
 // An invoice whose customer replied, still unanswered, is in Replies only: its status tab neither lists nor counts it.
 func TestRepliedInvoiceLeavesItsStatusTab(t *testing.T) {
-	raw, db, log := realPostgres(t)
+	raw, db, log := testutil.RealPostgres(t)
 	tenantID, envID := types.GenerateUUIDWithPrefix("tenant"), "env_tabs"
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), envID)
 
@@ -69,7 +70,7 @@ func TestRepliedInvoiceLeavesItsStatusTab(t *testing.T) {
 
 // A board row counts the customer's replies across the invoice's threads and shows the latest, as the threads keep them.
 func TestBoardRowSumsRepliesAcrossThreads(t *testing.T) {
-	raw, db, log := realPostgres(t)
+	raw, db, log := testutil.RealPostgres(t)
 	tenantID, envID := types.GenerateUUIDWithPrefix("tenant"), "env_tabs_count"
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), envID)
 
@@ -117,7 +118,7 @@ func TestBoardRowSumsRepliesAcrossThreads(t *testing.T) {
 // An invoice awaits a reply while any of its threads does, whichever was written in last, and is counted once as
 // answered when none does.
 func TestInvoiceAwaitsWhileAnyThreadAwaits(t *testing.T) {
-	raw, db, log := realPostgres(t)
+	raw, db, log := testutil.RealPostgres(t)
 	tenantID, envID := types.GenerateUUIDWithPrefix("tenant"), "env_tie"
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), envID)
 

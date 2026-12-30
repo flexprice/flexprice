@@ -24,71 +24,27 @@ import (
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
 )
 
-// collectionsCalls records what the email engine asked of collections.
-type collectionsCalls struct {
-	noCollections
-	openErr    error
-	opened     []*emailthread.EmailThread
-	superseded [][3]string // thread, provider message, mailbox
-	recomputed [][2]string // thread, mailbox
-	reconciled []string
-	// threadLogged reports whether the stored email already names the thread; recomputedLogged records it at each
-	// recompute, which reads the thread's logs.
-	threadLogged     func(threadID string) bool
-	recomputedLogged []bool
-	awaiting         bool
+// threadCreateFails is a thread store that cannot record a new thread.
+type threadCreateFails struct {
+	*testutil.InMemoryEmailThreadStore
 }
 
-func (c *collectionsCalls) CloseSettledInvoiceThreads(context.Context, *invoice.Invoice) error {
-	return nil
-}
-
-func (c *collectionsCalls) SweepMailboxReplies(context.Context) {}
-
-func (c *collectionsCalls) AwaitingReplySince(context.Context, string, time.Time) (bool, error) {
-	return c.awaiting, nil
-}
-
-func (c *collectionsCalls) OpenMailboxThread(_ context.Context, t *emailthread.EmailThread) (string, error) {
-	if c.openErr != nil {
-		return "", c.openErr
-	}
-
-	c.opened = append(c.opened, t)
-
-	return t.ID, nil
-}
-
-func (c *collectionsCalls) SupersedeMailboxCopy(_ context.Context, threadID, providerMessageID, mailbox string) error {
-	c.superseded = append(c.superseded, [3]string{threadID, providerMessageID, mailbox})
-	return nil
-}
-
-func (c *collectionsCalls) RecomputeReplyState(_ context.Context, threadID, mailbox string) error {
-	c.recomputed = append(c.recomputed, [2]string{threadID, mailbox})
-	if c.threadLogged != nil {
-		c.recomputedLogged = append(c.recomputedLogged, c.threadLogged(threadID))
-	}
-
-	return nil
-}
-
-func (c *collectionsCalls) ReconcileMailboxThread(_ context.Context, emailLogID string) error {
-	c.reconciled = append(c.reconciled, emailLogID)
-	return nil
+func (threadCreateFails) Create(context.Context, *emailthread.EmailThread) error {
+	return errors.New("thread too long for its column")
 }
 
 // mailboxFixture is an invoice email queued for the connected mailbox conn_gone, which is not stored until a test
-// connects it.
+// connects it. Its invoice inv_1 is still owed.
 type mailboxFixture struct {
-	logs  *testutil.InMemoryEmailLogStore
-	conns *testutil.InMemoryConnectionStore
-	calls *collectionsCalls
-	svc   *emailNotificationService
-	email *emaillog.EmailLog
+	logs    *testutil.InMemoryEmailLogStore
+	conns   *testutil.InMemoryConnectionStore
+	threads *testutil.InMemoryEmailThreadStore
+	svc     *emailNotificationService
+	email   *emaillog.EmailLog
 }
 
 func newMailboxFixture(t *testing.T) (*mailboxFixture, context.Context) {
@@ -97,30 +53,118 @@ func newMailboxFixture(t *testing.T) (*mailboxFixture, context.Context) {
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_mbx"), "env_mbx")
 	log := logger.NewNoopLogger()
 	cfg := &config.Configuration{Secrets: config.SecretsConfig{EncryptionKey: "mailbox-test-key"}}
-	cfg.Email.Nylas.APIKey, cfg.Email.Nylas.WebhookSecret = "key", "secret"
+	cfg.Email.Nylas.APIKey = "key"
+	cfg.Email.Nylas.WebhookSecret = "secret"
 	enc, err := security.NewEncryptionService(cfg, log)
 	require.NoError(t, err)
 
-	f := &mailboxFixture{logs: testutil.NewInMemoryEmailLogStore(), conns: testutil.NewInMemoryConnectionStore(), calls: &collectionsCalls{}}
+	logs := testutil.NewInMemoryEmailLogStore()
+	f := &mailboxFixture{
+		logs:    logs,
+		conns:   testutil.NewInMemoryConnectionStore(),
+		threads: testutil.NewInMemoryEmailThreadStore(logs),
+	}
+	invoices := testutil.NewInMemoryInvoiceStore()
+	require.NoError(t, invoices.Create(ctx, &invoice.Invoice{
+		ID:              "inv_1",
+		InvoiceStatus:   types.InvoiceStatusFinalized,
+		PaymentStatus:   types.PaymentStatusPending,
+		AmountRemaining: decimal.NewFromInt(100),
+		BaseModel:       types.GetDefaultBaseModel(ctx),
+	}))
 	f.svc = &emailNotificationService{ServiceParams: ServiceParams{
-		Logger: log, Config: cfg, DB: testutil.NewMockPostgresClient(log), EncryptionService: enc,
-		EmailLogRepo: f.logs, ConnectionRepo: f.conns, Collections: f.calls,
+		Logger:            log,
+		Config:            cfg,
+		DB:                testutil.NewMockPostgresClient(log),
+		EncryptionService: enc,
+		EmailLogRepo:      f.logs,
+		ConnectionRepo:    f.conns,
+		EmailThreadRepo:   f.threads,
+		InvoiceRepo:       invoices,
 	}}
 	f.useNylas(nil)
 	f.email = &emaillog.EmailLog{
-		ID: types.GenerateUUIDWithPrefix("elog"), EnvironmentID: "env_mbx", EntityType: types.SystemEntityTypeInvoice, EntityID: "inv_1",
-		TemplateKey: types.EmailTemplateInvoicePaymentReminder, Trigger: types.EmailTriggerManual, Provider: types.EmailProviderNylas,
-		FromAddress: "Flex AR <ar@flex.test>", ReplyTo: "ar@flex.test", ToAddresses: []string{"ap@acme.test"}, Subject: "Invoice INV-1 is past due",
-		ConnectionID: lo.ToPtr("conn_gone"), DeliveryStatus: types.EmailDeliveryStatusQueued, Metadata: types.Metadata{},
-		BaseModel: types.GetDefaultBaseModel(ctx),
+		ID:             types.GenerateUUIDWithPrefix("elog"),
+		EnvironmentID:  "env_mbx",
+		EntityType:     types.SystemEntityTypeInvoice,
+		EntityID:       "inv_1",
+		TemplateKey:    types.EmailTemplateInvoicePaymentReminder,
+		Trigger:        types.EmailTriggerManual,
+		Provider:       types.EmailProviderNylas,
+		FromAddress:    "Flex AR <ar@flex.test>",
+		ReplyTo:        "ar@flex.test",
+		ToAddresses:    []string{"ap@acme.test"},
+		Subject:        "Invoice INV-1 is past due",
+		ConnectionID:   lo.ToPtr("conn_gone"),
+		DeliveryStatus: types.EmailDeliveryStatusQueued,
+		Metadata:       types.Metadata{},
+		BaseModel:      types.GetDefaultBaseModel(ctx),
 	}
 	require.NoError(t, f.logs.Create(ctx, f.email))
-	f.calls.threadLogged = func(threadID string) bool {
-		got, err := f.logs.Get(ctx, f.email.ID)
-		return err == nil && lo.FromPtr(got.EmailThreadID) == threadID
-	}
 
 	return f, ctx
+}
+
+// invoiceThreads lists the threads stored for inv_1.
+func (f *mailboxFixture) invoiceThreads(ctx context.Context, t *testing.T) []*emailthread.EmailThread {
+	t.Helper()
+
+	threads, err := f.threads.List(ctx, &types.EmailThreadFilter{
+		QueryFilter: types.NewNoLimitQueryFilter(),
+		EntityType:  types.SystemEntityTypeInvoice,
+		EntityIDs:   []string{"inv_1"},
+	})
+	require.NoError(t, err)
+
+	return threads
+}
+
+// threadMessage stores a message in the thread as the provider reported it.
+func (f *mailboxFixture) threadMessage(ctx context.Context, t *testing.T, threadID, from string, trigger types.EmailTrigger, direction types.EmailDirection, providerMessageID string, sentAt time.Time) *emaillog.EmailLog {
+	t.Helper()
+
+	m := &emaillog.EmailLog{
+		ID:                types.GenerateUUIDWithPrefix("elog"),
+		EnvironmentID:     "env_mbx",
+		EntityType:        types.SystemEntityTypeInvoice,
+		EntityID:          "inv_1",
+		Trigger:           trigger,
+		Direction:         direction,
+		Provider:          types.EmailProviderNylas,
+		FromAddress:       from,
+		ToAddresses:       []string{"ap@acme.test"},
+		Subject:           "Re: Invoice INV-1 is past due",
+		ConnectionID:      lo.ToPtr("conn_gone"),
+		EmailThreadID:     lo.ToPtr(threadID),
+		ProviderMessageID: lo.ToPtr(providerMessageID),
+		DeliveryStatus:    types.EmailDeliveryStatusSent,
+		SentAt:            lo.ToPtr(sentAt),
+		Metadata:          types.Metadata{},
+		BaseModel:         types.GetDefaultBaseModel(ctx),
+	}
+	require.NoError(t, f.logs.Create(ctx, m))
+
+	return m
+}
+
+// openThread stores the mailbox's provider thread pthread-1 for inv_1.
+func (f *mailboxFixture) openThread(ctx context.Context, t *testing.T, awaitingReply bool) *emailthread.EmailThread {
+	t.Helper()
+
+	thread := &emailthread.EmailThread{
+		ID:               types.GenerateUUIDWithPrefix(types.UUIDPrefixEmailThread),
+		EntityType:       types.SystemEntityTypeInvoice,
+		EntityID:         "inv_1",
+		ConnectionID:     lo.ToPtr("conn_gone"),
+		Provider:         types.EmailProviderNylas,
+		ProviderThreadID: "pthread-1",
+		ThreadStatus:     types.EmailThreadStatusOpen,
+		AwaitingReply:    awaitingReply,
+		BaseModel:        types.GetDefaultBaseModel(ctx),
+	}
+	require.NoError(t, f.threads.Create(ctx, thread))
+
+	return thread
 }
 
 // useNylas points the fixture's mailboxes at client.
@@ -304,7 +348,7 @@ func TestRateLimitedMailboxEmailIsListedOnceItsMailboxIsLost(t *testing.T) {
 	require.True(t, listed(), "the mailbox is lost, so the wait no longer applies")
 }
 
-// A sent reminder opens its invoice's thread through collections and shows in it as the person wrote it, with the
+// A sent reminder opens its invoice's thread and shows in it as the person wrote it, with the
 // files it carried; the layout around the text stays only in the stored HTML.
 func TestMailboxSendOpensTheInvoiceThreadAsWritten(t *testing.T) {
 	f, ctx := newMailboxFixture(t)
@@ -318,11 +362,12 @@ func TestMailboxSendOpensTheInvoiceThreadAsWritten(t *testing.T) {
 	}}
 
 	require.NoError(t, f.svc.recordMailboxSend(ctx, f.stored(ctx, t), send, emailtypes.SendResult{ProviderMessageID: "msg-out", ProviderThreadID: "pthread-1"}))
-	require.Len(t, f.calls.opened, 1)
-	opened := f.calls.opened[0]
-	require.Equal(t, "inv_1", opened.EntityID)
+	threads := f.invoiceThreads(ctx, t)
+	require.Len(t, threads, 1)
+	opened := threads[0]
 	require.Equal(t, "pthread-1", opened.ProviderThreadID)
 	require.Equal(t, "conn_gone", lo.FromPtr(opened.ConnectionID))
+	require.Equal(t, types.EmailThreadStatusOpen, opened.ThreadStatus, "the invoice is still owed")
 
 	got := f.stored(ctx, t)
 	require.Equal(t, types.EmailDeliveryStatusSent, got.DeliveryStatus)
@@ -335,17 +380,28 @@ func TestMailboxSendOpensTheInvoiceThreadAsWritten(t *testing.T) {
 	require.Nil(t, got.PendingProviderThreadID, "a first send has no replies to read back")
 }
 
-// The send replaces any copy of it the mailbox reported first, and the thread's reply state is recomputed for the
-// mailbox: the copy may have counted as the merchant's answer, the email replacing it never does.
+// The send joins the thread its copy from the mailbox opened and replaces that copy, and the thread's reply state is
+// recomputed: the copy counted as the merchant's answer to the customer, the email replacing it never does.
 func TestMailboxSendSupersedesItsCopyAndRecomputesTheReplyState(t *testing.T) {
 	f, ctx := newMailboxFixture(t)
 	send := &mailboxSend{conn: f.connect(ctx, t, "conn_gone", "grant"), composed: &composedEmail{}}
+	thread := f.openThread(ctx, t, false)
+	f.threadMessage(ctx, t, thread.ID, "ap@acme.test", types.EmailTriggerInbound, types.EmailDirectionInbound, "msg-customer", time.Now().Add(-2*time.Hour).UTC())
+	copyLog := f.threadMessage(ctx, t, thread.ID, "ar@flex.test", types.EmailTriggerExternal, types.EmailDirectionOutbound, "msg-reminder", time.Now().Add(-time.Hour).UTC())
 
 	require.NoError(t, f.svc.recordMailboxSend(ctx, f.stored(ctx, t), send, emailtypes.SendResult{ProviderMessageID: "msg-reminder", ProviderThreadID: "pthread-1"}))
-	threadID := f.calls.opened[0].ID
-	require.Equal(t, [][3]string{{threadID, "msg-reminder", "ar@flex.test"}}, f.calls.superseded)
-	require.Equal(t, [][2]string{{threadID, "ar@flex.test"}}, f.calls.recomputed)
-	require.Equal(t, []bool{true}, f.calls.recomputedLogged, "recomputed once the stored log names the thread")
+	require.Equal(t, thread.ID, lo.FromPtr(f.stored(ctx, t).EmailThreadID), "joined the thread already recorded")
+	require.Len(t, f.invoiceThreads(ctx, t), 1)
+
+	superseded, err := f.logs.Get(ctx, copyLog.ID)
+	require.NoError(t, err)
+	require.Equal(t, types.StatusArchived, superseded.Status)
+	require.Nil(t, superseded.ProviderMessageID, "its provider id is freed for the send")
+
+	recomputed, err := f.threads.Get(ctx, thread.ID)
+	require.NoError(t, err)
+	require.True(t, recomputed.AwaitingReply, "the reminder does not answer the customer")
+	require.Equal(t, 1, recomputed.ReplyCount)
 }
 
 // A send recorded only on a later attempt is marked with its sent status, so its thread is read from the mailbox
@@ -362,20 +418,31 @@ func TestResumedMailboxSendIsMarkedForItsThreadToBeRead(t *testing.T) {
 	// Through the whole send, the resumed email's thread is read once it is recorded.
 	f2, ctx2 := newMailboxFixture(t)
 	f2.connect(ctx2, t, "conn_gone", "grant")
-	client, _ := nylasServer(t, `{"data":{"id":"msg-out","thread_id":"pthread-lost"}}`)
-	f2.useNylas(client)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("thread_id") != "" {
+			_, _ = w.Write([]byte(`{"data":[]}`))
+			return
+		}
+
+		_, _ = w.Write([]byte(`{"data":{"id":"msg-out","thread_id":"pthread-lost"}}`))
+	}))
+	t.Cleanup(srv.Close)
+	f2.useNylas(testNylasClient(t, srv.URL))
 	f2.email.Metadata[types.EmailMetaKeyFirstUsed] = time.Now().UTC().Format(time.RFC3339) // an earlier attempt's stamp
 	f2.email.Metadata[types.EmailMetaKeyGrant] = f2.svc.EncryptionService.Hash("grant")
 	require.NoError(t, f2.logs.Update(ctx2, f2.email))
 	require.NoError(t, f2.svc.deliverFromMailbox(ctx2, f2.email, &composedEmail{}))
-	require.Equal(t, []string{f2.email.ID}, f2.calls.reconciled)
+	read := f2.stored(ctx2, t)
+	require.Nil(t, read.PendingProviderThreadID, "the thread was read from the mailbox")
+	require.Len(t, f2.invoiceThreads(ctx2, t), 1)
+	require.Equal(t, "pthread-lost", f2.invoiceThreads(ctx2, t)[0].ProviderThreadID)
 }
 
 // A send Nylas accepted whose thread cannot be recorded is still marked sent, never to be sent twice, with its
 // provider thread, so the customer's reply records the thread; this runs past a cancelled dispatch.
 func TestSentEmailWhoseThreadCannotBeRecordedIsMarkedSentWithItsThread(t *testing.T) {
 	f, ctx := newMailboxFixture(t)
-	f.calls.openErr = errors.New("thread too long for its column")
+	f.svc.EmailThreadRepo = threadCreateFails{f.threads}
 	send := &mailboxSend{conn: f.connect(ctx, t, "conn_gone", "grant"), composed: &composedEmail{
 		attachments: []email.Attachment{{Filename: "INV-1.pdf", Content: []byte("%PDF")}},
 	}}
@@ -437,7 +504,11 @@ func TestMailboxSendStopsWhenTheMailboxIsBeingRemoved(t *testing.T) {
 // A reply after approval stops a first send, but not one finishing under a key an earlier attempt may have sent.
 func TestResumedMailboxSendIsNotStoppedByALaterReply(t *testing.T) {
 	f, ctx := newMailboxFixture(t)
-	f.calls.awaiting = true
+	f.connect(ctx, t, "conn_gone", "grant")
+	thread := f.openThread(ctx, t, true)
+	reply := f.threadMessage(ctx, t, thread.ID, "ap@acme.test", types.EmailTriggerInbound, types.EmailDirectionInbound, "msg-customer", time.Now().UTC())
+	reply.CreatedAt = f.email.CreatedAt.Add(time.Minute) // recorded after the approval
+	require.NoError(t, f.logs.Update(ctx, reply))
 
 	var stopped error
 
