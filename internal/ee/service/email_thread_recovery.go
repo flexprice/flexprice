@@ -175,8 +175,7 @@ func (s *emailThreadService) recordSentThread(ctx context.Context, logID, grantI
 		}
 
 		// As recordMailboxSend does: a reminder shows the approved text, not its rendered layout.
-		sentText, _ := nylas.SplitQuoted(nylas.HTMLToText(sent.Body))
-		bodyText := lo.CoalesceOrEmpty(lo.FromPtr(cur.BodyText), cur.Metadata[emaillog.MetaReminderBody], sentText)
+		bodyText := cur.Metadata[emaillog.MetaReminderBody]
 
 		fromName := lo.FromPtr(cur.FromName)
 		if fromName == "" && len(sent.From) > 0 {

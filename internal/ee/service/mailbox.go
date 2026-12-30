@@ -19,9 +19,9 @@ import (
 	"github.com/samber/lo"
 )
 
-// MailboxLockWait bounds the wait for a mailbox's or a grant's lock, held only while a mailbox is stored, sent from or
+// mailboxLockWait bounds the wait for a mailbox's or a grant's lock, held only while a mailbox is stored, sent from or
 // its grant revoked.
-var MailboxLockWait = 10 * time.Second
+var mailboxLockWait = 10 * time.Second
 
 // MailboxService owns the connected Nylas mailboxes: their grants, locks and status, and removing them.
 type MailboxService interface {
@@ -72,11 +72,6 @@ func NewMailboxService(params ServiceParams) MailboxService {
 	}
 }
 
-func usable(conn *connection.Connection) bool {
-	return conn.ProviderType == types.SecretProviderNylas && conn.EncryptedSecretData.Nylas != nil &&
-		conn.Status == types.StatusPublished && conn.MailboxSendable()
-}
-
 func connectionNotFound(id string) error {
 	return ierr.NewError("connection not found").WithHintf("Connection with ID %s was not found", id).Mark(ierr.ErrNotFound)
 }
@@ -102,7 +97,7 @@ func (s *mailboxService) lock(ctx context.Context, id string, exclusive bool) er
 		lock = s.db.LockWithWait
 	}
 
-	if err := lock(ctx, postgres.LockRequest{Key: "nylas_mailbox:" + id, Timeout: lo.ToPtr(MailboxLockWait)}); err != nil {
+	if err := lock(ctx, postgres.LockRequest{Key: "nylas_mailbox:" + id, Timeout: lo.ToPtr(mailboxLockWait)}); err != nil {
 		return ierr.WithError(err).WithHint("The mailbox is being updated; try again").Mark(ierr.ErrServiceUnavailable)
 	}
 
@@ -233,7 +228,7 @@ func (s *mailboxService) grant(ctx context.Context, connectionID string) (*conne
 		return nil, "", err
 	}
 
-	if !usable(conn) {
+	if conn.ProviderType != types.SecretProviderNylas || conn.EncryptedSecretData.Nylas == nil || !conn.MailboxSendable() {
 		return nil, "", ierr.NewError("mailbox is not connected").
 			WithHint("Reconnect the mailbox this email is sent from").
 			Mark(ierr.ErrInvalidOperation)
@@ -372,7 +367,7 @@ func mailboxErrMailboxChanged() error {
 // grant. Removals and connections of a grant take its lock, so two removals cannot each see the other as its holder.
 func (s *mailboxService) underGrantLock(ctx context.Context, id, grantHash string, fn func(context.Context) error) error {
 	return s.db.WithTx(ctx, func(txCtx context.Context) error {
-		lock := postgres.LockRequest{Key: grantLockKeyPrefix + grantHash, Timeout: lo.ToPtr(MailboxLockWait)}
+		lock := postgres.LockRequest{Key: grantLockKeyPrefix + grantHash, Timeout: lo.ToPtr(mailboxLockWait)}
 		if err := s.db.LockWithWait(txCtx, lock); err != nil {
 			return ierr.WithError(err).WithHint("The mailbox is being updated; try removing it again").Mark(ierr.ErrServiceUnavailable)
 		}

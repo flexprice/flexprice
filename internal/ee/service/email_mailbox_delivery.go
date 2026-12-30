@@ -213,13 +213,9 @@ func (s *emailNotificationService) recordMailboxSend(ctx context.Context, cur *e
 		b = b.WithMetadata(k, v)
 	}
 
-	if cur.EntityType != types.SystemEntityTypeInvoice {
-		return s.EmailLogRepo.Update(ctx, b.Build())
-	}
-
-	bodyText := lo.CoalesceOrEmpty(cur.Metadata[emaillog.MetaReminderBody], send.composed.content.Text)
+	bodyText := cur.Metadata[emaillog.MetaReminderBody]
 	b = b.WithThreadMessage(utils.MapString(send.conn.Metadata, types.MailboxMetaDisplayName), bodyText, send.attachmentNames())
-	if send.resumed && res.ProviderThreadID != "" {
+	if send.resumed {
 		// Saved with the sent status: replies may already be in the thread, and are read from the mailbox until
 		// that succeeds (ReconcileMailboxThread).
 		b = b.WithPendingProviderThread(res.ProviderThreadID)
@@ -255,15 +251,15 @@ func (s *emailNotificationService) recordAfterFailedRecording(ctx context.Contex
 			return nil
 		}
 
-		b := emaillog.NewEmailLogBuilder(cur).WithProviderMessageID(res.ProviderMessageID).
-			WithSentAt(clock.Now()).WithDeliveryStatus(types.EmailDeliveryStatusSent)
-		if cur.EntityType == types.SystemEntityTypeInvoice && res.ProviderThreadID != "" {
-			// The customer's reply lands in this provider thread; the webhook records the thread from it, with the
-			// files saved here.
-			b = b.WithPendingProviderThread(res.ProviderThreadID).WithAttachments(send.attachmentNames())
-		}
-
-		return b.Build()
+		// The customer's reply lands in this provider thread; the webhook records the thread from it, with the files
+		// saved here.
+		return emaillog.NewEmailLogBuilder(cur).
+			WithProviderMessageID(res.ProviderMessageID).
+			WithSentAt(clock.Now()).
+			WithDeliveryStatus(types.EmailDeliveryStatusSent).
+			WithPendingProviderThread(res.ProviderThreadID).
+			WithAttachments(send.attachmentNames()).
+			Build()
 	})
 	if err != nil {
 		s.Logger.Error(ctx, "could not mark the sent mailbox email", "error", err, "email_log_id", id)

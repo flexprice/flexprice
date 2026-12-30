@@ -159,7 +159,7 @@ func (s *mailboxService) connectGrant(ctx context.Context, code string, state ma
 	var result types.MailboxConnectResult
 
 	err = s.db.WithTx(ctx, func(txCtx context.Context) error {
-		lock := postgres.LockRequest{Key: grantLockKeyPrefix + s.encryption.Hash(grantID), Timeout: lo.ToPtr(MailboxLockWait)}
+		lock := postgres.LockRequest{Key: grantLockKeyPrefix + s.encryption.Hash(grantID), Timeout: lo.ToPtr(mailboxLockWait)}
 		if err := s.db.LockWithWait(txCtx, lock); err != nil {
 			return ierr.WithError(err).WithHint("The mailbox is being updated; try connecting it again").Mark(ierr.ErrServiceUnavailable)
 		}
@@ -189,7 +189,7 @@ func (s *mailboxService) revokeUnheldGrant(ctx context.Context, grantID string) 
 	client, err := requireNylasClient(s.client)
 	if err == nil {
 		err = s.db.WithTx(ctx, func(txCtx context.Context) error {
-			lock := postgres.LockRequest{Key: grantLockKeyPrefix + hash, Timeout: lo.ToPtr(MailboxLockWait)}
+			lock := postgres.LockRequest{Key: grantLockKeyPrefix + hash, Timeout: lo.ToPtr(mailboxLockWait)}
 			if err := s.db.LockWithWait(txCtx, lock); err != nil {
 				return err
 			}
