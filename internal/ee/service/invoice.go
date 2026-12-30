@@ -6609,7 +6609,7 @@ func closeSettledInvoiceThreads(ctx context.Context, p ServiceParams, inv *invoi
 	runCtx := types.WithoutDBTransaction(ctx)
 	run := func() {
 		err := p.DB.WithTx(runCtx, func(txCtx context.Context) error {
-			return NewEmailThreadService(p).CloseEntityThreads(txCtx, types.SystemEntityTypeInvoice, settled.ID)
+			return NewEmailThreadService(p).CloseInvoiceThreads(txCtx, settled.ID)
 		})
 		if err != nil {
 			p.Logger.Error(runCtx, "could not close a settled invoice's dunning threads", "error", err, "invoice_id", settled.ID)

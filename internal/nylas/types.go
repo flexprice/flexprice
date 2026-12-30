@@ -49,10 +49,8 @@ type Message struct {
 	From     []Address `json:"from"`
 	ReplyTo  []Address `json:"reply_to"`
 	To       []Address `json:"to"`
-	CC       []Address `json:"cc"`
 	Date     int64     `json:"date"`
 	Body     string    `json:"body"`
-	Snippet  string    `json:"snippet"`
 	// Folders are the message's folder (Microsoft, IMAP) or label (Google) ids; Google's sent label is "SENT".
 	Folders []string `json:"folders"`
 	// Headers is nil unless the message was fetched with its headers. IMAP and EWS mailboxes return only the headers
@@ -92,10 +90,8 @@ type ThreadPage struct {
 
 // Folder is a mailbox folder or label.
 type Folder struct {
-	ID           string   `json:"id"`
-	Name         string   `json:"name"`
-	SystemFolder bool     `json:"system_folder"`
-	Attributes   []string `json:"attributes"`
+	ID         string   `json:"id"`
+	Attributes []string `json:"attributes"`
 }
 
 type sendAttachment struct {
@@ -152,7 +148,6 @@ type WebhookEvent struct {
 
 // MessageWebhook is a message notification.
 type MessageWebhook struct {
-	Type WebhookType        `json:"type"`
 	Data messageWebhookData `json:"data"`
 }
 
@@ -162,7 +157,6 @@ type messageWebhookData struct {
 
 // GrantWebhook is a grant notification.
 type GrantWebhook struct {
-	Type WebhookType `json:"type"`
 	// Time is when Nylas raised the notification, in Unix seconds; a redelivery keeps it.
 	Time int64            `json:"time"`
 	Data grantWebhookData `json:"data"`

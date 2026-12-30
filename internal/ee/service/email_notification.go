@@ -97,8 +97,6 @@ type outgoingEmail struct {
 	skipReason string
 	// metadata is stored on the email log, for example the text a composer renders.
 	metadata types.Metadata
-	// bodyText is what the email says without its layout, when the sender wrote it.
-	bodyText string
 	// mailbox sends the email from a connected Nylas mailbox instead of the shared sending domain.
 	mailbox *connection.Connection
 }
@@ -376,7 +374,6 @@ func (s *emailNotificationService) queue(ctx context.Context, out outgoingEmail)
 		Metadata:       metadata,
 		Direction:      types.EmailDirectionOutbound,
 		ConnectionID:   connectionID,
-		BodyText:       lo.EmptyableToPtr(out.bodyText),
 		BaseModel:      types.GetDefaultBaseModel(ctx),
 	}
 	if out.skipReason != "" {

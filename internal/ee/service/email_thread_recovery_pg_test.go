@@ -1028,10 +1028,10 @@ func TestConnectionHoldsGrantOnlyWhilePublishedWithIt(t *testing.T) {
 	require.False(t, holds(f.svc.EncryptionService.Hash("another-grant")), "reconnected with another grant")
 
 	// While a send holds the lock, another send goes ahead, and a change to the mailbox waits for both.
-	wait := MailboxLockWait
-	MailboxLockWait = 200 * time.Millisecond
+	wait := mailboxLockWait
+	mailboxLockWait = 200 * time.Millisecond
 
-	t.Cleanup(func() { MailboxLockWait = wait })
+	t.Cleanup(func() { mailboxLockWait = wait })
 
 	other := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv) // its own transaction
 	require.NoError(t, f.svc.DB.WithTx(ctx, func(txCtx context.Context) error {
@@ -1367,10 +1367,10 @@ func TestFailedConsoleReplyThatCannotSettleIsLeftToTheSweep(t *testing.T) {
 func TestGrantRevokeAndMailboxConnectTakeTheGrantLock(t *testing.T) {
 	f := newRecoveryFixture(t)
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
-	wait := MailboxLockWait
-	MailboxLockWait = 50 * time.Millisecond
+	wait := mailboxLockWait
+	mailboxLockWait = 50 * time.Millisecond
 
-	t.Cleanup(func() { MailboxLockWait = wait })
+	t.Cleanup(func() { mailboxLockWait = wait })
 
 	conn, err := f.svc.ConnectionRepo.Get(ctx, f.connID)
 	require.NoError(t, err)
