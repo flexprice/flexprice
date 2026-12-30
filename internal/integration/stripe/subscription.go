@@ -413,34 +413,6 @@ func (s *stripeSubscriptionService) calculateBillingPeriod(stripeSub *stripe.Sub
 	}
 }
 
-/* DevNote: As we only need billing cycle to calculate the billing anchor and we are explicitly setting it to anniversary,
-we don't need to calculate the billing cycle from the stripe subscription data.
-*/
-// func (s *stripeSubscriptionService) calculateBillingCycle(stripeSub *stripe.Subscription) types.BillingCycle {
-// 	// In Stripe, if billing_cycle_anchor is set to a specific timestamp,
-// 	// it indicates calendar billing (aligned to specific dates).
-// 	// If billing_cycle_anchor is "now" or not set, it indicates anniversary billing
-// 	// (aligned to subscription start date).
-
-// 	// Check if the subscription has a billing_cycle_anchor set to a specific date
-// 	if stripeSub.BillingCycleAnchor != 0 {
-// 		// If billing_cycle_anchor is set to a specific timestamp (not "now"),
-// 		// it typically indicates calendar-based billing
-// 		subscriptionStart := time.Unix(stripeSub.StartDate, 0)
-// 		billingAnchor := time.Unix(stripeSub.BillingCycleAnchor, 0)
-
-// 		// If the billing anchor is different from the start date,
-// 		// it suggests calendar billing (e.g., aligned to month start)
-// 		if !subscriptionStart.Equal(billingAnchor) {
-// 			return types.BillingCycleCalendar
-// 		}
-// 	}
-
-// 	// Default to anniversary billing, which aligns with Stripe's default behavior
-// 	// where billing cycles are based on the subscription start date
-// 	return types.BillingCycleAnniversary
-// }
-
 // createFlexPriceSubscription creates a FlexPrice subscription based on Stripe subscription data
 func (s *stripeSubscriptionService) createFlexPriceSubscription(ctx context.Context, stripeSub *stripe.Subscription, customerID, planID string, services *ServiceDependencies) (*dto.SubscriptionResponse, error) {
 	subscriptionService := services.SubscriptionService

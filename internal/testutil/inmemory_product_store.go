@@ -58,7 +58,17 @@ func (s *InMemoryProductStore) List(ctx context.Context, filter *productRepo.Fil
 	if filter == nil {
 		filter = productRepo.NewFilter()
 	}
-	return s.InMemoryStore.List(ctx, filter, productFilterFn, nil)
+	products, err := s.InMemoryStore.List(ctx, filter, productFilterFn, nil)
+	if err != nil {
+		return nil, err
+	}
+	visible := make([]*product.Product, 0, len(products))
+	for _, p := range products {
+		if _, err := s.GetByID(ctx, p.ID()); err == nil {
+			visible = append(visible, p)
+		}
+	}
+	return visible, nil
 }
 
 func (s *InMemoryProductStore) Count(ctx context.Context, filter *productRepo.Filter) (int, error) {
@@ -82,6 +92,11 @@ func productFilterFn(_ context.Context, p *product.Product, filter interface{}) 
 	}
 	if len(f.LookupKeys) > 0 && !lo.Contains(f.LookupKeys, p.LookupKey()) {
 		return false
+	}
+	for _, condition := range f.Filters {
+		if lo.FromPtr(condition.Field) == "name" && lo.FromPtr(condition.Operator) == types.IN && !lo.Contains(condition.Value.Array, p.Name()) {
+			return false
+		}
 	}
 	return true
 }

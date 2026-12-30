@@ -48,7 +48,7 @@ func newSettingsTestDeps(t *testing.T) *settingsTestDeps {
 }
 
 // storeTenantConfig saves a tenant_config for the tenant, as if its limits had been set before.
-func (d *settingsTestDeps) storeTenantConfig(t *testing.T, cfg types.TenantConfig) {
+func (d *settingsTestDeps) storeTenantConfig(t *testing.T, cfg settings.TenantConfig) {
 	t.Helper()
 	value, err := utils.ToMap(cfg)
 	require.NoError(t, err)
@@ -61,75 +61,75 @@ func (d *settingsTestDeps) storeTenantConfig(t *testing.T, cfg types.TenantConfi
 }
 
 // storedTenantConfig reads the tenant_config saved for a tenant.
-func (d *settingsTestDeps) storedTenantConfig(t *testing.T, tenantID string) (types.TenantConfig, error) {
+func (d *settingsTestDeps) storedTenantConfig(t *testing.T, tenantID string) (settings.TenantConfig, error) {
 	t.Helper()
 	setting, err := d.settings.GetTenantLevelSettingByKey(types.SetTenantID(context.Background(), tenantID), types.SettingKeyTenantConfig)
 	if err != nil {
-		return types.TenantConfig{}, err
+		return settings.TenantConfig{}, err
 	}
-	cfg, err := utils.ToStruct[types.TenantConfig](setting.Value)
+	cfg, err := utils.ToStruct[settings.TenantConfig](setting.Value)
 	require.NoError(t, err)
 	return cfg, nil
 }
 
 func TestUpdateTenantConfig(t *testing.T) {
 	ctx := context.Background()
-	existing := types.TenantConfig{Production: 1, Development: 3, MaxUsers: 20}
+	existing := settings.TenantConfig{Production: 1, Development: 3, MaxUsers: 20}
 
 	tests := []struct {
 		name       string
-		stored     *types.TenantConfig
+		stored     *settings.TenantConfig
 		value      admindto.TenantConfigValue
 		wantResp   admindto.TenantConfigResponse
-		wantStored types.TenantConfig
+		wantStored settings.TenantConfig
 	}{
 		{
 			name:       "changes only development when only development is sent",
 			stored:     &existing,
 			value:      admindto.TenantConfigValue{Development: lo.ToPtr(5)},
 			wantResp:   admindto.TenantConfigResponse{TenantID: settingsTenantID, Production: 1, Development: 5, MaxUsers: 20},
-			wantStored: types.TenantConfig{Production: 1, Development: 5, MaxUsers: 20},
+			wantStored: settings.TenantConfig{Production: 1, Development: 5, MaxUsers: 20},
 		},
 		{
 			name:       "changes only production when only production is sent",
 			stored:     &existing,
 			value:      admindto.TenantConfigValue{Production: lo.ToPtr(4)},
 			wantResp:   admindto.TenantConfigResponse{TenantID: settingsTenantID, Production: 4, Development: 3, MaxUsers: 20},
-			wantStored: types.TenantConfig{Production: 4, Development: 3, MaxUsers: 20},
+			wantStored: settings.TenantConfig{Production: 4, Development: 3, MaxUsers: 20},
 		},
 		{
 			name:       "changes only max_users when only max_users is sent",
 			stored:     &existing,
 			value:      admindto.TenantConfigValue{MaxUsers: lo.ToPtr(50)},
 			wantResp:   admindto.TenantConfigResponse{TenantID: settingsTenantID, Production: 1, Development: 3, MaxUsers: 50},
-			wantStored: types.TenantConfig{Production: 1, Development: 3, MaxUsers: 50},
+			wantStored: settings.TenantConfig{Production: 1, Development: 3, MaxUsers: 50},
 		},
 		{
 			name:       "changes all three when all are sent",
 			stored:     &existing,
 			value:      admindto.TenantConfigValue{Production: lo.ToPtr(2), Development: lo.ToPtr(5), MaxUsers: lo.ToPtr(30)},
 			wantResp:   admindto.TenantConfigResponse{TenantID: settingsTenantID, Production: 2, Development: 5, MaxUsers: 30},
-			wantStored: types.TenantConfig{Production: 2, Development: 5, MaxUsers: 30},
+			wantStored: settings.TenantConfig{Production: 2, Development: 5, MaxUsers: 30},
 		},
 		{
 			name:       "saves zero when zero is sent",
 			stored:     &existing,
 			value:      admindto.TenantConfigValue{Production: lo.ToPtr(0)},
 			wantResp:   admindto.TenantConfigResponse{TenantID: settingsTenantID, Production: 0, Development: 3, MaxUsers: 20},
-			wantStored: types.TenantConfig{Production: 0, Development: 3, MaxUsers: 20},
+			wantStored: settings.TenantConfig{Production: 0, Development: 3, MaxUsers: 20},
 		},
 		{
 			name:       "accepts max_users of 1",
 			stored:     &existing,
 			value:      admindto.TenantConfigValue{MaxUsers: lo.ToPtr(1)},
 			wantResp:   admindto.TenantConfigResponse{TenantID: settingsTenantID, Production: 1, Development: 3, MaxUsers: 1},
-			wantStored: types.TenantConfig{Production: 1, Development: 3, MaxUsers: 1},
+			wantStored: settings.TenantConfig{Production: 1, Development: 3, MaxUsers: 1},
 		},
 		{
 			name:       "keeps the defaults for limits never set",
 			value:      admindto.TenantConfigValue{MaxUsers: lo.ToPtr(25)},
 			wantResp:   admindto.TenantConfigResponse{TenantID: settingsTenantID, Production: 0, Development: 2, MaxUsers: 25},
-			wantStored: types.TenantConfig{Production: 0, Development: 2, MaxUsers: 25},
+			wantStored: settings.TenantConfig{Production: 0, Development: 2, MaxUsers: 25},
 		},
 	}
 
@@ -376,7 +376,7 @@ func TestListTenantSettingsForEnvironment(t *testing.T) {
 		resp, err := newTestSettingsService(d.params).ListTenantSettings(context.Background(), settingsTenantID, revrecEnvironmentID)
 
 		require.NoError(t, err)
-		defaults, err := types.GetDefaultSettings()
+		defaults, err := settings.GetDefaults()
 		require.NoError(t, err)
 		keys := lo.Map(resp.Items, func(item *admindto.SettingResponse, _ int) types.SettingKey { return item.Key })
 		assert.Len(t, keys, len(defaults)-1, "every key but saml_config, which is off")

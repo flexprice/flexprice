@@ -928,16 +928,74 @@ func (s *CreditNoteServiceSuite) TestVoidCreditNote() {
 	refundCN, err := s.service.CreateCreditNote(s.GetContext(), refundReq)
 	s.NoError(err)
 
+	// Each of these credit notes settles its invoice; voiding it owes the money again.
+	unpaidInvoiceID, unpaidSettlingCN := s.createSettlingCreditNote(0, 100)
+	partlyPaidInvoiceID, partlyPaidSettlingCN := s.createSettlingCreditNote(40, 60)
+	overpaidInvoiceID, overpaidSettlingCN := s.createSettlingCreditNote(40, 60)
+
+	// The customer then pays 30 more than is due.
+	overpaidInv, err := s.GetStores().InvoiceRepo.Get(s.GetContext(), overpaidInvoiceID)
+	s.Require().NoError(err)
+	overpaidInv.AmountPaid = decimal.NewFromInt(70)
+	overpaidInv.PaymentStatus = types.PaymentStatusOverpaid
+	s.Require().NoError(s.GetStores().InvoiceRepo.Update(s.GetContext(), overpaidInv))
+
+	// The 40 the customer paid is refunded, in full or in part, before the void.
+	refundedInvoiceID, refundedSettlingCN := s.createSettlingCreditNote(40, 60)
+	s.refundSettledInvoice(refundedSettlingCN, 40, types.PaymentStatusRefunded)
+	partlyRefundedInvoiceID, partlyRefundedSettlingCN := s.createSettlingCreditNote(40, 60)
+	s.refundSettledInvoice(partlyRefundedSettlingCN, 10, types.PaymentStatusPartiallyRefunded)
+
 	tests := []struct {
 		name      string
 		id        string
 		wantErr   bool
 		errString string
+
+		// Set to also check the invoice once the credit note is voided.
+		invoiceID         string
+		wantRemaining     decimal.Decimal
+		wantPaymentStatus types.PaymentStatus
 	}{
 		{
 			name:    "successful_void_adjustment_credit_note",
 			id:      adjustmentCN.ID,
 			wantErr: false,
+		},
+		{
+			name:              "void_reopens_settled_unpaid_invoice",
+			id:                unpaidSettlingCN.ID,
+			invoiceID:         unpaidInvoiceID,
+			wantRemaining:     decimal.NewFromInt(100),
+			wantPaymentStatus: types.PaymentStatusPending,
+		},
+		{
+			name:              "void_reopens_settled_partly_paid_invoice",
+			id:                partlyPaidSettlingCN.ID,
+			invoiceID:         partlyPaidInvoiceID,
+			wantRemaining:     decimal.NewFromInt(60),
+			wantPaymentStatus: types.PaymentStatusPending,
+		},
+		{
+			name:              "void_reopens_overpaid_invoice",
+			id:                overpaidSettlingCN.ID,
+			invoiceID:         overpaidInvoiceID,
+			wantRemaining:     decimal.NewFromInt(30),
+			wantPaymentStatus: types.PaymentStatusPending,
+		},
+		{
+			name:              "void_reopens_refunded_invoice",
+			id:                refundedSettlingCN.ID,
+			invoiceID:         refundedInvoiceID,
+			wantRemaining:     decimal.NewFromInt(60),
+			wantPaymentStatus: types.PaymentStatusPending,
+		},
+		{
+			name:              "void_reopens_partially_refunded_invoice",
+			id:                partlyRefundedSettlingCN.ID,
+			invoiceID:         partlyRefundedInvoiceID,
+			wantRemaining:     decimal.NewFromInt(60),
+			wantPaymentStatus: types.PaymentStatusPending,
 		},
 		{
 			name:      "error_void_refund_credit_note",
@@ -977,8 +1035,82 @@ func (s *CreditNoteServiceSuite) TestVoidCreditNote() {
 			resp, err := s.service.GetCreditNote(s.GetContext(), tt.id)
 			s.NoError(err)
 			s.Equal(types.CreditNoteStatusVoided, resp.CreditNoteStatus)
+
+			if tt.invoiceID == "" {
+				return
+			}
+
+			inv, err := s.GetStores().InvoiceRepo.Get(s.GetContext(), tt.invoiceID)
+			s.Require().NoError(err)
+			s.True(inv.AmountRemaining.Equal(tt.wantRemaining), "amount remaining = %s", inv.AmountRemaining)
+			s.Equal(tt.wantPaymentStatus, inv.PaymentStatus)
 		})
 	}
+}
+
+// createSettlingCreditNote creates a finalized 100 USD invoice with amountPaid already paid,
+// then processes an adjustment credit note for the rest, leaving the invoice settled.
+func (s *CreditNoteServiceSuite) createSettlingCreditNote(amountPaid, adjustment int64) (string, *dto.CreditNoteResponse) {
+	total := decimal.NewFromInt(100)
+	paid := decimal.NewFromInt(amountPaid)
+	inv := &invoice.Invoice{
+		ID:              s.GetUUID(),
+		CustomerID:      s.testData.customer.ID,
+		InvoiceType:     types.InvoiceTypeOneOff,
+		InvoiceStatus:   types.InvoiceStatusFinalized,
+		PaymentStatus:   types.PaymentStatusPending,
+		Currency:        "usd",
+		Subtotal:        total,
+		Total:           total,
+		AmountDue:       total,
+		AmountPaid:      paid,
+		AmountRemaining: total.Sub(paid),
+		BaseModel:       types.GetDefaultBaseModel(s.GetContext()),
+	}
+	lineItem := &invoice.InvoiceLineItem{
+		ID:        s.GetUUID(),
+		InvoiceID: inv.ID,
+		Amount:    total,
+		Currency:  "usd",
+		BaseModel: types.GetDefaultBaseModel(s.GetContext()),
+	}
+	inv.LineItems = []*invoice.InvoiceLineItem{lineItem}
+	s.Require().NoError(s.GetStores().InvoiceRepo.CreateWithLineItems(s.GetContext(), inv))
+
+	creditNote, err := s.service.CreateCreditNote(s.GetContext(), &dto.CreateCreditNoteRequest{
+		InvoiceID:         inv.ID,
+		Reason:            types.CreditNoteReasonBillingError,
+		ProcessCreditNote: true,
+		LineItems: []dto.CreateCreditNoteLineItemRequest{
+			{InvoiceLineItemID: lineItem.ID, Amount: decimal.NewFromInt(adjustment)},
+		},
+	})
+	s.Require().NoError(err)
+
+	settled, err := s.GetStores().InvoiceRepo.Get(s.GetContext(), inv.ID)
+	s.Require().NoError(err)
+	s.Require().Equal(types.PaymentStatusSucceeded, settled.PaymentStatus, "credit note should settle the invoice")
+
+	return inv.ID, creditNote
+}
+
+// refundSettledInvoice refunds amount of what was paid on the invoice that settlingCN settled.
+func (s *CreditNoteServiceSuite) refundSettledInvoice(settlingCN *dto.CreditNoteResponse, amount int64, wantStatus types.PaymentStatus) {
+	s.Require().Len(settlingCN.LineItems, 1)
+
+	_, err := s.service.CreateCreditNote(s.GetContext(), &dto.CreateCreditNoteRequest{
+		InvoiceID:         settlingCN.InvoiceID,
+		Reason:            types.CreditNoteReasonUnsatisfactory,
+		ProcessCreditNote: true,
+		LineItems: []dto.CreateCreditNoteLineItemRequest{
+			{InvoiceLineItemID: settlingCN.LineItems[0].InvoiceLineItemID, Amount: decimal.NewFromInt(amount)},
+		},
+	})
+	s.Require().NoError(err)
+
+	refunded, err := s.GetStores().InvoiceRepo.Get(s.GetContext(), settlingCN.InvoiceID)
+	s.Require().NoError(err)
+	s.Require().Equal(wantStatus, refunded.PaymentStatus)
 }
 
 // failOnUpdateInvoiceRepo wraps a real invoice.Repository and forces Update to

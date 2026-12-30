@@ -53,6 +53,7 @@ func Register(cat *scenario.Catalog) {
 	for _, r := range all {
 		cat.Register(r.info, r.build)
 	}
+	registerPulse(cat)
 	registerUsage(cat)
 	registerWallet(cat)
 	registerInvoices(cat)

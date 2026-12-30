@@ -132,21 +132,62 @@ func TestFilterValidPricesForSubscription_StrictEqualDefaultDoesNotFanOut(t *tes
 	assertSameIDs(t, []string{"m1", "m2"}, idsOf(got))
 }
 
-func TestFilterValidPricesForSubscription_DefaultIsPeriodOnlyEqualityMatchingMain(t *testing.T) {
-	// Historical (pre-multi-cadence) behavior on main used period-only equality
-	// and did NOT compare billing_period_count. Preserving that keeps this PR
-	// non-breaking for callers who omit include_price_ids. MONTHLY×3 sub +
-	// MONTHLY×1 price → attached by default (period-equal). Callers who want
-	// the strict count-aware behavior must opt in via include_price_ids.
-	prices := []*dto.PriceResponse{
-		mkPrice("m1", types.BILLING_PERIOD_MONTHLY, 1), // period matches, count differs — attached under historical rule
-		mkPrice("m3", types.BILLING_PERIOD_MONTHLY, 3), // exact period match
-		mkPrice("q1", types.BILLING_PERIOD_QUARTER, 1), // different period → not attached even though effective months match
+func TestFilterValidPricesForSubscription_DefaultMatchesPeriodAndCount(t *testing.T) {
+	multiYear := []*dto.PriceResponse{
+		mkPrice("y1", types.BILLING_PERIOD_ANNUAL, 1),
+		mkPrice("y2", types.BILLING_PERIOD_ANNUAL, 2),
+		mkPrice("y3", types.BILLING_PERIOD_ANNUAL, 3),
+		mkPrice("ot", types.BILLING_PERIOD_ONETIME, 1),
 	}
-	sub := mkSub(types.BILLING_PERIOD_MONTHLY, 3)
+	threeMonth := []*dto.PriceResponse{
+		mkPrice("m1", types.BILLING_PERIOD_MONTHLY, 1),
+		mkPrice("m3", types.BILLING_PERIOD_MONTHLY, 3),
+		mkPrice("q1", types.BILLING_PERIOD_QUARTER, 1),
+	}
 
-	got := idsOf(filterValidPricesForSubscription(prices, sub, nil))
-	assertSameIDs(t, []string{"m1", "m3"}, got)
+	tests := []struct {
+		name   string
+		prices []*dto.PriceResponse
+		sub    *subscription.Subscription
+		want   []string
+	}{
+		{
+			name:   "yearly sub on a 1/2/3-year plan gets only the 1-year price",
+			prices: multiYear,
+			sub:    mkSub(types.BILLING_PERIOD_ANNUAL, 1),
+			want:   []string{"y1", "ot"},
+		},
+		{
+			name:   "3-year sub on the same plan gets only the 3-year price",
+			prices: multiYear,
+			sub:    mkSub(types.BILLING_PERIOD_ANNUAL, 3),
+			want:   []string{"y3", "ot"},
+		},
+		{
+			name:   "MONTHLY x3 sub skips MONTHLY x1 and the equally long QUARTERLY x1",
+			prices: threeMonth,
+			sub:    mkSub(types.BILLING_PERIOD_MONTHLY, 3),
+			want:   []string{"m3"},
+		},
+		{
+			name:   "unset sub count means 1",
+			prices: multiYear,
+			sub:    mkSub(types.BILLING_PERIOD_ANNUAL, 0),
+			want:   []string{"y1", "ot"},
+		},
+		{
+			name:   "unset price count means 1",
+			prices: []*dto.PriceResponse{mkPrice("y0", types.BILLING_PERIOD_ANNUAL, 0)},
+			sub:    mkSub(types.BILLING_PERIOD_ANNUAL, 1),
+			want:   []string{"y0"},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := idsOf(filterValidPricesForSubscription(tc.prices, tc.sub, nil))
+			assertSameIDs(t, tc.want, got)
+		})
+	}
 }
 
 func TestFilterAddonPricesForSubscription_PreservesCompatSemantics(t *testing.T) {

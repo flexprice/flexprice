@@ -3,12 +3,10 @@ package payload
 import (
 	"context"
 	"encoding/json"
-	"github.com/flexprice/flexprice/internal/api/dto"
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	webhookDto "github.com/flexprice/flexprice/internal/webhook/dto"
-	"github.com/samber/lo"
 )
 
 type CommunicationPayloadBuilder struct {
@@ -43,21 +41,10 @@ func (b *CommunicationPayloadBuilder) BuildPayload(ctx context.Context, eventTyp
 			Mark(ierr.ErrInvalidOperation)
 	}
 
-	// Get invoice details
-	invoice, err := b.services.InvoiceService.GetInvoice(ctx, invoiceID)
+	invoice, err := getInvoiceWithURLs(ctx, b.services, invoiceID)
 	if err != nil {
 		return nil, err
 	}
-	if err := b.services.InvoiceService.WithHostedInvoiceURLs(ctx, invoice); err != nil {
-		return nil, err
-	}
-
-	// inject the invoice pdf url into the invoice response
-	pdfUrl, err := b.services.InvoiceService.GetInvoicePDFUrl(ctx, dto.InvoicePDFRequest{InvoiceID: invoiceID})
-	if err != nil {
-		b.services.Tracing.CaptureException(ctx, err)
-	}
-	invoice.InvoicePDFURL = lo.ToPtr(pdfUrl)
 
 	payload := webhookDto.NewCommunicationWebhookPayload(invoice, eventType)
 

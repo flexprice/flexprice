@@ -43,53 +43,75 @@ func NewRepository(client postgres.IClient, log *logger.Logger) Repository {
 	}
 }
 
-// CreateWithLines joins the caller's transaction, so a duplicate key aborts it; check the key first inside one.
-func (r *repository) CreateWithLines(ctx context.Context, e *domainJournal.Entry) error {
+// writeBatchSize keeps one insert under Postgres's limit of 65,535 parameters.
+const writeBatchSize = 1000
+
+// CreateWithLines joins the caller's transaction, so a duplicate key aborts it.
+func (r *repository) CreateWithLines(ctx context.Context, entries ...*domainJournal.Entry) error {
+	if len(entries) == 0 {
+		return nil
+	}
 	span := entRepo.StartRepositorySpan(ctx, "journal_entry", "create_with_lines", map[string]interface{}{
-		"journal_entry_id": e.ID(),
-		"event_type":       e.EventType(),
-		"source_entity_id": e.SourceEntityID(),
+		"count": len(entries),
 	})
 	defer entRepo.FinishSpan(span)
 
-	if err := e.EntryStatus().Validate(); err != nil {
-		entRepo.SetSpanError(span, err)
-		return err
-	}
-	if err := domainJournal.ValidateEntry(e.Lines()); err != nil {
-		entRepo.SetSpanError(span, err)
-		return err
-	}
-
 	err := r.client.WithTx(ctx, func(txCtx context.Context) error {
 		tenantID, environmentID, userID := types.GetTenantID(txCtx), types.GetEnvironmentID(txCtx), types.GetUserID(txCtx)
-		_, err := r.client.Writer(txCtx).JournalEntry.Create().
-			SetID(e.ID()).
-			SetTenantID(tenantID).
-			SetEnvironmentID(environmentID).
-			SetStatus(string(types.StatusPublished)).
-			SetEventType(string(e.EventType())).
-			SetSourceEntityType(string(e.SourceEntityType())).
-			SetSourceEntityID(e.SourceEntityID()).
-			SetNillableIdempotencyKey(lo.EmptyableToPtr(e.IdempotencyKey())).
-			SetAccountingPeriodID(e.AccountingPeriodID()).
-			SetBusinessDate(e.BusinessDate()).
-			SetCustomerID(e.CustomerID()).
-			SetNillableContractID(lo.EmptyableToPtr(e.ContractID())).
-			SetCurrency(e.Currency()).
-			SetNillableReversalOf(lo.EmptyableToPtr(e.ReversalOf())).
-			SetEntryStatus(string(e.EntryStatus())).
-			SetCreatedBy(userID).
-			SetUpdatedBy(userID).
-			SetCreatedAt(e.CreatedAt()).
-			SetUpdatedAt(e.CreatedAt()).
-			Save(txCtx)
-		if err != nil {
-			return err
+		creates := make([]*ent.JournalEntryCreate, 0, len(entries))
+		for _, e := range entries {
+			creates = append(creates, r.client.Writer(txCtx).JournalEntry.Create().
+				SetID(e.ID()).
+				SetTenantID(tenantID).
+				SetEnvironmentID(environmentID).
+				SetStatus(string(types.StatusPublished)).
+				SetEventType(string(e.EventType())).
+				SetSourceEntityType(string(e.SourceEntityType())).
+				SetSourceEntityID(e.SourceEntityID()).
+				SetNillableIdempotencyKey(lo.EmptyableToPtr(e.IdempotencyKey())).
+				SetAccountingPeriodID(e.AccountingPeriodID()).
+				SetBusinessDate(e.BusinessDate()).
+				SetCustomerID(e.CustomerID()).
+				SetNillableContractID(lo.EmptyableToPtr(e.ContractID())).
+				SetCurrency(e.Currency()).
+				SetNillableReversalOf(lo.EmptyableToPtr(e.ReversalOf())).
+				SetEntryStatus(string(e.EntryStatus())).
+				SetCreatedBy(userID).
+				SetUpdatedBy(userID).
+				SetCreatedAt(e.CreatedAt()).
+				SetUpdatedAt(e.CreatedAt()))
 		}
+		for _, batch := range lo.Chunk(creates, writeBatchSize) {
+			if _, err := r.client.Writer(txCtx).JournalEntry.CreateBulk(batch...).Save(txCtx); err != nil {
+				return err
+			}
+		}
+		return r.createLines(txCtx, entries)
+	})
+	if err != nil {
+		entRepo.SetSpanError(span, err)
+		var pqErr *pq.Error
+		if ent.IsConstraintError(err) && errors.As(err, &pqErr) &&
+			pqErr.Constraint == schema.JournalEntryIdempotencyKeyConstraint {
+			return ierr.WithError(err).
+				WithHint("Journal entry is already posted").
+				Mark(ierr.ErrAlreadyExists)
+		}
+		return ierr.WithError(err).
+			WithHint("Failed to create journal entries").
+			Mark(ierr.ErrDatabase)
+	}
 
-		lines := lo.Map(e.Lines(), func(l *domainJournal.Line, _ int) *ent.JournalLineCreate {
-			return r.client.Writer(txCtx).JournalLine.Create().
+	entRepo.SetSpanSuccess(span)
+	return nil
+}
+
+func (r *repository) createLines(ctx context.Context, entries []*domainJournal.Entry) error {
+	tenantID, environmentID, userID := types.GetTenantID(ctx), types.GetEnvironmentID(ctx), types.GetUserID(ctx)
+	var lines []*ent.JournalLineCreate
+	for _, e := range entries {
+		for _, l := range e.Lines() {
+			lines = append(lines, r.client.Writer(ctx).JournalLine.Create().
 				SetID(l.ID()).
 				SetTenantID(tenantID).
 				SetEnvironmentID(environmentID).
@@ -99,32 +121,19 @@ func (r *repository) CreateWithLines(ctx context.Context, e *domainJournal.Entry
 				SetDirection(string(l.Direction())).
 				SetAmount(l.Amount()).
 				SetNillablePobID(lo.EmptyableToPtr(l.POBID())).
+				SetNillableProductID(lo.EmptyableToPtr(l.ProductID())).
+				SetNillableInvoiceLineItemID(lo.EmptyableToPtr(l.InvoiceLineItemID())).
 				SetCreatedBy(userID).
 				SetUpdatedBy(userID).
 				SetCreatedAt(e.CreatedAt()).
-				SetUpdatedAt(e.CreatedAt())
-		})
-		_, err = r.client.Writer(txCtx).JournalLine.CreateBulk(lines...).Save(txCtx)
-		return err
-	})
-	if err != nil {
-		entRepo.SetSpanError(span, err)
-		var pqErr *pq.Error
-		if ent.IsConstraintError(err) && errors.As(err, &pqErr) &&
-			pqErr.Constraint == schema.JournalEntryIdempotencyKeyConstraint {
-			return ierr.WithError(err).
-				WithHint("Journal entry is already posted").
-				WithReportableDetails(map[string]any{
-					"idempotency_key": e.IdempotencyKey(),
-				}).
-				Mark(ierr.ErrAlreadyExists)
+				SetUpdatedAt(e.CreatedAt()))
 		}
-		return ierr.WithError(err).
-			WithHint("Failed to create journal entry").
-			Mark(ierr.ErrDatabase)
 	}
-
-	entRepo.SetSpanSuccess(span)
+	for _, batch := range lo.Chunk(lines, writeBatchSize) {
+		if _, err := r.client.Writer(ctx).JournalLine.CreateBulk(batch...).Save(ctx); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -184,35 +193,6 @@ func (r *repository) Currencies(ctx context.Context) ([]string, error) {
 		return counts[i].Count > counts[j].Count || (counts[i].Count == counts[j].Count && counts[i].Currency < counts[j].Currency)
 	})
 	return lo.Map(counts, func(c currencyCount, _ int) string { return c.Currency }), nil
-}
-
-func (r *repository) GetIDByIdempotencyKey(ctx context.Context, key string) (string, error) {
-	span := entRepo.StartRepositorySpan(ctx, "journal_entry", "get_id_by_idempotency_key", map[string]interface{}{
-		"idempotency_key": key,
-	})
-	defer entRepo.FinishSpan(span)
-
-	id, err := r.client.Reader(ctx).JournalEntry.Query().
-		Where(
-			entJournalEntry.TenantID(types.GetTenantID(ctx)),
-			entJournalEntry.EnvironmentID(types.GetEnvironmentID(ctx)),
-			entJournalEntry.IdempotencyKey(key),
-		).
-		OnlyID(ctx)
-	if err != nil {
-		entRepo.SetSpanError(span, err)
-		if ent.IsNotFound(err) {
-			return "", ierr.WithError(err).
-				WithHintf("Journal entry with idempotency key %s was not found", key).
-				Mark(ierr.ErrNotFound)
-		}
-		return "", ierr.WithError(err).
-			WithHint("Failed to get journal entry").
-			Mark(ierr.ErrDatabase)
-	}
-
-	entRepo.SetSpanSuccess(span)
-	return id, nil
 }
 
 func (r *repository) Get(ctx context.Context, id string) (*domainJournal.Entry, error) {
@@ -289,7 +269,6 @@ func (r *repository) List(ctx context.Context, filter *Filter) ([]*domainJournal
 	}), nil
 }
 
-// listLines returns the lines of the given entries, grouped by entry ID.
 func (r *repository) listLines(ctx context.Context, entryIDs []string) (map[string][]*ent.JournalLine, error) {
 	if len(entryIDs) == 0 {
 		return nil, nil
@@ -350,14 +329,8 @@ func (r *repository) SumLines(ctx context.Context, f *SumFilter) ([]*LineSum, er
 		args = append(args, v)
 		return fmt.Sprintf("$%d", len(args))
 	}
-	// As of a cutoff, an entry replaced after it still counts: the books showed it then.
-	published := "e.status = $3"
-	if f.CreatedAtLTE != nil {
-		cutoff := arg(*f.CreatedAtLTE)
-		published = "(e.status = $3 OR (e.status = " + arg(string(types.StatusDeleted)) + " AND e.updated_at > " + cutoff + "))"
-	}
 	where := []string{
-		"l.tenant_id = $1", "l.environment_id = $2", published, "e.currency = $4", "p.period_start <= $6::date",
+		"l.tenant_id = $1", "l.environment_id = $2", "e.status = $3", "e.currency = $4", "p.period_start <= $6::date",
 	}
 	if len(f.Accounts) > 0 {
 		where = append(where, "l.account = ANY("+arg(pq.Array(lo.Map(f.Accounts, func(a types.LedgerAccountKey, _ int) string {
@@ -378,15 +351,15 @@ func (r *repository) SumLines(ctx context.Context, f *SumFilter) ([]*LineSum, er
 	if len(f.POBIDs) > 0 {
 		where = append(where, "l.pob_id = ANY("+arg(pq.Array(f.POBIDs))+")")
 	}
+	if len(f.ProductIDs) > 0 {
+		where = append(where, "l.product_id = ANY("+arg(pq.Array(f.ProductIDs))+")")
+	}
 	if len(f.SubscriptionIDs) > 0 {
 		var sources strings.Builder
 		subscriptionSources(ctx, "e.source_entity_id", f.SubscriptionIDs, func(s string) { sources.WriteString(s) }, func(v any) {
 			sources.WriteString(arg(v))
 		})
 		where = append(where, sources.String())
-	}
-	if f.CreatedAtLTE != nil {
-		where = append(where, "e.created_at <= "+arg(*f.CreatedAtLTE))
 	}
 	if f.ExcludeOpening {
 		where = append(where, "p.period_start >= $5::date")
@@ -401,7 +374,7 @@ func (r *repository) SumLines(ctx context.Context, f *SumFilter) ([]*LineSum, er
 			CASE WHEN p.period_start < $5::date THEN NULL ELSE p.period_start END,
 			l.account,
 			CASE WHEN p.period_start < $5::date THEN NULL ELSE e.event_type END,
-			%s, %s, %s,
+			%s, %s, %s, %s,
 			SUM(CASE WHEN l.direction = $7 THEN l.amount ELSE -l.amount END)
 		FROM journal_lines l
 		JOIN journal_entries e
@@ -409,11 +382,12 @@ func (r *repository) SumLines(ctx context.Context, f *SumFilter) ([]*LineSum, er
 		JOIN accounting_periods p
 			ON p.id = e.accounting_period_id AND p.tenant_id = e.tenant_id AND p.environment_id = e.environment_id
 		WHERE %s
-		GROUP BY 1, 2, 3, 4, 5, 6
-		ORDER BY 1 NULLS FIRST, 2, 3, 4, 5, 6`,
+		GROUP BY 1, 2, 3, 4, 5, 6, 7
+		ORDER BY 1 NULLS FIRST, 2, 3, 4, 5, 6, 7`,
 		groupColumn(types.RevenueReportGroupByCustomer, "e.customer_id"),
 		groupColumn(types.RevenueReportGroupByContract, "e.contract_id"),
 		groupColumn(types.RevenueReportGroupByPOB, "l.pob_id"),
+		groupColumn(types.RevenueReportGroupByProduct, "NULLIF(l.product_id, '')"),
 		strings.Join(where, " AND "),
 	)
 
@@ -427,13 +401,13 @@ func (r *repository) SumLines(ctx context.Context, f *SumFilter) ([]*LineSum, er
 	var sums []*LineSum
 	for rows.Next() {
 		var (
-			periodStart                   sql.NullTime
-			account                       string
-			eventType                     sql.NullString
-			customerID, contractID, pobID sql.NullString
-			net                           decimal.Decimal
+			periodStart                              sql.NullTime
+			account                                  string
+			eventType                                sql.NullString
+			customerID, contractID, pobID, productID sql.NullString
+			net                                      decimal.Decimal
 		)
-		if err := rows.Scan(&periodStart, &account, &eventType, &customerID, &contractID, &pobID, &net); err != nil {
+		if err := rows.Scan(&periodStart, &account, &eventType, &customerID, &contractID, &pobID, &productID, &net); err != nil {
 			entRepo.SetSpanError(span, err)
 			return nil, ierr.WithError(err).WithHint("Failed to scan journal line sum").Mark(ierr.ErrDatabase)
 		}
@@ -444,6 +418,7 @@ func (r *repository) SumLines(ctx context.Context, f *SumFilter) ([]*LineSum, er
 			CustomerID:  lo.Ternary(customerID.Valid, &customerID.String, nil),
 			ContractID:  lo.Ternary(contractID.Valid, &contractID.String, nil),
 			POBID:       lo.Ternary(pobID.Valid, &pobID.String, nil),
+			ProductID:   lo.Ternary(productID.Valid, &productID.String, nil),
 			Net:         net,
 		})
 	}
@@ -487,16 +462,31 @@ func (r *repository) SumEntryLines(ctx context.Context, f *EntrySumFilter) ([]*E
 	if len(f.SourceEntityIDs) > 0 {
 		where = append(where, "e.source_entity_id = ANY("+arg(pq.Array(f.SourceEntityIDs))+")")
 	}
+	if f.Currency != "" {
+		where = append(where, "e.currency = "+arg(f.Currency))
+	}
+	if len(f.CustomerIDs) > 0 {
+		where = append(where, "e.customer_id = ANY("+arg(pq.Array(f.CustomerIDs))+")")
+	}
+	if len(f.SubscriptionIDs) > 0 {
+		var sources strings.Builder
+		subscriptionSources(ctx, "e.source_entity_id", f.SubscriptionIDs, func(s string) { sources.WriteString(s) }, func(v any) {
+			sources.WriteString(arg(v))
+		})
+		where = append(where, sources.String())
+	}
 
 	query := fmt.Sprintf(`
 		SELECT e.id, e.event_type, e.entry_status, e.source_entity_type, e.source_entity_id, e.business_date, l.account,
-			COALESCE(l.pob_id, ''), SUM(CASE WHEN l.direction = $4 THEN l.amount ELSE -l.amount END)
+			COALESCE(l.pob_id, ''), COALESCE(l.product_id, ''), COALESCE(l.invoice_line_item_id, ''),
+			SUM(CASE WHEN l.direction = $4 THEN l.amount ELSE -l.amount END),
+			SUM(CASE WHEN l.direction = $4 THEN 0 ELSE l.amount END)
 		FROM journal_lines l
 		JOIN journal_entries e
 			ON e.id = l.journal_entry_id AND e.tenant_id = l.tenant_id AND e.environment_id = l.environment_id
 		WHERE %s
-		GROUP BY 1, 2, 3, 4, 5, 6, 7, 8
-		ORDER BY 6, 1, 7, 8`, strings.Join(where, " AND "))
+		GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
+		ORDER BY 6, 1, 7, 8, 9, 10`, strings.Join(where, " AND "))
 
 	rows, err := r.client.Reader(ctx).QueryContext(ctx, query, args...)
 	if err != nil {
@@ -511,7 +501,7 @@ func (r *repository) SumEntryLines(ctx context.Context, f *EntrySumFilter) ([]*E
 			s                                           EntryLineSum
 			eventType, entryStatus, sourceType, account string
 		)
-		if err := rows.Scan(&s.EntryID, &eventType, &entryStatus, &sourceType, &s.SourceEntityID, &s.BusinessDate, &account, &s.POBID, &s.Net); err != nil {
+		if err := rows.Scan(&s.EntryID, &eventType, &entryStatus, &sourceType, &s.SourceEntityID, &s.BusinessDate, &account, &s.POBID, &s.ProductID, &s.InvoiceLineItemID, &s.Net, &s.Debit); err != nil {
 			entRepo.SetSpanError(span, err)
 			return nil, ierr.WithError(err).WithHint("Failed to scan journal entry line sum").Mark(ierr.ErrDatabase)
 		}
@@ -528,139 +518,117 @@ func (r *repository) SumEntryLines(ctx context.Context, f *EntrySumFilter) ([]*E
 	return sums, nil
 }
 
-func (r *repository) UpdatePreviewLines(ctx context.Context, entryID string, lines []*domainJournal.Line) error {
-	tenantID, envID, userID := types.GetTenantID(ctx), types.GetEnvironmentID(ctx), types.GetUserID(ctx)
-	now := clock.Now()
-	return r.client.WithTx(ctx, func(txCtx context.Context) error {
-		// Locks the entry row, so it cannot be promoted or deleted while its lines change.
-		previews, err := r.client.Writer(txCtx).JournalEntry.Update().
-			Where(
-				entJournalEntry.ID(entryID),
-				entJournalEntry.TenantID(tenantID),
-				entJournalEntry.EnvironmentID(envID),
-				entJournalEntry.StatusEQ(string(types.StatusPublished)),
-				entJournalEntry.EntryStatusEQ(string(types.JournalEntryStatusPreview)),
-			).
-			SetUpdatedBy(userID).
-			SetUpdatedAt(now).
-			SaveReturning(txCtx)
-		if err != nil {
-			return ierr.WithError(err).WithHint("Failed to update journal entry").Mark(ierr.ErrDatabase)
-		}
-		if len(previews) == 0 {
-			return ierr.NewError("only a preview journal entry's lines can change").
-				WithHint("Draft and finalized journal entries are immutable").
-				Mark(ierr.ErrValidation)
-		}
-
-		for _, l := range lines {
-			if _, err := r.client.Writer(txCtx).JournalLine.Update().
-				Where(
-					entJournalLine.ID(l.ID()),
-					entJournalLine.JournalEntryID(entryID),
-					entJournalLine.TenantID(tenantID),
-					entJournalLine.EnvironmentID(envID),
-				).
-				SetDirection(string(l.Direction())).
-				SetAmount(l.Amount()).
-				SetUpdatedBy(userID).
-				SetUpdatedAt(now).
-				SaveReturning(txCtx); err != nil {
-				return ierr.WithError(err).WithHint("Failed to update journal lines").Mark(ierr.ErrDatabase)
-			}
-		}
-		return nil
-	})
-}
-
-func (r *repository) SoftDeleteNonFinalized(ctx context.Context, ids []string) error {
-	ids = lo.Compact(lo.Uniq(ids))
-	if len(ids) == 0 {
+func (r *repository) ReplaceLines(ctx context.Context, entries ...*domainJournal.Entry) error {
+	if len(entries) == 0 {
 		return nil
 	}
-	// The delete skips finalized rows and runs before the check, so an entry finalized concurrently is either left out
-	// of the delete or seen by the check, which rolls the delete back.
+	ids := lo.Map(entries, func(e *domainJournal.Entry, _ int) string { return e.ID() })
+	tenantID, envID := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
 	return r.client.WithTx(ctx, func(txCtx context.Context) error {
-		tenantID, envID, userID := types.GetTenantID(txCtx), types.GetEnvironmentID(txCtx), types.GetUserID(txCtx)
-		now := clock.Now()
-		deleted, err := r.client.Writer(txCtx).JournalEntry.Update().
+		// Locks the entry rows, so none is deleted while its lines change.
+		found, err := r.client.Writer(txCtx).JournalEntry.Update().
 			Where(
+				entJournalEntry.IDIn(ids...),
 				entJournalEntry.TenantID(tenantID),
 				entJournalEntry.EnvironmentID(envID),
 				entJournalEntry.StatusEQ(string(types.StatusPublished)),
-				entJournalEntry.IDIn(ids...),
-				entJournalEntry.EntryStatusNEQ(string(types.JournalEntryStatusFinalized)),
 			).
-			SetStatus(string(types.StatusDeleted)).
-			SetUpdatedBy(userID).
-			SetUpdatedAt(now).
+			SetUpdatedBy(types.GetUserID(txCtx)).
+			SetUpdatedAt(clock.Now()).
 			SaveReturning(txCtx)
 		if err != nil {
-			return ierr.WithError(err).WithHint("Failed to soft-delete journal entries").Mark(ierr.ErrDatabase)
+			return ierr.WithError(err).WithHint("Failed to update journal entries").Mark(ierr.ErrDatabase)
+		}
+		if len(found) != len(ids) {
+			return ierr.NewError("journal entry not found").
+				WithHint("Only an existing journal entry's lines can be replaced").
+				Mark(ierr.ErrNotFound)
 		}
 
-		finalizedCount, err := r.client.Writer(txCtx).JournalEntry.Query().
-			Where(
-				entJournalEntry.TenantID(tenantID),
-				entJournalEntry.EnvironmentID(envID),
-				entJournalEntry.StatusEQ(string(types.StatusPublished)),
-				entJournalEntry.IDIn(ids...),
-				entJournalEntry.EntryStatusEQ(string(types.JournalEntryStatusFinalized)),
-			).
-			Count(txCtx)
-		if err != nil {
-			return ierr.WithError(err).WithHint("Failed to verify journal entry statuses").Mark(ierr.ErrDatabase)
-		}
-		if finalizedCount > 0 {
-			return ierr.NewError("cannot delete finalized journal entries").
-				WithHint("Finalized journal entries are immutable").
-				Mark(ierr.ErrValidation)
-		}
-		if len(deleted) == 0 {
-			return nil
-		}
-
-		deletedIDs := lo.Map(deleted, func(e *ent.JournalEntry, _ int) string { return e.ID })
-		if _, err := r.client.Writer(txCtx).JournalLine.Update().
+		_, err = r.client.Writer(txCtx).JournalLine.Delete().
 			Where(
 				entJournalLine.TenantID(tenantID),
 				entJournalLine.EnvironmentID(envID),
-				entJournalLine.StatusEQ(string(types.StatusPublished)),
-				entJournalLine.JournalEntryIDIn(deletedIDs...),
+				entJournalLine.JournalEntryIDIn(ids...),
 			).
-			SetStatus(string(types.StatusDeleted)).
-			SetUpdatedBy(userID).
-			SetUpdatedAt(now).
-			SaveReturning(txCtx); err != nil {
-			return ierr.WithError(err).WithHint("Failed to soft-delete journal lines").Mark(ierr.ErrDatabase)
+			Exec(txCtx)
+		if err != nil {
+			return ierr.WithError(err).WithHint("Failed to replace journal lines").Mark(ierr.ErrDatabase)
+		}
+		if err := r.createLines(txCtx, entries); err != nil {
+			return ierr.WithError(err).WithHint("Failed to replace journal lines").Mark(ierr.ErrDatabase)
 		}
 		return nil
 	})
 }
 
-func (r *repository) MarkFinalized(ctx context.Context, periodID string) error {
-	tenantID, envID, userID := types.GetTenantID(ctx), types.GetEnvironmentID(ctx), types.GetUserID(ctx)
-	_, err := r.client.Writer(ctx).JournalEntry.Update().
+func (r *repository) SetLineProduct(ctx context.Context, sourceIDs, invoiceLineItemIDs []string, productID string) error {
+	tenantID, envID := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
+	entriesOfSources := func(s *entsql.Selector) {
+		entries := entsql.Table(entJournalEntry.Table)
+		s.Where(entsql.In(s.C(entJournalLine.FieldJournalEntryID),
+			entsql.Select(entries.C(entJournalEntry.FieldID)).
+				From(entries).
+				Where(entsql.And(
+					entsql.EQ(entries.C(entJournalEntry.FieldTenantID), tenantID),
+					entsql.EQ(entries.C(entJournalEntry.FieldEnvironmentID), envID),
+					entsql.In(entries.C(entJournalEntry.FieldSourceEntityType), string(types.RevRecEntityTypeInvoice), string(types.RevRecEntityTypeCreditNote)),
+					entsql.In(entries.C(entJournalEntry.FieldSourceEntityID), lo.ToAnySlice(sourceIDs)...),
+				)),
+		))
+	}
+
+	_, err := r.client.Writer(ctx).JournalLine.Update().
 		Where(
-			entJournalEntry.TenantID(tenantID),
-			entJournalEntry.EnvironmentID(envID),
-			entJournalEntry.StatusEQ(string(types.StatusPublished)),
-			entJournalEntry.AccountingPeriodID(periodID),
-			entJournalEntry.EntryStatusEQ(string(types.JournalEntryStatusDraft)),
+			entJournalLine.TenantID(tenantID),
+			entJournalLine.EnvironmentID(envID),
+			entJournalLine.InvoiceLineItemIDIn(invoiceLineItemIDs...),
+			entJournalLine.PobIDIsNil(),
+			entriesOfSources,
 		).
-		SetEntryStatus(string(types.JournalEntryStatusFinalized)).
-		SetUpdatedBy(userID).
+		SetProductID(productID).
+		SetUpdatedBy(types.GetUserID(ctx)).
 		SetUpdatedAt(clock.Now()).
-		Save(ctx)
+		SaveReturning(ctx)
 	if err != nil {
-		return ierr.WithError(err).WithHint("Failed to finalize journal entries").Mark(ierr.ErrDatabase)
+		return ierr.WithError(err).WithHint("Failed to update the product of journal lines").Mark(ierr.ErrDatabase)
 	}
 	return nil
 }
 
+func (r *repository) Delete(ctx context.Context, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	tenantID, envID := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
+	return r.client.WithTx(ctx, func(txCtx context.Context) error {
+		_, err := r.client.Writer(txCtx).JournalLine.Delete().
+			Where(
+				entJournalLine.TenantID(tenantID),
+				entJournalLine.EnvironmentID(envID),
+				entJournalLine.JournalEntryIDIn(ids...),
+			).
+			Exec(txCtx)
+		if err != nil {
+			return ierr.WithError(err).WithHint("Failed to delete journal lines").Mark(ierr.ErrDatabase)
+		}
+
+		_, err = r.client.Writer(txCtx).JournalEntry.Delete().
+			Where(
+				entJournalEntry.TenantID(tenantID),
+				entJournalEntry.EnvironmentID(envID),
+				entJournalEntry.IDIn(ids...),
+			).
+			Exec(txCtx)
+		if err != nil {
+			return ierr.WithError(err).WithHint("Failed to delete journal entries").Mark(ierr.ErrDatabase)
+		}
+		return nil
+	})
+}
+
 type journalEntryQuery = *ent.JournalEntryQuery
 
-// queryOptions implements query options for journal entry filtering and sorting
 type queryOptions struct{}
 
 func (o queryOptions) ApplyTenantFilter(ctx context.Context, query journalEntryQuery) journalEntryQuery {
@@ -796,9 +764,7 @@ func (o queryOptions) applyEntityQueryOptions(ctx context.Context, f *Filter, qu
 	return query, nil
 }
 
-// linesPredicate matches entries with a line on one of the accounts and, when given, one of the POBs.
-// subscriptionSources writes "column IN (...)" over the IDs of the subscriptions' invoices, credit notes and the
-// payments made to their invoices; arg writes one bound argument.
+// subscriptionSources writes "column IN (...)" over the IDs of the subscriptions' invoices, credit notes and payments.
 func subscriptionSources(ctx context.Context, column string, subscriptionIDs []string, write func(string), arg func(any)) {
 	scoped := func(table string) {
 		write(" FROM " + table + " WHERE tenant_id = ")

@@ -35,11 +35,6 @@ const (
 )
 
 const (
-	ChargeKindRecurringFixed = "recurring_fixed"
-	ChargeKindOneTime        = "one_time"
-)
-
-const (
 	BillingTimingAdvance = "advance"
 	BillingTimingArrears = "arrears"
 )
@@ -58,7 +53,6 @@ var (
 	documentTypes = []string{DocumentTypeMSA, DocumentTypeOrderForm, DocumentTypePurchaseOrder,
 		DocumentTypeAmendment, DocumentTypeStatementOfWork, DocumentTypeRenewal, DocumentTypeOther}
 	contractTypes  = []string{ContractTypeNew, ContractTypeAmendment, ContractTypeRenewal}
-	chargeKinds    = []string{ChargeKindRecurringFixed, ChargeKindOneTime}
 	billingTimings = []string{BillingTimingAdvance, BillingTimingArrears}
 
 	billingPeriods = []string{BillingPeriodMonthly, BillingPeriodQuarterly, BillingPeriodHalfYearly, BillingPeriodAnnual,

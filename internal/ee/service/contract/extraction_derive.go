@@ -49,7 +49,7 @@ func (c *contractIngestService) derive(r *extraction.Result) *extraction.Derived
 // invoiceSchedule lists a recurring fixed charge's invoice dates from the billing periods a subscription over the
 // term bills (period starts, or ends in arrears), its amount per invoice and its total over the term.
 func (c *contractIngestService) invoiceSchedule(index int, ch extraction.Charge, start, termEnd time.Time, termMonths int, currency string) (extraction.InvoiceSchedule, bool) {
-	if ch.Kind != contractagent.ChargeKindRecurringFixed {
+	if ch.Kind != types.ContractChargeKindRecurringFixed {
 		return extraction.InvoiceSchedule{}, false
 	}
 	// Invoiced as often as it is priced unless the contract says otherwise.

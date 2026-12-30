@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
+	"github.com/flexprice/flexprice/internal/types"
 
 	"github.com/stretchr/testify/require"
 )
@@ -46,7 +47,7 @@ func TestSanitize_ResultShape(t *testing.T) {
 	require.Equal(t, DocumentTypeOther, r.Documents[0].Type)
 	require.Equal(t, 0, r.Documents[0].PageStart)
 	require.Equal(t, DocumentTypeOther, r.Documents[1].Type)
-	require.Equal(t, "", r.Charges[0].Kind)
+	require.Empty(t, r.Charges[0].Kind)
 	require.NotNil(t, r.Charges[0].Tiers)
 	require.NotNil(t, r.Commitments)
 	require.NotNil(t, r.Doubts)
@@ -75,13 +76,50 @@ func TestResponseSchema_Shape(t *testing.T) {
 	for _, k := range []string{"documents", "contract_type", "customer", "term", "billing", "charges", "credits", "doubts"} {
 		require.Contains(t, props, k)
 	}
-	for _, k := range []string{"commitments", "service_levels", "customer_match", "derived", "to_check"} {
+	for _, k := range []string{"commitments", "service_levels", "customer_match", "derived"} {
 		require.NotContains(t, props, k)
 	}
 	charge := props["charges"].(map[string]any)["items"].(map[string]any)
-	require.Equal(t, []any{ChargeKindRecurringFixed, ChargeKindOneTime}, charge["properties"].(map[string]any)["kind"].(map[string]any)["enum"])
+	require.Equal(t, []any{string(types.ContractChargeKindRecurringFixed), string(types.ContractChargeKindOneTime)}, charge["properties"].(map[string]any)["kind"].(map[string]any)["enum"])
+	require.Contains(t, charge["properties"], "list_amount")
+	customer := props["customer"].(map[string]any)["properties"].(map[string]any)
+	for _, k := range []string{"address_line1", "address_line2", "address_city", "address_state", "address_postal_code", "address_country", "primary_contact"} {
+		require.Contains(t, customer, k)
+	}
+	require.NotContains(t, customer, "billing_address")
 	for _, k := range []string{"included_quantity", "unit", "tier_mode", "tiers"} {
 		require.NotContains(t, charge["properties"], k)
+	}
+}
+
+func TestSanitize_Address(t *testing.T) {
+	sure := func(v string) extraction.Term {
+		return extraction.Term{Value: v, Confidence: 95, Page: 2, Quote: v + ","}
+	}
+	tests := []struct {
+		name        string
+		in          extraction.Customer
+		wantCountry string
+	}{
+		{name: "full", in: extraction.Customer{Address: extraction.Address{Line1: sure("1200 Harbor Boulevard"), Line2: sure("Suite 4"), City: sure("Seattle"), State: sure("WA"), PostalCode: sure("98101"), Country: sure("US")}},
+			wantCountry: "US"},
+		{name: "partial", in: extraction.Customer{Address: extraction.Address{City: sure("Berlin"), Country: sure("DE")}}, wantCountry: "DE"},
+		{name: "missing", in: extraction.Customer{LegalName: sure("Northwind Health, Inc.")}},
+		{name: "three-letter country", in: extraction.Customer{Address: extraction.Address{Country: sure("usa")}}, wantCountry: "US"},
+		{name: "UK is GB", in: extraction.Customer{Address: extraction.Address{Country: sure("UK")}}, wantCountry: "GB"},
+		{name: "country name cleared", in: extraction.Customer{Address: extraction.Address{City: sure("Berlin"), Country: sure("Germany")}}},
+		{name: "region that is no country cleared", in: extraction.Customer{Address: extraction.Address{Country: sure("EU")}}},
+		{name: "code customer creation refuses cleared", in: extraction.Customer{Address: extraction.Address{Country: sure("AC")}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := &extraction.Result{Customer: tt.in}
+			extractor().sanitize(r)
+			require.Equal(t, tt.wantCountry, r.Customer.Country.Value)
+			if tt.in.Country.IsSet() && tt.wantCountry == "" {
+				require.Contains(t, r.Customer.Country.Note, "not an allowed value")
+			}
+		})
 	}
 }
 
@@ -93,7 +131,10 @@ func TestSanitize_PaymentTerms(t *testing.T) {
 	}{
 		{name: "canonical kept", in: "30 NET", want: "30 NET"},
 		{name: "lowercase uppercased", in: "30 net", want: "30 NET"},
-		{name: "named type cleared", in: "DUE_ON_RECEIPT", want: ""},
+		{name: "due on receipt kept", in: "due_on_receipt", want: "DUE_ON_RECEIPT"},
+		{name: "end of month kept", in: "END_OF_MONTH", want: "END_OF_MONTH"},
+		{name: "end of next month kept", in: "END_OF_NEXT_MONTH", want: "END_OF_NEXT_MONTH"},
+		{name: "zero days cleared", in: "0 NET", want: ""},
 		{name: "free text cleared", in: "QUARTERLY PAYMENTS; NET 30", want: ""},
 		{name: "out of range cleared", in: "400 NET", want: ""},
 	}

@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/ent"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -153,6 +154,12 @@ type Filter struct {
 	ScopeType       *types.CommitmentScopeType `json:"scope_entity_type,omitempty" form:"scope_entity_type"`
 	ScopeIDs        []string                   `json:"scope_entity_ids,omitempty" form:"scope_entity_ids"`
 
+	ProductIDs []string `json:"product_ids,omitempty" form:"product_ids"`
+	// NoProduct matches commitments with no product. It can not be combined with product_ids.
+	NoProduct bool `json:"no_product,omitempty" form:"no_product"`
+	// ExcludeContractCharges leaves out commitments of a subscription that belongs to a contract.
+	ExcludeContractCharges bool `json:"exclude_contract_charges,omitempty" form:"exclude_contract_charges"`
+
 	// ActiveFrom/ActiveTo select commitments whose term overlaps [ActiveFrom, ActiveTo).
 	ActiveFrom *time.Time `json:"active_from,omitempty" form:"active_from"`
 	ActiveTo   *time.Time `json:"active_to,omitempty" form:"active_to"`
@@ -189,6 +196,12 @@ func (f *Filter) Validate() error {
 		if err := f.TimeRangeFilter.Validate(); err != nil {
 			return err
 		}
+	}
+
+	if f.NoProduct && len(f.ProductIDs) > 0 {
+		return ierr.NewError("no_product and product_ids can not be used together").
+			WithHint("Use either no_product or product_ids, not both").
+			Mark(ierr.ErrValidation)
 	}
 
 	for _, condition := range f.Filters {

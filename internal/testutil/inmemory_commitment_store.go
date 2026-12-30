@@ -13,6 +13,8 @@ import (
 // InMemoryCommitmentStore implements commitment.Repository in memory.
 type InMemoryCommitmentStore struct {
 	*InMemoryStore[*commitment.Commitment]
+	// Contracts resolves ExcludeContractCharges; tests that use the filter set it.
+	Contracts *InMemoryContractStore
 }
 
 func NewInMemoryCommitmentStore() *InMemoryCommitmentStore {
@@ -21,9 +23,9 @@ func NewInMemoryCommitmentStore() *InMemoryCommitmentStore {
 	}
 }
 
-// commitmentFilterFn mirrors the scoped query and applyCommitmentFilter in the ent repo.
+// filterFn mirrors the scoped query and applyCommitmentFilter in the ent repo.
 // TODO: generic Filters and Sort conditions are not applied here.
-func commitmentFilterFn(ctx context.Context, c *commitment.Commitment, filter interface{}) bool {
+func (s *InMemoryCommitmentStore) filterFn(ctx context.Context, c *commitment.Commitment, filter interface{}) bool {
 	if c == nil || c.Status != types.StatusPublished {
 		return false
 	}
@@ -44,6 +46,9 @@ func commitmentFilterFn(ctx context.Context, c *commitment.Commitment, filter in
 		len(f.Statuses) > 0 && !lo.Contains(f.Statuses, c.CommitmentStatus),
 		f.ScopeType != nil && *f.ScopeType != c.ScopeEntityType,
 		len(f.ScopeIDs) > 0 && !lo.Contains(f.ScopeIDs, c.ScopeEntityID),
+		len(f.ProductIDs) > 0 && !lo.Contains(f.ProductIDs, lo.FromPtr(c.ProductID)),
+		f.NoProduct && c.ProductID != nil,
+		f.ExcludeContractCharges && s.Contracts != nil && s.Contracts.hasContract(ctx, c.SubscriptionID),
 		f.ActiveFrom != nil && c.EndDate != nil && !c.EndDate.After(*f.ActiveFrom),
 		f.ActiveTo != nil && !c.StartDate.Before(*f.ActiveTo):
 		return false
@@ -91,7 +96,7 @@ func (s *InMemoryCommitmentStore) Create(ctx context.Context, c *commitment.Comm
 
 func (s *InMemoryCommitmentStore) Get(ctx context.Context, id string) (*commitment.Commitment, error) {
 	c, err := s.InMemoryStore.Get(ctx, id)
-	if err != nil || !commitmentFilterFn(ctx, c, nil) {
+	if err != nil || !s.filterFn(ctx, c, nil) {
 		return nil, errors.NewError("commitment not found").
 			Mark(errors.ErrNotFound)
 	}
@@ -100,7 +105,7 @@ func (s *InMemoryCommitmentStore) Get(ctx context.Context, id string) (*commitme
 }
 
 func (s *InMemoryCommitmentStore) GetByIdempotencyKey(ctx context.Context, key string) (*commitment.Commitment, error) {
-	all, err := s.InMemoryStore.List(ctx, nil, commitmentFilterFn, commitmentSortFn)
+	all, err := s.InMemoryStore.List(ctx, nil, s.filterFn, commitmentSortFn)
 	if err != nil {
 		return nil, err
 	}
@@ -166,7 +171,7 @@ func (s *InMemoryCommitmentStore) List(ctx context.Context, f *commitment.Filter
 		f = commitment.NewNoLimitFilter()
 	}
 
-	return s.InMemoryStore.List(ctx, f, commitmentFilterFn, commitmentSortFn)
+	return s.InMemoryStore.List(ctx, f, s.filterFn, commitmentSortFn)
 }
 
 func (s *InMemoryCommitmentStore) ListTrueUpCustomerIDs(ctx context.Context, start, end time.Time) ([]string, error) {
@@ -187,10 +192,32 @@ func (s *InMemoryCommitmentStore) ListTrueUpCustomerIDs(ctx context.Context, sta
 	return lo.Uniq(ids), nil
 }
 
+func (s *InMemoryCommitmentStore) CountBy(ctx context.Context, f *commitment.Filter, column string) (map[string]int, error) {
+	if column != "product_id" {
+		return nil, errors.NewErrorf("unsupported column '%s' in the in-memory commitment count", column).
+			Mark(errors.ErrValidation)
+	}
+
+	matching, err := s.InMemoryStore.List(ctx, nil, func(ctx context.Context, c *commitment.Commitment, _ interface{}) bool {
+		return s.filterFn(ctx, c, f)
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	countByProduct := map[string]int{}
+	for _, c := range matching {
+		if c.ProductID != nil {
+			countByProduct[*c.ProductID]++
+		}
+	}
+	return countByProduct, nil
+}
+
 func (s *InMemoryCommitmentStore) Count(ctx context.Context, f *commitment.Filter) (int, error) {
 	if f == nil {
 		f = commitment.NewNoLimitFilter()
 	}
 
-	return s.InMemoryStore.Count(ctx, f, commitmentFilterFn)
+	return s.InMemoryStore.Count(ctx, f, s.filterFn)
 }

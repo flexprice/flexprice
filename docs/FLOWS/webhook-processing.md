@@ -61,6 +61,8 @@ Misconfigured consumer groups causing duplicate webhook fan-out.
 
 Outbound side inherits global Watermill Retry + DLQ semantics documented in [`retry-handling.md`](retry-handling.md).
 
+The consumer looks up the system event before sending and skips the send when `published_at` is already set, for example after the stale-webhook retry job or on a replayed message. Event cascading still runs. If the lookup fails, the webhook is sent, so a subscriber can still occasionally receive a duplicate. The manual retrigger (`POST /v1/webhooks/retry`) does not make this check.
+
 Inbound side primarily relies on PSP resend semantics.
 
 ---

@@ -3,11 +3,7 @@ package dto
 import (
 	"context"
 
-	"github.com/flexprice/flexprice/internal/domain/creditgrant"
-	"github.com/flexprice/flexprice/internal/domain/entitlement"
 	"github.com/flexprice/flexprice/internal/domain/plan"
-	"github.com/flexprice/flexprice/internal/domain/price"
-	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/validator"
@@ -29,55 +25,6 @@ type GetPricesByPlanRequest struct {
 
 func (r *GetPricesByPlanRequest) Validate() error {
 	return validator.ValidateRequest(r)
-}
-
-type CreatePlanPriceRequest struct {
-	*CreatePriceRequest
-}
-
-type CreatePlanEntitlementRequest struct {
-	*CreateEntitlementRequest
-}
-
-// Validate validates the entitlement when provided inline within a plan creation request.
-func (r *CreatePlanEntitlementRequest) Validate() error {
-	if r.CreateEntitlementRequest == nil {
-		return errors.NewError("entitlement request cannot be nil").
-			WithHint("Please provide valid entitlement configuration").
-			Mark(errors.ErrValidation)
-	}
-
-	if err := validator.ValidateRequest(r.CreateEntitlementRequest); err != nil {
-		return err
-	}
-
-	if r.CreateEntitlementRequest.FeatureID == "" {
-		return errors.NewError("feature_id is required").
-			WithHint("Feature ID is required").
-			Mark(errors.ErrValidation)
-	}
-
-	if err := r.CreateEntitlementRequest.FeatureType.Validate(); err != nil {
-		return err
-	}
-
-	// Type-specific validations
-	switch r.CreateEntitlementRequest.FeatureType {
-	case types.FeatureTypeMetered:
-		if r.CreateEntitlementRequest.UsageResetPeriod != "" {
-			if err := r.CreateEntitlementRequest.UsageResetPeriod.Validate(); err != nil {
-				return err
-			}
-		}
-	case types.FeatureTypeStatic:
-		if r.CreateEntitlementRequest.StaticValue == "" {
-			return errors.NewError("static_value is required for static features").
-				WithHint("Static value is required for static features").
-				Mark(errors.ErrValidation)
-		}
-	}
-
-	return nil
 }
 
 func (r *CreatePlanRequest) Validate() error {
@@ -104,20 +51,6 @@ func (r *CreatePlanRequest) ToPlan(ctx context.Context) *plan.Plan {
 	}
 
 	return plan
-}
-
-func (r *CreatePlanEntitlementRequest) ToEntitlement(ctx context.Context, planID string) *entitlement.Entitlement {
-	ent := r.CreateEntitlementRequest.ToEntitlement(ctx)
-	ent.EntityType = types.ENTITLEMENT_ENTITY_TYPE_PLAN
-	ent.EntityID = planID
-	return ent
-}
-
-func (r *CreatePlanRequest) ToCreditGrant(ctx context.Context, planID string, creditGrantReq CreateCreditGrantRequest) *creditgrant.CreditGrant {
-	cg := creditGrantReq.ToCreditGrant(ctx)
-	cg.PlanID = &planID
-	cg.Scope = types.CreditGrantScopePlan
-	return cg
 }
 
 type CreatePlanResponse struct {
@@ -160,44 +93,6 @@ type SyncPlanPricesSummary struct {
 	LineItemsTerminated       int `json:"line_items_terminated"`
 }
 
-// SubscriptionSyncResult contains the results of syncing a subscription with plan prices
-type SubscriptionSyncResult struct {
-	PricesProcessed                   int
-	LineItemsCreated                  int
-	LineItemsTerminated               int
-	LineItemsSkippedAlreadyTerminated int
-	LineItemsSkippedOverridden        int
-	LineItemsSkippedIncompatible      int
-	LineItemsFailed                   int
-}
-
-type SyncPlanPricesV2Response struct {
-	Message                string                 `json:"message"`
-	PlanID                 string                 `json:"plan_id"`
-	PlanName               string                 `json:"plan_name"`
-	SynchronizationSummary SynchronizationSummary `json:"synchronization_summary"`
-}
-
-type SynchronizationSummary struct {
-	// Basic counts
-	SubscriptionsProcessed int `json:"subscriptions_processed"`
-	PricesProcessed        int `json:"prices_processed"`
-	LineItemsCreated       int `json:"line_items_created"`
-	LineItemsTerminated    int `json:"line_items_terminated"`
-	LineItemsSkipped       int `json:"line_items_skipped"`
-	LineItemsFailed        int `json:"line_items_failed"`
-
-	// Detailed breakdown by category
-	SkippedAlreadyTerminated int `json:"skipped_already_terminated"`
-	SkippedOverridden        int `json:"skipped_overridden"`
-	SkippedIncompatible      int `json:"skipped_incompatible"`
-
-	// Price analysis
-	TotalPrices   int `json:"total_prices"`
-	ActivePrices  int `json:"active_prices"`
-	ExpiredPrices int `json:"expired_prices"`
-}
-
 // PlanPriceSyncStatusResponse reports how many of a plan's subscriptions are
 // still behind the plan's current price sequence (i.e. not yet reconciled by
 // a sync run). UnsyncedSubscriptionCount == 0 means every eligible
@@ -234,13 +129,4 @@ func (r *ClonePlanRequest) Validate() error {
 			Mark(errors.ErrValidation)
 	}
 	return nil
-}
-
-// SubscriptionSyncParams contains all parameters needed for syncing a subscription with plan prices
-type SubscriptionSyncParams struct {
-	Context              context.Context
-	Subscription         *subscription.Subscription
-	PlanPriceMap         map[string]*price.Price
-	LineItems            []*subscription.SubscriptionLineItem
-	SubscriptionPriceMap map[string]*PriceResponse
 }

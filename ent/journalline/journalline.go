@@ -37,6 +37,10 @@ const (
 	FieldAmount = "amount"
 	// FieldPobID holds the string denoting the pob_id field in the database.
 	FieldPobID = "pob_id"
+	// FieldProductID holds the string denoting the product_id field in the database.
+	FieldProductID = "product_id"
+	// FieldInvoiceLineItemID holds the string denoting the invoice_line_item_id field in the database.
+	FieldInvoiceLineItemID = "invoice_line_item_id"
 	// Table holds the table name of the journalline in the database.
 	Table = "journal_lines"
 )
@@ -56,6 +60,8 @@ var Columns = []string{
 	FieldDirection,
 	FieldAmount,
 	FieldPobID,
+	FieldProductID,
+	FieldInvoiceLineItemID,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -155,4 +161,14 @@ func ByAmount(opts ...sql.OrderTermOption) OrderOption {
 // ByPobID orders the results by the pob_id field.
 func ByPobID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldPobID, opts...).ToFunc()
+}
+
+// ByProductID orders the results by the product_id field.
+func ByProductID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldProductID, opts...).ToFunc()
+}
+
+// ByInvoiceLineItemID orders the results by the invoice_line_item_id field.
+func ByInvoiceLineItemID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldInvoiceLineItemID, opts...).ToFunc()
 }

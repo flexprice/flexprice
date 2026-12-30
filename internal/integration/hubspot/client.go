@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -158,10 +159,6 @@ func (c *Client) decryptConnectionMetadata(conn *connection.Connection) (types.M
 
 	// For HubSpot connections, decrypt the structured metadata
 	if conn.ProviderType == types.SecretProviderHubSpot {
-		if conn.EncryptedSecretData.HubSpot == nil {
-			return types.Metadata{}, nil
-		}
-
 		// Decrypt each field
 		accessToken, err := c.encryptionService.Decrypt(conn.EncryptedSecretData.HubSpot.AccessToken)
 		if err != nil {
@@ -216,27 +213,44 @@ func (c *Client) VerifyWebhookSignatureV3(method string, uri string, requestBody
 	return isValid
 }
 
-// GetDeal fetches a deal from HubSpot by ID with associated contacts
-func (c *Client) GetDeal(ctx context.Context, dealID string) (*DealResponse, error) {
+func (c *Client) buildRequest(ctx context.Context, method, url string, payload any, marshalErrMsg string, withContentType bool) (*httpclient.Request, error) {
 	config, err := c.GetHubSpotConfig(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	url := fmt.Sprintf("%s/crm/v3/objects/deals/%s?associations=contacts&properties=hs_acv,hs_arr,hs_mrr,hs_tcv,amount,dealname,dealstage", HubSpotAPIBaseURL, dealID)
+	var reqBody []byte
+	if payload != nil {
+		reqBody, err = json.Marshal(payload)
+		if err != nil {
+			return nil, ierr.NewError(marshalErrMsg).Mark(ierr.ErrInternal)
+		}
+	}
 
-	req := &httpclient.Request{
-		Method: "GET",
-		URL:    url,
-		Headers: map[string]string{
-			"Authorization": "Bearer " + config.AccessToken,
-			"Content-Type":  "application/json",
-		},
+	headers := map[string]string{
+		"Authorization": "Bearer " + config.AccessToken,
+	}
+	if withContentType {
+		headers["Content-Type"] = "application/json"
+	}
+
+	return &httpclient.Request{
+		Method:  method,
+		URL:     url,
+		Headers: headers,
+		Body:    reqBody,
+	}, nil
+}
+
+func (c *Client) getCRMObject(ctx context.Context, url, resource, idField, idVal string, out any) error {
+	req, err := c.buildRequest(ctx, http.MethodGet, url, nil, "", true)
+	if err != nil {
+		return err
 	}
 
 	resp, err := c.httpClient.Send(ctx, req)
 	if err != nil {
-		return nil, ierr.NewError("failed to fetch deal from HubSpot").
+		return ierr.NewError(fmt.Sprintf("failed to fetch %s from HubSpot", resource)).
 			WithHint("HubSpot API error").
 			Mark(ierr.ErrHTTPClient)
 	}
@@ -246,326 +260,225 @@ func (c *Client) GetDeal(ctx context.Context, dealID string) (*DealResponse, err
 			"error", err,
 			"status", resp.StatusCode,
 			"body", string(resp.Body),
-			"deal_id", dealID)
-		return nil, ierr.NewError("failed to fetch deal from HubSpot").
+			idField, idVal)
+		return ierr.NewError(fmt.Sprintf("failed to fetch %s from HubSpot", resource)).
 			WithHint(fmt.Sprintf("HubSpot API returned status %d", resp.StatusCode)).
 			Mark(ierr.ErrHTTPClient)
 	}
 
-	var deal DealResponse
-	if err := json.Unmarshal(resp.Body, &deal); err != nil {
-		return nil, ierr.NewError("failed to decode deal response").Mark(ierr.ErrInternal)
+	if err := json.Unmarshal(resp.Body, out); err != nil {
+		return ierr.NewError(fmt.Sprintf("failed to decode %s response", resource)).Mark(ierr.ErrInternal)
 	}
 
+	return nil
+}
+
+func hubspotStatusHint(statusCode int, resp *httpclient.Response, includeBody bool) string {
+	if !includeBody {
+		return fmt.Sprintf("HubSpot API returned status %d", statusCode)
+	}
+	responseBody := ""
+	if resp != nil && resp.Body != nil {
+		responseBody = string(resp.Body)
+	}
+	return fmt.Sprintf("HubSpot API returned status %d: %s", statusCode, responseBody)
+}
+
+func (c *Client) doCRMWrite(
+	ctx context.Context,
+	method, url string,
+	payload any,
+	marshalErrMsg, verb, gerund, noun, connHint string,
+	acceptedStatuses []int,
+	bodyInHint bool,
+	out any,
+	idKey, idVal string,
+) error {
+	httpReq, err := c.buildRequest(ctx, method, url, payload, marshalErrMsg, true)
+	if err != nil {
+		return err
+	}
+
+	resp, err := c.httpClient.Send(ctx, httpReq)
+	if err != nil {
+		if httpErr, ok := httpclient.IsHTTPError(err); ok {
+			if idKey != "" {
+				c.logger.Error(ctx, fmt.Sprintf("HubSpot API error %s %s", gerund, noun),
+					"error", err,
+					"status_code", httpErr.StatusCode,
+					"url", url,
+					idKey, idVal)
+			} else {
+				c.logger.Error(ctx, fmt.Sprintf("HubSpot API error %s %s", gerund, noun),
+					"error", err,
+					"status_code", httpErr.StatusCode,
+					"url", url)
+			}
+			return ierr.NewError(fmt.Sprintf("failed to %s %s in HubSpot", verb, noun)).
+				WithHint(hubspotStatusHint(httpErr.StatusCode, resp, bodyInHint)).
+				Mark(ierr.ErrHTTPClient)
+		}
+
+		if idKey != "" {
+			c.logger.Error(ctx, fmt.Sprintf("http client error %s %s", gerund, noun),
+				"error", err,
+				"url", url,
+				idKey, idVal)
+		} else {
+			c.logger.Error(ctx, fmt.Sprintf("http client error %s %s", gerund, noun),
+				"error", err,
+				"url", url)
+		}
+		return ierr.NewError(fmt.Sprintf("failed to %s %s in HubSpot", verb, noun)).
+			WithHint(connHint).
+			Mark(ierr.ErrHTTPClient)
+	}
+
+	if !slices.Contains(acceptedStatuses, resp.StatusCode) {
+		if idKey != "" {
+			c.logger.Info(ctx, fmt.Sprintf("hubspot %s %s error", verb, noun),
+				"status", resp.StatusCode,
+				"url", url,
+				idKey, idVal)
+		} else {
+			c.logger.Info(ctx, fmt.Sprintf("hubspot %s %s error", verb, noun),
+				"status", resp.StatusCode,
+				"url", url)
+		}
+		return ierr.NewError(fmt.Sprintf("failed to %s %s in HubSpot", verb, noun)).
+			WithHint(hubspotStatusHint(resp.StatusCode, resp, bodyInHint)).
+			Mark(ierr.ErrHTTPClient)
+	}
+
+	if out != nil {
+		if err := json.Unmarshal(resp.Body, out); err != nil {
+			return ierr.NewError(fmt.Sprintf("failed to decode %s response", noun)).Mark(ierr.ErrInternal)
+		}
+	}
+
+	return nil
+}
+
+func (c *Client) associateDefault(
+	ctx context.Context,
+	fromType, fromID, toType, toID string,
+	errMsg, logMsg string,
+	includeBodyHint bool,
+	id1Key, id1Val, id2Key, id2Val string,
+) error {
+	url := fmt.Sprintf("%s/crm/v4/objects/%s/%s/associations/default/%s/%s",
+		HubSpotAPIBaseURL, fromType, fromID, toType, toID)
+
+	httpReq, err := c.buildRequest(ctx, http.MethodPut, url, nil, "", false)
+	if err != nil {
+		return err
+	}
+
+	resp, err := c.httpClient.Send(ctx, httpReq)
+	if err != nil {
+		return ierr.NewError(errMsg).
+			WithHint("Check HubSpot API connectivity").
+			Mark(ierr.ErrHTTPClient)
+	}
+
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		c.logger.Error(ctx, logMsg,
+			"error", err,
+			"status", resp.StatusCode,
+			"body", string(resp.Body),
+			id1Key, id1Val,
+			id2Key, id2Val)
+		return ierr.NewError(errMsg).
+			WithHint(hubspotStatusHint(resp.StatusCode, resp, includeBodyHint)).
+			Mark(ierr.ErrHTTPClient)
+	}
+
+	return nil
+}
+
+// GetDeal fetches a deal from HubSpot by ID with associated contacts
+func (c *Client) GetDeal(ctx context.Context, dealID string) (*DealResponse, error) {
+	url := fmt.Sprintf("%s/crm/v3/objects/deals/%s?associations=contacts&properties=hs_acv,hs_arr,hs_mrr,hs_tcv,amount,dealname,dealstage", HubSpotAPIBaseURL, dealID)
+	var deal DealResponse
+	if err := c.getCRMObject(ctx, url, "deal", "deal_id", dealID, &deal); err != nil {
+		return nil, err
+	}
 	return &deal, nil
 }
 
 // GetContact fetches a contact from HubSpot by ID
 func (c *Client) GetContact(ctx context.Context, contactID string) (*ContactResponse, error) {
-	config, err := c.GetHubSpotConfig(ctx)
-	if err != nil {
+	url := fmt.Sprintf("%s/crm/v3/objects/contacts/%s", HubSpotAPIBaseURL, contactID)
+	var contact ContactResponse
+	if err := c.getCRMObject(ctx, url, "contact", "contact_id", contactID, &contact); err != nil {
 		return nil, err
 	}
-
-	url := fmt.Sprintf("%s/crm/v3/objects/contacts/%s", HubSpotAPIBaseURL, contactID)
-
-	req := &httpclient.Request{
-		Method: "GET",
-		URL:    url,
-		Headers: map[string]string{
-			"Authorization": "Bearer " + config.AccessToken,
-			"Content-Type":  "application/json",
-		},
-	}
-
-	resp, err := c.httpClient.Send(ctx, req)
-	if err != nil {
-		return nil, ierr.NewError("failed to fetch contact from HubSpot").
-			WithHint("HubSpot API error").
-			Mark(ierr.ErrHTTPClient)
-	}
-
-	if resp.StatusCode != http.StatusOK {
-		c.logger.Error(ctx, "hubspot api error",
-			"error", err,
-			"status", resp.StatusCode,
-			"body", string(resp.Body),
-			"contact_id", contactID)
-		return nil, ierr.NewError("failed to fetch contact from HubSpot").
-			WithHint(fmt.Sprintf("HubSpot API returned status %d", resp.StatusCode)).
-			Mark(ierr.ErrHTTPClient)
-	}
-
-	var contact ContactResponse
-	if err := json.Unmarshal(resp.Body, &contact); err != nil {
-		return nil, ierr.NewError("failed to decode contact response").Mark(ierr.ErrInternal)
-	}
-
 	return &contact, nil
 }
 
 // GetDealAssociations fetches associated contacts for a deal
 func (c *Client) GetDealAssociations(ctx context.Context, dealID string) (*AssociationResponse, error) {
-	config, err := c.GetHubSpotConfig(ctx)
-	if err != nil {
+	url := fmt.Sprintf("%s/crm/v3/objects/deals/%s/associations/contacts", HubSpotAPIBaseURL, dealID)
+	var associations AssociationResponse
+	if err := c.getCRMObject(ctx, url, "associations", "deal_id", dealID, &associations); err != nil {
 		return nil, err
 	}
-
-	url := fmt.Sprintf("%s/crm/v3/objects/deals/%s/associations/contacts", HubSpotAPIBaseURL, dealID)
-
-	req := &httpclient.Request{
-		Method: "GET",
-		URL:    url,
-		Headers: map[string]string{
-			"Authorization": "Bearer " + config.AccessToken,
-			"Content-Type":  "application/json",
-		},
-	}
-
-	resp, err := c.httpClient.Send(ctx, req)
-	if err != nil {
-		return nil, ierr.NewError("failed to fetch associations from HubSpot").
-			WithHint("HubSpot API error").
-			Mark(ierr.ErrHTTPClient)
-	}
-
-	if resp.StatusCode != http.StatusOK {
-		c.logger.Error(ctx, "hubspot api error",
-			"error", err,
-			"status", resp.StatusCode,
-			"body", string(resp.Body),
-			"deal_id", dealID)
-		return nil, ierr.NewError("failed to fetch associations from HubSpot").
-			WithHint(fmt.Sprintf("HubSpot API returned status %d", resp.StatusCode)).
-			Mark(ierr.ErrHTTPClient)
-	}
-
-	var associations AssociationResponse
-	if err := json.Unmarshal(resp.Body, &associations); err != nil {
-		return nil, ierr.NewError("failed to decode associations response").Mark(ierr.ErrInternal)
-	}
-
 	return &associations, nil
 }
 
 // CreateInvoice creates a draft invoice in HubSpot
 func (c *Client) CreateInvoice(ctx context.Context, req *InvoiceCreateRequest) (*InvoiceResponse, error) {
-	config, err := c.GetHubSpotConfig(ctx)
+	url := fmt.Sprintf("%s/crm/v3/objects/invoices", HubSpotAPIBaseURL)
+	var invoice InvoiceResponse
+	err := c.doCRMWrite(ctx, http.MethodPost, url, req,
+		"failed to marshal invoice request",
+		"create", "creating", "invoice",
+		"Check HubSpot API connectivity and access token",
+		[]int{http.StatusCreated}, false, &invoice, "", "")
 	if err != nil {
 		return nil, err
 	}
-
-	url := fmt.Sprintf("%s/crm/v3/objects/invoices", HubSpotAPIBaseURL)
-
-	reqBody, err := json.Marshal(req)
-	if err != nil {
-		return nil, ierr.NewError("failed to marshal invoice request").Mark(ierr.ErrInternal)
-	}
-
-	httpReq := &httpclient.Request{
-		Method: http.MethodPost,
-		URL:    url,
-		Headers: map[string]string{
-			"Authorization": fmt.Sprintf("Bearer %s", config.AccessToken),
-			"Content-Type":  "application/json",
-		},
-		Body: reqBody,
-	}
-
-	resp, err := c.httpClient.Send(ctx, httpReq)
-	if err != nil {
-		// Check if it's an HTTP error with status code and response body
-		if httpErr, ok := httpclient.IsHTTPError(err); ok {
-			c.logger.Error(ctx, "HubSpot API error creating invoice",
-				"error", err,
-				"status_code", httpErr.StatusCode,
-				"url", url)
-			return nil, ierr.NewError("failed to create invoice in HubSpot").
-				WithHint(fmt.Sprintf("HubSpot API returned status %d", httpErr.StatusCode)).
-				Mark(ierr.ErrHTTPClient)
-		}
-		// Generic HTTP client error
-		c.logger.Error(ctx, "http client error creating invoice",
-			"error", err,
-			"url", url)
-		return nil, ierr.NewError("failed to create invoice in HubSpot").
-			WithHint("Check HubSpot API connectivity and access token").
-			Mark(ierr.ErrHTTPClient)
-	}
-
-	if resp.StatusCode != http.StatusCreated {
-		c.logger.Info(ctx, "hubspot create invoice error",
-			"status", resp.StatusCode,
-			"url", url)
-		return nil, ierr.NewError("failed to create invoice in HubSpot").
-			WithHint(fmt.Sprintf("HubSpot API returned status %d", resp.StatusCode)).
-			Mark(ierr.ErrHTTPClient)
-	}
-
-	var invoice InvoiceResponse
-	if err := json.Unmarshal(resp.Body, &invoice); err != nil {
-		return nil, ierr.NewError("failed to decode invoice response").Mark(ierr.ErrInternal)
-	}
-
 	return &invoice, nil
 }
 
 // UpdateInvoice updates an existing invoice in HubSpot
 func (c *Client) UpdateInvoice(ctx context.Context, invoiceID string, properties InvoiceProperties) (*InvoiceResponse, error) {
-	config, err := c.GetHubSpotConfig(ctx)
+	url := fmt.Sprintf("%s/crm/v3/objects/invoices/%s", HubSpotAPIBaseURL, invoiceID)
+	var invoice InvoiceResponse
+	err := c.doCRMWrite(ctx, http.MethodPatch, url, map[string]interface{}{"properties": properties},
+		"failed to marshal invoice update request",
+		"update", "updating", "invoice",
+		"Check HubSpot API connectivity",
+		[]int{http.StatusOK}, false, &invoice,
+		"invoice_id", invoiceID)
 	if err != nil {
 		return nil, err
 	}
-
-	url := fmt.Sprintf("%s/crm/v3/objects/invoices/%s", HubSpotAPIBaseURL, invoiceID)
-
-	reqBody, err := json.Marshal(map[string]interface{}{
-		"properties": properties,
-	})
-	if err != nil {
-		return nil, ierr.NewError("failed to marshal invoice update request").Mark(ierr.ErrInternal)
-	}
-
-	httpReq := &httpclient.Request{
-		Method: http.MethodPatch,
-		URL:    url,
-		Headers: map[string]string{
-			"Authorization": fmt.Sprintf("Bearer %s", config.AccessToken),
-			"Content-Type":  "application/json",
-		},
-		Body: reqBody,
-	}
-
-	resp, err := c.httpClient.Send(ctx, httpReq)
-	if err != nil {
-		// Check if it's an HTTP error with status code
-		if httpErr, ok := httpclient.IsHTTPError(err); ok {
-			c.logger.Error(ctx, "HubSpot API error updating invoice",
-				"error", err,
-				"status_code", httpErr.StatusCode,
-				"url", url,
-				"invoice_id", invoiceID)
-			return nil, ierr.NewError("failed to update invoice in HubSpot").
-				WithHint(fmt.Sprintf("HubSpot API returned status %d", httpErr.StatusCode)).
-				Mark(ierr.ErrHTTPClient)
-		}
-
-		// Generic error (network/timeout)
-		c.logger.Error(ctx, "http client error updating invoice",
-			"error", err,
-			"url", url,
-			"invoice_id", invoiceID)
-		return nil, ierr.NewError("failed to update invoice in HubSpot").
-			WithHint("Check HubSpot API connectivity").
-			Mark(ierr.ErrHTTPClient)
-	}
-
-	if resp.StatusCode != http.StatusOK {
-		c.logger.Info(ctx, "hubspot update invoice error",
-			"status", resp.StatusCode,
-			"url", url,
-			"invoice_id", invoiceID)
-		return nil, ierr.NewError("failed to update invoice in HubSpot").
-			WithHint(fmt.Sprintf("HubSpot API returned status %d", resp.StatusCode)).
-			Mark(ierr.ErrHTTPClient)
-	}
-
-	var invoice InvoiceResponse
-	if err := json.Unmarshal(resp.Body, &invoice); err != nil {
-		return nil, ierr.NewError("failed to decode invoice response").Mark(ierr.ErrInternal)
-	}
-
 	return &invoice, nil
 }
 
 // UpdateDeal updates a HubSpot deal with the given properties
 func (c *Client) UpdateDeal(ctx context.Context, dealID string, properties map[string]string) (*DealUpdateResponse, error) {
-	config, err := c.GetHubSpotConfig(ctx)
+	url := fmt.Sprintf("%s/crm/v3/objects/deals/%s", HubSpotAPIBaseURL, dealID)
+	var deal DealUpdateResponse
+	err := c.doCRMWrite(ctx, http.MethodPatch, url, &DealUpdateRequest{Properties: properties},
+		"failed to marshal deal update request",
+		"update", "updating", "deal",
+		"Check HubSpot API connectivity",
+		[]int{http.StatusOK}, false, &deal,
+		"deal_id", dealID)
 	if err != nil {
 		return nil, err
 	}
-
-	url := fmt.Sprintf("%s/crm/v3/objects/deals/%s", HubSpotAPIBaseURL, dealID)
-
-	reqBody, err := json.Marshal(&DealUpdateRequest{
-		Properties: properties,
-	})
-	if err != nil {
-		return nil, ierr.NewError("failed to marshal deal update request").Mark(ierr.ErrInternal)
-	}
-
-	httpReq := &httpclient.Request{
-		Method: http.MethodPatch,
-		URL:    url,
-		Headers: map[string]string{
-			"Authorization": fmt.Sprintf("Bearer %s", config.AccessToken),
-			"Content-Type":  "application/json",
-		},
-		Body: reqBody,
-	}
-
-	resp, err := c.httpClient.Send(ctx, httpReq)
-	if err != nil {
-		if httpErr, ok := httpclient.IsHTTPError(err); ok {
-			c.logger.Error(ctx, "HubSpot API error updating deal",
-				"error", err,
-				"status_code", httpErr.StatusCode,
-				"url", url,
-				"deal_id", dealID)
-			return nil, ierr.NewError("failed to update deal in HubSpot").
-				WithHint(fmt.Sprintf("HubSpot API returned status %d", httpErr.StatusCode)).
-				Mark(ierr.ErrHTTPClient)
-		}
-
-		c.logger.Error(ctx, "http client error updating deal",
-			"error", err,
-			"url", url,
-			"deal_id", dealID)
-		return nil, ierr.NewError("failed to update deal in HubSpot").
-			WithHint("Check HubSpot API connectivity").
-			Mark(ierr.ErrHTTPClient)
-	}
-
-	if resp.StatusCode != http.StatusOK {
-		c.logger.Info(ctx, "hubspot update deal error",
-			"status", resp.StatusCode,
-			"url", url,
-			"deal_id", dealID)
-		return nil, ierr.NewError("failed to update deal in HubSpot").
-			WithHint(fmt.Sprintf("HubSpot API returned status %d", resp.StatusCode)).
-			Mark(ierr.ErrHTTPClient)
-	}
-
-	var deal DealUpdateResponse
-	if err := json.Unmarshal(resp.Body, &deal); err != nil {
-		return nil, ierr.NewError("failed to decode deal response").Mark(ierr.ErrInternal)
-	}
-
 	return &deal, nil
 }
 
 // CreateLineItem creates a line item in HubSpot
 func (c *Client) CreateLineItem(ctx context.Context, req *LineItemCreateRequest) (*LineItemResponse, error) {
-	config, err := c.GetHubSpotConfig(ctx)
+	url := fmt.Sprintf("%s/crm/v3/objects/line_items", HubSpotAPIBaseURL)
+	httpReq, err := c.buildRequest(ctx, http.MethodPost, url, req, "failed to marshal line item request", true)
 	if err != nil {
 		return nil, err
-	}
-
-	url := fmt.Sprintf("%s/crm/v3/objects/line_items", HubSpotAPIBaseURL)
-
-	reqBody, err := json.Marshal(req)
-	if err != nil {
-		return nil, ierr.NewError("failed to marshal line item request").Mark(ierr.ErrInternal)
-	}
-
-	httpReq := &httpclient.Request{
-		Method: http.MethodPost,
-		URL:    url,
-		Headers: map[string]string{
-			"Authorization": fmt.Sprintf("Bearer %s", config.AccessToken),
-			"Content-Type":  "application/json",
-		},
-		Body: reqBody,
 	}
 
 	resp, err := c.httpClient.Send(ctx, httpReq)
@@ -598,82 +511,16 @@ func (c *Client) CreateLineItem(ctx context.Context, req *LineItemCreateRequest)
 
 // AssociateLineItemToInvoice associates a line item with an invoice
 func (c *Client) AssociateLineItemToInvoice(ctx context.Context, lineItemID, invoiceID string) error {
-	config, err := c.GetHubSpotConfig(ctx)
-	if err != nil {
-		return err
-	}
-
-	url := fmt.Sprintf("%s/crm/v4/objects/line_items/%s/associations/default/invoices/%s",
-		HubSpotAPIBaseURL, lineItemID, invoiceID)
-
-	httpReq := &httpclient.Request{
-		Method: http.MethodPut,
-		URL:    url,
-		Headers: map[string]string{
-			"Authorization": fmt.Sprintf("Bearer %s", config.AccessToken),
-		},
-	}
-
-	resp, err := c.httpClient.Send(ctx, httpReq)
-	if err != nil {
-		return ierr.NewError("failed to associate line item to invoice").
-			WithHint("Check HubSpot API connectivity").
-			Mark(ierr.ErrHTTPClient)
-	}
-
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
-		c.logger.Error(ctx, "hubspot associate line item error",
-			"error", err,
-			"status", resp.StatusCode,
-			"body", string(resp.Body),
-			"line_item_id", lineItemID,
-			"invoice_id", invoiceID)
-		return ierr.NewError("failed to associate line item to invoice").
-			WithHint(fmt.Sprintf("HubSpot API returned status %d", resp.StatusCode)).
-			Mark(ierr.ErrHTTPClient)
-	}
-
-	return nil
+	return c.associateDefault(ctx, "line_items", lineItemID, "invoices", invoiceID,
+		"failed to associate line item to invoice", "hubspot associate line item error", false,
+		"line_item_id", lineItemID, "invoice_id", invoiceID)
 }
 
 // AssociateInvoiceToContact associates an invoice with a contact
 func (c *Client) AssociateInvoiceToContact(ctx context.Context, invoiceID, contactID string) error {
-	config, err := c.GetHubSpotConfig(ctx)
-	if err != nil {
-		return err
-	}
-
-	url := fmt.Sprintf("%s/crm/v4/objects/invoices/%s/associations/default/contacts/%s",
-		HubSpotAPIBaseURL, invoiceID, contactID)
-
-	httpReq := &httpclient.Request{
-		Method: http.MethodPut,
-		URL:    url,
-		Headers: map[string]string{
-			"Authorization": fmt.Sprintf("Bearer %s", config.AccessToken),
-		},
-	}
-
-	resp, err := c.httpClient.Send(ctx, httpReq)
-	if err != nil {
-		return ierr.NewError("failed to associate invoice to contact").
-			WithHint("Check HubSpot API connectivity").
-			Mark(ierr.ErrHTTPClient)
-	}
-
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
-		c.logger.Error(ctx, "hubspot associate invoice error",
-			"error", err,
-			"status", resp.StatusCode,
-			"body", string(resp.Body),
-			"invoice_id", invoiceID,
-			"contact_id", contactID)
-		return ierr.NewError("failed to associate invoice to contact").
-			WithHint(fmt.Sprintf("HubSpot API returned status %d", resp.StatusCode)).
-			Mark(ierr.ErrHTTPClient)
-	}
-
-	return nil
+	return c.associateDefault(ctx, "invoices", invoiceID, "contacts", contactID,
+		"failed to associate invoice to contact", "hubspot associate invoice error", false,
+		"invoice_id", invoiceID, "contact_id", contactID)
 }
 
 // GetConnection returns the HubSpot connection for the current context.
@@ -689,26 +536,10 @@ func (c *Client) HasHubSpotConnection(ctx context.Context) bool {
 
 // CreateDealLineItem creates a new line item in HubSpot and associates it with a deal
 func (c *Client) CreateDealLineItem(ctx context.Context, req *DealLineItemCreateRequest) (*DealLineItemResponse, error) {
-	config, err := c.GetHubSpotConfig(ctx)
+	url := fmt.Sprintf("%s/crm/v3/objects/line_items", HubSpotAPIBaseURL)
+	httpReq, err := c.buildRequest(ctx, http.MethodPost, url, req, "failed to marshal line item create request", true)
 	if err != nil {
 		return nil, err
-	}
-
-	url := fmt.Sprintf("%s/crm/v3/objects/line_items", HubSpotAPIBaseURL)
-
-	reqBody, err := json.Marshal(req)
-	if err != nil {
-		return nil, ierr.NewError("failed to marshal line item create request").Mark(ierr.ErrInternal)
-	}
-
-	httpReq := &httpclient.Request{
-		Method: http.MethodPost,
-		URL:    url,
-		Headers: map[string]string{
-			"Authorization": fmt.Sprintf("Bearer %s", config.AccessToken),
-			"Content-Type":  "application/json",
-		},
-		Body: reqBody,
 	}
 
 	resp, err := c.httpClient.Send(ctx, httpReq)
@@ -750,26 +581,10 @@ func (c *Client) CreateDealLineItem(ctx context.Context, req *DealLineItemCreate
 }
 
 func (c *Client) UpdateDealLineItem(ctx context.Context, lineItemID string, properties *DealLineItemProperties) error {
-	config, err := c.GetHubSpotConfig(ctx)
+	url := fmt.Sprintf("%s/crm/v3/objects/line_items/%s", HubSpotAPIBaseURL, lineItemID)
+	httpReq, err := c.buildRequest(ctx, http.MethodPatch, url, map[string]interface{}{"properties": properties}, "failed to marshal line item update request", true)
 	if err != nil {
 		return err
-	}
-
-	url := fmt.Sprintf("%s/crm/v3/objects/line_items/%s", HubSpotAPIBaseURL, lineItemID)
-
-	reqBody, err := json.Marshal(map[string]interface{}{"properties": properties})
-	if err != nil {
-		return ierr.NewError("failed to marshal line item update request").Mark(ierr.ErrInternal)
-	}
-
-	httpReq := &httpclient.Request{
-		Method: http.MethodPatch,
-		URL:    url,
-		Headers: map[string]string{
-			"Authorization": fmt.Sprintf("Bearer %s", config.AccessToken),
-			"Content-Type":  "application/json",
-		},
-		Body: reqBody,
 	}
 
 	resp, err := c.httpClient.Send(ctx, httpReq)
@@ -798,19 +613,10 @@ func (c *Client) UpdateDealLineItem(ctx context.Context, lineItemID string, prop
 }
 
 func (c *Client) DeleteDealLineItem(ctx context.Context, lineItemID string) error {
-	config, err := c.GetHubSpotConfig(ctx)
+	url := fmt.Sprintf("%s/crm/v3/objects/line_items/%s", HubSpotAPIBaseURL, lineItemID)
+	httpReq, err := c.buildRequest(ctx, http.MethodDelete, url, nil, "", false)
 	if err != nil {
 		return err
-	}
-
-	url := fmt.Sprintf("%s/crm/v3/objects/line_items/%s", HubSpotAPIBaseURL, lineItemID)
-
-	httpReq := &httpclient.Request{
-		Method: http.MethodDelete,
-		URL:    url,
-		Headers: map[string]string{
-			"Authorization": fmt.Sprintf("Bearer %s", config.AccessToken),
-		},
 	}
 
 	resp, err := c.httpClient.Send(ctx, httpReq)
@@ -851,81 +657,21 @@ func (c *Client) DeleteDealLineItem(ctx context.Context, lineItemID string) erro
 
 // CreateQuote creates a new quote in HubSpot
 func (c *Client) CreateQuote(ctx context.Context, req *QuoteCreateRequest) (*QuoteResponse, error) {
-	config, err := c.GetHubSpotConfig(ctx)
+	url := fmt.Sprintf("%s/crm/v3/objects/quotes", HubSpotAPIBaseURL)
+	var quote QuoteResponse
+	err := c.doCRMWrite(ctx, http.MethodPost, url, req,
+		"failed to marshal quote request",
+		"create", "creating", "quote",
+		"Check HubSpot API connectivity",
+		[]int{http.StatusOK, http.StatusCreated}, true, &quote, "", "")
 	if err != nil {
 		return nil, err
 	}
-
-	url := fmt.Sprintf("%s/crm/v3/objects/quotes", HubSpotAPIBaseURL)
-
-	reqBody, err := json.Marshal(req)
-	if err != nil {
-		return nil, ierr.NewError("failed to marshal quote request").Mark(ierr.ErrInternal)
-	}
-
-	httpReq := &httpclient.Request{
-		Method: http.MethodPost,
-		URL:    url,
-		Headers: map[string]string{
-			"Authorization": fmt.Sprintf("Bearer %s", config.AccessToken),
-			"Content-Type":  "application/json",
-		},
-		Body: reqBody,
-	}
-
-	resp, err := c.httpClient.Send(ctx, httpReq)
-	if err != nil {
-		if httpErr, ok := httpclient.IsHTTPError(err); ok {
-			// Try to get response body if available
-			responseBody := ""
-			if resp != nil && resp.Body != nil {
-				responseBody = string(resp.Body)
-			}
-			c.logger.Error(ctx, "HubSpot API error creating quote",
-				"error", err,
-				"url", url,
-				"status_code", httpErr.StatusCode)
-			return nil, ierr.NewError("failed to create quote in HubSpot").
-				WithHint(fmt.Sprintf("HubSpot API returned status %d: %s", httpErr.StatusCode, responseBody)).
-				Mark(ierr.ErrHTTPClient)
-		}
-
-		c.logger.Error(ctx, "http client error creating quote",
-			"error", err,
-			"url", url)
-		return nil, ierr.NewError("failed to create quote in HubSpot").
-			WithHint("Check HubSpot API connectivity").
-			Mark(ierr.ErrHTTPClient)
-	}
-
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
-		responseBody := ""
-		if resp.Body != nil {
-			responseBody = string(resp.Body)
-		}
-		c.logger.Info(ctx, "hubspot create quote error",
-			"status", resp.StatusCode,
-			"url", url)
-		return nil, ierr.NewError("failed to create quote in HubSpot").
-			WithHint(fmt.Sprintf("HubSpot API returned status %d: %s", resp.StatusCode, responseBody)).
-			Mark(ierr.ErrHTTPClient)
-	}
-
-	var quote QuoteResponse
-	if err := json.Unmarshal(resp.Body, &quote); err != nil {
-		return nil, ierr.NewError("failed to decode quote response").Mark(ierr.ErrInternal)
-	}
-
 	return &quote, nil
 }
 
 // UpdateQuote updates a quote in HubSpot
 func (c *Client) UpdateQuote(ctx context.Context, quoteID string, properties QuoteProperties) error {
-	config, err := c.GetHubSpotConfig(ctx)
-	if err != nil {
-		return err
-	}
-
 	url := fmt.Sprintf("%s/crm/v3/objects/quotes/%s", HubSpotAPIBaseURL, quoteID)
 
 	// Build properties map with only non-empty values
@@ -946,85 +692,19 @@ func (c *Client) UpdateQuote(ctx context.Context, quoteID string, properties Quo
 		props["hs_esign_enabled"] = properties.ESignEnabled
 	}
 
-	reqBody, err := json.Marshal(map[string]interface{}{
-		"properties": props,
-	})
-	if err != nil {
-		return ierr.NewError("failed to marshal quote update request").Mark(ierr.ErrInternal)
-	}
-
-	httpReq := &httpclient.Request{
-		Method: http.MethodPatch,
-		URL:    url,
-		Headers: map[string]string{
-			"Authorization": fmt.Sprintf("Bearer %s", config.AccessToken),
-			"Content-Type":  "application/json",
-		},
-		Body: reqBody,
-	}
-
-	resp, err := c.httpClient.Send(ctx, httpReq)
-	if err != nil {
-		if httpErr, ok := httpclient.IsHTTPError(err); ok {
-			responseBody := ""
-			if resp != nil && resp.Body != nil {
-				responseBody = string(resp.Body)
-			}
-			c.logger.Error(ctx, "HubSpot API error updating quote",
-				"error", err,
-				"status_code", httpErr.StatusCode,
-				"url", url)
-			return ierr.NewError("failed to update quote in HubSpot").
-				WithHint(fmt.Sprintf("HubSpot API returned status %d: %s", httpErr.StatusCode, responseBody)).
-				Mark(ierr.ErrHTTPClient)
-		}
-
-		c.logger.Error(ctx, "http client error updating quote",
-			"error", err,
-			"url", url)
-		return ierr.NewError("failed to update quote in HubSpot").
-			WithHint("Check HubSpot API connectivity").
-			Mark(ierr.ErrHTTPClient)
-	}
-
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent {
-		responseBody := ""
-		if resp.Body != nil {
-			responseBody = string(resp.Body)
-		}
-		c.logger.Info(ctx, "hubspot update quote error",
-			"status", resp.StatusCode,
-			"url", url)
-		return ierr.NewError("failed to update quote in HubSpot").
-			WithHint(fmt.Sprintf("HubSpot API returned status %d: %s", resp.StatusCode, responseBody)).
-			Mark(ierr.ErrHTTPClient)
-	}
-
-	return nil
+	return c.doCRMWrite(ctx, http.MethodPatch, url, map[string]interface{}{"properties": props},
+		"failed to marshal quote update request",
+		"update", "updating", "quote",
+		"Check HubSpot API connectivity",
+		[]int{http.StatusOK, http.StatusNoContent}, true, nil, "", "")
 }
 
 // CreateQuoteLineItem creates a new line item in HubSpot and associates it with a quote
 func (c *Client) CreateQuoteLineItem(ctx context.Context, req *QuoteLineItemCreateRequest) (*DealLineItemResponse, error) {
-	config, err := c.GetHubSpotConfig(ctx)
+	url := fmt.Sprintf("%s/crm/v3/objects/line_items", HubSpotAPIBaseURL)
+	httpReq, err := c.buildRequest(ctx, http.MethodPost, url, req, "failed to marshal quote line item create request", true)
 	if err != nil {
 		return nil, err
-	}
-
-	url := fmt.Sprintf("%s/crm/v3/objects/line_items", HubSpotAPIBaseURL)
-
-	reqBody, err := json.Marshal(req)
-	if err != nil {
-		return nil, ierr.NewError("failed to marshal quote line item create request").Mark(ierr.ErrInternal)
-	}
-
-	httpReq := &httpclient.Request{
-		Method: http.MethodPost,
-		URL:    url,
-		Headers: map[string]string{
-			"Authorization": fmt.Sprintf("Bearer %s", config.AccessToken),
-			"Content-Type":  "application/json",
-		},
-		Body: reqBody,
 	}
 
 	resp, err := c.httpClient.Send(ctx, httpReq)
@@ -1067,143 +747,34 @@ func (c *Client) CreateQuoteLineItem(ctx context.Context, req *QuoteLineItemCrea
 
 // AssociateQuoteToDeal associates a quote with a deal
 func (c *Client) AssociateQuoteToDeal(ctx context.Context, quoteID, dealID string) error {
-	config, err := c.GetHubSpotConfig(ctx)
-	if err != nil {
-		return err
-	}
-
 	// Association type 5 is quote to deal (HUBSPOT_DEFINED)
-	url := fmt.Sprintf("%s/crm/v4/objects/quotes/%s/associations/default/deals/%s",
-		HubSpotAPIBaseURL, quoteID, dealID)
-
-	httpReq := &httpclient.Request{
-		Method: http.MethodPut,
-		URL:    url,
-		Headers: map[string]string{
-			"Authorization": fmt.Sprintf("Bearer %s", config.AccessToken),
-		},
-	}
-
-	resp, err := c.httpClient.Send(ctx, httpReq)
-	if err != nil {
-		return ierr.NewError("failed to associate quote to deal").
-			WithHint("Check HubSpot API connectivity").
-			Mark(ierr.ErrHTTPClient)
-	}
-
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
-		c.logger.Error(ctx, "hubspot associate quote error",
-			"error", err,
-			"status", resp.StatusCode,
-			"body", string(resp.Body),
-			"quote_id", quoteID,
-			"deal_id", dealID)
-		return ierr.NewError("failed to associate quote to deal").
-			WithHint(fmt.Sprintf("HubSpot API returned status %d: %s", resp.StatusCode, string(resp.Body))).
-			Mark(ierr.ErrHTTPClient)
-	}
-
-	return nil
+	return c.associateDefault(ctx, "quotes", quoteID, "deals", dealID,
+		"failed to associate quote to deal", "hubspot associate quote error", true,
+		"quote_id", quoteID, "deal_id", dealID)
 }
 
 // AssociateQuoteToContact associates a quote with a contact
 func (c *Client) AssociateQuoteToContact(ctx context.Context, quoteID, contactID string) error {
-	config, err := c.GetHubSpotConfig(ctx)
-	if err != nil {
-		return err
-	}
-
 	// Association type for quote to contact (HUBSPOT_DEFINED)
-	url := fmt.Sprintf("%s/crm/v4/objects/quotes/%s/associations/default/contacts/%s",
-		HubSpotAPIBaseURL, quoteID, contactID)
-
-	httpReq := &httpclient.Request{
-		Method: http.MethodPut,
-		URL:    url,
-		Headers: map[string]string{
-			"Authorization": fmt.Sprintf("Bearer %s", config.AccessToken),
-		},
-	}
-
-	resp, err := c.httpClient.Send(ctx, httpReq)
-	if err != nil {
-		return ierr.NewError("failed to associate quote to contact").
-			WithHint("Check HubSpot API connectivity").
-			Mark(ierr.ErrHTTPClient)
-	}
-
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
-		c.logger.Error(ctx, "hubspot associate quote to contact error",
-			"error", err,
-			"status", resp.StatusCode,
-			"body", string(resp.Body),
-			"quote_id", quoteID,
-			"contact_id", contactID)
-		return ierr.NewError("failed to associate quote to contact").
-			WithHint(fmt.Sprintf("HubSpot API returned status %d: %s", resp.StatusCode, string(resp.Body))).
-			Mark(ierr.ErrHTTPClient)
-	}
-
-	return nil
+	return c.associateDefault(ctx, "quotes", quoteID, "contacts", contactID,
+		"failed to associate quote to contact", "hubspot associate quote to contact error", true,
+		"quote_id", quoteID, "contact_id", contactID)
 }
 
 // AssociateLineItemToQuote associates a line item with a quote
 func (c *Client) AssociateLineItemToQuote(ctx context.Context, lineItemID, quoteID string) error {
-	config, err := c.GetHubSpotConfig(ctx)
-	if err != nil {
-		return err
-	}
-
 	// Use quote-to-line-item association (standard direction per HubSpot docs)
-	url := fmt.Sprintf("%s/crm/v4/objects/quotes/%s/associations/default/line_items/%s",
-		HubSpotAPIBaseURL, quoteID, lineItemID)
-
-	httpReq := &httpclient.Request{
-		Method: http.MethodPut,
-		URL:    url,
-		Headers: map[string]string{
-			"Authorization": fmt.Sprintf("Bearer %s", config.AccessToken),
-		},
-	}
-
-	resp, err := c.httpClient.Send(ctx, httpReq)
-	if err != nil {
-		return ierr.NewError("failed to associate line item to quote").
-			WithHint("Check HubSpot API connectivity").
-			Mark(ierr.ErrHTTPClient)
-	}
-
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
-		c.logger.Error(ctx, "hubspot associate line item to quote error",
-			"error", err,
-			"status", resp.StatusCode,
-			"body", string(resp.Body),
-			"line_item_id", lineItemID,
-			"quote_id", quoteID)
-		return ierr.NewError("failed to associate line item to quote").
-			WithHint(fmt.Sprintf("HubSpot API returned status %d: %s", resp.StatusCode, string(resp.Body))).
-			Mark(ierr.ErrHTTPClient)
-	}
-
-	return nil
+	return c.associateDefault(ctx, "quotes", quoteID, "line_items", lineItemID,
+		"failed to associate line item to quote", "hubspot associate line item to quote error", true,
+		"line_item_id", lineItemID, "quote_id", quoteID)
 }
 
 // GetQuoteTemplates retrieves all quote templates from HubSpot
 func (c *Client) GetQuoteTemplates(ctx context.Context) ([]QuoteTemplate, error) {
-	config, err := c.GetHubSpotConfig(ctx)
+	url := fmt.Sprintf("%s/crm/v3/objects/quote_template?properties=hs_name", HubSpotAPIBaseURL)
+	httpReq, err := c.buildRequest(ctx, http.MethodGet, url, nil, "", true)
 	if err != nil {
 		return nil, err
-	}
-
-	url := fmt.Sprintf("%s/crm/v3/objects/quote_template?properties=hs_name", HubSpotAPIBaseURL)
-
-	httpReq := &httpclient.Request{
-		Method: http.MethodGet,
-		URL:    url,
-		Headers: map[string]string{
-			"Authorization": fmt.Sprintf("Bearer %s", config.AccessToken),
-			"Content-Type":  "application/json",
-		},
 	}
 
 	resp, err := c.httpClient.Send(ctx, httpReq)
@@ -1236,40 +807,7 @@ func (c *Client) GetQuoteTemplates(ctx context.Context) ([]QuoteTemplate, error)
 // AssociateQuoteToTemplate associates a quote with a quote template
 // Per HubSpot docs: associationTypeId 286 is for quote to quote template
 func (c *Client) AssociateQuoteToTemplate(ctx context.Context, quoteID, templateID string) error {
-	config, err := c.GetHubSpotConfig(ctx)
-	if err != nil {
-		return err
-	}
-
-	url := fmt.Sprintf("%s/crm/v4/objects/quotes/%s/associations/default/quote_template/%s",
-		HubSpotAPIBaseURL, quoteID, templateID)
-
-	httpReq := &httpclient.Request{
-		Method: http.MethodPut,
-		URL:    url,
-		Headers: map[string]string{
-			"Authorization": fmt.Sprintf("Bearer %s", config.AccessToken),
-		},
-	}
-
-	resp, err := c.httpClient.Send(ctx, httpReq)
-	if err != nil {
-		return ierr.NewError("failed to associate quote to template").
-			WithHint("Check HubSpot API connectivity").
-			Mark(ierr.ErrHTTPClient)
-	}
-
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
-		c.logger.Error(ctx, "hubspot associate quote to template error",
-			"error", err,
-			"status", resp.StatusCode,
-			"body", string(resp.Body),
-			"quote_id", quoteID,
-			"template_id", templateID)
-		return ierr.NewError("failed to associate quote to template").
-			WithHint(fmt.Sprintf("HubSpot API returned status %d: %s", resp.StatusCode, string(resp.Body))).
-			Mark(ierr.ErrHTTPClient)
-	}
-
-	return nil
+	return c.associateDefault(ctx, "quotes", quoteID, "quote_template", templateID,
+		"failed to associate quote to template", "hubspot associate quote to template error", true,
+		"quote_id", quoteID, "template_id", templateID)
 }

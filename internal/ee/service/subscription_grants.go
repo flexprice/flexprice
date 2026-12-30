@@ -91,10 +91,6 @@ type subscriptionGrantService struct {
 	ServiceParams
 }
 
-func NewSubscriptionGrantService(params ServiceParams) SubscriptionGrantService {
-	return newSubscriptionGrantService(params)
-}
-
 func newSubscriptionGrantService(params ServiceParams) *subscriptionGrantService {
 	return &subscriptionGrantService{ServiceParams: params}
 }

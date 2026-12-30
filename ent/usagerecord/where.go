@@ -145,6 +145,11 @@ func PeriodEnd(v time.Time) predicate.UsageRecord {
 	return predicate.UsageRecord(sql.FieldEQ(FieldPeriodEnd, v))
 }
 
+// ReportingTimestamp applies equality check predicate on the "reporting_timestamp" field. It's identical to ReportingTimestampEQ.
+func ReportingTimestamp(v time.Time) predicate.UsageRecord {
+	return predicate.UsageRecord(sql.FieldEQ(FieldReportingTimestamp, v))
+}
+
 // Synced applies equality check predicate on the "synced" field. It's identical to SyncedEQ.
 func Synced(v bool) predicate.UsageRecord {
 	return predicate.UsageRecord(sql.FieldEQ(FieldSynced, v))
@@ -1078,6 +1083,46 @@ func PeriodEndLT(v time.Time) predicate.UsageRecord {
 // PeriodEndLTE applies the LTE predicate on the "period_end" field.
 func PeriodEndLTE(v time.Time) predicate.UsageRecord {
 	return predicate.UsageRecord(sql.FieldLTE(FieldPeriodEnd, v))
+}
+
+// ReportingTimestampEQ applies the EQ predicate on the "reporting_timestamp" field.
+func ReportingTimestampEQ(v time.Time) predicate.UsageRecord {
+	return predicate.UsageRecord(sql.FieldEQ(FieldReportingTimestamp, v))
+}
+
+// ReportingTimestampNEQ applies the NEQ predicate on the "reporting_timestamp" field.
+func ReportingTimestampNEQ(v time.Time) predicate.UsageRecord {
+	return predicate.UsageRecord(sql.FieldNEQ(FieldReportingTimestamp, v))
+}
+
+// ReportingTimestampIn applies the In predicate on the "reporting_timestamp" field.
+func ReportingTimestampIn(vs ...time.Time) predicate.UsageRecord {
+	return predicate.UsageRecord(sql.FieldIn(FieldReportingTimestamp, vs...))
+}
+
+// ReportingTimestampNotIn applies the NotIn predicate on the "reporting_timestamp" field.
+func ReportingTimestampNotIn(vs ...time.Time) predicate.UsageRecord {
+	return predicate.UsageRecord(sql.FieldNotIn(FieldReportingTimestamp, vs...))
+}
+
+// ReportingTimestampGT applies the GT predicate on the "reporting_timestamp" field.
+func ReportingTimestampGT(v time.Time) predicate.UsageRecord {
+	return predicate.UsageRecord(sql.FieldGT(FieldReportingTimestamp, v))
+}
+
+// ReportingTimestampGTE applies the GTE predicate on the "reporting_timestamp" field.
+func ReportingTimestampGTE(v time.Time) predicate.UsageRecord {
+	return predicate.UsageRecord(sql.FieldGTE(FieldReportingTimestamp, v))
+}
+
+// ReportingTimestampLT applies the LT predicate on the "reporting_timestamp" field.
+func ReportingTimestampLT(v time.Time) predicate.UsageRecord {
+	return predicate.UsageRecord(sql.FieldLT(FieldReportingTimestamp, v))
+}
+
+// ReportingTimestampLTE applies the LTE predicate on the "reporting_timestamp" field.
+func ReportingTimestampLTE(v time.Time) predicate.UsageRecord {
+	return predicate.UsageRecord(sql.FieldLTE(FieldReportingTimestamp, v))
 }
 
 // SyncedEQ applies the EQ predicate on the "synced" field.

@@ -57,6 +57,8 @@ func (s *stubCommitmentService) Update(_ context.Context, id string, _ dto.Updat
 	return &dto.CommitmentResponse{Commitment: &commitment.Commitment{}}, s.err
 }
 
+func (s *stubCommitmentService) SetProduct(context.Context, string, string) error { return s.err }
+
 func (s *stubCommitmentService) Terminate(_ context.Context, id string, req dto.TerminateCommitmentRequest) (*dto.CommitmentResponse, error) {
 	s.gotID = id
 	s.gotTerminate = req

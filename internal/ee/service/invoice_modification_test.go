@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -1037,6 +1038,54 @@ func (s *InvoiceModificationServiceSuite) TestExecuteUpdateOnFinalizedVoidsAndRe
 	s.NoError(err)
 	s.Equal(types.InvoiceStatusVoided, original.InvoiceStatus)
 	s.Equal(resp.Invoice.ID, lo.FromPtr(original.RecalculatedInvoiceID))
+}
+
+// lastAddedFirstLineItemRepo lists lines last added first. Postgres promises no order for that query.
+type lastAddedFirstLineItemRepo struct {
+	invoice.LineItemRepository
+}
+
+func (r *lastAddedFirstLineItemRepo) ListByInvoiceID(ctx context.Context, invoiceID string) ([]*invoice.InvoiceLineItem, error) {
+	items, err := r.LineItemRepository.ListByInvoiceID(ctx, invoiceID)
+	slices.Reverse(items)
+	return items, err
+}
+
+func (s *InvoiceModificationServiceSuite) TestExecuteUpdateOnFinalizedKeepsLineOrder() {
+	ctx := s.GetContext()
+	inv, platformFee := s.createFinalizedInvoiceWithLineItem()
+	for _, name := range []string{"Kickoff", "Workshop", "Audit"} {
+		s.Require().NoError(s.GetStores().InvoiceLineItemRepo.Create(ctx, &invoice.InvoiceLineItem{
+			ID:          types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE_LINE_ITEM),
+			InvoiceID:   inv.ID,
+			CustomerID:  inv.CustomerID,
+			DisplayName: lo.ToPtr(name),
+			Amount:      decimal.NewFromInt(100),
+			Quantity:    decimal.NewFromInt(1),
+			Currency:    "usd",
+			BaseModel:   types.GetDefaultBaseModel(ctx),
+		}))
+	}
+	s.service.(*invoiceService).InvoiceLineItemRepo = &lastAddedFirstLineItemRepo{s.GetStores().InvoiceLineItemRepo}
+
+	resp, err := s.service.ModifyInvoice(ctx, inv.ID, dto.ExecuteInvoiceModifyRequest{
+		Type: dto.InvoiceModifyTypeLineItem,
+		LineItemParams: &dto.InvoiceModifyLineItemParams{
+			Action:     dto.InvoiceModifyLineItemActionUpdate,
+			LineItemID: platformFee.ID,
+			Update:     &dto.UpdateLineItemRequest{Amount: lo.ToPtr(decimal.NewFromInt(250))},
+		},
+	})
+	s.Require().NoError(err)
+
+	// The store lists by id, the order one-off lines are shown in.
+	copied, err := s.GetStores().InvoiceLineItemRepo.ListByInvoiceID(ctx, resp.Invoice.ID)
+	s.Require().NoError(err)
+	names := make([]string, 0, len(copied))
+	for _, line := range copied {
+		names = append(names, lo.FromPtr(line.DisplayName))
+	}
+	s.Equal([]string{"Kickoff", "Workshop", "Audit", "Platform fee"}, names)
 }
 
 func (s *InvoiceModificationServiceSuite) TestExecuteRemoveOnFinalizedTranslatesOriginalLineItemIDs() {

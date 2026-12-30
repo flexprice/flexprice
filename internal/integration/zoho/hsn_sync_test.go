@@ -41,7 +41,7 @@ type capturingItemSyncSvc struct {
 	inputs []ItemSyncInput
 }
 
-func (c *capturingItemSyncSvc) EnsureItemsMapped(_ context.Context, inputs []ItemSyncInput, _ *ItemTaxResolution) (map[string]string, error) {
+func (c *capturingItemSyncSvc) EnsureItemsMapped(_ context.Context, inputs []ItemSyncInput) (map[string]string, error) {
 	c.inputs = inputs
 	out := map[string]string{}
 	for _, in := range inputs {

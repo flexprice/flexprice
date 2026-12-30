@@ -202,6 +202,26 @@ func (_u *SubscriptionUpdate) SetNillableCurrentPeriodEnd(v *time.Time) *Subscri
 	return _u
 }
 
+// SetActivatedAt sets the "activated_at" field.
+func (_u *SubscriptionUpdate) SetActivatedAt(v time.Time) *SubscriptionUpdate {
+	_u.mutation.SetActivatedAt(v)
+	return _u
+}
+
+// SetNillableActivatedAt sets the "activated_at" field if the given value is not nil.
+func (_u *SubscriptionUpdate) SetNillableActivatedAt(v *time.Time) *SubscriptionUpdate {
+	if v != nil {
+		_u.SetActivatedAt(*v)
+	}
+	return _u
+}
+
+// ClearActivatedAt clears the value of the "activated_at" field.
+func (_u *SubscriptionUpdate) ClearActivatedAt() *SubscriptionUpdate {
+	_u.mutation.ClearActivatedAt()
+	return _u
+}
+
 // SetCancelledAt sets the "cancelled_at" field.
 func (_u *SubscriptionUpdate) SetCancelledAt(v time.Time) *SubscriptionUpdate {
 	_u.mutation.SetCancelledAt(v)
@@ -1093,6 +1113,12 @@ func (_u *SubscriptionUpdate) sqlSave(ctx context.Context) (_node int, err error
 	if value, ok := _u.mutation.CurrentPeriodEnd(); ok {
 		_spec.SetField(subscription.FieldCurrentPeriodEnd, field.TypeTime, value)
 	}
+	if value, ok := _u.mutation.ActivatedAt(); ok {
+		_spec.SetField(subscription.FieldActivatedAt, field.TypeTime, value)
+	}
+	if _u.mutation.ActivatedAtCleared() {
+		_spec.ClearField(subscription.FieldActivatedAt, field.TypeTime)
+	}
 	if value, ok := _u.mutation.CancelledAt(); ok {
 		_spec.SetField(subscription.FieldCancelledAt, field.TypeTime, value)
 	}
@@ -1747,6 +1773,26 @@ func (_u *SubscriptionUpdateOne) SetNillableCurrentPeriodEnd(v *time.Time) *Subs
 	if v != nil {
 		_u.SetCurrentPeriodEnd(*v)
 	}
+	return _u
+}
+
+// SetActivatedAt sets the "activated_at" field.
+func (_u *SubscriptionUpdateOne) SetActivatedAt(v time.Time) *SubscriptionUpdateOne {
+	_u.mutation.SetActivatedAt(v)
+	return _u
+}
+
+// SetNillableActivatedAt sets the "activated_at" field if the given value is not nil.
+func (_u *SubscriptionUpdateOne) SetNillableActivatedAt(v *time.Time) *SubscriptionUpdateOne {
+	if v != nil {
+		_u.SetActivatedAt(*v)
+	}
+	return _u
+}
+
+// ClearActivatedAt clears the value of the "activated_at" field.
+func (_u *SubscriptionUpdateOne) ClearActivatedAt() *SubscriptionUpdateOne {
+	_u.mutation.ClearActivatedAt()
 	return _u
 }
 
@@ -2670,6 +2716,12 @@ func (_u *SubscriptionUpdateOne) sqlSave(ctx context.Context) (_node *Subscripti
 	}
 	if value, ok := _u.mutation.CurrentPeriodEnd(); ok {
 		_spec.SetField(subscription.FieldCurrentPeriodEnd, field.TypeTime, value)
+	}
+	if value, ok := _u.mutation.ActivatedAt(); ok {
+		_spec.SetField(subscription.FieldActivatedAt, field.TypeTime, value)
+	}
+	if _u.mutation.ActivatedAtCleared() {
+		_spec.ClearField(subscription.FieldActivatedAt, field.TypeTime)
 	}
 	if value, ok := _u.mutation.CancelledAt(); ok {
 		_spec.SetField(subscription.FieldCancelledAt, field.TypeTime, value)

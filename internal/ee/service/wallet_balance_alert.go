@@ -284,7 +284,7 @@ func (s *walletBalanceAlertService) markProcessed(ctx context.Context, event wal
 func (s *walletBalanceAlertService) processEvent(ctx context.Context, event wallet.WalletBalanceAlertEvent) error {
 	// Check if wallet balance alerts are enabled for this tenant
 	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-	config, err := GetSetting[types.AlertSettings](settingsSvc, ctx, types.SettingKeyWalletBalanceAlertConfig)
+	config, err := GetSetting[types.AlertSettings](ctx, settingsSvc, types.SettingKeyWalletBalanceAlertConfig)
 	if err != nil {
 		s.Logger.Info(ctx, "failed to get wallet balance alert config, skipping",
 			"error", err,

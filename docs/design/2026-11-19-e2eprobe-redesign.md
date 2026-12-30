@@ -153,6 +153,7 @@ defaults:
     after_duration: 20m     # and failing for at least this long
     renotify_every: 6h      # reminders while open; 0 disables
     skip_after: 24h         # a scenario skipping this long is a coverage incident
+    slow_call: 5s           # an API call slower than this fails a run that otherwise passed
   load:
     max_events_per_day: 50000
   janitor:
@@ -300,7 +301,7 @@ Offsets inside the tick are fractions, so the schedule stays valid for any tick 
 ```go
 type Scenario interface {
     Name() string
-    Kind() e2eprobe.Kind         // probe | flow | preflight | maintenance
+    Kind() e2eprobe.Kind         // probe | flow | pulse | preflight | maintenance
     Requires() []world.Trait
     Run(ctx context.Context, sc *scenario.Context) e2eprobe.Result
 }
@@ -311,10 +312,20 @@ bound persona, the client, the ledger, the inbox, `Clone`, and assertion collect
 billing-matrix style (`sc.Money(label, want, got)`, `sc.Count`, `sc.Truth`) so a scenario reports
 every mismatch, not the first. A failure never loses the persona, step, ids and want/got.
 
-The runner owns one ticker per binding with start jitter, never overlaps a binding with itself,
-caps concurrency with a semaphore, records every result into the incident tracker and the status
-view, and wraps each run in an OTEL span. Billing-matrix families keep their rotation inside one
-scenario per family.
+The runner owns one schedule per binding, never overlaps a binding with itself, caps concurrency
+with a semaphore and records every result into the incident tracker and the status view. First runs
+land within the boot jitter; after that a binding with its own interval keeps a phase derived from
+its key, so the hourly ones cover the hour instead of one minute of it. A failing binding re-runs
+every `after_duration / (after_failures - 1)`, and once more when `after_duration` is up if a
+scheduled run brought the count in sooner, until it pages or passes; bindings on the tick are exempt
+because a tick's batch is sent once. Billing-matrix families keep their rotation inside one scenario
+per family.
+
+**Pulses** (`KindPulse`) skip the semaphore. An outage of one read path that ends within half an hour
+is invisible to scenarios that run every 10 minutes at best: too few see it to open the rollup, and
+none fails for the 20 minutes a single binding needs. Three pulses on a persona of their own now run
+every one to five minutes and page after 90 seconds to 6 minutes of failures. More frequent copies
+of the existing scenarios would catch it too, at many times the events and ClickHouse reads.
 
 ### 5.6 Incidents
 
@@ -342,8 +353,10 @@ skipping-since and the open incident, if any:
   incident; a pass resolves it and a judgement of the other class reclassifies it. An incident is
   narrated by its verdict, the run that last judged it (step, lines, ids): a retried announcement
   and the digest describe that judgement, never an API error or a skip that came after.
-- **Infrastructure rollup**: results whose error is a 5xx, timeout or connection failure count
-  toward one region-level incident when three or more bindings see them within a window; their
+- **Slow calls**: a run that passed but had an API call over `slow_call` is a failure of the same
+  class as a timeout. The limit is per call, not per run, because scenarios poll and wait by design.
+- **Infrastructure rollup**: results whose error is a 5xx, timeout, connection failure or slow call
+  count toward one region-level incident when three or more bindings see them within a window; their
   individual failures do not page while the rollup is open.
 - **Webhook silence**: the inbox receiving nothing for `silence_after` while the probe keeps
   creating customers (every clone must produce `customer.created`) is one setup incident with the
@@ -396,7 +409,12 @@ misconfigured gateway shows as one preflight incident plus explicit coverage gap
   profile, bounded to the last closed hour) and compares each against the oracle. Eight ClickHouse
   reads per 15 minutes for the default suite.
 - No scenario polls immediately after ingest except the alert, wallet-debit and preview flows, which
-  are bounded and infrequent.
+  are bounded and infrequent, and `event-freshness`, whose reads cover one customer, one feature and
+  one minute.
+- The pulses add 288 events a day (0.4%), and per region about 1,440 subscription reads, 1,440
+  balance reads, 288 customer updates with two reads each, and usually one or two one-minute
+  analytics reads per `event-freshness` run. Each customer update also sends the tenant a
+  `customer.updated` webhook.
 
 ### 5.10 Replacement and module boundary
 
@@ -433,6 +451,9 @@ image tag.
 | --- | --- | --- | --- | --- |
 | provision | maintenance | tenant | seed-ensure | plans, features, subscriptions, wallets |
 | preflight | preflight | tenant | (new) | connections, settings, plans |
+| pulse | pulse (1m) | persona pulse | (new) | subscription, wallet balance |
+| pulse-write | pulse (5m) | persona pulse | (new) | customer |
+| event-freshness | pulse (5m) | persona pulse | (new) | analytics |
 | ingest | probe (every tick) | trait events | event-ingest-driver | ingest |
 | usage | probe | trait events | analytics-probe, meter-aggregation-probe, bucketed-meter-probe | analytics |
 | wallet-debit | probe | wallet + events | wallet-balance-probe, wallet-debit-verification | wallet balance, analytics |

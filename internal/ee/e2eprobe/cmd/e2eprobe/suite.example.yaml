@@ -25,9 +25,10 @@ defaults:
   concurrency: 4             # scenarios running at once
   alert:
     after_failures: 3        # consecutive failures before an incident opens
-    after_duration: 20m      # and failing for at least this long
+    after_duration: 20m      # and failing for at least this long; a failing scenario re-runs early to confirm
     renotify_every: 6h       # reminders while an incident stays open
     skip_after: 24h          # a scenario skipping this long is a coverage incident
+    slow_call: 5s            # an API call slower than this fails a run that otherwise passed
   load:
     max_events_per_day: 100000 # profile batches plus every flow's ingest; describe shows the split
   janitor:
@@ -76,6 +77,11 @@ personas:
   - name: wallet-rollup
     traits: [subscription, wallet, usage_rollup]
     wallet: { balance: "100.00" }
+  # The pulses' own customer: on the rollup plan its one price keeps a balance read
+  # every minute cheap, and event-freshness puts a hundredth of a unit on it per run.
+  - name: pulse
+    traits: [subscription, wallet, usage_rollup]
+    wallet: { balance: "10.00" }
   - name: alert-canary
     external_id: e2eprobe-cust-alert-canary
     traits: [subscription, wallet, alerts]
@@ -98,6 +104,10 @@ scenarios:
   - { name: preflight, every: 6h }
   - { name: janitor, every: 1h }
   - { name: webhook-wiring, every: 15m }
+  # Pulses run outside the concurrency limit, on short intervals with tight thresholds.
+  - { name: pulse, every: 1m, personas: [pulse], alert: { after_failures: 3, after_duration: 90s, slow_call: 2s } }
+  - { name: pulse-write, every: 5m, personas: [pulse], alert: { after_failures: 3, after_duration: 4m } }
+  - { name: event-freshness, every: 5m, personas: [pulse], alert: { after_failures: 3, after_duration: 6m } }
   - { name: ingest }                                   # runs every tick
   - { name: usage, every: 15m }
   - { name: analytics-hourly, every: 1h, personas: [baseline-a] }   # hourly points of the unbucketed meters

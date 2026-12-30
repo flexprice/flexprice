@@ -190,7 +190,7 @@ func latestSubscriptionQuery(ctx context.Context, c *ent.Client, f *types.Subscr
 }
 
 // Mirror Subscription.MatchesPlanPrice before paginating line-item searches and ARR recomputations.
-func matchesPlanPriceFilter(ctx context.Context, f *types.SubscriptionLineItemFilter) predicate.Subscription {
+func matchesPlanPriceFilter(ctx context.Context, f *types.SubscriptionLineItemFilter, matches ...predicate.Price) predicate.Subscription {
 	tenant, env := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
 
 	return func(sel *sql.Selector) {
@@ -205,6 +205,9 @@ func matchesPlanPriceFilter(ctx context.Context, f *types.SubscriptionLineItemFi
 		}
 		if len(f.MeterIDs) > 0 {
 			price.MeterIDIn(f.MeterIDs...)(rates)
+		}
+		for _, match := range matches {
+			match(rates)
 		}
 
 		rates.Where(sql.ColumnsEQ(rates.C(price.FieldEntityID), sel.C(sub.FieldPlanID)))

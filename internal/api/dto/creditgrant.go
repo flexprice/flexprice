@@ -422,17 +422,6 @@ func (r *CreateCreditGrantRequest) ToCreditGrant(ctx context.Context) *creditgra
 	return cg
 }
 
-// FromCreditGrant converts domain CreditGrant to CreditGrantResponse
-func FromCreditGrant(grant *creditgrant.CreditGrant) *CreditGrantResponse {
-	if grant == nil {
-		return nil
-	}
-
-	return &CreditGrantResponse{
-		CreditGrant: grant,
-	}
-}
-
 type ProcessScheduledCreditGrantApplicationsResponse struct {
 	SuccessApplicationsCount int `json:"success_applications_count"`
 	FailedApplicationsCount  int `json:"failed_applications_count"`

@@ -103,6 +103,12 @@ func (Feature) Fields() []ent.Field {
 			}).
 			Optional().
 			Nillable(),
+		field.String("product_id").
+			SchemaType(map[string]string{
+				"postgres": "varchar(50)",
+			}).
+			Optional().
+			Nillable(),
 	}
 }
 

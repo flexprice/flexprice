@@ -39,5 +39,7 @@ func LineFromEnt(l *ent.JournalLine) *domainJournal.Line {
 		WithDirection(types.JournalDirection(l.Direction)).
 		WithAmount(l.Amount).
 		WithPOBID(lo.FromPtr(l.PobID)).
+		WithProductID(lo.FromPtr(l.ProductID)).
+		WithInvoiceLineItemID(lo.FromPtr(l.InvoiceLineItemID)).
 		Build()
 }

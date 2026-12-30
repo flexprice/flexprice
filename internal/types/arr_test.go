@@ -16,6 +16,7 @@ func TestARRComputeScope(t *testing.T) {
 		{name: "customer", scope: ARRComputeScopeCustomer, requiresScopeID: true},
 		{name: "plan", scope: ARRComputeScopePlan, requiresScopeID: true},
 		{name: "addon", scope: ARRComputeScopeAddon, requiresScopeID: true},
+		{name: "product", scope: ARRComputeScopeProduct, requiresScopeID: true},
 		{name: "environment", scope: ARRComputeScopeEnvironment, requiresScopeID: false},
 		{name: "replay", scope: ARRComputeScopeReplay, requiresScopeID: false},
 		{name: "empty invalid", scope: "", wantErr: true},

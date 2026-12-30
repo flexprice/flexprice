@@ -254,6 +254,11 @@ func (i *Invoice) GetRemainingAmount() decimal.Decimal {
 	return i.AmountDue.Sub(i.AmountPaid)
 }
 
+// StillOwed reports an invoice a reminder can still be about: finalized, not paid and with a balance left.
+func (i *Invoice) StillOwed() bool {
+	return i.InvoiceStatus == types.InvoiceStatusFinalized && i.PaymentStatus != types.PaymentStatusSucceeded && i.AmountRemaining.IsPositive()
+}
+
 // ResolveServicePeriod returns the coverage envelope of this invoice's selected line items.
 // A nil include selects all items. The end stays exclusive; invalid periods are ignored.
 func (i *Invoice) ResolveServicePeriod(include func(*InvoiceLineItem) bool) (start, end *time.Time) {

@@ -29,7 +29,7 @@ func (r *CreateSettingRequest) Validate() error {
 		return err
 	}
 
-	if err := types.ValidateSettingValue(r.Key, r.Value); err != nil {
+	if err := settings.ValidateValue(r.Key, r.Value); err != nil {
 		return err
 	}
 

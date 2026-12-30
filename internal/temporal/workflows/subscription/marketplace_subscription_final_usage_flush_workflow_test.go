@@ -187,3 +187,48 @@ func TestMarketplaceSubscriptionFinalUsageFlushWorkflow_PublishFailureDoesNotFai
 	require.NoError(t, env.GetWorkflowError())
 	assert.Equal(t, 3, publishAttempts)
 }
+
+func TestMarketplaceSubscriptionFinalUsageFlushWorkflow_DailyDelay(t *testing.T) {
+	cancelAt := time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC)
+	target := cancelAt.Add(30 * time.Minute)
+	for _, tc := range []struct {
+		name          string
+		elapsed, wait time.Duration
+	}{
+		{"midnight", 0, 30 * time.Minute},
+		{"late cancellation", 20 * time.Minute, 10 * time.Minute},
+		{"target passed in queue", 35 * time.Minute, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := (&testsuite.WorkflowTestSuite{}).NewTestWorkflowEnvironment()
+			start := cancelAt.Add(tc.elapsed)
+			env.SetStartTime(start)
+			var attempts, published int
+			env.RegisterActivityWithOptions(func(_ context.Context, in models.MarketplaceSubscriptionFinalUsageFlushActivityInput) (*models.MarketplaceSubscriptionFinalUsageFlushWorkflowResult, error) {
+				assert.True(t, in.CancelAt.Equal(cancelAt))
+				attempts++
+				if attempts == 1 {
+					assert.True(t, in.AllowDelay)
+					return &models.MarketplaceSubscriptionFinalUsageFlushWorkflowResult{DeferUntil: &target}, nil
+				}
+				assert.False(t, in.AllowDelay)
+				if attempts == 2 {
+					assert.True(t, env.Now().Equal(start.Add(tc.wait)))
+					return nil, errors.New("temporary failure")
+				}
+				return &models.MarketplaceSubscriptionFinalUsageFlushWorkflowResult{FinalRecordID: "final"}, nil
+			}, activity.RegisterOptions{Name: ActivityMarketplaceSubscriptionFinalUsageFlush})
+			env.RegisterActivityWithOptions(func(_ context.Context, in models.MarketplaceFlushWebhookInput) error {
+				published++
+				assert.Equal(t, "final", in.Result.FinalRecordID)
+				assert.Nil(t, in.Result.DeferUntil)
+				return nil
+			}, activity.RegisterOptions{Name: ActivityPublishMarketplaceFlushWebhook})
+			env.ExecuteWorkflow(MarketplaceSubscriptionFinalUsageFlushWorkflow, models.MarketplaceSubscriptionFinalUsageFlushWorkflowInput{SubscriptionID: "subs_1", CancelAt: cancelAt})
+			require.NoError(t, env.GetWorkflowError())
+			require.Equal(t, 3, attempts)
+			require.Equal(t, 1, published)
+			require.Equal(t, tc.wait+5*time.Second, env.Now().Sub(start))
+		})
+	}
+}

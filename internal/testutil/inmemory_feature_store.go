@@ -64,6 +64,14 @@ func featureFilterFn(ctx context.Context, f *feature.Feature, filter interface{}
 		}
 	}
 
+	if len(filter_.ProductIDs) > 0 && !lo.Contains(filter_.ProductIDs, f.ProductID) {
+		return false
+	}
+
+	if filter_.NoProduct && f.ProductID != "" {
+		return false
+	}
+
 	// Filter by feature IDs
 	if len(filter_.FeatureIDs) > 0 {
 		if !lo.Contains(filter_.FeatureIDs, f.ID) {
@@ -175,6 +183,29 @@ func (s *InMemoryFeatureStore) List(ctx context.Context, filter *types.FeatureFi
 	return features, nil
 }
 
+func (s *InMemoryFeatureStore) CountBy(ctx context.Context, filter *types.FeatureFilter, column string) (map[string]int, error) {
+	if column != "product_id" {
+		return nil, ierr.NewErrorf("unsupported column '%s' in the in-memory feature count", column).
+			Mark(ierr.ErrValidation)
+	}
+
+	// The filter is closed over, not passed, so the store does not page the result.
+	matching, err := s.InMemoryStore.List(ctx, nil, func(ctx context.Context, f *feature.Feature, _ interface{}) bool {
+		return featureFilterFn(ctx, f, filter)
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	countByProduct := map[string]int{}
+	for _, f := range matching {
+		if f.ProductID != "" {
+			countByProduct[f.ProductID]++
+		}
+	}
+	return countByProduct, nil
+}
+
 func (s *InMemoryFeatureStore) Count(ctx context.Context, filter *types.FeatureFilter) (int, error) {
 	count, err := s.InMemoryStore.Count(ctx, filter, featureFilterFn)
 	if err != nil {
@@ -208,6 +239,21 @@ func (s *InMemoryFeatureStore) Update(ctx context.Context, f *feature.Feature) e
 		return ierr.WithError(err).
 			WithHintf("Failed to update feature with ID %s", f.ID).
 			Mark(ierr.ErrDatabase)
+	}
+	return nil
+}
+
+func (s *InMemoryFeatureStore) SetProduct(ctx context.Context, ids []string, productID string) error {
+	features, err := s.ListByIDs(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for _, f := range features {
+		updated := *f
+		updated.ProductID = productID
+		if err := s.InMemoryStore.Update(ctx, f.ID, &updated); err != nil {
+			return err
+		}
 	}
 	return nil
 }

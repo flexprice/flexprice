@@ -22,6 +22,7 @@ type Feature struct {
 	ReportingUnit *types.ReportingUnit `json:"reporting_unit,omitempty"`
 	AlertSettings *types.AlertSettings `json:"alert_settings,omitempty"`
 	GroupID       string               `json:"group_id,omitempty"`
+	ProductID     string               `json:"product_id,omitempty"`
 	// Group is populated by the service layer when building responses; repository/FromEnt do not set it.
 	Group         *group.Group `json:"group,omitempty"`
 	EnvironmentID string       `json:"environment_id"`
@@ -65,6 +66,7 @@ func FromEnt(f *ent.Feature) *Feature {
 		ReportingUnit: reportingUnit,
 		AlertSettings: alertSettings,
 		GroupID:       lo.FromPtr(f.GroupID),
+		ProductID:     lo.FromPtr(f.ProductID),
 		EnvironmentID: f.EnvironmentID,
 		BaseModel: types.BaseModel{
 			TenantID:  f.TenantID,

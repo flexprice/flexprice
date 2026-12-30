@@ -26,7 +26,7 @@ func NewRevenueReportHandler(svc revenuereportsvc.RevenueReportService, arrServi
 
 // @Summary Get revenue rollforward
 // @ID getRevenueRollforward
-// @Description Use when explaining how deferred revenue, unbilled receivable or another ledger account moved in ended months: opening balance, movements by category (invoiced, earned, adjustments, payments, refunds) and closing balance, optionally per customer, contract or performance obligation.
+// @Description Use when explaining how deferred revenue, unbilled receivable or another ledger account moved in ended months: opening balance, movements by category (invoiced, earned, adjustments, payments, refunds) and closing balance, optionally per customer, contract, performance obligation or product.
 // @Tags Revenue Reports
 // @Accept json
 // @Produce json
@@ -57,7 +57,7 @@ func (h *RevenueReportHandler) GetRollforward(c *gin.Context) {
 
 // @Summary Get revenue waterfall
 // @ID getRevenueWaterfall
-// @Description Use when showing revenue per customer, contract or performance obligation and month: actual (posted), pending (earned, not yet posted) and scheduled (invoiced, not yet earned), with optional month-end deferred and unbilled balances. Covers at most 36 months.
+// @Description Use when showing revenue per customer, contract, performance obligation or product and month: actual (posted), pending (earned, not yet posted) and scheduled (invoiced, not yet earned), with optional month-end deferred and unbilled balances. Covers at most 36 months.
 // @Tags Revenue Reports
 // @Accept json
 // @Produce json

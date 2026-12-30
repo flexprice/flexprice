@@ -48,7 +48,7 @@ func TestFixtures_ProvisionIsIdempotent(t *testing.T) {
 		t.Errorf("entitlements: count=%q sum_commit=%q sum_multiplier=%q grant=%q", fx.SoftLimitEntitlementID("count"), fx.SoftLimitEntitlementID("sum_commit"), fx.SoftLimitEntitlementID("sum_multiplier"), fx.GrantEntitlementID())
 	}
 	first := count(fc)
-	want := counts{features: 14, plans: 2, prices: 16, entitlements: 6, grants: 1, coupons: 1, taxRates: 1, customers: 11, subs: 12, wallets: 3, taxAssocs: 1}
+	want := counts{features: 14, plans: 2, prices: 16, entitlements: 6, grants: 1, coupons: 1, taxRates: 1, customers: 12, subs: 13, wallets: 4, taxAssocs: 1}
 	if first != want {
 		t.Fatalf("first provision created %+v, want %+v", first, want)
 	}

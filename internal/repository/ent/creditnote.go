@@ -634,6 +634,9 @@ func (o CreditNoteQueryOptions) applyEntityQueryOptions(_ context.Context, f *ty
 	}
 
 	// Apply entity-specific filters
+	if len(f.InvoiceIDs) > 0 {
+		query = query.Where(creditnote.InvoiceIDIn(f.InvoiceIDs...))
+	}
 	if f.InvoiceID != "" {
 		query = query.Where(creditnote.InvoiceID(f.InvoiceID))
 	}

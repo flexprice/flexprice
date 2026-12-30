@@ -16,19 +16,24 @@ import (
 )
 
 func planChangeMove(amount int64, quantity int64) LineItemProrationEntry {
+	return planChangeMoveOn(types.BILLING_PERIOD_MONTHLY, 1, amount, quantity)
+}
+
+func planChangeMoveOn(period types.BillingPeriod, periodCount int, amount int64, quantity int64) LineItemProrationEntry {
+	p := &price.Price{Amount: decimal.NewFromInt(amount), BillingPeriod: period, BillingPeriodCount: periodCount}
 	return LineItemProrationEntry{
 		LineItem: &subscription.SubscriptionLineItem{
 			ID:       "subs_line_" + decimal.NewFromInt(amount).String(),
 			Quantity: decimal.NewFromInt(quantity),
 		},
-		CurrentPrice:    &price.Price{Amount: decimal.NewFromInt(amount)},
+		CurrentPrice:    p,
 		CurrentQuantity: decimal.NewFromInt(quantity),
-		NewPrice:        &price.Price{Amount: decimal.NewFromInt(amount)},
+		NewPrice:        p,
 		NewQuantity:     decimal.NewFromInt(quantity),
 	}
 }
 
-func TestPlanChangeType_CountsQuantity(t *testing.T) {
+func TestPlanChangeType(t *testing.T) {
 	tests := []struct {
 		name    string
 		closing []LineItemProrationEntry
@@ -51,6 +56,34 @@ func TestPlanChangeType_CountsQuantity(t *testing.T) {
 			name:    "same money either side is lateral",
 			closing: []LineItemProrationEntry{planChangeMove(10, 3)},
 			opening: []LineItemProrationEntry{planChangeMove(30, 1)},
+			want:    types.SubscriptionChangeTypeLateral,
+		},
+		{
+			name:    "$90 a quarter out, $31 a month in, is an upgrade",
+			closing: []LineItemProrationEntry{planChangeMoveOn(types.BILLING_PERIOD_QUARTER, 1, 90, 1)},
+			opening: []LineItemProrationEntry{planChangeMove(31, 1)},
+			want:    types.SubscriptionChangeTypeUpgrade,
+		},
+		{
+			name:    "$540 every three years out, $200 a year in, is an upgrade",
+			closing: []LineItemProrationEntry{planChangeMoveOn(types.BILLING_PERIOD_ANNUAL, 3, 540, 1)},
+			opening: []LineItemProrationEntry{planChangeMoveOn(types.BILLING_PERIOD_ANNUAL, 1, 200, 1)},
+			want:    types.SubscriptionChangeTypeUpgrade,
+		},
+		{
+			name: "three $100 lines for one $300 line every three years is lateral",
+			closing: []LineItemProrationEntry{
+				planChangeMoveOn(types.BILLING_PERIOD_ANNUAL, 3, 100, 1),
+				planChangeMoveOn(types.BILLING_PERIOD_ANNUAL, 3, 100, 1),
+				planChangeMoveOn(types.BILLING_PERIOD_ANNUAL, 3, 100, 1),
+			},
+			opening: []LineItemProrationEntry{planChangeMoveOn(types.BILLING_PERIOD_ANNUAL, 3, 300, 1)},
+			want:    types.SubscriptionChangeTypeLateral,
+		},
+		{
+			name:    "a one-time fee is not a recurring increase",
+			closing: []LineItemProrationEntry{planChangeMove(20, 1)},
+			opening: []LineItemProrationEntry{planChangeMove(20, 1), planChangeMoveOn(types.BILLING_PERIOD_ONETIME, 1, 100, 1)},
 			want:    types.SubscriptionChangeTypeLateral,
 		},
 	}

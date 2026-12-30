@@ -20,5 +20,4 @@ type Repository interface {
 	// period's alert never suppresses the current period's first breach (see AlertService).
 	GetLatestAlert(ctx context.Context, entityType types.AlertEntityType, entityID string, alertType *types.AlertType, parentEntityType *string, parentEntityID *string, alertSettingID *string, periodStart *time.Time) (*AlertLog, error)
 	ListByEntity(ctx context.Context, entityType types.AlertEntityType, entityID string, limit int) ([]*AlertLog, error)
-	ListByAlertType(ctx context.Context, alertType types.AlertType, limit int) ([]*AlertLog, error)
 }

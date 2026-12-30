@@ -2,7 +2,9 @@ package clickhouse
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/flexprice/flexprice/internal/domain/events"
@@ -241,7 +243,9 @@ func buildPropertyFilterClauses(filters map[string][]string) ([]string, []interf
 	}
 	clauses := make([]string, 0, len(filters))
 	args := make([]interface{}, 0, len(filters))
-	for property, values := range filters {
+	// Sorted, because some reads build the clauses and their arguments in separate calls.
+	for _, property := range slices.Sorted(maps.Keys(filters)) {
+		values := filters[property]
 		if len(values) == 1 {
 			clauses = append(clauses, "JSONExtractString(properties, ?) = ?")
 			args = append(args, property, values[0])

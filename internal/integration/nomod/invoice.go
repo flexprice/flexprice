@@ -418,65 +418,6 @@ func (s *InvoiceSyncService) GetExistingNomodMapping(
 	return mappings[0], nil
 }
 
-// GetNomodInvoiceID retrieves the Nomod invoice ID from a FlexPrice invoice ID
-func (s *InvoiceSyncService) GetNomodInvoiceID(ctx context.Context, flexInvoiceID string) (string, error) {
-	mapping, err := s.GetExistingNomodMapping(ctx, flexInvoiceID)
-	if err != nil {
-		return "", err
-	}
-
-	return mapping.ProviderEntityID, nil
-}
-
-// GetFlexPriceInvoiceID retrieves the FlexPrice invoice ID from a Nomod invoice ID (reverse lookup)
-// This is used when processing external Nomod payments to find the corresponding FlexPrice invoice
-func (s *InvoiceSyncService) GetFlexPriceInvoiceID(ctx context.Context, nomodInvoiceID string) (string, error) {
-	if s.entityIntegrationMappingRepo == nil {
-		return "", ierr.NewError("entity integration mapping repository not available").
-			Mark(ierr.ErrNotFound)
-	}
-
-	s.logger.Debug(ctx, "looking up FlexPrice invoice ID from Nomod invoice ID",
-		"nomod_invoice_id", nomodInvoiceID)
-
-	conn, err := s.client.GetConnection(ctx)
-	if err != nil {
-		return "", err
-	}
-
-	filter := &types.EntityIntegrationMappingFilter{
-		ProviderEntityIDs: []string{nomodInvoiceID},
-		EntityType:        types.IntegrationEntityTypeInvoice,
-		ProviderTypes:     []string{string(types.SecretProviderNomod)},
-		QueryFilter:       types.NewDefaultQueryFilter(),
-		ConnectionID:      conn.ID,
-	}
-
-	mappings, err := s.entityIntegrationMappingRepo.List(ctx, filter)
-	if err != nil {
-		s.logger.Debug(ctx, "failed to query entity integration mapping",
-			"error", err,
-			"nomod_invoice_id", nomodInvoiceID)
-		return "", ierr.WithError(err).
-			WithHint("Failed to look up invoice mapping").
-			Mark(ierr.ErrDatabase)
-	}
-
-	if len(mappings) == 0 {
-		s.logger.Debug(ctx, "no FlexPrice invoice mapping found for Nomod invoice",
-			"nomod_invoice_id", nomodInvoiceID)
-		return "", ierr.NewError("flexprice invoice mapping not found").
-			Mark(ierr.ErrNotFound)
-	}
-
-	flexpriceInvoiceID := mappings[0].EntityID
-	s.logger.Info(ctx, "found FlexPrice invoice mapping",
-		"nomod_invoice_id", nomodInvoiceID,
-		"flexprice_invoice_id", flexpriceInvoiceID)
-
-	return flexpriceInvoiceID, nil
-}
-
 // updateFlexPriceInvoiceFromNomod updates FlexPrice invoice with data from Nomod
 func (s *InvoiceSyncService) updateFlexPriceInvoiceFromNomod(ctx context.Context, flexInvoice *invoice.Invoice, nomodInvoice *InvoiceResponse) error {
 	// Initialize metadata if not exists

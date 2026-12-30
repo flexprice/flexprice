@@ -6,6 +6,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	admindto "github.com/flexprice/flexprice/internal/api/dto/admin"
+	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
@@ -50,7 +51,7 @@ func (s *settingsService) UpdateTenantConfig(ctx context.Context, req admindto.U
 		return nil, err
 	}
 
-	cfg, err := utils.ToStruct[types.TenantConfig](setting.Value)
+	cfg, err := utils.ToStruct[settings.TenantConfig](setting.Value)
 	if err != nil {
 		return nil, ierr.WithError(err).
 			WithHint("Failed to read the tenant's settings").
@@ -78,7 +79,7 @@ func (s *settingsService) ListTenantSettings(ctx context.Context, tenantID, envi
 		if ctx, err = environmentContext(ctx, s.ServiceParams, tenantID, environmentID); err != nil {
 			return nil, err
 		}
-		defaults, err := types.GetDefaultSettings()
+		defaults, err := settings.GetDefaults()
 		if err != nil {
 			return nil, err
 		}

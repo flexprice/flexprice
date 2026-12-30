@@ -6,8 +6,11 @@ import (
 	"context"
 	"testing"
 
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
 
+	domaininvoice "github.com/flexprice/flexprice/internal/domain/invoice"
+	"github.com/flexprice/flexprice/internal/logger"
 	entrepo "github.com/flexprice/flexprice/internal/repository/ent"
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -85,4 +88,63 @@ func TestListPendingInvoicesByProvider_OnlyMappedInvoices(t *testing.T) {
 		got = append(got, p.InvoiceID)
 	}
 	require.ElementsMatch(t, []string{"inv_mapped_" + f.run, "inv_legacy_" + f.run}, got)
+}
+
+func TestInvoiceLineItem_EveryWritePathStoresProduct(t *testing.T) {
+	f := newReminderFixture(t)
+	ctx := f.ctx
+	t.Cleanup(func() {
+		_, err := f.client.Writer(context.Background()).ExecContext(context.Background(),
+			"DELETE FROM invoice_line_items WHERE tenant_id = $1", types.GetTenantID(ctx))
+		require.NoError(t, err)
+	})
+
+	f.insertCustomer(t, ctx, customerSpec{id: "cust_" + f.run, name: "c", email: "c@example.com"})
+	f.insertInvoice(t, ctx, invSpec{
+		id: "inv_" + f.run, customer: "cust_" + f.run, currency: "usd", number: "inv_" + f.run,
+		invoiceStatus: string(types.InvoiceStatusDraft), paymentStatus: string(types.PaymentStatusPending),
+	})
+
+	line := func(name string) *domaininvoice.InvoiceLineItem {
+		return &domaininvoice.InvoiceLineItem{
+			ID:            name + "_" + f.run,
+			InvoiceID:     "inv_" + f.run,
+			CustomerID:    "cust_" + f.run,
+			Currency:      "usd",
+			ProductID:     lo.ToPtr("prod_" + name),
+			EnvironmentID: types.GetEnvironmentID(ctx),
+			BaseModel:     types.GetDefaultBaseModel(ctx),
+		}
+	}
+	invoices := entrepo.NewInvoiceRepository(f.client, logger.NewNoopLogger())
+	lines := entrepo.NewInvoiceLineItemRepository(f.client, logger.NewNoopLogger())
+
+	require.NoError(t, lines.Create(ctx, line("create")))
+	require.NoError(t, lines.CreateBulk(ctx, []*domaininvoice.InvoiceLineItem{line("bulk")}))
+	require.NoError(t, invoices.AddLineItems(ctx, "inv_"+f.run, []*domaininvoice.InvoiceLineItem{line("add")}))
+	require.NoError(t, invoices.CreateWithLineItems(ctx, &domaininvoice.Invoice{
+		ID:            "inv_with_lines_" + f.run,
+		CustomerID:    "cust_" + f.run,
+		InvoiceType:   types.InvoiceTypeOneOff,
+		InvoiceStatus: types.InvoiceStatusDraft,
+		PaymentStatus: types.PaymentStatusPending,
+		Currency:      "usd",
+		LineItems:     []*domaininvoice.InvoiceLineItem{line("with_invoice")},
+		EnvironmentID: types.GetEnvironmentID(ctx),
+		BaseModel:     types.GetDefaultBaseModel(ctx),
+	}))
+
+	for _, name := range []string{"create", "bulk", "add", "with_invoice"} {
+		got, err := lines.Get(ctx, name+"_"+f.run)
+		require.NoError(t, err)
+		require.Equal(t, lo.ToPtr("prod_"+name), got.ProductID, name)
+	}
+
+	updated := line("create")
+	updated.ProductID = lo.ToPtr("prod_updated")
+	require.NoError(t, lines.Update(ctx, updated))
+
+	got, err := lines.Get(ctx, updated.ID)
+	require.NoError(t, err)
+	require.Equal(t, lo.ToPtr("prod_updated"), got.ProductID, "update")
 }

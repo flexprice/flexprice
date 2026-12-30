@@ -13,6 +13,12 @@ type SubscriptionChangeV2Request struct {
 	TargetPlanID      string                  `json:"target_plan_id" validate:"required"`
 	ProrationBehavior types.ProrationBehavior `json:"proration_behavior" validate:"required"`
 
+	// IncludePriceIDs selects target plan prices to attach, with the same rules as subscription create.
+	// Omitted: those whose billing_period and billing_period_count both match the subscription, plus ONETIME.
+	// []: none. A list: only those IDs. A deferred change checks the list again when it takes effect and
+	// fails if a listed price has since ended.
+	IncludePriceIDs *[]string `json:"include_price_ids,omitempty"`
+
 	EntityPolicies *SubscriptionChangeEntityPolicies `json:"entity_policies,omitempty"`
 	IdempotencyKey *string                           `json:"idempotency_key,omitempty" validate:"omitempty"`
 
@@ -153,6 +159,10 @@ func (r *SubscriptionChangeV2Request) Validate() error {
 		return ierr.NewError("proration is not applicable for an end_of_period plan change").
 			WithHint("Set proration_behavior to 'none'. At a period boundary the renewal invoice already bills the new plan.").
 			Mark(ierr.ErrValidation)
+	}
+
+	if err := validateIncludePriceIDs(r.IncludePriceIDs); err != nil {
+		return err
 	}
 
 	if err := r.OnConflictPolicies.Validate(); err != nil {

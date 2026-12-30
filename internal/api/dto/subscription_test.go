@@ -367,7 +367,7 @@ func TestCreateSubscriptionRequestValidate_GroupedInvoicingChildrenToCreate_Requ
 	})
 }
 
-func TestCreateSubscriptionRequestValidate_IncludePriceIDs(t *testing.T) {
+func TestSubscriptionRequestsValidate_IncludePriceIDs(t *testing.T) {
 	tests := []struct {
 		name    string
 		ids     *[]string // nil / empty / non-empty distinguished by pointer
@@ -395,25 +395,40 @@ func TestCreateSubscriptionRequestValidate_IncludePriceIDs(t *testing.T) {
 			wantErr: true,
 			errSub:  "duplicate",
 		},
+		{
+			name:    "empty id rejected",
+			ids:     &[]string{"price_a", ""},
+			wantErr: true,
+			errSub:  "empty id",
+		},
 	}
 	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			req := baseCreateSubscriptionRequest()
-			req.IncludePriceIDs = tc.ids
-			err := req.Validate()
-			if tc.wantErr {
-				if err == nil {
-					t.Fatalf("expected validation error mentioning %q, got nil", tc.errSub)
+		create := baseCreateSubscriptionRequest()
+		create.IncludePriceIDs = tc.ids
+		planChange := SubscriptionChangeV2Request{
+			TargetPlanID:      "plan_target",
+			ProrationBehavior: types.ProrationBehaviorNone,
+			IncludePriceIDs:   tc.ids,
+		}
+
+		requests := map[string]interface{ Validate() error }{"create": &create, "plan change v2": &planChange}
+		for requestName, req := range requests {
+			t.Run(requestName+"/"+tc.name, func(t *testing.T) {
+				err := req.Validate()
+				if tc.wantErr {
+					if err == nil {
+						t.Fatalf("expected validation error mentioning %q, got nil", tc.errSub)
+					}
+					if !strings.Contains(err.Error(), tc.errSub) {
+						t.Fatalf("expected error to mention %q, got: %v", tc.errSub, err)
+					}
+					return
 				}
-				if !strings.Contains(err.Error(), tc.errSub) {
-					t.Fatalf("expected error to mention %q, got: %v", tc.errSub, err)
+				if err != nil {
+					t.Fatalf("expected no error, got: %v", err)
 				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("expected no error, got: %v", err)
-			}
-		})
+			})
+		}
 	}
 }
 

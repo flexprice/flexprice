@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
 )
@@ -131,4 +132,12 @@ func TestCommitment_EndedBy(t *testing.T) {
 			require.Equal(t, tt.want, tt.c.EndedBy(tt.at))
 		})
 	}
+}
+
+func TestFilter_RejectsNoProductWithProductIDs(t *testing.T) {
+	require.NoError(t, (&Filter{NoProduct: true}).Validate())
+	require.NoError(t, (&Filter{ProductIDs: []string{"prod_1"}}).Validate())
+
+	err := (&Filter{NoProduct: true, ProductIDs: []string{"prod_1"}}).Validate()
+	require.True(t, ierr.IsValidation(err))
 }

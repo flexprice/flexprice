@@ -174,6 +174,9 @@ func (i *CalculatePeriodsActivityInput) Validate() error {
 type CalculatePeriodsActivityOutput struct {
 	Periods       []dto.Period `json:"periods"`
 	ShouldProcess bool         `json:"should_process"`
+	// EarlyCycle is set when the current period has not ended but its cycle invoice is due early under
+	// renewal_invoice_lead_days.
+	EarlyCycle bool `json:"early_cycle,omitempty"`
 }
 
 // CreateInvoicesActivityInput represents the input for creating an invoice for a period

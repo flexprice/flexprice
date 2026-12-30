@@ -137,16 +137,6 @@ type SetupIntentResponse struct {
 	ExpiresAt         int64  `json:"expires_at"`
 }
 
-// ListSetupIntentsRequest represents a request to list Setup Intents for a customer
-type ListSetupIntentsRequest struct {
-	CustomerID      string `json:"customer_id" binding:"required"`
-	PaymentMethodID string `json:"payment_method_id,omitempty"` // Filter by specific payment method
-	Status          string `json:"status,omitempty"`            // Filter by status (succeeded, requires_payment_method, etc.)
-	Limit           int    `json:"limit,omitempty"`             // Number of results to return (default: 10, max: 100)
-	StartingAfter   string `json:"starting_after,omitempty"`    // Pagination cursor
-	EndingBefore    string `json:"ending_before,omitempty"`     // Pagination cursor
-}
-
 // SetupIntentListItem represents a single Setup Intent in the list response
 type SetupIntentListItem struct {
 	ID                   string                 `json:"id"`
@@ -257,47 +247,6 @@ func (r *CreateSetupIntentRequest) Validate() error {
 				WithHint("Cancel URL must be an https URL (http only for localhost)").
 				WithReportableDetails(map[string]interface{}{
 					"cancel_url": r.CancelURL,
-				}).
-				Mark(errors.ErrValidation)
-		}
-	}
-
-	return nil
-}
-
-// Validate validates the list Setup Intents request
-func (r *ListSetupIntentsRequest) Validate() error {
-	if r.CustomerID == "" {
-		return errors.NewError("customer_id is required").
-			WithHint("Customer ID is required").
-			Mark(errors.ErrValidation)
-	}
-
-	// Validate limit parameter
-	if r.Limit < 0 || r.Limit > 100 {
-		return errors.NewError("invalid limit parameter").
-			WithHint("Limit must be between 0 and 100").
-			WithReportableDetails(map[string]interface{}{
-				"limit": r.Limit,
-			}).
-			Mark(errors.ErrValidation)
-	}
-
-	// Validate status parameter if provided
-	if r.Status != "" {
-		validStatuses := []string{"requires_payment_method", "requires_confirmation", "requires_action", "processing", "succeeded", "canceled"}
-		isValid := false
-		for _, validStatus := range validStatuses {
-			if r.Status == validStatus {
-				isValid = true
-				break
-			}
-		}
-		if !isValid {
-			return errors.NewError("invalid status parameter").
-				WithHint("Status must be one of: requires_payment_method, requires_confirmation, requires_action, processing, succeeded, canceled").
-				WithReportableDetails(map[string]interface{}{
-					"status": r.Status,
 				}).
 				Mark(errors.ErrValidation)
 		}

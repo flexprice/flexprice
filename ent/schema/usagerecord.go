@@ -86,6 +86,9 @@ func (UsageRecord) Fields() []ent.Field {
 
 		field.Time("period_end"),
 
+		// The metering time stays fixed across reporting attempts.
+		field.Time("reporting_timestamp"),
+
 		// Synced is the single retry signal: false means "still needs reporting to at least one
 		// relevant connection," and the reporting cron picks it up again on its next run. It is set
 		// true only once every connection currently relevant to this record has a syncs entry.
@@ -109,8 +112,10 @@ func (UsageRecord) Indexes() []ent.Index {
 	return []ent.Index{
 		// The reporting cron's hot query: this tenant's unsynced rows.
 		index.Fields("tenant_id", "environment_id", "synced"),
-		// The snapshot cron's idempotency guarantee.
-		index.Fields("tenant_id", "environment_id", "subscription_id", "period_start", "period_end").
+		// Standard windows and cancellation retries have deterministic timestamps.
+		// Later daily increases can share a window with an earlier charge.
+		index.Fields("tenant_id", "environment_id", "subscription_id", "period_start", "period_end", "reporting_timestamp").
+			StorageKey("usage_records_published_window_timestamp").
 			Unique().
 			Annotations(entsql.IndexWhere("((status)::text = 'published'::text)")),
 	}

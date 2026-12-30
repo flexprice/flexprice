@@ -133,7 +133,7 @@ func TestDescribeCommand_PrintsMatrix(t *testing.T) {
 	if err := describeSuite("", cat, &out, &out); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "events/day: 65472") || !strings.Contains(out.String(), "taxed") {
+	if !strings.Contains(out.String(), "events/day: 65760") || !strings.Contains(out.String(), "taxed") {
 		t.Errorf("describe output:\n%s", out.String())
 	}
 	if err := validateSuite("", cat, &out); err != nil {
@@ -146,7 +146,7 @@ func TestValidateCommand_DefaultSuiteWithRealCatalog(t *testing.T) {
 	if err := validateSuite("", newCatalog(), &out); err != nil {
 		t.Fatalf("the embedded suite must validate against the shipped catalog: %v", err)
 	}
-	if !strings.Contains(out.String(), "48 bindings") || !strings.Contains(out.String(), "65472 events/day") {
+	if !strings.Contains(out.String(), "52 bindings") || !strings.Contains(out.String(), "65760 events/day") {
 		t.Errorf("summary = %q", out.String())
 	}
 }
@@ -383,7 +383,7 @@ func TestFetchBundle_WritesTheProbesBundle(t *testing.T) {
 	}
 }
 
-func TestNewClient_ToleratesAReplicaTrailingTheProbesOwnWrite(t *testing.T) {
+func TestNewClient_ToleratesATrailingReplicaAndTimesItsCalls(t *testing.T) {
 	var reads int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -409,6 +409,14 @@ func TestNewClient_ToleratesAReplicaTrailingTheProbesOwnWrite(t *testing.T) {
 	}
 	if err := client.Raw().Do(context.Background(), http.MethodGet, "/customers/cust_1", nil, &out); err != nil {
 		t.Fatalf("a read right after the probe's write is retried while the replica catches up: %v", err)
+	}
+	// Any real call takes longer than a nanosecond, so an untimed client shows here.
+	timed, slow := e2eprobe.WithSlowCalls(context.Background(), time.Nanosecond)
+	if err := client.Raw().Do(timed, http.MethodGet, "/customers/cust_1", nil, &out); err != nil {
+		t.Fatal(err)
+	}
+	if got := slow.Judge(e2eprobe.Pass()); got.Step != "slow_call" {
+		t.Fatalf("the shipped client must time its calls, got %+v", got)
 	}
 	if got := facts(); got["reads retried after a write"] != "1" {
 		t.Fatalf("the digest learns what the guard did: %v", got)

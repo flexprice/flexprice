@@ -551,7 +551,7 @@ func (r *settingsRepository) ListByEnvironment(ctx context.Context) ([]*domainSe
 }
 
 // ListAllTenantEnvSettingsByKey returns all settings for a given key across all tenants and environments
-func (r *settingsRepository) ListAllTenantEnvSettingsByKey(ctx context.Context, key types.SettingKey) ([]*types.TenantEnvConfig, error) {
+func (r *settingsRepository) ListAllTenantEnvSettingsByKey(ctx context.Context, key types.SettingKey) ([]*domainSettings.TenantEnvConfig, error) {
 	if err := key.Validate(); err != nil {
 		return nil, err
 	}
@@ -572,9 +572,9 @@ func (r *settingsRepository) ListAllTenantEnvSettingsByKey(ctx context.Context, 
 	}
 
 	// Return basic config map for all settings
-	configs := make([]*types.TenantEnvConfig, 0, len(settings))
+	configs := make([]*domainSettings.TenantEnvConfig, 0, len(settings))
 	for _, setting := range settings {
-		config := &types.TenantEnvConfig{
+		config := &domainSettings.TenantEnvConfig{
 			TenantID:      setting.TenantID,
 			EnvironmentID: setting.EnvironmentID,
 			Config:        setting.Value,

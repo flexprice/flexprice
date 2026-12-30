@@ -56,6 +56,10 @@ type Subscription struct {
 	// At the end of this period, a new invoice will be created.
 	CurrentPeriodEnd time.Time `db:"current_period_end" json:"current_period_end"`
 
+	// ActivatedAt is when the subscription first became active. An incomplete subscription with it had a renewal fail.
+	// It is null if the subscription never became active, or did so before this was recorded.
+	ActivatedAt *time.Time `db:"activated_at" json:"activated_at,omitempty"`
+
 	// CanceledAt is the date the subscription was canceled
 	CancelledAt *time.Time `db:"cancelled_at" json:"cancelled_at,omitempty"`
 
@@ -263,6 +267,7 @@ func GetSubscriptionFromEnt(sub *ent.Subscription) *Subscription {
 		EndDate:                sub.EndDate,
 		CurrentPeriodStart:     sub.CurrentPeriodStart,
 		CurrentPeriodEnd:       sub.CurrentPeriodEnd,
+		ActivatedAt:            sub.ActivatedAt,
 		CancelledAt:            sub.CancelledAt,
 		CancelAt:               sub.CancelAt,
 		CancelAtPeriodEnd:      sub.CancelAtPeriodEnd,

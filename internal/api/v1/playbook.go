@@ -3,21 +3,22 @@ package v1
 import (
 	"net/http"
 
+	"github.com/gin-gonic/gin"
+
 	"github.com/flexprice/flexprice/internal/api/dto"
-	"github.com/flexprice/flexprice/internal/ee/service"
+	"github.com/flexprice/flexprice/internal/ee/service/collections"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/gin-gonic/gin"
 )
 
 type PlaybookHandler struct {
-	playbooks service.PlaybookService
-	dunning   service.DunningService
+	playbooks collections.PlaybookService
+	dunning   collections.DunningService
 	log       *logger.Logger
 }
 
-func NewPlaybookHandler(playbooks service.PlaybookService, dunning service.DunningService, log *logger.Logger) *PlaybookHandler {
+func NewPlaybookHandler(playbooks collections.PlaybookService, dunning collections.DunningService, log *logger.Logger) *PlaybookHandler {
 	return &PlaybookHandler{playbooks: playbooks, dunning: dunning, log: log}
 }
 

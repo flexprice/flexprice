@@ -10,11 +10,13 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/plan"
 	domainSettings "github.com/flexprice/flexprice/internal/domain/settings"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	temporalservice "github.com/flexprice/flexprice/internal/temporal/service"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/suite"
+	"go.temporal.io/api/serviceerror"
 )
 
 type SettingsServiceSuite struct {
@@ -267,7 +269,7 @@ func (s *SettingsServiceSuite) TestUpdateSettingByKey_PartialUpdateCoversEveryKe
 		covered[tc.key] = true
 	}
 
-	defaults, err := types.GetDefaultSettings()
+	defaults, err := domainSettings.GetDefaults()
 	s.Require().NoError(err)
 	for key := range defaults {
 		// Not dispatched by UpdateSettingByKey, so it cannot be written through the settings API.
@@ -281,13 +283,13 @@ func (s *SettingsServiceSuite) TestUpdateSettingByKey_PartialUpdateCoversEveryKe
 func (s *SettingsServiceSuite) TestUpdateSettingByKey_SAMLPartialUpdate() {
 	// The real validator lives in the saml package, which imports this one, so a
 	// stand-in enforcing one of its rules checks that the merged value reaches it.
-	types.RegisterSAMLConfigValidator(func(value map[string]interface{}) error {
+	domainSettings.RegisterSAMLConfigValidator(func(value map[string]interface{}) error {
 		if value["enabled"] == true && value["idp_sso_url"] == "" {
 			return ierr.NewError("idp_sso_url is required when SAML is enabled").Mark(ierr.ErrValidation)
 		}
 		return nil
 	})
-	defer types.RegisterSAMLConfigValidator(nil)
+	defer domainSettings.RegisterSAMLConfigValidator(nil)
 
 	svc := s.newService(true)
 	ctx := context.WithValue(s.GetContext(), types.CtxRoles, []string{types.RoleSuperAdmin.String()})
@@ -416,6 +418,49 @@ func (s *SettingsServiceSuite) TestFeatureConfigs_ReadOnly() {
 	err = s.service.DeleteSettingByKey(s.GetContext(), types.SettingKeyFeatureConfigs)
 	s.Require().Error(err)
 	s.True(ierr.IsValidation(err), "expected a validation error, got %v", err)
+}
+
+// e.g. the global switch is on and an environment stores only a method: it stays on, and the update starts its rebuild.
+func (s *SettingsServiceSuite) TestRevenueRecognitionConfig_UpdateStartsBackfill() {
+	temporalSvc := &arrStubTemporalService{}
+	orig := arrTemporalService
+	arrTemporalService = func() temporalservice.TemporalService { return temporalSvc }
+	defer func() { arrTemporalService = orig }()
+
+	method := map[string]interface{}{"amortization_method": string(types.AmortizationDaily)}
+	tests := []struct {
+		name       string
+		globalOn   bool
+		value      map[string]interface{}
+		startErr   error
+		wantStarts int
+	}{
+		{name: "enabled by the setting", value: map[string]interface{}{"enabled": true}, wantStarts: 1},
+		{name: "only a method, global switch on", globalOn: true, value: method, wantStarts: 1},
+		{name: "only a method, global switch off", value: method},
+		{name: "disabled by the setting, global switch on", globalOn: true, value: map[string]interface{}{"enabled": false}},
+		{name: "a rebuild already running does not fail the update", value: map[string]interface{}{"enabled": true},
+			startErr: serviceerror.NewWorkflowExecutionAlreadyStarted("already running", "", "run_1"), wantStarts: 1},
+	}
+	for i, tc := range tests {
+		s.Run(tc.name, func() {
+			ctx := types.SetEnvironmentID(s.GetContext(), fmt.Sprintf("env_revrec_%d", i))
+			cfg := *s.GetConfig()
+			cfg.FeatureConfigs = config.FeatureConfigs{types.FeatureFlagRevRec: {Enabled: tc.globalOn}}
+			svc := NewSettingsService(ServiceParams{Logger: s.GetLogger(), Config: &cfg, DB: s.GetDB(), SettingsRepo: s.GetStores().SettingsRepo})
+			temporalSvc.calls, temporalSvc.startErr = nil, tc.startErr
+
+			_, err := s.update(svc, ctx, types.SettingKeyRevenueRecognitionConfig, tc.value)
+
+			s.Require().NoError(err)
+			s.Require().Len(temporalSvc.calls, tc.wantStarts)
+			if tc.wantStarts > 0 {
+				s.Equal("revenue-recognition-backfill-"+types.GetEnvironmentID(ctx), temporalSvc.calls[0].opts.ID)
+				s.Equal(types.TemporalRevenueRecognitionBackfillWorkflow, temporalSvc.calls[0].wfType)
+			}
+		})
+	}
+
 }
 
 func (s *SettingsServiceSuite) TestFeatureFlags_Isolation() {

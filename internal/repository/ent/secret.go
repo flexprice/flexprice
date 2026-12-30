@@ -403,13 +403,6 @@ func (o SecretQueryOptions) ApplyEnvironmentFilter(ctx context.Context, query Se
 	return query
 }
 
-func (o SecretQueryOptions) ApplyTypeFilter(query SecretQuery, secretType string) SecretQuery {
-	if secretType != "" {
-		return query.Where(secret.Type(secretType))
-	}
-	return query
-}
-
 func (o SecretQueryOptions) ApplySortFilter(query SecretQuery, field string, order string) SecretQuery {
 	fieldName := o.GetFieldName(field)
 	if fieldName == "" {

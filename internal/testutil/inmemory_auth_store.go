@@ -66,15 +66,6 @@ func (r *InMemoryAuthRepository) GetAuthByUserID(ctx context.Context, userID str
 	return auth, nil
 }
 
-// DeleteAuth deletes an auth record by user ID from the in-memory store
-func (r *InMemoryAuthRepository) DeleteAuth(ctx context.Context, userID string) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	delete(r.auths, userID)
-	return nil
-}
-
 // Count returns how many auth records the store holds, letting tests assert
 // that a failed flow left no auth material behind.
 func (r *InMemoryAuthRepository) Count() int {

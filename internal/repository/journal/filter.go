@@ -84,9 +84,9 @@ type SumFilter struct {
 	CustomerIDs   []string
 	ContractIDs   []string
 	POBIDs        []string
+	ProductIDs    []string
 	// SubscriptionIDs matches entries sourced by the subscriptions' invoices, payments or credit notes.
 	SubscriptionIDs []string
-	CreatedAtLTE    *time.Time // only entries created at or before it, including those replaced since
 	GroupBy         []types.RevenueReportGroupBy
 	// ExcludeOpening keeps only periods from PeriodStart: no opening row, nothing before the range summed.
 	ExcludeOpening bool
@@ -99,4 +99,8 @@ type EntrySumFilter struct {
 	EntryStatuses    []types.JournalEntryStatus
 	SourceEntityType types.RevRecEntityType
 	SourceEntityIDs  []string
+	Currency         string
+	CustomerIDs      []string
+	// SubscriptionIDs matches entries sourced by the subscriptions' invoices, payments or credit notes.
+	SubscriptionIDs []string
 }

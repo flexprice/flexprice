@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/domain/settings"
 
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -115,9 +116,6 @@ type WalletService interface {
 
 	// PublishEvent publishes a webhook event for a wallet
 	PublishEvent(ctx context.Context, eventName types.WebhookEventName, w *wallet.Wallet) error
-
-	// CheckBalanceThresholds checks if wallet balance is below threshold and triggers alerts
-	CheckBalanceThresholds(ctx context.Context, w *wallet.Wallet, balance *dto.WalletBalanceResponse) error
 
 	// TopUpWalletForProratedCharge tops up a wallet for proration credits from subscription changes.
 	// idempotencyKey should be a stable string derived from the change (e.g. lineItemID + effectiveDate)
@@ -244,7 +242,7 @@ func (s *walletService) CreateWallet(ctx context.Context, req *dto.CreateWalletR
 	w := req.ToWallet(ctx)
 
 	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-	ccCfg, err := GetSetting[types.CustomCurrencyConfig](settingsSvc, ctx, types.SettingKeyCustomCurrencyConfig)
+	ccCfg, err := GetSetting[types.CustomCurrencyConfig](ctx, settingsSvc, types.SettingKeyCustomCurrencyConfig)
 	if err != nil {
 		return nil, err
 	}
@@ -695,7 +693,7 @@ func (s *walletService) TopUpWallet(ctx context.Context, walletID string, req *d
 
 	if req.TransactionReason == types.TransactionReasonFreeCredit {
 		settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-		topupCfg, err := GetSetting[types.WalletTopupConfig](settingsSvc, ctx, types.SettingKeyWalletTopupConfig)
+		topupCfg, err := GetSetting[settings.WalletTopupConfig](ctx, settingsSvc, types.SettingKeyWalletTopupConfig)
 		if err != nil {
 			return nil, err
 		}
@@ -721,7 +719,7 @@ func (s *walletService) TopUpWallet(ctx context.Context, walletID string, req *d
 		(req.TransactionReason == types.TransactionReasonPurchasedCreditDirect ||
 			req.TransactionReason == types.TransactionReasonPurchasedCreditInvoiced) {
 		settingsSvc := &settingsService{ServiceParams: s.ServiceParams}
-		bonusCfg, err := GetSetting[types.BonusCreditsTopupConfig](settingsSvc, ctx, types.SettingKeyBonusCreditsTopupConfig)
+		bonusCfg, err := GetSetting[settings.BonusCreditsTopupConfig](ctx, settingsSvc, types.SettingKeyBonusCreditsTopupConfig)
 		if err != nil {
 			return nil, err
 		}
@@ -961,7 +959,7 @@ func (s *walletService) getAnyPendingCheckoutSession(ctx context.Context, custom
 
 // findBonusSlab returns the highest-threshold slab that credits clears. Requires slabs sorted
 // descending by Threshold (enforced by BonusCreditsTopupConfig.Validate) — first match wins.
-func findBonusSlab(slabs []types.BonusCreditsSlab, credits decimal.Decimal) *types.BonusCreditsSlab {
+func findBonusSlab(slabs []settings.BonusCreditsSlab, credits decimal.Decimal) *settings.BonusCreditsSlab {
 	for i := range slabs {
 		if slabs[i].Operator != types.GREATER_THAN_EQUAL {
 			continue
@@ -974,7 +972,7 @@ func findBonusSlab(slabs []types.BonusCreditsSlab, credits decimal.Decimal) *typ
 }
 
 // resolveBonusCredits turns a matched slab into an actual credit amount.
-func resolveBonusCredits(slab *types.BonusCreditsSlab, creditsToAdd decimal.Decimal) decimal.Decimal {
+func resolveBonusCredits(slab *settings.BonusCreditsSlab, creditsToAdd decimal.Decimal) decimal.Decimal {
 	switch slab.Bonus.Type {
 	case types.BonusValueTypeFlat:
 		return slab.Bonus.Value
@@ -997,8 +995,8 @@ func (s *walletService) handlePurchasedCreditInvoicedTransaction(ctx context.Con
 
 	// Get invoice config setting to check auto_complete flag
 	invoiceConfig, err := GetSetting[types.InvoiceConfig](
-		settingsService,
 		ctx,
+		settingsService,
 		types.SettingKeyInvoiceConfig,
 	)
 	if err != nil {
@@ -1753,7 +1751,7 @@ func (s *walletService) logCreditBalanceAlert(ctx context.Context, w *wallet.Wal
 	} else {
 		// Fall back to tenant-level settings (GetSetting handles defaults automatically)
 		settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-		walletAlertSettings, err := GetSetting[types.AlertSettings](settingsSvc, ctx, types.SettingKeyWalletBalanceAlertConfig)
+		walletAlertSettings, err := GetSetting[types.AlertSettings](ctx, settingsSvc, types.SettingKeyWalletBalanceAlertConfig)
 		if err != nil {
 			s.Logger.Error(ctx, "failed to get wallet alert config from tenant settings",
 				"error", err,
@@ -3036,146 +3034,6 @@ func getAlertType(eventName types.WebhookEventName) string {
 	}
 }
 
-// CheckBalanceThresholds checks if wallet balance is below threshold and triggers alerts
-func (s *walletService) CheckBalanceThresholds(ctx context.Context, w *wallet.Wallet, balance *dto.WalletBalanceResponse) error {
-	// Skip if alerts not enabled
-	if !w.IsAlertEnabled() {
-		return nil
-	}
-
-	alertSettings := w.AlertSettings
-	currentBalance := balance.RealTimeBalance
-	if currentBalance == nil {
-		currentBalance = &w.Balance
-	}
-	creditBalance := balance.RealTimeCreditBalance
-	if creditBalance == nil {
-		creditBalance = &w.CreditBalance
-	}
-
-	s.Logger.Info(ctx, "checking balance thresholds",
-		"wallet_id", w.ID,
-		"alert_settings", alertSettings,
-		"current_balance", currentBalance,
-		"credit_balance", creditBalance,
-		"alert_state", w.AlertState,
-	)
-
-	// Determine alert status for current balance
-	currentBalanceAlertStatus, err := alertSettings.AlertState(*currentBalance)
-	if err != nil {
-		s.Logger.Error(ctx, "failed to determine current balance alert status",
-			"wallet_id", w.ID,
-			"error", err,
-		)
-		return err
-	}
-
-	// Determine alert status for credit balance
-	creditBalanceAlertStatus, err := alertSettings.AlertState(*creditBalance)
-	if err != nil {
-		s.Logger.Error(ctx, "failed to determine credit balance alert status",
-			"wallet_id", w.ID,
-			"error", err,
-		)
-		return err
-	}
-
-	// Check if any balance triggered an alert (critical, warning, or info)
-	isCurrentBalanceInAlert := currentBalanceAlertStatus != types.AlertStateOk
-	isCreditBalanceInAlert := creditBalanceAlertStatus != types.AlertStateOk
-	isAnyBalanceInAlert := isCurrentBalanceInAlert || isCreditBalanceInAlert
-
-	// Handle balance recovery (all balances are OK)
-	if !isAnyBalanceInAlert {
-		s.Logger.Info(ctx, "all balances OK - checking recovery",
-			"wallet_id", w.ID,
-			"alert_settings", alertSettings,
-			"current_balance", currentBalance,
-			"credit_balance", creditBalance,
-			"alert_state", w.AlertState,
-		)
-
-		// If current state is alert, update to ok (recovery)
-		if w.AlertState == types.AlertStateInAlarm {
-			if err := s.UpdateWalletAlertState(ctx, w.ID, types.AlertStateOk); err != nil {
-				s.Logger.Error(ctx, "failed to update wallet alert state",
-					"wallet_id", w.ID,
-					"error", err,
-				)
-				return err
-			}
-			s.Logger.Info(ctx, "wallet recovered from alert state",
-				"wallet_id", w.ID,
-			)
-			return s.PublishEvent(ctx, types.WebhookEventWalletUpdated, w)
-		}
-		return nil
-	}
-
-	// Skip if already in alert state
-	if w.AlertState == types.AlertStateInAlarm {
-		s.Logger.Info(ctx, "skipping alert - already in alert state",
-			"wallet_id", w.ID,
-		)
-		return nil
-	}
-
-	s.Logger.Info(ctx, "balance triggered alert - updating state",
-		"wallet_id", w.ID,
-		"alert_settings", alertSettings,
-		"current_balance", currentBalance,
-		"credit_balance", creditBalance,
-		"current_balance_alert_status", currentBalanceAlertStatus,
-		"credit_balance_alert_status", creditBalanceAlertStatus,
-	)
-
-	// Update wallet state to alert
-	if err := s.UpdateWalletAlertState(ctx, w.ID, types.AlertStateInAlarm); err != nil {
-		s.Logger.Error(ctx, "failed to update wallet alert state",
-			"wallet_id", w.ID,
-			"error", err,
-		)
-		return err
-	}
-
-	// Trigger alerts based on which balance triggered an alert
-	var errs []error
-	if isCreditBalanceInAlert {
-		s.Logger.Info(ctx, "triggering credit balance alert",
-			"wallet_id", w.ID,
-			"credit_balance", creditBalance,
-			"alert_status", creditBalanceAlertStatus,
-		)
-		if err := s.PublishEvent(ctx, types.WebhookEventWalletCreditBalanceDropped, w); err != nil {
-			s.Logger.Error(ctx, "failed to publish credit balance alert",
-				"wallet_id", w.ID,
-				"error", err,
-			)
-			errs = append(errs, err)
-		}
-	}
-	if isCurrentBalanceInAlert {
-		s.Logger.Info(ctx, "triggering ongoing balance alert",
-			"wallet_id", w.ID,
-			"balance", currentBalance,
-			"alert_status", currentBalanceAlertStatus,
-		)
-		if err := s.PublishEvent(ctx, types.WebhookEventWalletOngoingBalanceDropped, w); err != nil {
-			s.Logger.Error(ctx, "failed to publish ongoing balance alert",
-				"wallet_id", w.ID,
-				"error", err,
-			)
-			errs = append(errs, err)
-		}
-	}
-
-	if len(errs) > 0 {
-		return errs[0] // Return first error
-	}
-	return nil
-}
-
 func (s *walletService) TopUpWalletForProratedCharge(ctx context.Context, customerID string, amount decimal.Decimal, currency string, idempotencyKey string) (*dto.WalletTransactionResponse, error) {
 	if customerID == "" {
 		return nil, ierr.NewError("customer_id is required").
@@ -3501,8 +3359,8 @@ func (s *walletService) pendingCharges(ctx context.Context, w *wallet.Wallet, us
 	}
 
 	pending := usageNetOfDraftCredits(usage, resp.CurrentPeriodCreditsApplied)
-	wbCfg, err := GetSetting[types.WalletBalanceConfig](
-		NewSettingsService(s.ServiceParams).(*settingsService), ctx, types.SettingKeyWalletBalanceConfig)
+	wbCfg, err := GetSetting[settings.WalletBalanceConfig](
+		ctx, NewSettingsService(s.ServiceParams).(*settingsService), types.SettingKeyWalletBalanceConfig)
 	if err != nil {
 		return decimal.Zero, nil, err
 	}
@@ -3937,7 +3795,7 @@ func (s *walletService) resolveWalletAlertSettings(ctx context.Context, w *walle
 	if w.AlertSettings != nil {
 		return w.AlertSettings, nil
 	}
-	walletAlertSettings, err := GetSetting[types.AlertSettings](settingsSvc, ctx, types.SettingKeyWalletBalanceAlertConfig)
+	walletAlertSettings, err := GetSetting[types.AlertSettings](ctx, settingsSvc, types.SettingKeyWalletBalanceAlertConfig)
 	if err != nil {
 		return nil, err
 	}
@@ -4080,7 +3938,7 @@ func alertsOnLowBalance(settings *types.AlertSettings) bool {
 
 func (s *walletService) BalanceAlertStatus(ctx context.Context, w *wallet.Wallet, creditBalance, balance decimal.Decimal) (*types.AlertState, error) {
 	settingsSvc := &settingsService{ServiceParams: s.ServiceParams}
-	tenantConfig, err := GetSetting[types.AlertSettings](settingsSvc, ctx, types.SettingKeyWalletBalanceAlertConfig)
+	tenantConfig, err := GetSetting[types.AlertSettings](ctx, settingsSvc, types.SettingKeyWalletBalanceAlertConfig)
 	if err != nil {
 		return nil, err
 	}

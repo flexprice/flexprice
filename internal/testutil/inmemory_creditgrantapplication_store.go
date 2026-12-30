@@ -3,6 +3,7 @@ package testutil
 import (
 	"context"
 
+	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/creditgrantapplication"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
@@ -114,14 +115,28 @@ func (s *InMemoryCreditGrantApplicationStore) Delete(ctx context.Context, cga *c
 	return s.InMemoryStore.Delete(ctx, cga.ID)
 }
 
-// FindAllScheduledApplications retrieves all scheduled applications
+// FindAllScheduledApplications retrieves pending or failed applications whose scheduled time has passed,
+// matching the Ent repository's ScheduledForLT(clock.Now()).
 func (s *InMemoryCreditGrantApplicationStore) FindAllScheduledApplications(ctx context.Context) ([]*creditgrantapplication.CreditGrantApplication, error) {
 	filter := &types.CreditGrantApplicationFilter{
 		QueryFilter:         types.NewNoLimitQueryFilter(),
 		ApplicationStatuses: []types.ApplicationStatus{types.ApplicationStatusPending, types.ApplicationStatusFailed},
 	}
 
-	return s.List(ctx, filter)
+	applications, err := s.List(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+
+	now := clock.Now()
+	due := make([]*creditgrantapplication.CreditGrantApplication, 0, len(applications))
+	for _, cga := range applications {
+		if cga.ScheduledFor.Before(now) {
+			due = append(due, cga)
+		}
+	}
+
+	return due, nil
 }
 
 // FindByIdempotencyKey finds a credit grant application by idempotency key

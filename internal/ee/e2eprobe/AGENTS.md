@@ -39,8 +39,9 @@ server already carries.
 
 1. Create `scenarios/<name>.go` with a private struct implementing
    `scenario.Scenario`: `Name()`, `Kind()` (`KindProbe` reads a persona's state;
-   `KindFlow` clones and acts; `KindMaintenance` and `KindPreflight` are
-   tenant-level housekeeping), `Requires()` (traits the persona must carry; empty
+   `KindFlow` clones and acts; `KindPulse` is a few cheap calls every minute or
+   five, run outside the concurrency limit; `KindMaintenance` and `KindPreflight`
+   are tenant-level housekeeping), `Requires()` (traits the persona must carry; empty
    means tenant-level) and `Run(ctx, sc)`.
 2. Register it with `entry(...)` in the `register<Group>` function of its file
    (or in `scenarios/register.go` for a new group) with its default `Every`.
@@ -114,13 +115,21 @@ customer and one window of at most a day.
 `suite.Validate` computes events per day from personas, profiles and the tick
 plus every enabled binding's `EventsPerRun` at its interval, and refuses a suite
 above `defaults.load.max_events_per_day` (100k by default; the default suite is
-about 54k). Keep new reads to one call per persona per run where you can;
-`describe` prints the split between profiles and flows.
+about 66k). Keep new reads to one call per persona per run where you can;
+`describe` prints the split between profiles and flows. A failing binding re-runs
+early to confirm, at most `after_failures - 1` extra runs per episode (one when
+`after_failures` is 1), which the budget does not count.
+
+A pulse runs up to 1,440 times a day, so it gets the cheapest read that proves
+the path works, cuts each call at `pulseCallTimeout`, and binds only to the
+`pulse` persona, whose single price keeps a balance read small.
 
 ## 6. Incidents and Slack
 
 Do not post to Slack from a scenario. Return a `Result`; the tracker decides.
 Thresholds live in `defaults.alert` and per-entry `alert:` overrides.
+Latency needs no code either: `CallTimer` times every API call, and the runner
+turns a passing run with a call over `slow_call` into an infrastructure failure.
 Formatting lives in `incident/slack.go` and `incident/digest.go`.
 
 `Notifier` methods return the delivery error. The tracker stamps

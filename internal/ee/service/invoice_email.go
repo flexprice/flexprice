@@ -10,6 +10,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
+	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/tenant"
 	"github.com/flexprice/flexprice/internal/email"
 	"github.com/flexprice/flexprice/internal/email/render"
@@ -28,14 +29,14 @@ const (
 
 // Metadata keys on an invoice email's log.
 const (
-	emailMetaPDF = "pdf"
+	EmailMetaPDF = "pdf"
 
-	emailPDFAttached     = "attached"
-	emailPDFInvoiceLink  = "invoice_link"
-	emailPDFProviderLink = "billing_provider_link"
-	emailPDFTooLarge     = "too_large"
-	emailPDFDisabled     = "disabled"
-	emailPDFUnavailable  = "unavailable"
+	EmailPDFAttached     = "attached"
+	EmailPDFInvoiceLink  = "invoice_link"
+	EmailPDFProviderLink = "billing_provider_link"
+	EmailPDFTooLarge     = "too_large"
+	EmailPDFDisabled     = "disabled"
+	EmailPDFUnavailable  = "unavailable"
 )
 
 func (s *emailNotificationService) composeInvoiceEmail(ctx context.Context, e *emaillog.EmailLog, allowMissingAttachments bool) (*composedEmail, error) {
@@ -79,12 +80,12 @@ func (s *emailNotificationService) composeInvoiceEmail(ctx context.Context, e *e
 // attachInvoiceFile adds the invoice PDF to an email as the environment's settings say. A PDF that cannot be produced
 // is a retryable error, until the email has waited long enough (allowMissing) and goes out without it.
 func (s *emailNotificationService) attachInvoiceFile(ctx context.Context, e *emaillog.EmailLog, invoiceSvc InvoiceService, inv *dto.InvoiceResponse, view *render.Invoice, composed *composedEmail, allowMissing bool) error {
-	cfg, err := GetSetting[types.EmailNotificationConfig](NewSettingsService(s.ServiceParams).(*settingsService), ctx, types.SettingKeyEmailNotificationConfig)
+	cfg, err := GetSetting[settings.EmailNotificationConfig](ctx, NewSettingsService(s.ServiceParams).(*settingsService), types.SettingKeyEmailNotificationConfig)
 	if err != nil {
 		return err
 	}
 	if !cfg.AttachInvoicePDF {
-		composed.metadata[emailMetaPDF] = emailPDFDisabled
+		composed.metadata[EmailMetaPDF] = EmailPDFDisabled
 		return nil
 	}
 	if err := attachInvoicePDF(ctx, invoiceSvc.(*invoiceService), &inv.Invoice, view, composed); err != nil {
@@ -95,7 +96,8 @@ func (s *emailNotificationService) attachInvoiceFile(ctx context.Context, e *ema
 				Mark(ierr.ErrServiceUnavailable)
 		}
 		s.Logger.Info(ctx, "sending invoice email without its pdf", "email_log_id", e.ID, "invoice_id", inv.ID, "reason", err.Error())
-		composed.metadata[emailMetaPDF] = emailPDFUnavailable
+
+		composed.metadata[EmailMetaPDF] = EmailPDFUnavailable
 	}
 	return nil
 }
@@ -110,10 +112,10 @@ func attachInvoicePDF(ctx context.Context, invoiceSvc *invoiceService, inv *invo
 	switch {
 	case lo.FromPtr(inv.InvoicePDFURL) != "":
 		view.PDFURL = src.url
-		composed.metadata[emailMetaPDF] = emailPDFInvoiceLink
+		composed.metadata[EmailMetaPDF] = EmailPDFInvoiceLink
 		return nil
 	case src.url != "":
-		composed.metadata[emailMetaPDF] = emailPDFProviderLink
+		composed.metadata[EmailMetaPDF] = EmailPDFProviderLink
 		return nil
 	}
 
@@ -124,11 +126,11 @@ func attachInvoicePDF(ctx context.Context, invoiceSvc *invoiceService, inv *invo
 		}
 	}
 	if len(data) > maxEmailAttachmentBytes {
-		composed.metadata[emailMetaPDF] = emailPDFTooLarge
+		composed.metadata[EmailMetaPDF] = EmailPDFTooLarge
 		return nil
 	}
 	composed.attachments = []email.Attachment{{Filename: view.Number + ".pdf", Content: data}}
-	composed.metadata[emailMetaPDF] = emailPDFAttached
+	composed.metadata[EmailMetaPDF] = EmailPDFAttached
 	view.PDFAttached = true
 	return nil
 }
@@ -188,7 +190,7 @@ func invoiceNumber(inv *invoice.Invoice) string {
 
 // invoiceEmailView lays the invoice out as the hosted invoice page does, in one column.
 func invoiceEmailView(inv *dto.InvoiceResponse, merchant *tenant.Tenant, paidWith string, now time.Time) render.Invoice {
-	money := func(d decimal.Decimal) string { return formatMoney(d, inv.Currency) }
+	money := func(d decimal.Decimal) string { return types.FormatMoney(d, inv.Currency) }
 	state := invoiceEmailState(inv, now)
 
 	v := render.Invoice{
@@ -237,7 +239,7 @@ func invoiceEmailView(inv *dto.InvoiceResponse, merchant *tenant.Tenant, paidWit
 	}
 	v.Adjustments = append(v.Adjustments, invoiceTaxRows(inv, money)...)
 
-	v.Groups, v.ChargeCount, v.MoreCharges = invoiceChargeGroups(inv.LineItems, money)
+	v.Groups, v.ChargeCount, v.MoreCharges = invoiceChargeGroups(inv.DisplayLineItems(), money)
 	return v
 }
 
@@ -301,16 +303,20 @@ func invoiceChargeGroups(items []*dto.InvoiceLineItemResponse, money func(decima
 	return out, count, count - shown
 }
 
-// chargeDetail is "$100.00 each" or "$100.00 × 3" for a fixed charge and "1,800 used" for usage.
+// chargeDetail is "$100.00 each" or "$100.00 × 3" for a fixed charge and "1,800 used" for usage. A fixed
+// charge billed at several rates is "avg. $100.00 × 3".
 func chargeDetail(li *dto.InvoiceLineItemResponse, money func(decimal.Decimal) string) string {
 	if lo.FromPtr(li.PriceType) == string(types.PRICE_TYPE_USAGE) || li.Quantity.IsZero() {
-		return groupDigits(li.Quantity.String()) + " used"
+		return types.GroupDigits(li.Quantity.String()) + " used"
 	}
 	unit := money(li.Amount.Div(li.Quantity))
+	if len(li.LineItemIDs) > 0 && li.PriceID == nil {
+		unit = "avg. " + unit
+	}
 	if li.Quantity.Equal(decimal.NewFromInt(1)) {
 		return unit + " each"
 	}
-	return unit + " × " + groupDigits(li.Quantity.String())
+	return unit + " × " + types.GroupDigits(li.Quantity.String())
 }
 
 func invoiceTaxRows(inv *dto.InvoiceResponse, money func(decimal.Decimal) string) []render.Row {
@@ -332,35 +338,6 @@ func invoiceTaxRows(inv *dto.InvoiceResponse, money func(decimal.Decimal) string
 		rows = append(rows, render.Row{Label: "Tax", Amount: money(inv.TotalTax)})
 	}
 	return rows
-}
-
-// formatMoney is "$1,297.92": the currency's symbol, or its code and a space when it has none.
-func formatMoney(amount decimal.Decimal, currency string) string {
-	sign := ""
-	if amount.IsNegative() {
-		sign = "-"
-	}
-	symbol := types.GetCurrencySymbol(currency)
-	if strings.EqualFold(symbol, currency) {
-		symbol += " "
-	}
-	return sign + symbol + groupDigits(amount.Abs().StringFixed(types.GetCurrencyPrecision(currency)))
-}
-
-// groupDigits puts thousands separators in a plain decimal string: 1234567.5 → 1,234,567.5.
-func groupDigits(n string) string {
-	whole, frac, hasFrac := strings.Cut(n, ".")
-	var b strings.Builder
-	for i, r := range whole {
-		if i > 0 && (len(whole)-i)%3 == 0 {
-			b.WriteByte(',')
-		}
-		b.WriteRune(r)
-	}
-	if hasFrac {
-		b.WriteString("." + frac)
-	}
-	return b.String()
 }
 
 func formatDay(t *time.Time) string {

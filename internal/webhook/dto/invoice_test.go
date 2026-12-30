@@ -280,49 +280,27 @@ func TestNewInvoice_KeepsSurvivingLineItemsInOrder(t *testing.T) {
 	assert.Equal(t, "inv_li_3", got.LineItems[1].ID)
 }
 
-func TestNewInvoice_PlanPricesLimitedToPricesTheInvoiceReferences(t *testing.T) {
+func TestNewInvoice_OmitsSubscriptionLineItemsAndPlanPrices(t *testing.T) {
 	resp := testInvoiceResponse(
 		[]*dto.InvoiceLineItemResponse{
 			testLineItem("inv_li_1", "price_api", decimal.NewFromInt(100), decimal.NewFromInt(10)),
-			// zero line item: dropped from line_items, but its price is still referenced
-			// by the surviving subscription line item below, so it must not vanish.
-			testLineItem("inv_li_2", "price_gone", decimal.Zero, decimal.Zero),
 		},
 		[]*dto.PriceResponse{
 			testPrice("price_api", "meter_api", decimal.NewFromInt(1)),
 			testPrice("price_storage", "meter_storage", decimal.NewFromInt(2)),
-			testPrice("price_egress", "meter_egress", decimal.NewFromInt(3)),
-			testPrice("price_support", "meter_support", decimal.NewFromInt(4)),
 		},
 	)
 
-	got := NewInvoice(resp)
-	require.NotNil(t, got.Subscription)
-	require.NotNil(t, got.Subscription.Plan)
+	raw, err := json.Marshal(NewInvoiceWebhookPayload(resp, types.WebhookEventInvoiceUpdateFinalized))
+	require.NoError(t, err)
 
-	ids := lo.Map(got.Subscription.Plan.Prices, func(p *Price, _ int) string { return p.ID })
-	// price_api: on a surviving line item. price_storage: on the subscription line item
-	// (testInvoiceResponse wires subs_li to price_api, so only price_api qualifies there).
-	assert.ElementsMatch(t, []string{"price_api"}, ids)
-}
+	var payload map[string]any
+	require.NoError(t, json.Unmarshal(raw, &payload))
 
-func TestNewInvoice_PlanPricesIncludePricesReferencedOnlyBySubscriptionLineItems(t *testing.T) {
-	resp := testInvoiceResponse(
-		[]*dto.InvoiceLineItemResponse{
-			testLineItem("inv_li_1", "price_storage", decimal.NewFromInt(100), decimal.NewFromInt(10)),
-		},
-		[]*dto.PriceResponse{
-			testPrice("price_api", "meter_api", decimal.NewFromInt(1)),
-			testPrice("price_storage", "meter_storage", decimal.NewFromInt(2)),
-			testPrice("price_egress", "meter_egress", decimal.NewFromInt(3)),
-		},
-	)
-
-	got := NewInvoice(resp)
-	ids := lo.Map(got.Subscription.Plan.Prices, func(p *Price, _ int) string { return p.ID })
-	// price_storage from the invoice line item, price_api from the subscription line item.
-	assert.ElementsMatch(t, []string{"price_storage", "price_api"}, ids)
-	assert.NotContains(t, ids, "price_egress")
+	assert.Equal(t, "plan_01M1CHK8B6Y2B0PEFRPGDVQQYG", lookupJSONPath(payload, "invoice.subscription.plan.id"))
+	assert.Equal(t, "price_api", lookupJSONPath(payload, "invoice.line_items.0.price_id"))
+	assert.Nil(t, lookupJSONPath(payload, "invoice.subscription.line_items"))
+	assert.Nil(t, lookupJSONPath(payload, "invoice.subscription.plan.prices"))
 }
 
 func TestNewInvoice_OmitsInternalAuditFields(t *testing.T) {
@@ -399,15 +377,10 @@ func TestNewInvoice_PreservesFieldsTheInvoicePDFPipelineReads(t *testing.T) {
 		"invoice.line_items.0.plan_display_name",
 		"invoice.line_items.0.meter_id",
 		"invoice.line_items.0.metadata",
-		// subscription + plan pricing metadata
+		// subscription + plan
 		"invoice.subscription.id",
-		"invoice.subscription.line_items.0.price_id",
-		"invoice.subscription.plan.prices.0.amount",
-		"invoice.subscription.plan.prices.0.display_amount",
-		"invoice.subscription.plan.prices.0.meter.name",
-		"invoice.subscription.plan.prices.0.meter.aggregation.type",
-		"invoice.subscription.plan.prices.0.meter.aggregation.field",
-		"invoice.subscription.plan.prices.0.meter.aggregation.multiplier",
+		"invoice.subscription.plan.id",
+		"invoice.subscription.plan.name",
 	}
 
 	for _, path := range requiredPaths {

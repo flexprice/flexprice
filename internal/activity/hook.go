@@ -65,6 +65,9 @@ func buildEntry(ctx context.Context, reg *Registry, sink Sink, r *Registration, 
 		metrics.RecordCounter(ctx, metrics.ActivityCaptureFailed, 1, metrics.L(metrics.KeyEntity, string(r.EntityType)))
 		return
 	}
+	if r.SkipUpdate != nil && entry.Action == r.action("updated") && r.SkipUpdate(row) {
+		return
+	}
 	add(ctx, reg, sink, entry)
 }
 

@@ -88,6 +88,7 @@ type Configuration struct {
 	EmailEvents            EmailEventsConfig            `mapstructure:"email_events" validate:"omitempty"`
 	ARREvents              ARREventsConfig              `mapstructure:"arr_events" validate:"omitempty"`
 	DunningEvents          DunningEventsConfig          `mapstructure:"dunning_events" validate:"omitempty"`
+	AccountingEvents       AccountingEventsConfig       `mapstructure:"accounting_events" validate:"omitempty"`
 	OnboardingEvents       OnboardingEventsConfig       `mapstructure:"onboarding_events" validate:"omitempty"`
 	WebhookRetryJob        WebhookRetryJobConfig        `mapstructure:"webhook_retry_job" validate:"omitempty"`
 	Gemini                 GeminiConfig                 `mapstructure:"gemini" validate:"omitempty"`
@@ -769,8 +770,7 @@ type LoggingConfig struct {
 	Level   types.LogLevel `mapstructure:"level" validate:"required"`
 	DBLevel types.LogLevel `mapstructure:"db_level" validate:"required"`
 
-	// Service identity fields added to every log line
-	ServiceName string `mapstructure:"service_name" validate:"omitempty"`
+	// Deployment identity, exported as OTel resource attributes
 	Environment string `mapstructure:"environment" validate:"omitempty"`
 	Region      string `mapstructure:"region" validate:"omitempty"`
 
@@ -821,7 +821,7 @@ type APIKeyDetails struct {
 // as defaults; per-signal fields override when non-empty.
 type OtelConfig struct {
 	Enabled     bool              `mapstructure:"enabled" default:"false"`
-	ServiceName string            `mapstructure:"service_name" validate:"omitempty"` // falls back to logging.service_name, then deployment.mode
+	ServiceName string            `mapstructure:"service_name" validate:"omitempty"` // default flexprice-<deployment.mode>
 	Protocol    string            `mapstructure:"protocol" default:"grpc"`           // grpc (default) or http
 	Insecure    bool              `mapstructure:"insecure" default:"false"`          // true for local collector without TLS
 	Headers     map[string]string `mapstructure:"headers" validate:"omitempty"`      // applied to every signal unless that signal supplies its own non-empty map
@@ -930,16 +930,14 @@ func mergeAuthHeader(headers map[string]string, authHeader, authValue string) ma
 	return out
 }
 
-// ResolveServiceName returns the service name for the OTel resource.
-// Precedence: otel.service_name → logging.service_name → deployment.mode.
+// ResolveServiceName returns the OTel service.name: otel.service_name if set,
+// else flexprice-<deployment.mode> (e.g. flexprice-temporal-worker), so every
+// deployment reports the same names.
 func (c OtelConfig) ResolveServiceName(cfg *Configuration) string {
 	if c.ServiceName != "" {
 		return c.ServiceName
 	}
-	if cfg.Logging.ServiceName != "" {
-		return cfg.Logging.ServiceName
-	}
-	return string(cfg.Deployment.Mode)
+	return "flexprice-" + strings.ReplaceAll(string(cfg.Deployment.Mode), "_", "-")
 }
 
 // ResolveProtocol picks a per-signal protocol, falling back to otel.protocol,
@@ -1482,6 +1480,18 @@ type EmailConfig struct {
 	SenderDomain    string            `mapstructure:"sender_domain" validate:"omitempty"`
 	SenderLocalPart string            `mapstructure:"sender_local_part" validate:"omitempty"`
 	RegionTag       string            `mapstructure:"region_tag" validate:"omitempty"`
+	Nylas           NylasEmailConfig  `mapstructure:"nylas" validate:"omitempty"`
+}
+
+type NylasEmailConfig struct {
+	APIKey        string `mapstructure:"api_key" validate:"omitempty"`
+	ClientID      string `mapstructure:"client_id" validate:"omitempty"`
+	ClientSecret  string `mapstructure:"client_secret" validate:"omitempty"`
+	WebhookSecret string `mapstructure:"webhook_secret" validate:"omitempty"`
+	BaseURL       string `mapstructure:"base_url" validate:"omitempty,url"`
+	// RedirectURL is where Nylas returns the browser after sign-in, the console's Integrations page. It must match
+	// the Nylas app's callback URI exactly.
+	RedirectURL string `mapstructure:"redirect_url" validate:"omitempty,url"`
 }
 
 // EmailEventsConfig is the consumer group that auto-sends customer emails from webhook.topic events.
@@ -1503,6 +1513,12 @@ type DunningEventsConfig struct {
 	Enabled       bool   `mapstructure:"enabled" default:"true"`
 	ConsumerGroup string `mapstructure:"consumer_group" default:"dunning-events-consumer"`
 	RateLimit     int64  `mapstructure:"rate_limit" default:"10"`
+}
+
+// AccountingEventsConfig is the consumer group that posts journal entries from webhook.topic events.
+type AccountingEventsConfig struct {
+	Enabled       bool   `mapstructure:"enabled" default:"true"`
+	ConsumerGroup string `mapstructure:"consumer_group" default:"accounting-events-consumer"`
 }
 
 type ResendEmailConfig struct {
@@ -1623,7 +1639,6 @@ func NewConfig() (*Configuration, error) {
 	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
 
 	// Bind bare env vars (no FLEXPRICE_ prefix) for service identity fields
-	_ = v.BindEnv("logging.service_name", "SERVICE_NAME")
 	_ = v.BindEnv("logging.environment", "ENVIRONMENT")
 	_ = v.BindEnv("logging.region", "REGION")
 
@@ -1646,7 +1661,7 @@ func NewConfig() (*Configuration, error) {
 	// config.yaml predates this key. Env/yaml still override.
 	v.SetDefault("otel.traces.capture_exceptions", true)
 	v.SetDefault("logging.provider_calls_enabled", true)
-	// Customer email sender defaults, for deploys whose config.yaml (a Helm ConfigMap) predates these keys.
+	// Connected mailbox defaults, for deploys whose config.yaml (a Helm ConfigMap) predates these keys.
 	v.SetDefault("email.sender_domain", "mail.flexprice.io")
 	v.SetDefault("email.sender_local_part", "invoices")
 	v.SetDefault("email_events.enabled", true)
@@ -1660,6 +1675,8 @@ func NewConfig() (*Configuration, error) {
 	v.SetDefault("arr_events.enabled", true)
 	v.SetDefault("arr_events.consumer_group", "arr-events-consumer")
 	v.SetDefault("arr_events.rate_limit", 50)
+	v.SetDefault("accounting_events.enabled", true)
+	v.SetDefault("accounting_events.consumer_group", "accounting-events-consumer")
 	v.SetDefault("arr.calc_version", 1)
 
 	// Step 5: Read the YAML file

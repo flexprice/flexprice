@@ -3,6 +3,9 @@ package ent
 import (
 	"context"
 
+	"entgo.io/ent/dialect/sql"
+
+	"github.com/flexprice/flexprice/ent/contractassociation"
 	"github.com/flexprice/flexprice/internal/tracing"
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -60,4 +63,16 @@ func afterCommit(ctx context.Context, fn func()) {
 	if !types.RegisterPostCommit(ctx, fn) {
 		fn()
 	}
+}
+
+func contractSubscriptionIDs(ctx context.Context) *sql.Selector {
+	t := sql.Table(contractassociation.Table)
+	return sql.Select(t.C(contractassociation.FieldEntityID)).
+		From(t).
+		Where(sql.And(
+			sql.EQ(t.C(contractassociation.FieldTenantID), types.GetTenantID(ctx)),
+			sql.EQ(t.C(contractassociation.FieldEnvironmentID), types.GetEnvironmentID(ctx)),
+			sql.EQ(t.C(contractassociation.FieldEntityType), string(types.RevRecEntityTypeSubscription)),
+			sql.EQ(t.C(contractassociation.FieldStatus), string(types.StatusPublished)),
+		))
 }

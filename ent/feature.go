@@ -59,7 +59,9 @@ type Feature struct {
 	// AlertSettings holds the value of the "alert_settings" field.
 	AlertSettings types.AlertSettings `json:"alert_settings,omitempty"`
 	// GroupID holds the value of the "group_id" field.
-	GroupID      *string `json:"group_id,omitempty"`
+	GroupID *string `json:"group_id,omitempty"`
+	// ProductID holds the value of the "product_id" field.
+	ProductID    *string `json:"product_id,omitempty"`
 	selectValues sql.SelectValues
 }
 
@@ -72,7 +74,7 @@ func (*Feature) scanValues(columns []string) ([]any, error) {
 			values[i] = &sql.NullScanner{S: new(decimal.Decimal)}
 		case feature.FieldMetadata, feature.FieldAlertSettings:
 			values[i] = new([]byte)
-		case feature.FieldID, feature.FieldTenantID, feature.FieldStatus, feature.FieldCreatedBy, feature.FieldUpdatedBy, feature.FieldEnvironmentID, feature.FieldLookupKey, feature.FieldName, feature.FieldDescription, feature.FieldType, feature.FieldMeterID, feature.FieldUnitSingular, feature.FieldUnitPlural, feature.FieldReportingUnitSingular, feature.FieldReportingUnitPlural, feature.FieldGroupID:
+		case feature.FieldID, feature.FieldTenantID, feature.FieldStatus, feature.FieldCreatedBy, feature.FieldUpdatedBy, feature.FieldEnvironmentID, feature.FieldLookupKey, feature.FieldName, feature.FieldDescription, feature.FieldType, feature.FieldMeterID, feature.FieldUnitSingular, feature.FieldUnitPlural, feature.FieldReportingUnitSingular, feature.FieldReportingUnitPlural, feature.FieldGroupID, feature.FieldProductID:
 			values[i] = new(sql.NullString)
 		case feature.FieldCreatedAt, feature.FieldUpdatedAt:
 			values[i] = new(sql.NullTime)
@@ -229,6 +231,13 @@ func (_m *Feature) assignValues(columns []string, values []any) error {
 				_m.GroupID = new(string)
 				*_m.GroupID = value.String
 			}
+		case feature.FieldProductID:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field product_id", values[i])
+			} else if value.Valid {
+				_m.ProductID = new(string)
+				*_m.ProductID = value.String
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -338,6 +347,11 @@ func (_m *Feature) String() string {
 	builder.WriteString(", ")
 	if v := _m.GroupID; v != nil {
 		builder.WriteString("group_id=")
+		builder.WriteString(*v)
+	}
+	builder.WriteString(", ")
+	if v := _m.ProductID; v != nil {
+		builder.WriteString("product_id=")
 		builder.WriteString(*v)
 	}
 	builder.WriteByte(')')

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/domain/settings"
 
 	"github.com/ThreeDotsLabs/watermill/message"
 	"github.com/ThreeDotsLabs/watermill/message/router/middleware"
@@ -135,7 +136,7 @@ func (s *rawEventConsumptionService) loadIngestionFilter(ctx context.Context) (e
 		return false, nil, fmt.Errorf("failed to load event ingestion filter setting: %w", err)
 	}
 
-	cfg, err := utils.ToStruct[types.EventIngestionFilterConfig](setting.Value)
+	cfg, err := utils.ToStruct[settings.EventIngestionFilterConfig](setting.Value)
 	if err != nil {
 		return false, nil, fmt.Errorf("failed to parse event ingestion filter config: %w", err)
 	}

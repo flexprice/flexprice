@@ -15,6 +15,9 @@ const (
 	KindProbe       Kind = "probe"
 	KindFlow        Kind = "flow"
 	KindMaintenance Kind = "maintenance"
+	// KindPulse is a small check on a short interval; it never waits for a run
+	// slot, so scenarios hung on a struggling API cannot delay noticing it.
+	KindPulse Kind = "pulse"
 )
 
 // Trait is a capability a persona carries; scenarios bind to personas by trait.
@@ -102,7 +105,7 @@ const (
 )
 
 // Result is what one scenario run reports. Infra marks a failure caused by the
-// API being unreachable or erroring, as opposed to a wrong answer.
+// API being unreachable, erroring or too slow, as opposed to a wrong answer.
 type Result struct {
 	Status     Status            `json:"status"`
 	Step       string            `json:"step,omitempty"`

@@ -146,10 +146,13 @@ type Customers struct {
 	Created []types.CreateCustomerRequest
 	Deleted []string // internal ids
 
-	CreateErr        error
-	GetErr           error
-	QueryErr         error
-	DeleteErr        error
+	CreateErr error
+	GetErr    error
+	UpdateErr error
+	QueryErr  error
+	DeleteErr error
+	// HideUpdates accepts an update without showing it to reads, as a stalled replica does.
+	HideUpdates      bool
 	EntitlementsResp *dtos.GetCustomerEntitlementsResponse
 	UsageSummary     func(req dtos.GetCustomerUsageSummaryRequest) (*dtos.GetCustomerUsageSummaryResponse, error)
 }
@@ -226,8 +229,26 @@ func (f *Customers) GetUsageSummary(_ context.Context, req dtos.GetCustomerUsage
 	return &dtos.GetCustomerUsageSummaryResponse{CustomerUsageSummaryResponse: &types.CustomerUsageSummaryResponse{}}, nil
 }
 
-func (f *Customers) Update(_ context.Context, _ types.UpdateCustomerRequest, _, _ *string) (*dtos.UpdateCustomerResponse, error) {
-	return &dtos.UpdateCustomerResponse{}, nil
+// Update replaces the metadata of the customer with that id, whole, as the API does.
+func (f *Customers) Update(_ context.Context, req types.UpdateCustomerRequest, id, _ *string) (*dtos.UpdateCustomerResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.UpdateErr != nil {
+		return nil, f.UpdateErr
+	}
+	for ext, cust := range f.Items {
+		if id == nil || cust.ID == nil || *cust.ID != *id {
+			continue
+		}
+		if req.Metadata != nil {
+			cust.Metadata = req.Metadata
+		}
+		if !f.HideUpdates {
+			f.Items[ext] = cust
+		}
+		return &dtos.UpdateCustomerResponse{CustomerResponse: &cust}, nil
+	}
+	return nil, NotFound()
 }
 
 func (f *Customers) Delete(_ context.Context, id string) (*dtos.DeleteCustomerResponse, error) {
@@ -444,6 +465,7 @@ type Subscriptions struct {
 	CreateErr    error
 	ActivateErr  error
 	GetErr       error
+	GetHangs     bool // Get answers only when the caller gives up
 	CancelErr    error
 	Entitlements func(subID string) (*dtos.GetSubscriptionEntitlementsResponse, error)
 
@@ -526,9 +548,13 @@ func (f *Subscriptions) Create(_ context.Context, req types.CreateSubscriptionRe
 	return &dtos.CreateSubscriptionResponse{SubscriptionResponse: &sub}, nil
 }
 
-func (f *Subscriptions) Get(_ context.Context, id string) (*dtos.GetSubscriptionResponse, error) {
+func (f *Subscriptions) Get(ctx context.Context, id string) (*dtos.GetSubscriptionResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.GetHangs {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
 	if f.GetErr != nil {
 		return nil, f.GetErr
 	}

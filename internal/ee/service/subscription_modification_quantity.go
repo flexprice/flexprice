@@ -496,11 +496,6 @@ func (s *subscriptionModificationService) calculateProration(
 	prorationSvc := NewProrationService(sp)
 	priceSvc := NewPriceService(sp)
 
-	customerTimezone := sub.Timezone
-	if customerTimezone == "" {
-		customerTimezone = types.DefaultTimezone
-	}
-
 	items := make([]*quantityChangeProrationItem, 0)
 	netCharge := decimal.Zero
 	netCredit := decimal.Zero
@@ -730,7 +725,7 @@ func (s *subscriptionModificationService) settlePayLater(
 
 			var inv *dto.ChangedInvoice
 			if netAmount.GreaterThan(decimal.Zero) {
-				inv, err = s.createProrationChargeInvoice(txCtx, sub, item, false)
+				inv, err = s.createProrationChargeInvoice(txCtx, sub, item)
 			} else {
 				inv, err = s.issueProrationWalletCredit(txCtx, sub, item)
 			}
@@ -925,14 +920,12 @@ func aggregatedProrationQuote(
 	return quote, lo.FromPtr(periodStart), prorationChargeIdempotencyKey(sub.ID, keyParts)
 }
 
-// createProrationChargeInvoice creates a ONE_OFF proration charge for one B item.
-// draft=false: create + finalize (pay-later DB write; caller runs AttemptPayment after commit).
-// draft=true: leave DRAFT (unused by current pay-first aggregated draft path).
+// createProrationChargeInvoice creates and finalizes a ONE_OFF proration charge for one B item
+// (pay-later DB write; caller runs AttemptPayment after commit).
 func (s *subscriptionModificationService) createProrationChargeInvoice(
 	ctx context.Context,
 	sub *subscription.Subscription,
 	item *quantityChangeProrationItem,
-	draft bool,
 ) (*dto.ChangedInvoice, error) {
 	if item == nil || sub == nil {
 		return nil, nil
@@ -948,31 +941,6 @@ func (s *subscriptionModificationService) createProrationChargeInvoice(
 	sp := s.serviceParams
 	invoiceSvc := NewInvoiceService(sp)
 	req := buildProrationChargeInvoiceRequest(sub, item)
-
-	if draft {
-		latest, skipped, err := invoiceSvc.CreateComputedDraftInvoice(ctx, req)
-		if err != nil {
-			sp.Logger.Error(ctx, "failed to create draft proration invoice for quantity change", "error", err)
-			return nil, err
-		}
-		if skipped {
-			return nil, ierr.NewError("draft invoice was skipped").
-				WithHint("Expected a non-zero invoice amount").
-				WithReportableDetails(
-					map[string]any{
-						"invoice_id": latest.GetId(),
-					},
-				).
-				Mark(ierr.ErrValidation)
-		}
-
-		return &dto.ChangedInvoice{
-			ID:      latest.ID,
-			Action:  dto.ChangedInvoiceActionCreated,
-			Status:  dto.ChangedInvoiceStatusFromPaymentStatus(latest.PaymentStatus),
-			Invoice: latest,
-		}, nil
-	}
 
 	inv, err := invoiceSvc.CreateInvoice(ctx, req)
 	if err != nil {

@@ -14,6 +14,8 @@ import (
 type LockRequest struct {
 	// Key is the entity ID (e.g., wallet ID) to lock
 	Key string
+	// Keys, when set, replaces Key and locks every key in the given order in one query.
+	Keys []string
 	// Timeout is the maximum time to wait for the lock.
 	// If nil, defaults to 30 seconds. Must be positive.
 	Timeout *time.Duration
@@ -67,7 +69,11 @@ func (c *Client) lockWithWait(ctx context.Context, req LockRequest, lockFunc str
 	}
 
 	// Acquire the lock (will respect lock_timeout we just set)
-	_, err = tx.ExecContext(ctx, fmt.Sprintf("SELECT %s(hashtext($1))", lockFunc), req.Key)
+	if len(req.Keys) > 0 {
+		_, err = tx.ExecContext(ctx, fmt.Sprintf("SELECT %s(hashtext(k)) FROM unnest($1::text[]) AS k", lockFunc), pq.Array(req.Keys))
+	} else {
+		_, err = tx.ExecContext(ctx, fmt.Sprintf("SELECT %s(hashtext($1))", lockFunc), req.Key)
+	}
 	if err != nil {
 		// Check if it's a lock timeout error using PostgreSQL error code
 		if isLockTimeoutError(err) {

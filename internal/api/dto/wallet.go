@@ -307,12 +307,6 @@ func FromWalletTransaction(t *wallet.Transaction) *WalletTransactionResponse {
 	}
 }
 
-func (*WalletTransactionResponse) WithWallet(w *wallet.Wallet) *WalletTransactionResponse {
-	return &WalletTransactionResponse{
-		Wallet: FromWallet(w),
-	}
-}
-
 // ListWalletTransactionsResponse represents the response for listing wallet transactions
 type ListWalletTransactionsResponse = types.ListResponse[*WalletTransactionResponse] // @name ListWalletTransactionsResponse
 

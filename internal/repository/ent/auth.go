@@ -168,35 +168,6 @@ func (r *authRepository) UpdateAuth(ctx context.Context, auth *domainAuth.Auth) 
 	return nil
 }
 
-// DeleteAuth deletes an auth record
-func (r *authRepository) DeleteAuth(ctx context.Context, userID string) error {
-	// Start a span for this repository operation
-	span := StartRepositorySpan(ctx, "auth", "delete_auth", map[string]interface{}{
-		"user_id": userID,
-	})
-	defer FinishSpan(span)
-
-	r.logger.Debug(ctx, "deleting auth", "user_id", userID)
-
-	client := r.client.Writer(ctx)
-	_, err := client.Auth.
-		Delete().
-		Where(entAuth.UserID(userID)).
-		Exec(ctx)
-
-	if err != nil {
-		SetSpanError(span, err)
-		return ierr.WithError(err).
-			WithHint("Failed to delete authentication record").
-			WithReportableDetails(map[string]interface{}{
-				"user_id": userID,
-			}).
-			Mark(ierr.ErrDatabase)
-	}
-
-	return nil
-}
-
 // Auth provider to be used only for Flexprice or other self implemented providers
 func (r *authRepository) ValidateProvider(provider types.AuthProvider) bool {
 	return provider == types.AuthProviderFlexprice

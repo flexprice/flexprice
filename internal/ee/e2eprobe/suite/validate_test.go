@@ -49,10 +49,12 @@ func TestValidate(t *testing.T) {
 		{"after_failures", func(s *Suite) { s.Defaults.Alert.AfterFailures = 0 }, "after_failures"},
 		{"after_duration", func(s *Suite) { s.Defaults.Alert.AfterDuration = Duration{} }, "after_duration"},
 		{"skip_after", func(s *Suite) { s.Defaults.Alert.SkipAfter = Duration{} }, "skip_after"},
+		{"slow_call", func(s *Suite) { s.Defaults.Alert.SlowCall = Duration{} }, "slow_call"},
+		{"negative slow_call override", func(s *Suite) { mustScenario(s, "pulse").Alert.SlowCall = Duration{-time.Second} }, "scenario pulse.alert must not be negative"},
 		{"concurrency", func(s *Suite) { s.Defaults.Concurrency = 0 }, "concurrency"},
 		{"tick", func(s *Suite) { s.Defaults.Tick = Duration{30 * time.Second} }, "tick"},
 		{"scenario every", func(s *Suite) { mustScenario(s, "usage").Every = Duration{10 * time.Second} }, "every"},
-		{"budget", func(s *Suite) { s.Defaults.Load.MaxEventsPerDay = 1000 }, "65472 events/day exceeds 1000"},
+		{"budget", func(s *Suite) { s.Defaults.Load.MaxEventsPerDay = 1000 }, "65760 events/day exceeds 1000"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

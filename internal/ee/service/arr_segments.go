@@ -18,8 +18,8 @@ type arrDaySpan struct {
 }
 
 // subscriptionWindow returns the effective [start, end) local-day span for ARR.
-// Active/paused/trialing subscriptions stay open-ended until actually cancelled or incomplete,
-// avoiding flicker if a scheduled cancellation is reverted before it fires.
+// It stays open-ended until actually cancelled, avoiding flicker if a scheduled cancellation is reverted
+// before it fires, or if a failed renewal (incomplete) is paid. Callers first rule out ones that never activated.
 func subscriptionWindow(sub *subscription.Subscription, loc *time.Location) (arrDaySpan, bool) {
 	if sub == nil || sub.StartDate.IsZero() {
 		return arrDaySpan{}, false
@@ -38,8 +38,7 @@ func subscriptionWindow(sub *subscription.Subscription, loc *time.Location) (arr
 	startDay := utils.LocalDay(start, loc)
 
 	var endTS *time.Time
-	switch sub.SubscriptionStatus {
-	case types.SubscriptionStatusCancelled:
+	if sub.SubscriptionStatus == types.SubscriptionStatusCancelled {
 		// CancelledAt is the request time; CancelAt is the effective date, e.g. earlier for a backdated cancel.
 		dates := lo.Filter([]*time.Time{sub.EndDate, sub.CancelledAt}, func(t *time.Time, _ int) bool { return t != nil && !t.IsZero() })
 		switch {
@@ -49,15 +48,9 @@ func subscriptionWindow(sub *subscription.Subscription, loc *time.Location) (arr
 			endTS = lo.MinBy(dates, func(a, b *time.Time) bool { return a.Before(*b) })
 		case !sub.UpdatedAt.IsZero():
 			endTS = &sub.UpdatedAt
+		default:
+			return arrDaySpan{}, false
 		}
-	case types.SubscriptionStatusIncomplete:
-		if !sub.UpdatedAt.IsZero() {
-			endTS = &sub.UpdatedAt
-		}
-	}
-
-	if (sub.SubscriptionStatus == types.SubscriptionStatusCancelled || sub.SubscriptionStatus == types.SubscriptionStatusIncomplete) && endTS == nil {
-		return arrDaySpan{}, false
 	}
 
 	var endDay *time.Time

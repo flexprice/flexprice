@@ -34,7 +34,7 @@ func NewRepository(client postgres.IClient, log *logger.Logger) Repository {
 	}
 }
 
-// GetOrCreate inserts the period unless a published one exists, then reads it back, so concurrent
+// GetOrCreate reads the period; when none is published it inserts one and reads it back, so concurrent
 // callers converge on one row. Raw SQL: ent cannot express a partial-index ON CONFLICT.
 func (r *repository) GetOrCreate(ctx context.Context, periodStart time.Time) (*domainAccountingPeriod.AccountingPeriod, error) {
 	span := entRepo.StartRepositorySpan(ctx, "accounting_period", "get_or_create", map[string]interface{}{
@@ -43,31 +43,34 @@ func (r *repository) GetOrCreate(ctx context.Context, periodStart time.Time) (*d
 	defer entRepo.FinishSpan(span)
 
 	tenantID, environmentID := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
-	now, userID := clock.Now(), types.GetUserID(ctx)
-	_, err := r.client.Writer(ctx).ExecContext(ctx, `
-		INSERT INTO accounting_periods
-			(id, tenant_id, environment_id, period_start, period_status, status, created_at, created_by, updated_at, updated_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $7, $8)
-		ON CONFLICT (tenant_id, environment_id, period_start) WHERE status = 'published'
-		DO NOTHING`,
-		types.GenerateUUIDWithPrefix(types.UUID_PREFIX_ACCOUNTING_PERIOD), tenantID, environmentID, periodStart,
-		string(types.AccountingPeriodStatusOpen), string(types.StatusPublished), now, userID,
-	)
-	if err != nil {
-		entRepo.SetSpanError(span, err)
-		return nil, ierr.WithError(err).
-			WithHint("Failed to create accounting period").
-			Mark(ierr.ErrDatabase)
-	}
-
-	p, err := r.client.Writer(ctx).AccountingPeriod.Query().
+	published := r.client.Writer(ctx).AccountingPeriod.Query().
 		Where(
 			entAccountingPeriod.TenantID(tenantID),
 			entAccountingPeriod.EnvironmentID(environmentID),
 			entAccountingPeriod.PeriodStart(periodStart),
 			entAccountingPeriod.Status(string(types.StatusPublished)),
-		).
-		Only(ctx)
+		)
+	p, err := published.Clone().Only(ctx)
+	if ent.IsNotFound(err) {
+		now, userID := clock.Now(), types.GetUserID(ctx)
+		_, err = r.client.Writer(ctx).ExecContext(ctx, `
+			INSERT INTO accounting_periods
+				(id, tenant_id, environment_id, period_start, period_status, status, created_at, created_by, updated_at, updated_by)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $7, $8)
+			ON CONFLICT (tenant_id, environment_id, period_start) WHERE status = 'published'
+			DO NOTHING`,
+			types.GenerateUUIDWithPrefix(types.UUID_PREFIX_ACCOUNTING_PERIOD), tenantID, environmentID, periodStart,
+			string(types.AccountingPeriodStatusOpen), string(types.StatusPublished), now, userID,
+		)
+		if err != nil {
+			entRepo.SetSpanError(span, err)
+			return nil, ierr.WithError(err).
+				WithHint("Failed to create accounting period").
+				Mark(ierr.ErrDatabase)
+		}
+
+		p, err = published.Only(ctx)
+	}
 	if err != nil {
 		entRepo.SetSpanError(span, err)
 		return nil, ierr.WithError(err).

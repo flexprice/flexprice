@@ -20,6 +20,7 @@ type UsageRecord struct {
 	CustomerExternalID string                                `db:"customer_external_id" json:"customer_external_id"`
 	SubscriptionID     string                                `db:"subscription_id" json:"subscription_id"`
 	PlanID             string                                `db:"plan_id" json:"plan_id"`
+	ReportingTimestamp time.Time                             `db:"reporting_timestamp" json:"-"`
 	Quantity           decimal.Decimal                       `db:"quantity" json:"quantity" swaggertype:"string"`
 	Amount             decimal.Decimal                       `db:"amount" json:"amount" swaggertype:"string"`
 	Currency           string                                `db:"currency" json:"currency"`
@@ -46,6 +47,7 @@ func FromEnt(e *ent.UsageRecord) *UsageRecord {
 		CustomerExternalID: e.CustomerExternalID,
 		SubscriptionID:     e.SubscriptionID,
 		PlanID:             e.PlanID,
+		ReportingTimestamp: e.ReportingTimestamp,
 		Quantity:           e.Quantity,
 		Amount:             e.Amount,
 		Currency:           e.Currency,

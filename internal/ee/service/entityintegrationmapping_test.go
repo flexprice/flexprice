@@ -7,6 +7,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/customer"
+	"github.com/flexprice/flexprice/internal/domain/entityintegrationmapping"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/stretchr/testify/assert"
@@ -173,6 +174,55 @@ func (s *EntityIntegrationMappingServiceSuite) TestGetByProviderEntity() {
 	assert.Equal(s.T(), types.IntegrationEntityType("customer"), first.EntityType)
 	assert.Equal(s.T(), "stripe", first.ProviderType)
 	assert.Equal(s.T(), "cus_stripe_456", first.ProviderEntityID)
+}
+
+func (s *EntityIntegrationMappingServiceSuite) TestGetEntityIntegrationMappings_ProviderTypeFilter() {
+	tests := []struct {
+		name         string
+		providerType string
+		wantErr      bool
+	}{
+		{name: "moyasar mappings are listable by provider", providerType: string(types.SecretProviderMoyasar)},
+		{name: "nomod mappings are listable by provider", providerType: string(types.SecretProviderNomod)},
+		{name: "whop mappings are listable by provider", providerType: string(types.SecretProviderWhop)},
+		{name: "tabs mappings are listable by provider", providerType: string(types.SecretProviderTabs)},
+		{name: "unknown provider is rejected", providerType: "not_a_provider", wantErr: true},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			ctx := s.testCtx()
+			invoiceID := "inv_" + tt.providerType
+
+			// Integrations write their mappings through the repository, so seed the same way.
+			err := s.GetStores().EntityIntegrationMappingRepo.Create(ctx, &entityintegrationmapping.EntityIntegrationMapping{
+				ID:               "eim_" + invoiceID,
+				EntityID:         invoiceID,
+				EntityType:       types.IntegrationEntityTypeInvoice,
+				ProviderType:     tt.providerType,
+				ProviderEntityID: "provider_" + invoiceID,
+				EnvironmentID:    types.GetEnvironmentID(ctx),
+				BaseModel:        types.GetDefaultBaseModel(ctx),
+			})
+			require.NoError(s.T(), err)
+
+			listResp, err := s.service.GetEntityIntegrationMappings(ctx, &types.EntityIntegrationMappingFilter{
+				QueryFilter:   types.NewDefaultQueryFilter(),
+				EntityID:      invoiceID,
+				EntityType:    types.IntegrationEntityTypeInvoice,
+				ProviderTypes: []string{tt.providerType},
+			})
+
+			if tt.wantErr {
+				require.Error(s.T(), err)
+				return
+			}
+			require.NoError(s.T(), err)
+			require.Len(s.T(), listResp.Items, 1)
+			assert.Equal(s.T(), tt.providerType, listResp.Items[0].ProviderType)
+			assert.Equal(s.T(), "provider_"+invoiceID, listResp.Items[0].ProviderEntityID)
+		})
+	}
 }
 
 // ────────────────────────────────────────────────────────────────────────────

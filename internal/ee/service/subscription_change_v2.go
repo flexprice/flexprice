@@ -18,6 +18,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/entitlement"
 	"github.com/flexprice/flexprice/internal/domain/entitlementgrant"
 	"github.com/flexprice/flexprice/internal/domain/plan"
+	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/idempotency"
@@ -94,25 +95,16 @@ func (s *subscriptionService) resolvePlanChange(
 		return nil, err
 	}
 
-	// Plan change v2 does not currently support caller-driven price selection —
-	// pass nil so the strict-equal default applies (matches historical behavior
-	// on this path).
 	targetPrices, err := s.ValidateAndFilterPricesForSubscription(
-		ctx, toPlan.Plan.ID, types.PRICE_ENTITY_TYPE_PLAN, sub, nil, nil,
+		ctx, toPlan.Plan.ID, types.PRICE_ENTITY_TYPE_PLAN, sub, nil, req.IncludePriceIDs,
 	)
 	if err != nil {
 		return nil, err
 	}
-	if len(targetPrices) == 0 {
-		return nil, ierr.NewError("target plan has no prices compatible with this subscription").
-			WithHint("The target plan must have prices matching the subscription's currency and billing period. Use the v1 change endpoint to change interval or currency.").
-			WithReportableDetails(map[string]any{
-				"subscription_id": sub.ID,
-				"target_plan_id":  toPlan.Plan.ID,
-				"currency":        sub.Currency,
-				"billing_period":  sub.BillingPeriod,
-			}).
-			Mark(ierr.ErrValidation)
+	if req.IncludePriceIDs != nil {
+		if err := rejectPricesEndingBy(effectiveAt, targetPrices); err != nil {
+			return nil, err
+		}
 	}
 
 	r := &planChangeRequest{
@@ -177,6 +169,28 @@ func (s *subscriptionService) resolvePlanChange(
 	}
 
 	return r, nil
+}
+
+// rejectPricesEndingBy refuses listed prices that will have ended when the change takes effect. The price
+// lookup only drops prices that have ended by now, and a deferred change takes effect later.
+func rejectPricesEndingBy(effectiveAt time.Time, prices []*dto.PriceResponse) error {
+	var ending []string
+	for _, p := range prices {
+		if p.Price.EndDate != nil && !p.Price.EndDate.After(effectiveAt) {
+			ending = append(ending, p.Price.ID)
+		}
+	}
+	if len(ending) == 0 {
+		return nil
+	}
+
+	return ierr.NewErrorf("include_price_ids contains prices that end before the plan change takes effect: %v", ending).
+		WithHint("Remove the prices that end before the plan change takes effect, or make the change sooner.").
+		WithReportableDetails(map[string]any{
+			"price_ids":    ending,
+			"effective_at": effectiveAt,
+		}).
+		Mark(ierr.ErrValidation)
 }
 
 // validatePlanChangeSubscriptionEntitlementGrant refuses a plan change that would break the subscription entitlement grant: a
@@ -452,6 +466,24 @@ func (s *subscriptionService) checkPlanChangePreconditions(
 			map[string]any{"subscription_id": sub.ID, "plan_id": sub.PlanID})
 	}
 
+	if err := checkSubscriptionCanChangePlan(sub); err != nil {
+		return err
+	}
+
+	if req.AnchorAtEffect() && sub.BillingCycle == types.BillingCycleCalendar {
+		return fail("the billing period cannot be reset on a calendar-aligned subscription",
+			"Calendar billing keeps every period on a calendar boundary. Use billing_period_behaviour='unchanged', or move the subscription to anniversary billing.",
+			map[string]any{"subscription_id": sub.ID, "billing_cycle": sub.BillingCycle})
+	}
+
+	return nil
+}
+
+func checkSubscriptionCanChangePlan(sub *subscription.Subscription) error {
+	fail := func(msg, hint string, details map[string]any) error {
+		return ierr.NewError(msg).WithHint(hint).WithReportableDetails(details).Mark(ierr.ErrValidation)
+	}
+
 	if sub.SubscriptionStatus != types.SubscriptionStatusActive &&
 		sub.SubscriptionStatus != types.SubscriptionStatusTrialing {
 		return fail("subscription is not active",
@@ -475,12 +507,6 @@ func (s *subscriptionService) checkPlanChangePreconditions(
 		return fail("subscription has a pending cancellation",
 			"Clear the pending cancellation before changing plan",
 			map[string]any{"subscription_id": sub.ID})
-	}
-
-	if req.AnchorAtEffect() && sub.BillingCycle == types.BillingCycleCalendar {
-		return fail("the billing period cannot be reset on a calendar-aligned subscription",
-			"Calendar billing keeps every period on a calendar boundary. Use billing_period_behaviour='unchanged', or move the subscription to anniversary billing.",
-			map[string]any{"subscription_id": sub.ID, "billing_cycle": sub.BillingCycle})
 	}
 
 	for _, item := range sub.LineItems {
@@ -596,19 +622,25 @@ func buildPlanChangeLineItem(
 	return item, nil
 }
 
-// Uses recurring amounts (not prorated net) so timing/proration don't change the type.
+// Compares annualized recurring amounts, so neither proration nor a mix of cadences changes the type.
+// One-time prices annualize to zero.
 func planChangeType(r *planChangeRequest) types.SubscriptionChangeType {
 	oldTotal, newTotal := decimal.Zero, decimal.Zero
 	for _, item := range r.closingLineItems {
 		if item.LineItem.EntityType == types.SubscriptionLineItemEntityTypeAddon {
 			continue
 		}
-		oldTotal = oldTotal.Add(item.CurrentPrice.Amount.Mul(item.LineItem.Quantity))
+		amount := item.CurrentPrice.Amount.Mul(item.LineItem.Quantity)
+		oldTotal = oldTotal.Add(types.Annualize(amount, item.CurrentPrice.BillingPeriod, item.CurrentPrice.BillingPeriodCount))
 	}
 
 	for _, item := range r.openingLineItems {
-		newTotal = newTotal.Add(item.NewPrice.Amount.Mul(item.LineItem.Quantity))
+		amount := item.NewPrice.Amount.Mul(item.LineItem.Quantity)
+		newTotal = newTotal.Add(types.Annualize(amount, item.NewPrice.BillingPeriod, item.NewPrice.BillingPeriodCount))
 	}
+
+	// Annualizing a multi-year price divides, so equal totals can differ in the last digits.
+	oldTotal, newTotal = oldTotal.Round(12), newTotal.Round(12)
 
 	switch {
 	case newTotal.GreaterThan(oldTotal):
@@ -800,6 +832,10 @@ func (s *subscriptionService) PreviewPlanChange(
 		return nil, err
 	}
 
+	if err := ensureNoPendingCheckoutSession(ctx, s.ServiceParams, subscriptionID); err != nil {
+		return nil, err
+	}
+
 	superseded, err := s.planChangeScheduleToSupersede(ctx, subscriptionID, req, "")
 	if err != nil {
 		return nil, err
@@ -847,6 +883,10 @@ func (s *subscriptionService) ExecutePlanChange(
 		return nil, err
 	}
 
+	if err := ensureNoPendingCheckoutSession(types.WithForceWriter(ctx), s.ServiceParams, subscriptionID); err != nil {
+		return nil, err
+	}
+
 	if req.IsDeferred() {
 		return s.schedulePlanChangeForPeriodEnd(ctx, subscriptionID, req)
 	}
@@ -880,34 +920,7 @@ func (s *subscriptionService) executePlanChangeAt(
 			return err
 		}
 
-		if err := s.applyPlanChangeLineItems(txCtx, r); err != nil {
-			return err
-		}
-
-		if err := s.applyDroppedAddons(txCtx, r); err != nil {
-			return err
-		}
-
-		swappedSub, err := s.applyPlanSwap(txCtx, r)
-		if err != nil {
-			return err
-		}
-
-		anchoredSub, err := s.applyAnchorReset(txCtx, r, swappedSub)
-		if err != nil {
-			return err
-		}
-		r.updatedSub = anchoredSub
-
-		if err := s.migrateCreditGrants(txCtx, r); err != nil {
-			return err
-		}
-
-		if err := s.closeEntitlementOverrides(txCtx, r); err != nil {
-			return err
-		}
-
-		if err := s.applyPlanChangeEntitlementGrants(txCtx, r); err != nil {
+		if err := s.applyResolvedPlanChange(txCtx, r); err != nil {
 			return err
 		}
 
@@ -916,7 +929,7 @@ func (s *subscriptionService) executePlanChangeAt(
 			return err
 		}
 
-		resp = buildPlanChangeResponse(r, anchoredSub, req)
+		resp = buildPlanChangeResponse(r, r.updatedSub, req)
 		resp.ChangedResources.LineItems = planChangeChangedLineItems(r)
 		resp.ChangedResources.Invoices = changedInvoices
 		resp.SupersededSchedules = superseded
@@ -934,12 +947,305 @@ func (s *subscriptionService) executePlanChangeAt(
 
 	s.attemptPlanChangePayment(ctx, resp)
 
-	// After commit so webhook failure cannot roll back a completed change.
-	NotifySubscriptionChanged(ctx, s.ServiceParams, subscriptionID)
 	s.publishSystemEvent(ctx, types.WebhookEventSubscriptionPlanChanged, subscriptionID)
-	s.publishSystemEvent(ctx, types.WebhookEventSubscriptionUpdated, subscriptionID)
 
 	return resp, nil
+}
+
+type planChangePayFirstResponse struct {
+	change          *dto.SubscriptionChangeV2Response
+	checkoutSession *dto.CheckoutSessionResponse
+}
+
+func (s *subscriptionService) executePlanChangePayFirst(
+	ctx context.Context,
+	subscriptionID string,
+	req dto.SubscriptionChangeV2Request,
+	checkout *dto.CheckoutParams,
+) (*planChangePayFirstResponse, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+
+	var (
+		r     *planChangeRequest
+		draft *dto.InvoiceResponse
+	)
+	effectiveAt := clock.Now()
+	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		sub, err := s.loadSubscriptionForChange(txCtx, subscriptionID, true)
+		if err != nil {
+			return err
+		}
+
+		if err := ensureNoPendingCheckoutSession(txCtx, s.ServiceParams, subscriptionID); err != nil {
+			return err
+		}
+
+		r, err = s.resolvePlanChange(txCtx, sub, req, effectiveAt)
+		if err != nil {
+			return err
+		}
+		if r.settlementQuote == nil || !r.settlementQuote.NetAmount().IsPositive() {
+			return nil
+		}
+
+		if err := validatePlanChangeCheckout(r, req, checkout); err != nil {
+			return err
+		}
+
+		if _, err := s.planChangeScheduleToSupersede(txCtx, subscriptionID, req, ""); err != nil {
+			return err
+		}
+
+		settled, err := NewLineItemProrationService(s.ServiceParams).Settle(txCtx, planChangeSettleRequest(r, SettleModeDraft))
+		if err != nil {
+			return err
+		}
+		draft = settled.GetDraft()
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if draft == nil {
+		return nil, nil
+	}
+
+	session, err := NewCheckoutSessionService(s.ServiceParams).StartPayFirstCheckoutSession(ctx, &dto.PayFirstCheckoutRequest{
+		CustomerID:    r.currentSub.CustomerID,
+		Action:        types.CheckoutActionChangePlan,
+		Configuration: types.CheckoutConfiguration{ChangePlanParams: planChangeCheckoutParams(r, req)},
+		DraftInvoice:  &draft.Invoice,
+		Checkout:      checkout,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	change := buildPlanChangeResponse(r, r.currentSub, req)
+	change.ChangedResources.LineItems = planChangeChangedLineItems(r)
+	change.ChangedResources.Invoices = []dto.ChangedInvoice{{
+		ID:      draft.ID,
+		Action:  dto.ChangedInvoiceActionCreated,
+		Status:  dto.ChangedInvoiceStatusFromPaymentStatus(draft.PaymentStatus),
+		Invoice: draft,
+	}}
+	return &planChangePayFirstResponse{change: change, checkoutSession: session}, nil
+}
+
+func validatePlanChangeCheckout(r *planChangeRequest, req dto.SubscriptionChangeV2Request, checkout *dto.CheckoutParams) error {
+	details := map[string]any{"subscription_id": r.currentSub.ID, "target_plan_id": r.toPlan.ID}
+
+	if checkout == nil {
+		return ierr.NewError("this plan change needs a payment").
+			WithHint("Provide checkout details to pay for the plan change").
+			WithReportableDetails(details).
+			Mark(ierr.ErrValidation)
+	}
+	if err := checkout.Validate(); err != nil {
+		return err
+	}
+
+	if req.AnchorAtEffect() {
+		return ierr.NewError("plan-change checkout does not support a billing period reset").
+			WithHint("Use billing_period_behaviour 'unchanged', or apply the change without checkout").
+			WithReportableDetails(details).
+			Mark(ierr.ErrValidation)
+	}
+
+	if req.IncludePriceIDs != nil {
+		return ierr.NewError("plan-change checkout does not support include_price_ids").
+			WithHint("Remove include_price_ids, or apply the change without checkout").
+			WithReportableDetails(details).
+			Mark(ierr.ErrValidation)
+	}
+
+	if r.currentSub.GetInvoicingCustomerID() != r.currentSub.CustomerID {
+		return ierr.NewError("plan-change checkout does not support a different invoice payer").
+			WithHint("Apply the plan change without checkout, or invoice the subscription owner directly").
+			WithReportableDetails(details).
+			Mark(ierr.ErrValidation)
+	}
+
+	for _, entry := range r.closingLineItems {
+		if entry.CurrentPrice.IsFixedArrear() {
+			return errPlanChangeCheckoutArrear(entry.CurrentPrice, details)
+		}
+	}
+	for _, entry := range r.openingLineItems {
+		if entry.NewPrice.IsFixedArrear() {
+			return errPlanChangeCheckoutArrear(entry.NewPrice, details)
+		}
+	}
+	return nil
+}
+
+func errPlanChangeCheckoutArrear(p *price.Price, details map[string]any) error {
+	details["price_id"] = p.ID
+	return ierr.NewError("plan-change checkout supports only fixed charges billed in advance").
+		WithHint("A fixed charge billed at period end cannot be collected through checkout").
+		WithReportableDetails(details).
+		Mark(ierr.ErrValidation)
+}
+
+func planChangeCheckoutParams(r *planChangeRequest, req dto.SubscriptionChangeV2Request) *types.ChangePlanParams {
+	params := &types.ChangePlanParams{
+		SubscriptionID:       r.currentSub.ID,
+		FromPlanID:           r.fromPlan.ID,
+		TargetPlanID:         r.toPlan.ID,
+		LineItemIDsByPriceID: make(map[string]string, len(r.openingLineItems)),
+		ClosingLineItemIDs:   make([]string, 0, len(r.closingLineItems)),
+		AddonBehaviour:       types.EntityChangeBehaviourCarry,
+		OnPendingSchedule:    types.OnPendingSchedulePolicyReject,
+		EffectiveAt:          r.effectiveAt,
+	}
+	for _, entry := range r.openingLineItems {
+		params.LineItemIDsByPriceID[entry.LineItem.PriceID] = entry.LineItem.ID
+	}
+	for _, entry := range r.closingLineItems {
+		params.ClosingLineItemIDs = append(params.ClosingLineItemIDs, entry.LineItem.ID)
+	}
+	if req.EntityPolicies != nil && req.EntityPolicies.Addons != nil {
+		params.AddonOverrides = req.EntityPolicies.Addons.Overrides
+		if req.EntityPolicies.Addons.DefaultBehaviour != "" {
+			params.AddonBehaviour = req.EntityPolicies.Addons.DefaultBehaviour
+		}
+	}
+	if req.SupersedesPendingSchedule() {
+		params.OnPendingSchedule = types.OnPendingSchedulePolicySupersede
+	}
+	return params
+}
+
+func planChangeRequestFromCheckoutParams(params *types.ChangePlanParams) dto.SubscriptionChangeV2Request {
+	return dto.SubscriptionChangeV2Request{
+		TargetPlanID:      params.TargetPlanID,
+		ProrationBehavior: types.ProrationBehaviorCreateProrations,
+		ChangeAt:          lo.ToPtr(types.ScheduleTypeImmediate),
+		EntityPolicies: &dto.SubscriptionChangeEntityPolicies{
+			Addons: &dto.EntityChangePolicy{DefaultBehaviour: params.AddonBehaviour, Overrides: params.AddonOverrides},
+		},
+		OnConflictPolicies: &dto.SubscriptionChangeConflictPolicies{
+			OnPendingSchedule: params.OnPendingSchedule,
+		},
+		BillingPeriodBehaviour: types.BillingPeriodBehaviourUnchanged,
+	}
+}
+
+func (s *subscriptionService) applyChangePlanCheckoutParams(ctx context.Context, params *types.ChangePlanParams) error {
+	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		txCtx = activity.WithAction(txCtx, params.SubscriptionID, activity.SubscriptionPlanChanged)
+		sub, err := s.loadSubscriptionForChange(txCtx, params.SubscriptionID, true)
+		if err != nil {
+			return err
+		}
+
+		savedLineItemIDs := lo.Values(params.LineItemIDsByPriceID)
+		alreadyApplied := lo.ContainsBy(sub.LineItems, func(item *subscription.SubscriptionLineItem) bool {
+			return lo.Contains(savedLineItemIDs, item.ID)
+		})
+		if alreadyApplied {
+			s.Logger.Info(txCtx, "plan change checkout already applied, nothing to do",
+				"subscription_id", params.SubscriptionID,
+				"target_plan_id", params.TargetPlanID)
+			return nil
+		}
+
+		req := planChangeRequestFromCheckoutParams(params)
+		r, err := s.replayPlanChange(txCtx, sub, req, params)
+		if err != nil {
+			return err
+		}
+
+		if _, err := s.resolvePendingPlanChangeSchedule(txCtx, params.SubscriptionID, req, ""); err != nil {
+			return err
+		}
+		return s.applyResolvedPlanChange(txCtx, r)
+	})
+}
+
+func (s *subscriptionService) replayPlanChange(
+	ctx context.Context,
+	sub *subscription.Subscription,
+	req dto.SubscriptionChangeV2Request,
+	params *types.ChangePlanParams,
+) (*planChangeRequest, error) {
+	if sub.PlanID != params.FromPlanID || sub.CurrentPeriodStart.After(params.EffectiveAt) {
+		return nil, errPaidPlanChangeStale(params, "The subscription changed plan or renewed while the checkout was open")
+	}
+
+	_, err := s.planChangeScheduleToSupersede(ctx, params.SubscriptionID, req, "")
+	if ierr.IsValidation(err) {
+		return nil, errPaidPlanChangeStale(params, "Another change was scheduled while the checkout was open")
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	r, err := s.resolvePlanChange(ctx, sub, req, params.EffectiveAt)
+	if ierr.IsValidation(err) && sub.SubscriptionStatus != types.SubscriptionStatusPaused {
+		return nil, errPaidPlanChangeStale(params, "The subscription can no longer change to this plan")
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	current := planChangeCheckoutParams(r, req)
+	if !lo.ElementsMatch(params.ClosingLineItemIDs, current.ClosingLineItemIDs) {
+		return nil, errPaidPlanChangeStale(params, "A charge this change replaces was added or removed while the checkout was open")
+	}
+	if !lo.ElementsMatch(lo.Keys(params.LineItemIDsByPriceID), lo.Keys(current.LineItemIDsByPriceID)) {
+		return nil, errPaidPlanChangeStale(params, "The target plan's prices changed while the checkout was open")
+	}
+
+	for _, entry := range r.openingLineItems {
+		entry.LineItem.ID = params.LineItemIDsByPriceID[entry.LineItem.PriceID]
+	}
+	return r, nil
+}
+
+func errPaidPlanChangeStale(params *types.ChangePlanParams, hint string) error {
+	return ierr.NewError("the paid plan change no longer applies to this subscription").
+		WithHint(hint).
+		WithReportableDetails(map[string]any{
+			"subscription_id": params.SubscriptionID,
+			"from_plan_id":    params.FromPlanID,
+			"target_plan_id":  params.TargetPlanID,
+		}).
+		Mark(ierr.ErrInvalidOperation)
+}
+
+func (s *subscriptionService) applyResolvedPlanChange(ctx context.Context, r *planChangeRequest) error {
+	if err := s.applyPlanChangeLineItems(ctx, r); err != nil {
+		return err
+	}
+
+	if err := s.applyDroppedAddons(ctx, r); err != nil {
+		return err
+	}
+
+	swappedSub, err := s.applyPlanSwap(ctx, r)
+	if err != nil {
+		return err
+	}
+
+	anchoredSub, err := s.applyAnchorReset(ctx, r, swappedSub)
+	if err != nil {
+		return err
+	}
+	r.updatedSub = anchoredSub
+
+	if err := s.migrateCreditGrants(ctx, r); err != nil {
+		return err
+	}
+
+	if err := s.closeEntitlementOverrides(ctx, r); err != nil {
+		return err
+	}
+
+	return s.applyPlanChangeEntitlementGrants(ctx, r)
 }
 
 func (s *subscriptionService) attemptPlanChangePayment(ctx context.Context, resp *dto.SubscriptionChangeV2Response) {
@@ -1225,7 +1531,7 @@ func (s *subscriptionService) billOutgoingPeriod(ctx context.Context, r *planCha
 	}
 
 	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-	invoiceConfig, err := GetSetting[types.InvoiceConfig](settingsSvc, ctx, types.SettingKeyInvoiceConfig)
+	invoiceConfig, err := GetSetting[types.InvoiceConfig](ctx, settingsSvc, types.SettingKeyInvoiceConfig)
 	if err != nil {
 		return nil, err
 	}
@@ -1298,13 +1604,7 @@ func (s *subscriptionService) settlePlanChange(
 		return changed, nil
 	}
 
-	settleReq := NewSettleProrationRequest(
-		r.currentSub, r.settlementQuote, r.effectiveAt, r.updatedSub.CurrentPeriodEnd,
-		planChangeCollapsedInvoiceDisplayName(r), planChangeIdempotencyKey(r, ""),
-		lo.Ternary(preview, SettleModePreview, SettleModeIssue),
-	)
-	settleReq.BillingPeriod = r.updatedSub.BillingPeriod
-
+	settleReq := planChangeSettleRequest(r, lo.Ternary(preview, SettleModePreview, SettleModeIssue))
 	settled, err := NewLineItemProrationService(s.ServiceParams).Settle(ctx, settleReq)
 	if err != nil {
 		return nil, err
@@ -1313,6 +1613,16 @@ func (s *subscriptionService) settlePlanChange(
 	changed = append(changed, settled.Changed...)
 
 	return changed, nil
+}
+
+func planChangeSettleRequest(r *planChangeRequest, mode SettleMode) *SettleProrationRequest {
+	settleReq := NewSettleProrationRequest(
+		r.currentSub, r.settlementQuote, r.effectiveAt, r.updatedSub.CurrentPeriodEnd,
+		planChangeCollapsedInvoiceDisplayName(r), planChangeIdempotencyKey(r, ""),
+		mode,
+	)
+	settleReq.BillingPeriod = r.updatedSub.BillingPeriod
+	return settleReq
 }
 
 func planChangeCollapsedInvoiceDisplayName(r *planChangeRequest) string {
@@ -1446,7 +1756,8 @@ func planChangeIdempotencyKey(r *planChangeRequest, document string) string {
 
 func PlanChangeV2RequestFromConfig(config *subscription.PlanChangeV2Configuration) dto.SubscriptionChangeV2Request {
 	req := dto.SubscriptionChangeV2Request{
-		TargetPlanID: config.TargetPlanID,
+		TargetPlanID:    config.TargetPlanID,
+		IncludePriceIDs: config.IncludePriceIDs,
 		// Pinned, not replayed from the blob: a deferred change is only ever
 		// accepted with none, and the boundary invoice already bills the new plan.
 		ProrationBehavior:      types.ProrationBehaviorNone,
@@ -1671,6 +1982,7 @@ func (s *subscriptionService) schedulePlanChangeForPeriodEnd(
 
 		config := &subscription.PlanChangeV2Configuration{
 			TargetPlanID:           req.TargetPlanID,
+			IncludePriceIDs:        req.IncludePriceIDs,
 			IdempotencyKey:         req.IdempotencyKey,
 			ChangeMetadata:         req.Metadata,
 			BillingPeriodBehaviour: req.BillingPeriodBehaviour,

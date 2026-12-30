@@ -63,6 +63,7 @@ func (r *meterRepository) CreateMeter(ctx context.Context, m *domainMeter.Meter)
 		SetName(m.Name).
 		SetAggregation(m.ToEntAggregation()).
 		SetFilters(m.ToEntFilters()).
+		SetFilterExpression(m.FilterExpression).
 		SetResetUsage(string(m.ResetUsage)).
 		SetStatus(string(m.Status)).
 		SetCreatedAt(m.CreatedAt).
@@ -353,7 +354,7 @@ func (r *meterRepository) DisableMeter(ctx context.Context, id string) error {
 	return nil
 }
 
-func (r *meterRepository) UpdateMeter(ctx context.Context, id string, filters []domainMeter.Filter) error {
+func (r *meterRepository) UpdateMeter(ctx context.Context, id string, filters []domainMeter.Filter, filterExpression *string) error {
 	span := StartRepositorySpan(ctx, "meter", "update", map[string]interface{}{
 		"meter_id": id,
 	})
@@ -366,19 +367,21 @@ func (r *meterRepository) UpdateMeter(ctx context.Context, id string, filters []
 		"tenant_id", types.GetTenantID(ctx),
 	)
 
-	m := &domainMeter.Meter{Filters: filters}
-	_, err := client.Meter.Update().
+	update := client.Meter.Update().
 		Where(
 			meter.ID(id),
 			meter.TenantID(types.GetTenantID(ctx)),
 			meter.EnvironmentID(types.GetEnvironmentID(ctx)),
 		).
-		SetFilters(m.ToEntFilters()).
+		SetNillableFilterExpression(filterExpression).
 		SetUpdatedAt(clock.Now()).
-		SetUpdatedBy(types.GetUserID(ctx)).
-		Save(ctx)
+		SetUpdatedBy(types.GetUserID(ctx))
+	if filters != nil {
+		m := &domainMeter.Meter{Filters: filters}
+		update.SetFilters(m.ToEntFilters())
+	}
 
-	if err != nil {
+	if _, err := update.Save(ctx); err != nil {
 		SetSpanError(span, err)
 		if ent.IsNotFound(err) {
 			return ierr.WithError(err).
@@ -401,7 +404,7 @@ func (r *meterRepository) UpdateMeter(ctx context.Context, id string, filters []
 	}
 
 	SetSpanSuccess(span)
-	r.DeleteCache(ctx, id)
+	afterCommit(ctx, func() { r.DeleteCache(ctx, id) })
 	return nil
 }
 

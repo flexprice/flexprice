@@ -363,44 +363,6 @@ func (r *alertLogsRepository) ListByEntity(ctx context.Context, entityType types
 	return domainAlertLogs.FromEntList(alertLogs), nil
 }
 
-func (r *alertLogsRepository) ListByAlertType(ctx context.Context, alertType types.AlertType, limit int) ([]*domainAlertLogs.AlertLog, error) {
-	client := r.client.Reader(ctx)
-
-	// Start a span for this repository operation
-	span := StartRepositorySpan(ctx, "alertlogs", "list_by_alert_type", map[string]interface{}{
-		"alert_type": alertType,
-		"limit":      limit,
-	})
-	defer FinishSpan(span)
-
-	query := client.AlertLogs.Query().Where(
-		alertlogs.AlertType(string(alertType)),
-		alertlogs.TenantID(types.GetTenantID(ctx)),
-		alertlogs.EnvironmentID(types.GetEnvironmentID(ctx)),
-	)
-
-	// Order by creation time descending to get the latest first
-	query = query.Order(ent.Desc(alertlogs.FieldCreatedAt))
-
-	if limit > 0 {
-		query = query.Limit(limit)
-	}
-
-	alertLogs, err := query.All(ctx)
-	if err != nil {
-		SetSpanError(span, err)
-		return nil, ierr.WithError(err).
-			WithHint("Failed to list alert logs by type").
-			WithReportableDetails(map[string]any{
-				"alert_type": alertType,
-			}).
-			Mark(ierr.ErrDatabase)
-	}
-
-	SetSpanSuccess(span)
-	return domainAlertLogs.FromEntList(alertLogs), nil
-}
-
 // AlertLogQuery type alias for better readability
 type AlertLogQuery = *ent.AlertLogsQuery
 

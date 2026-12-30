@@ -6,7 +6,9 @@ import (
 
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/validator"
 	"github.com/samber/lo"
+	"golang.org/x/text/language"
 )
 
 type termVisitor func(path string, t *extraction.Term, allowed []string)
@@ -18,7 +20,12 @@ func (s *ContractExtractionService) eachTerm(r *extraction.Result, visit termVis
 
 	c := &r.Customer
 	visit("customer.legal_name", &c.LegalName, nil)
-	visit("customer.billing_address", &c.BillingAddress, nil)
+	visit("customer.address_line1", &c.Line1, nil)
+	visit("customer.address_line2", &c.Line2, nil)
+	visit("customer.address_city", &c.City, nil)
+	visit("customer.address_state", &c.State, nil)
+	visit("customer.address_postal_code", &c.PostalCode, nil)
+	visit("customer.address_country", &c.Country, nil)
 	visit("customer.primary_contact", &c.PrimaryContact, nil)
 	visit("customer.billing_email", &c.BillingEmail, nil)
 
@@ -45,6 +52,7 @@ func (s *ContractExtractionService) eachTerm(r *extraction.Result, visit termVis
 		ch, p := &r.Charges[i], "charges["+strconv.Itoa(i)+"]."
 		visit(p+"name", &ch.Name, nil)
 		visit(p+"amount", &ch.Amount, nil)
+		visit(p+"list_amount", &ch.ListAmount, nil)
 		visit(p+"amount_period", &ch.AmountPeriod, billingPeriods)
 		visit(p+"billing_period", &ch.BillingPeriod, billingPeriods)
 		visit(p+"billing_timing", &ch.BillingTiming, billingTimings)
@@ -75,12 +83,23 @@ func (s *ContractExtractionService) eachTerm(r *extraction.Result, visit termVis
 
 func (s *ContractExtractionService) sanitize(r *extraction.Result) {
 	s.eachTerm(r, func(_ string, t *extraction.Term, allowed []string) { s.sanitizeTerm(t, allowed) })
-	// Only net-days payment terms are extracted, in the form the subscription takes, e.g. "30 NET".
+	// Payment terms are kept only in a form the subscription takes, e.g. "30 NET" or DUE_ON_RECEIPT.
 	if pt := &r.Billing.PaymentTerms; pt.Value != "" {
 		pt.Value = strings.ToUpper(pt.Value)
-		if termsType, _ := types.PaymentTerms(pt.Value).Parts(); termsType == nil || *termsType != types.PaymentTermsTypeDays {
+		if termsType, _ := types.PaymentTerms(pt.Value).Parts(); termsType == nil {
 			s.rejectValue(pt)
 			pt.Confidence, pt.Page, pt.Quote, pt.Boxes = 0, 0, "", nil
+		}
+	}
+	if country := &r.Customer.Country; country.Value != "" {
+		// The code must be one that customer creation accepts.
+		region, err := language.ParseRegion(country.Value)
+		code := region.Canonicalize().String()
+		if err == nil && validator.GetValidator().Var(code, "iso3166_1_alpha2") == nil {
+			country.Value = code
+		} else {
+			s.rejectValue(country)
+			country.Page, country.Quote, country.Boxes = 0, "", nil
 		}
 	}
 
@@ -94,8 +113,8 @@ func (s *ContractExtractionService) sanitize(r *extraction.Result) {
 	}
 	for i := range r.Charges {
 		ch := &r.Charges[i]
-		ch.Kind = strings.ToLower(strings.TrimSpace(ch.Kind))
-		if !lo.Contains(chargeKinds, ch.Kind) {
+		ch.Kind = types.ContractChargeKind(strings.ToLower(strings.TrimSpace(string(ch.Kind))))
+		if ch.Kind.Validate() != nil {
 			ch.Kind = ""
 		}
 		if ch.Tiers == nil {

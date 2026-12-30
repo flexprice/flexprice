@@ -1,9 +1,5 @@
 package models
 
-import (
-	ierr "github.com/flexprice/flexprice/internal/errors"
-)
-
 // NomodInvoiceSyncWorkflowInput contains the input for the Nomod invoice sync workflow
 type NomodInvoiceSyncWorkflowInput struct {
 	InvoiceID     string `json:"invoice_id"`
@@ -14,20 +10,5 @@ type NomodInvoiceSyncWorkflowInput struct {
 
 // Validate validates the workflow input
 func (input *NomodInvoiceSyncWorkflowInput) Validate() error {
-	if input.InvoiceID == "" {
-		return ierr.NewError("invoice_id is required").
-			WithHint("InvoiceID must not be empty").
-			Mark(ierr.ErrValidation)
-	}
-	if input.TenantID == "" {
-		return ierr.NewError("tenant_id is required").
-			WithHint("TenantID must not be empty").
-			Mark(ierr.ErrValidation)
-	}
-	if input.EnvironmentID == "" {
-		return ierr.NewError("environment_id is required").
-			WithHint("EnvironmentID must not be empty").
-			Mark(ierr.ErrValidation)
-	}
-	return nil
+	return validateSyncWorkflowInput("invoice_id", "InvoiceID", input.InvoiceID, input.TenantID, input.EnvironmentID)
 }

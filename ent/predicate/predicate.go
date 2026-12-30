@@ -99,6 +99,9 @@ type CustomerDeletionRequest func(*sql.Selector)
 // EmailLog is the predicate function for emaillog builders.
 type EmailLog func(*sql.Selector)
 
+// EmailThread is the predicate function for emailthread builders.
+type EmailThread func(*sql.Selector)
+
 // Entitlement is the predicate function for entitlement builders.
 type Entitlement func(*sql.Selector)
 

@@ -202,6 +202,20 @@ func (_u *UsageRecordUpdate) SetNillablePeriodEnd(v *time.Time) *UsageRecordUpda
 	return _u
 }
 
+// SetReportingTimestamp sets the "reporting_timestamp" field.
+func (_u *UsageRecordUpdate) SetReportingTimestamp(v time.Time) *UsageRecordUpdate {
+	_u.mutation.SetReportingTimestamp(v)
+	return _u
+}
+
+// SetNillableReportingTimestamp sets the "reporting_timestamp" field if the given value is not nil.
+func (_u *UsageRecordUpdate) SetNillableReportingTimestamp(v *time.Time) *UsageRecordUpdate {
+	if v != nil {
+		_u.SetReportingTimestamp(*v)
+	}
+	return _u
+}
+
 // SetSynced sets the "synced" field.
 func (_u *UsageRecordUpdate) SetSynced(v bool) *UsageRecordUpdate {
 	_u.mutation.SetSynced(v)
@@ -353,6 +367,9 @@ func (_u *UsageRecordUpdate) sqlSave(ctx context.Context) (_node int, err error)
 	}
 	if value, ok := _u.mutation.PeriodEnd(); ok {
 		_spec.SetField(usagerecord.FieldPeriodEnd, field.TypeTime, value)
+	}
+	if value, ok := _u.mutation.ReportingTimestamp(); ok {
+		_spec.SetField(usagerecord.FieldReportingTimestamp, field.TypeTime, value)
 	}
 	if value, ok := _u.mutation.Synced(); ok {
 		_spec.SetField(usagerecord.FieldSynced, field.TypeBool, value)
@@ -555,6 +572,20 @@ func (_u *UsageRecordUpdateOne) SetNillablePeriodEnd(v *time.Time) *UsageRecordU
 	return _u
 }
 
+// SetReportingTimestamp sets the "reporting_timestamp" field.
+func (_u *UsageRecordUpdateOne) SetReportingTimestamp(v time.Time) *UsageRecordUpdateOne {
+	_u.mutation.SetReportingTimestamp(v)
+	return _u
+}
+
+// SetNillableReportingTimestamp sets the "reporting_timestamp" field if the given value is not nil.
+func (_u *UsageRecordUpdateOne) SetNillableReportingTimestamp(v *time.Time) *UsageRecordUpdateOne {
+	if v != nil {
+		_u.SetReportingTimestamp(*v)
+	}
+	return _u
+}
+
 // SetSynced sets the "synced" field.
 func (_u *UsageRecordUpdateOne) SetSynced(v bool) *UsageRecordUpdateOne {
 	_u.mutation.SetSynced(v)
@@ -736,6 +767,9 @@ func (_u *UsageRecordUpdateOne) sqlSave(ctx context.Context) (_node *UsageRecord
 	}
 	if value, ok := _u.mutation.PeriodEnd(); ok {
 		_spec.SetField(usagerecord.FieldPeriodEnd, field.TypeTime, value)
+	}
+	if value, ok := _u.mutation.ReportingTimestamp(); ok {
+		_spec.SetField(usagerecord.FieldReportingTimestamp, field.TypeTime, value)
 	}
 	if value, ok := _u.mutation.Synced(); ok {
 		_spec.SetField(usagerecord.FieldSynced, field.TypeBool, value)

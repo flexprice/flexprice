@@ -4,11 +4,12 @@ package dunning
 import (
 	"context"
 
-	"github.com/flexprice/flexprice/internal/ee/service"
+	"go.temporal.io/sdk/temporal"
+
+	"github.com/flexprice/flexprice/internal/ee/service/collections"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/types"
-	"go.temporal.io/sdk/temporal"
 )
 
 // finalErrorType marks activity errors that retrying cannot fix.
@@ -16,10 +17,10 @@ const finalErrorType = "dunning_activity_failed"
 
 // DunningActivities runs DunningWorkflow's side effects through the Dunning service.
 type DunningActivities struct {
-	dunning service.DunningService
+	dunning collections.DunningService
 }
 
-func NewDunningActivities(dunning service.DunningService) *DunningActivities {
+func NewDunningActivities(dunning collections.DunningService) *DunningActivities {
 	return &DunningActivities{dunning: dunning}
 }
 

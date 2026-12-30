@@ -11,7 +11,7 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 )
 
-// @Summary Preview a plan change (v2, swap in place)
+// @Summary Preview a plan change
 // @ID previewSubscriptionPlanChangeV2
 // @Description Preview a subscription plan change without writing. Swap-in-place: subscription id, billing anchor and period bounds are preserved.
 // @Tags Subscriptions
@@ -24,6 +24,7 @@ import (
 // @Success 200 {object} dto.SubscriptionChangeV2Response
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request, or a change this endpoint cannot make (interval, currency, hierarchy, phases, paused)"
 // @Failure 404 {object} ierr.ErrorResponse "Subscription or plan not found"
+// @Failure 409 {object} ierr.ErrorResponse "A checkout is already open for this subscription"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /subscriptions/{id}/change/v2/preview [post]
 func (h *SubscriptionHandler) PreviewSubscriptionPlanChangeV2(c *gin.Context) {
@@ -41,7 +42,7 @@ func (h *SubscriptionHandler) PreviewSubscriptionPlanChangeV2(c *gin.Context) {
 	c.JSON(http.StatusOK, resp)
 }
 
-// @Summary Execute a plan change (v2, swap in place)
+// @Summary Execute a plan change
 // @ID executeSubscriptionPlanChangeV2
 // @Description Change a subscription's plan in place. Subscription id, billing anchor and period bounds are preserved; line items are sliced and settled in one transaction.
 // @Description
@@ -62,6 +63,7 @@ func (h *SubscriptionHandler) PreviewSubscriptionPlanChangeV2(c *gin.Context) {
 // @Success 200 {object} dto.SubscriptionChangeV2Response
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request, a change this endpoint cannot make (interval, currency, hierarchy, phases, paused), a deferred change with proration, or a plan change already scheduled"
 // @Failure 404 {object} ierr.ErrorResponse "Subscription or plan not found"
+// @Failure 409 {object} ierr.ErrorResponse "A checkout is already open for this subscription"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /subscriptions/{id}/change/v2/execute [post]
 func (h *SubscriptionHandler) ExecuteSubscriptionPlanChangeV2(c *gin.Context) {

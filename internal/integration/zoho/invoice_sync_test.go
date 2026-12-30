@@ -168,7 +168,7 @@ func (c *currencyCustomerSvc) GetOrCreateZohoCustomer(_ context.Context, _ *cust
 
 type fakeSyncItemSyncSvc struct{}
 
-func (fakeSyncItemSyncSvc) EnsureItemsMapped(_ context.Context, inputs []ItemSyncInput, _ *ItemTaxResolution) (map[string]string, error) {
+func (fakeSyncItemSyncSvc) EnsureItemsMapped(_ context.Context, inputs []ItemSyncInput) (map[string]string, error) {
 	out := make(map[string]string, len(inputs))
 	for _, in := range inputs {
 		out[in.PriceID] = "zoho_item_" + in.PriceID

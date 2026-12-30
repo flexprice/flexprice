@@ -2,7 +2,6 @@ package settings
 
 import (
 	"context"
-	"sort"
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
@@ -27,15 +26,17 @@ type Repository interface {
 	ListByEnvironment(ctx context.Context) ([]*Setting, error)
 
 	// Config operations
-	ListAllTenantEnvSettingsByKey(ctx context.Context, key types.SettingKey) ([]*types.TenantEnvConfig, error)
+	ListAllTenantEnvSettingsByKey(ctx context.Context, key types.SettingKey) ([]*TenantEnvConfig, error)
 }
 
-func GetRevenueRecognitionConfig(ctx context.Context, repo Repository) (types.RevenueRecognitionConfig, error) {
-	var cfg types.RevenueRecognitionConfig
+// GetRevenueRecognitionConfig reads past the cache: a rebuild started by a settings change runs on another process,
+// whose cached copy can be two minutes old.
+func GetRevenueRecognitionConfig(ctx context.Context, repo Repository) (RevenueRecognitionConfig, error) {
+	var cfg RevenueRecognitionConfig
 	if repo == nil {
 		return cfg, nil
 	}
-	setting, err := repo.GetByKey(ctx, types.SettingKeyRevenueRecognitionConfig)
+	setting, err := repo.GetByKeyUncached(ctx, types.GetEnvironmentID(ctx), types.SettingKeyRevenueRecognitionConfig)
 	if err != nil {
 		if ierr.IsNotFound(err) {
 			return cfg, nil
@@ -45,32 +46,5 @@ func GetRevenueRecognitionConfig(ctx context.Context, repo Repository) (types.Re
 	if setting == nil {
 		return cfg, nil
 	}
-	return utils.ToStruct[types.RevenueRecognitionConfig](setting.Value)
-}
-
-// RevenueRecognitionEnvironments is every environment with revenue recognition on, ordered by tenant and environment;
-// a tenant or environment ID keeps only its own.
-func RevenueRecognitionEnvironments(ctx context.Context, repo Repository, tenantID, environmentID string) ([]*types.TenantEnvConfig, error) {
-	configs, err := repo.ListAllTenantEnvSettingsByKey(ctx, types.SettingKeyRevenueRecognitionConfig)
-	if err != nil {
-		return nil, err
-	}
-
-	var envs []*types.TenantEnvConfig
-	for _, c := range configs {
-		if c.TenantID == "" || c.EnvironmentID == "" {
-			continue
-		}
-		if (tenantID != "" && c.TenantID != tenantID) || (environmentID != "" && c.EnvironmentID != environmentID) {
-			continue
-		}
-		cfg, err := utils.ToStruct[types.RevenueRecognitionConfig](c.Config)
-		if err == nil && cfg.Enabled {
-			envs = append(envs, c)
-		}
-	}
-	sort.Slice(envs, func(i, j int) bool {
-		return envs[i].TenantID+envs[i].EnvironmentID < envs[j].TenantID+envs[j].EnvironmentID
-	})
-	return envs, nil
+	return utils.ToStruct[RevenueRecognitionConfig](setting.Value)
 }

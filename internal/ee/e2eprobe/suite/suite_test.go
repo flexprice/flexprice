@@ -45,6 +45,9 @@ func newFakeCatalog() fakeCatalog {
 		{Name: "preflight", Kind: e2eprobe.KindPreflight, Every: 6 * time.Hour},
 		{Name: "janitor", Kind: e2eprobe.KindMaintenance, Every: time.Hour},
 		{Name: "webhook-wiring", Kind: e2eprobe.KindProbe, Every: 15 * time.Minute},
+		{Name: "pulse", Kind: e2eprobe.KindPulse, Traits: tr(e2eprobe.TraitSubscription, e2eprobe.TraitWallet), Every: time.Minute},
+		{Name: "pulse-write", Kind: e2eprobe.KindPulse, Traits: tr(e2eprobe.TraitSubscription), Every: 5 * time.Minute},
+		{Name: "event-freshness", Kind: e2eprobe.KindPulse, Traits: tr(e2eprobe.TraitSubscription), Every: 5 * time.Minute, EventsPerRun: 1, Areas: []e2eprobe.Area{e2eprobe.AreaUsage}},
 		{Name: "ingest", Kind: e2eprobe.KindProbe, Traits: tr(e2eprobe.TraitEvents), Areas: []e2eprobe.Area{e2eprobe.AreaUsage}},
 		{Name: "usage", Kind: e2eprobe.KindProbe, Traits: tr(e2eprobe.TraitEvents), Every: 15 * time.Minute, Summary: "exact totals for every meter over the last full hour", Areas: []e2eprobe.Area{e2eprobe.AreaUsage}},
 		{Name: "analytics-hourly", Kind: e2eprobe.KindProbe, Traits: tr(e2eprobe.TraitEvents), Every: time.Hour, Areas: []e2eprobe.Area{e2eprobe.AreaUsage}},
@@ -87,13 +90,13 @@ func TestDefault_ParsesAndAppliesDefaults(t *testing.T) {
 		t.Errorf("tick = %s, want 10m", s.Defaults.Tick)
 	}
 	if s.Defaults.Concurrency != 4 || s.Defaults.Alert.AfterFailures != 3 || s.Defaults.Alert.AfterDuration.Duration != 20*time.Minute ||
-		s.Defaults.Alert.RenotifyEvery.Duration != 0 || s.Defaults.Alert.SkipAfter.Duration != 24*time.Hour ||
+		s.Defaults.Alert.RenotifyEvery.Duration != 0 || s.Defaults.Alert.SkipAfter.Duration != 24*time.Hour || s.Defaults.Alert.SlowCall.Duration != 5*time.Second ||
 		s.Defaults.Load.MaxEventsPerDay != 100000 || s.Defaults.Janitor.MaxAge.Duration != time.Hour || s.Defaults.Digest.Every.Duration != 24*time.Hour ||
 		s.Tenant.Webhooks.SilenceAfter.Duration != 6*time.Hour {
 		t.Errorf("defaults not applied: %+v %+v", s.Defaults, s.Tenant.Webhooks)
 	}
-	if len(s.Personas) != 11 {
-		t.Errorf("personas = %d, want 11", len(s.Personas))
+	if len(s.Personas) != 12 {
+		t.Errorf("personas = %d, want 12", len(s.Personas))
 	}
 	canary, ok := s.Persona("alert-canary")
 	if !ok || !canary.HasTrait(e2eprobe.TraitWallet) || !canary.HasTrait(e2eprobe.TraitAlerts) || canary.HasTrait(e2eprobe.TraitEvents) {
@@ -151,13 +154,16 @@ func TestDuration_RoundTrip(t *testing.T) {
 }
 
 func TestAlertPolicy_OverlaysScenarioOverride(t *testing.T) {
-	s, err := Parse([]byte("version: 1\nscenarios:\n  - name: usage\n    alert: { after_failures: 5 }\n"))
+	s, err := Parse([]byte("version: 1\nscenarios:\n  - name: usage\n    alert: { after_failures: 5 }\n  - name: invoice\n    families: [tax, coupon]\n    alert: { slow_call: 2s }\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	p := s.AlertPolicy("usage")
-	if p.AfterFailures != 5 || p.AfterDuration.Duration != 20*time.Minute || p.SkipAfter.Duration != 24*time.Hour {
+	if p.AfterFailures != 5 || p.AfterDuration.Duration != 20*time.Minute || p.SkipAfter.Duration != 24*time.Hour || p.SlowCall.Duration != 5*time.Second {
 		t.Errorf("policy = %+v", p)
+	}
+	if p := s.AlertPolicy("invoice-coupon"); p.SlowCall.Duration != 2*time.Second || p.AfterFailures != 3 {
+		t.Errorf("a family scenario takes its entry's override: %+v", p)
 	}
 	if s.AlertPolicy("other").AfterFailures != 3 {
 		t.Error("scenario without override must get defaults")

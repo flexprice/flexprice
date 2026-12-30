@@ -86,7 +86,7 @@ func buildBatchMsg(batch RawEventBatch) *message.Message {
 // makeFilterSetting stores an EventIngestionFilterConfig in the in-memory settings
 // repo under the test tenant + environment. Fails the test immediately on any error.
 func (s *RawEventConsumptionSuite) makeFilterSetting(enabled bool, allowedIDs []string) {
-	value, err := json.Marshal(types.EventIngestionFilterConfig{
+	value, err := json.Marshal(domainSettings.EventIngestionFilterConfig{
 		Enabled:                    enabled,
 		AllowedExternalCustomerIDs: allowedIDs,
 	})

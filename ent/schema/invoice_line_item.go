@@ -210,6 +210,13 @@ func (InvoiceLineItem) Fields() []ent.Field {
 			Nillable().
 			Immutable(),
 
+		field.String("product_id").
+			SchemaType(map[string]string{
+				"postgres": "varchar(50)",
+			}).
+			Optional().
+			Nillable(),
+
 		field.Other("adjusted_entitlement_quantity", decimal.Decimal{}).
 			SchemaType(map[string]string{
 				// Up to quantity, so as wide as quantity.

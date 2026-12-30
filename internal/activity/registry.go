@@ -18,6 +18,8 @@ type Registration struct {
 	Label []string
 	// Actions are the declared actions, highest priority first.
 	Actions []Action
+	// SkipUpdate, when set, reports a written row whose undeclared update is not logged.
+	SkipUpdate func(row any) bool
 
 	// actions is every action of the entity, highest priority first: deleted, created, Actions, updated.
 	actions []Action

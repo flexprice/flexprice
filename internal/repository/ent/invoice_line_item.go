@@ -9,6 +9,7 @@ import (
 
 	"strings"
 
+	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 
 	"github.com/flexprice/flexprice/ent"
@@ -84,6 +85,7 @@ func (r *invoiceLineItemRepository) Create(ctx context.Context, item *domaininvo
 		SetNillableSubscriptionLineItemID(item.SubscriptionLineItemID).
 		SetNillableCommitmentID(item.CommitmentID).
 		SetNillableBillingInstalmentID(item.BillingInstalmentID).
+		SetNillableProductID(item.ProductID).
 		SetNillableAdjustedEntitlementQuantity(item.AdjustedEntitlementQuantity).
 		SetNillableParentLineItemID(item.ParentLineItemID).
 		SetPrepaidCreditsApplied(item.PrepaidCreditsApplied).
@@ -178,6 +180,7 @@ func (r *invoiceLineItemRepository) CreateBulk(ctx context.Context, items []*dom
 				SetNillableSubscriptionLineItemID(item.SubscriptionLineItemID).
 				SetNillableCommitmentID(item.CommitmentID).
 				SetNillableBillingInstalmentID(item.BillingInstalmentID).
+				SetNillableProductID(item.ProductID).
 				SetNillableAdjustedEntitlementQuantity(item.AdjustedEntitlementQuantity).
 				SetNillableParentLineItemID(item.ParentLineItemID).
 				SetPrepaidCreditsApplied(item.PrepaidCreditsApplied).
@@ -288,6 +291,7 @@ func (r *invoiceLineItemRepository) Update(ctx context.Context, item *domaininvo
 		SetMetadata(item.Metadata).
 		SetCommitmentInfo(item.CommitmentInfo).
 		SetCustomCurrency(item.CustomCurrency).
+		SetNillableProductID(item.ProductID).
 		SetStatus(string(item.Status)).
 		SetUpdatedAt(clock.Now()).
 		SetUpdatedBy(types.GetUserID(ctx))
@@ -323,6 +327,71 @@ func (r *invoiceLineItemRepository) Update(ctx context.Context, item *domaininvo
 
 	SetSpanSuccess(span)
 	return nil
+}
+
+// linesNotOnProduct matches the published lines that have an amount, are not on the product and follow the filter's price or
+// commitment: a commitment's own line has no subscription line item, any other line follows its price.
+func linesNotOnProduct(ctx context.Context, filter *types.InvoiceLineItemFilter, productID string) predicate.InvoiceLineItem {
+	matches := []predicate.InvoiceLineItem{
+		invoicelineitem.TenantID(types.GetTenantID(ctx)),
+		invoicelineitem.EnvironmentID(types.GetEnvironmentID(ctx)),
+		invoicelineitem.Status(string(types.StatusPublished)),
+		invoicelineitem.AmountNEQ(decimal.Zero),
+		invoicelineitem.Or(invoicelineitem.ProductIDIsNil(), invoicelineitem.ProductIDNEQ(productID)),
+	}
+	if len(filter.InvoiceIDs) > 0 {
+		matches = append(matches, invoicelineitem.InvoiceIDIn(filter.InvoiceIDs...))
+	}
+	if len(filter.CommitmentIDs) > 0 {
+		matches = append(matches, invoicelineitem.CommitmentIDIn(filter.CommitmentIDs...), invoicelineitem.SubscriptionLineItemIDIsNil())
+	} else {
+		matches = append(matches, invoicelineitem.PriceIDIn(filter.PriceIDs...),
+			invoicelineitem.Or(invoicelineitem.CommitmentIDIsNil(), invoicelineitem.SubscriptionLineItemIDNotNil()))
+	}
+	return invoicelineitem.And(matches...)
+}
+
+func (r *invoiceLineItemRepository) ListInvoicesNotOnProduct(ctx context.Context, filter *types.InvoiceLineItemFilter, productID string) ([]string, error) {
+	span, ctx := startRepositorySpanWithContext(ctx, "invoice_line_item", "list_invoices_not_on_product", map[string]interface{}{
+		"price_ids":  filter.PriceIDs,
+		"product_id": productID,
+	})
+	defer FinishSpan(span)
+
+	invoiceIDs, err := r.client.Reader(ctx).InvoiceLineItem.Query().
+		Where(linesNotOnProduct(ctx, filter, productID)).
+		Unique(true).
+		Select(invoicelineitem.FieldInvoiceID).
+		Strings(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).WithHint("listing the invoices to move failed").Mark(ierr.ErrDatabase)
+	}
+
+	SetSpanSuccess(span)
+	return invoiceIDs, nil
+}
+
+func (r *invoiceLineItemRepository) SetProduct(ctx context.Context, filter *types.InvoiceLineItemFilter, productID string) ([]string, error) {
+	span, ctx := startRepositorySpanWithContext(ctx, "invoice_line_item", "set_product", map[string]interface{}{
+		"invoices":   len(filter.InvoiceIDs),
+		"product_id": productID,
+	})
+	defer FinishSpan(span)
+
+	lines, err := r.client.Writer(ctx).InvoiceLineItem.Update().
+		Where(linesNotOnProduct(ctx, filter, productID)).
+		SetProductID(productID).
+		SetUpdatedAt(clock.Now()).
+		SetUpdatedBy(types.GetUserID(ctx)).
+		SaveReturning(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).WithHint("failed to update the product of invoice line items").Mark(ierr.ErrDatabase)
+	}
+
+	SetSpanSuccess(span)
+	return lo.Map(lines, func(line *ent.InvoiceLineItem, _ int) string { return line.ID }), nil
 }
 
 // Delete soft-deletes an invoice line item by setting its status to deleted.

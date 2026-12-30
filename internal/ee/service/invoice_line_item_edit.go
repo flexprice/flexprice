@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"slices"
+	"strings"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
@@ -398,6 +400,9 @@ func (s *invoiceService) voidAndRecreateDraftForEdit(ctx context.Context, inv *i
 	if err != nil {
 		return nil, err
 	}
+
+	// One-off lines show in id order and the copies get new ids, so copy them in that order.
+	slices.SortFunc(sourceItems, func(a, b *invoice.InvoiceLineItem) int { return strings.Compare(a.ID, b.ID) })
 
 	lineItems := make([]*invoice.InvoiceLineItem, 0, len(sourceItems))
 	for _, li := range sourceItems {

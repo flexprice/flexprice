@@ -293,11 +293,15 @@ func TestCascade_CommitmentUpdatedOrTerminatedOrWithoutSubscription_YieldsNothin
 	}
 }
 
-func TestCascade_SubscriptionPausedAndResumed_YieldSubscriptionUpdated(t *testing.T) {
+func TestCascade_SubscriptionChanges_YieldSubscriptionUpdated(t *testing.T) {
 	t.Parallel()
 
-	c := NewEventCascader(testLogger(t), nil, cascaderules.NewSubscriptionPauseCascadeRule(testLogger(t))).(*eventCascader)
-	for _, name := range []types.WebhookEventName{types.WebhookEventSubscriptionPaused, types.WebhookEventSubscriptionResumed} {
+	c := NewEventCascader(testLogger(t), nil, cascaderules.NewSubscriptionCascadeRule(testLogger(t))).(*eventCascader)
+	for _, name := range []types.WebhookEventName{
+		types.WebhookEventSubscriptionPaused,
+		types.WebhookEventSubscriptionResumed,
+		types.WebhookEventSubscriptionPlanChanged,
+	} {
 		cascaded := c.Cascade(context.Background(), &types.WebhookEvent{
 			EventName:     name,
 			EntityID:      "sub_123",

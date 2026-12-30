@@ -109,6 +109,11 @@ func Name(v string) predicate.Meter {
 	return predicate.Meter(sql.FieldEQ(FieldName, v))
 }
 
+// FilterExpression applies equality check predicate on the "filter_expression" field. It's identical to FilterExpressionEQ.
+func FilterExpression(v string) predicate.Meter {
+	return predicate.Meter(sql.FieldEQ(FieldFilterExpression, v))
+}
+
 // ResetUsage applies equality check predicate on the "reset_usage" field. It's identical to ResetUsageEQ.
 func ResetUsage(v string) predicate.Meter {
 	return predicate.Meter(sql.FieldEQ(FieldResetUsage, v))
@@ -677,6 +682,81 @@ func NameEqualFold(v string) predicate.Meter {
 // NameContainsFold applies the ContainsFold predicate on the "name" field.
 func NameContainsFold(v string) predicate.Meter {
 	return predicate.Meter(sql.FieldContainsFold(FieldName, v))
+}
+
+// FilterExpressionEQ applies the EQ predicate on the "filter_expression" field.
+func FilterExpressionEQ(v string) predicate.Meter {
+	return predicate.Meter(sql.FieldEQ(FieldFilterExpression, v))
+}
+
+// FilterExpressionNEQ applies the NEQ predicate on the "filter_expression" field.
+func FilterExpressionNEQ(v string) predicate.Meter {
+	return predicate.Meter(sql.FieldNEQ(FieldFilterExpression, v))
+}
+
+// FilterExpressionIn applies the In predicate on the "filter_expression" field.
+func FilterExpressionIn(vs ...string) predicate.Meter {
+	return predicate.Meter(sql.FieldIn(FieldFilterExpression, vs...))
+}
+
+// FilterExpressionNotIn applies the NotIn predicate on the "filter_expression" field.
+func FilterExpressionNotIn(vs ...string) predicate.Meter {
+	return predicate.Meter(sql.FieldNotIn(FieldFilterExpression, vs...))
+}
+
+// FilterExpressionGT applies the GT predicate on the "filter_expression" field.
+func FilterExpressionGT(v string) predicate.Meter {
+	return predicate.Meter(sql.FieldGT(FieldFilterExpression, v))
+}
+
+// FilterExpressionGTE applies the GTE predicate on the "filter_expression" field.
+func FilterExpressionGTE(v string) predicate.Meter {
+	return predicate.Meter(sql.FieldGTE(FieldFilterExpression, v))
+}
+
+// FilterExpressionLT applies the LT predicate on the "filter_expression" field.
+func FilterExpressionLT(v string) predicate.Meter {
+	return predicate.Meter(sql.FieldLT(FieldFilterExpression, v))
+}
+
+// FilterExpressionLTE applies the LTE predicate on the "filter_expression" field.
+func FilterExpressionLTE(v string) predicate.Meter {
+	return predicate.Meter(sql.FieldLTE(FieldFilterExpression, v))
+}
+
+// FilterExpressionContains applies the Contains predicate on the "filter_expression" field.
+func FilterExpressionContains(v string) predicate.Meter {
+	return predicate.Meter(sql.FieldContains(FieldFilterExpression, v))
+}
+
+// FilterExpressionHasPrefix applies the HasPrefix predicate on the "filter_expression" field.
+func FilterExpressionHasPrefix(v string) predicate.Meter {
+	return predicate.Meter(sql.FieldHasPrefix(FieldFilterExpression, v))
+}
+
+// FilterExpressionHasSuffix applies the HasSuffix predicate on the "filter_expression" field.
+func FilterExpressionHasSuffix(v string) predicate.Meter {
+	return predicate.Meter(sql.FieldHasSuffix(FieldFilterExpression, v))
+}
+
+// FilterExpressionIsNil applies the IsNil predicate on the "filter_expression" field.
+func FilterExpressionIsNil() predicate.Meter {
+	return predicate.Meter(sql.FieldIsNull(FieldFilterExpression))
+}
+
+// FilterExpressionNotNil applies the NotNil predicate on the "filter_expression" field.
+func FilterExpressionNotNil() predicate.Meter {
+	return predicate.Meter(sql.FieldNotNull(FieldFilterExpression))
+}
+
+// FilterExpressionEqualFold applies the EqualFold predicate on the "filter_expression" field.
+func FilterExpressionEqualFold(v string) predicate.Meter {
+	return predicate.Meter(sql.FieldEqualFold(FieldFilterExpression, v))
+}
+
+// FilterExpressionContainsFold applies the ContainsFold predicate on the "filter_expression" field.
+func FilterExpressionContainsFold(v string) predicate.Meter {
+	return predicate.Meter(sql.FieldContainsFold(FieldFilterExpression, v))
 }
 
 // ResetUsageEQ applies the EQ predicate on the "reset_usage" field.

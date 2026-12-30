@@ -489,27 +489,6 @@ func (r *creditGrantRepository) GetByPlan(ctx context.Context, planID string) ([
 	return r.List(ctx, filter)
 }
 
-// GetBySubscription retrieves all credit grants for the given subscription ID
-func (r *creditGrantRepository) GetBySubscription(ctx context.Context, subscriptionID string) ([]*domainCreditGrant.CreditGrant, error) {
-	// Start a span for this repository operation
-	span := StartRepositorySpan(ctx, "creditgrant", "list_by_subscription_id", map[string]interface{}{
-		"subscription_id": subscriptionID,
-		"tenant_id":       types.GetTenantID(ctx),
-	})
-	defer FinishSpan(span)
-
-	if subscriptionID == "" {
-		return []*domainCreditGrant.CreditGrant{}, nil
-	}
-
-	filter := types.NewNoLimitCreditGrantFilter()
-	filter.SubscriptionIDs = []string{subscriptionID}
-	filter.Status = lo.ToPtr(types.StatusPublished)
-	filter.Scope = lo.ToPtr(types.CreditGrantScopeSubscription)
-
-	return r.List(ctx, filter)
-}
-
 // GetByAddon retrieves all ADDON-scoped credit grants for the given addon ID
 func (r *creditGrantRepository) GetByAddon(ctx context.Context, addonID string) ([]*domainCreditGrant.CreditGrant, error) {
 	// Start a span for this repository operation

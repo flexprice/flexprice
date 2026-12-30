@@ -7,14 +7,8 @@ import (
 
 	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/internal/api/dto"
-	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
-	"github.com/flexprice/flexprice/internal/domain/settings"
-	"github.com/flexprice/flexprice/internal/domain/subscription"
-	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
-	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
-	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -168,84 +162,5 @@ func TestAsyncRevenueFactsUpdate_RunsImmediatelyOutsideTransaction(t *testing.T)
 	case <-ran:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the update never ran")
-	}
-}
-
-func TestNotifySubscriptionChanged_SyncsOnlyWhenRevRecEnabled(t *testing.T) {
-	tests := []struct {
-		name       string
-		setting    map[string]interface{}
-		linked     bool
-		wantActive bool
-	}{
-		{name: "no setting", linked: true},
-		{name: "disabled", setting: map[string]interface{}{"enabled": false}, linked: true},
-		{name: "enabled", setting: map[string]interface{}{"enabled": true}, linked: true, wantActive: true},
-		{name: "enabled, no contract", setting: map[string]interface{}{"enabled": true}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			ctx := testutil.SetupContext()
-			subRepo := testutil.NewInMemorySubscriptionStore()
-			sub := &subscription.Subscription{
-				ID:                 types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION),
-				CustomerID:         "cust_1",
-				Currency:           "usd",
-				SubscriptionStatus: types.SubscriptionStatusActive,
-				BaseModel:          types.GetDefaultBaseModel(ctx),
-			}
-			require.NoError(t, subRepo.Create(ctx, sub))
-			subRepo.SetLineItemStore(testutil.NewInMemorySubscriptionLineItemStore())
-
-			settingsRepo := testutil.NewInMemorySettingsStore()
-			if tt.setting != nil {
-				require.NoError(t, settingsRepo.Create(ctx, &settings.Setting{
-					ID:            types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SETTING),
-					Key:           types.SettingKeyRevenueRecognitionConfig,
-					Value:         tt.setting,
-					EnvironmentID: types.GetEnvironmentID(ctx),
-					BaseModel:     types.GetDefaultBaseModel(ctx),
-				}))
-			}
-
-			contractRepo := testutil.NewInMemoryContractStore()
-			if tt.linked {
-				require.NoError(t, contractRepo.CreateWithAssociation(ctx,
-					domainContract.NewBuilder(nil).WithDocument(&types.ContractDocument{Key: "contract.pdf"}).WithID("contract_1").WithContractStatus(types.ContractStatusDraft).WithStatus(types.StatusPublished).Build(),
-					domainContract.NewAssociationBuilder(nil).WithID("contract_assoc_1").WithEntityType(types.RevRecEntityTypeSubscription).
-						WithEntityID(sub.ID).WithStatus(types.StatusPublished).Build()))
-			}
-			params := ServiceParams{
-				Logger:          logger.NewNoopLogger(),
-				SubRepo:         subRepo,
-				SettingsRepo:    settingsRepo,
-				ContractService: contractsvc.NewContractService(contractRepo),
-				POBService: pobsvc.NewPerformanceObligationService(testutil.NewInMemoryPOBStore(contractRepo), contractRepo, subRepo,
-					testutil.NewInMemoryInvoiceStore(), testutil.NewInMemoryTaxAppliedStore(), testutil.NewInMemoryPriceStore(), settingsRepo, nil),
-			}
-			NotifySubscriptionChanged(ctx, params, sub.ID)
-
-			contractStatus := func() types.ContractStatus {
-				c, err := contractRepo.GetByID(ctx, "contract_1")
-				require.NoError(t, err)
-				return c.ContractStatus()
-			}
-			countContracts := func() int {
-				count, err := contractRepo.Count(ctx, nil)
-				require.NoError(t, err)
-				return count
-			}
-			if tt.wantActive {
-				require.Eventually(t, func() bool { return contractStatus() == types.ContractStatusActive }, 5*time.Second, 10*time.Millisecond)
-				return
-			}
-			time.Sleep(300 * time.Millisecond)
-			if tt.linked {
-				require.Equal(t, types.ContractStatusDraft, contractStatus())
-				return
-			}
-			require.Equal(t, 0, countContracts(), "a subscription with no contract gets none")
-		})
 	}
 }

@@ -19,10 +19,14 @@ type InMemoryPOBStore struct {
 }
 
 func NewInMemoryPOBStore(contracts contractRepo.Repository) *InMemoryPOBStore {
-	return &InMemoryPOBStore{
+	s := &InMemoryPOBStore{
 		InMemoryStore: NewInMemoryStore[*pob.PerformanceObligation](),
 		contracts:     contracts,
 	}
+	if store, ok := contracts.(*InMemoryContractStore); ok {
+		store.pobs = s
+	}
+	return s
 }
 
 func (s *InMemoryPOBStore) Create(ctx context.Context, p *pob.PerformanceObligation) error {

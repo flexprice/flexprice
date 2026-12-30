@@ -28,6 +28,7 @@ import (
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/metrics"
 	"github.com/flexprice/flexprice/internal/spanerr"
+	"github.com/flexprice/flexprice/internal/types"
 	"github.com/getsentry/sentry-go"
 	"github.com/samber/lo"
 	"go.opentelemetry.io/otel"
@@ -249,10 +250,10 @@ func (s *Service) baseResourceAttrs() []attribute.KeyValue {
 		attrs = append(attrs, semconv.CloudRegion(s.cfg.Logging.Region))
 	}
 
-	// app.component identifies which binary this process is (api / consumer /
+	// component identifies which binary this process is (api / consumer /
 	// temporal_worker). Visible in SigNoz as a filterable resource attribute.
 	if mode := string(s.cfg.Deployment.Mode); mode != "" {
-		attrs = append(attrs, attribute.String("app.component", mode))
+		attrs = append(attrs, attribute.String("component", mode))
 	}
 
 	// service.instance.id identifies which replica emitted this, on both signals.
@@ -269,6 +270,12 @@ func (s *Service) baseResourceAttrs() []attribute.KeyValue {
 	return attrs
 }
 
+// pinServiceName re-applies our service.name after WithFromEnv, so OTEL_SERVICE_NAME
+// cannot override FLEXPRICE_OTEL_SERVICE_NAME; other env keys still win.
+func (s *Service) pinServiceName() resource.Option {
+	return resource.WithAttributes(semconv.ServiceName(s.cfg.Otel.ResolveServiceName(s.cfg)))
+}
+
 func (s *Service) newResource(ctx context.Context) (*resource.Resource, error) {
 	return resource.New(ctx,
 		resource.WithAttributes(s.baseResourceAttrs()...),
@@ -281,6 +288,7 @@ func (s *Service) newResource(ctx context.Context) (*resource.Resource, error) {
 		// Merge OTEL_RESOURCE_ATTRIBUTES env var (standard OTel SDK mechanism for
 		// injecting per-deployment attributes without code changes).
 		resource.WithFromEnv(),
+		s.pinServiceName(),
 	)
 }
 
@@ -291,6 +299,7 @@ func (s *Service) newMetricResource(ctx context.Context) (*resource.Resource, er
 	return resource.New(ctx,
 		resource.WithAttributes(s.baseResourceAttrs()...),
 		resource.WithFromEnv(),
+		s.pinServiceName(),
 	)
 }
 
@@ -861,6 +870,13 @@ func (f *SpanFinisher) Finish() {
 // Span starters — same signatures as the old sentry.Service.
 // ---------------------------------------------------------------------------
 
+// setTenantID tags the span with the request's tenant, under the same key logs use.
+func setTenantID(ctx context.Context, sp trace.Span) {
+	if tenantID := types.GetTenantID(ctx); tenantID != "" {
+		sp.SetAttributes(attribute.String("tenant_id", tenantID))
+	}
+}
+
 func (s *Service) startSpan(ctx context.Context, name, op string, params map[string]interface{}) (*Span, context.Context) {
 	if s == nil || !s.tracingEnabled {
 		return nil, ctx
@@ -872,6 +888,7 @@ func (s *Service) startSpan(ctx context.Context, name, op string, params map[str
 	for k, v := range params {
 		sp.SetAttributes(toAttr(k, v))
 	}
+	setTenantID(ctx, sp) // after params: the context tenant wins over a params tenant_id
 	return &Span{span: sp, ctx: newCtx}, newCtx
 }
 
@@ -912,6 +929,7 @@ func (s *Service) startStorageSpanGated(ctx context.Context, name, op, dbSystem 
 		for k, v := range params {
 			sp.SetAttributes(toAttr(k, v))
 		}
+		setTenantID(ctx, sp)
 		out.span = sp
 		out.ctx = newCtx
 	}
@@ -1104,13 +1122,5 @@ func (s *Service) StartSvixSpan(ctx context.Context, operation string, params ma
 		return nil, ctx
 	}
 
-	operationName := fmt.Sprintf("svix.%s", operation)
-	span, newCtx := s.startSpan(ctx, operationName, operation, params)
-	if span != nil {
-		for k, v := range params {
-			span.SetData(k, v)
-		}
-	}
-
-	return span, newCtx
+	return s.startSpan(ctx, fmt.Sprintf("svix.%s", operation), operation, params)
 }

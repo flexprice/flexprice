@@ -27,8 +27,7 @@ type ItemSyncInput struct {
 type ZohoItemSyncService interface {
 	// EnsureItemsMapped bulk-queries existing mappings for all given price IDs,
 	// creates missing items in Zoho, and returns a map of priceID → zohoItemID.
-	// taxRes is resolved once by the caller and applied to every newly created item.
-	EnsureItemsMapped(ctx context.Context, inputs []ItemSyncInput, taxRes *ItemTaxResolution) (map[string]string, error)
+	EnsureItemsMapped(ctx context.Context, inputs []ItemSyncInput) (map[string]string, error)
 }
 
 type ItemSyncServiceParams struct {
@@ -45,7 +44,7 @@ func NewItemSyncService(params ItemSyncServiceParams) ZohoItemSyncService {
 	return &ItemSyncService{ItemSyncServiceParams: params}
 }
 
-func (s *ItemSyncService) EnsureItemsMapped(ctx context.Context, inputs []ItemSyncInput, taxRes *ItemTaxResolution) (map[string]string, error) {
+func (s *ItemSyncService) EnsureItemsMapped(ctx context.Context, inputs []ItemSyncInput) (map[string]string, error) {
 	if len(inputs) == 0 {
 		return map[string]string{}, nil
 	}
@@ -88,7 +87,7 @@ func (s *ItemSyncService) EnsureItemsMapped(ctx context.Context, inputs []ItemSy
 			continue
 		}
 
-		zohoItemID, errCreate := s.createAndSaveItem(ctx, in, taxRes)
+		zohoItemID, errCreate := s.createAndSaveItem(ctx, in)
 		if errCreate != nil {
 			s.Logger.Error(ctx, "failed to create Zoho item, line item will fall back to name+rate",
 				"price_id", in.PriceID,
@@ -102,7 +101,7 @@ func (s *ItemSyncService) EnsureItemsMapped(ctx context.Context, inputs []ItemSy
 	return result, nil
 }
 
-func (s *ItemSyncService) createAndSaveItem(ctx context.Context, in ItemSyncInput, taxRes *ItemTaxResolution) (string, error) {
+func (s *ItemSyncService) createAndSaveItem(ctx context.Context, in ItemSyncInput) (string, error) {
 	isTaxable := true
 	createReq := &ItemCreateRequest{
 		Name:        in.Name,

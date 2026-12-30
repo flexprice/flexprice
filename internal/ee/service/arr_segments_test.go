@@ -151,7 +151,7 @@ func TestSubscriptionWindow(t *testing.T) {
 			wantEnd:   nil,
 		},
 		{
-			name: "incomplete caps end at UpdatedAt",
+			name: "incomplete stays open-ended",
 			sub: &subscription.Subscription{
 				SubscriptionStatus: types.SubscriptionStatusIncomplete,
 				StartDate:          time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
@@ -162,19 +162,7 @@ func TestSubscriptionWindow(t *testing.T) {
 			loc:       time.UTC,
 			wantOK:    true,
 			wantStart: arrDate(2026, 1, 1),
-			wantEnd:   arrDatePtr(2026, 2, 10),
-		},
-		{
-			name: "incomplete on start day drops zero-length window",
-			sub: &subscription.Subscription{
-				SubscriptionStatus: types.SubscriptionStatusIncomplete,
-				StartDate:          time.Date(2026, 1, 1, 8, 0, 0, 0, time.UTC),
-				BaseModel: types.BaseModel{
-					UpdatedAt: time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC),
-				},
-			},
-			loc:    time.UTC,
-			wantOK: false,
+			wantEnd:   nil,
 		},
 		{
 			name: "same-day start and cancel drops zero-length window",

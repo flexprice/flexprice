@@ -30,7 +30,7 @@ func dec(s string) decimal.Decimal {
 	return decimal.RequireFromString(s)
 }
 
-func setupWaterfallRepo(t *testing.T, values string) (Repository, context.Context) {
+func setupWaterfallRepo(t *testing.T, values string, subscriptions ...string) (Repository, context.Context) {
 	t.Helper()
 	dsn := os.Getenv("FLEXPRICE_TEST_POSTGRES_DSN")
 	if dsn == "" {
@@ -57,6 +57,13 @@ func setupWaterfallRepo(t *testing.T, values string) (Repository, context.Contex
 	_, err = db.Exec(`INSERT INTO ` + pq.QuoteIdentifier(schemaName) + `.arr_facts (id, tenant_id, environment_id, customer_id, subscription_id, plan_id, product_id,
 		segment_start, segment_end, currency, gross_amount, discount) VALUES ` + values)
 	require.NoError(t, err)
+	_, err = db.Exec(`CREATE TABLE ` + pq.QuoteIdentifier(schemaName) + `.subscriptions (id text, tenant_id text, environment_id text,
+		customer_id text, subscription_type text, parent_subscription_id text, status text)`)
+	require.NoError(t, err)
+	for _, v := range subscriptions {
+		_, err = db.Exec(`INSERT INTO ` + pq.QuoteIdentifier(schemaName) + `.subscriptions (id, tenant_id, environment_id, customer_id, subscription_type, parent_subscription_id, status) VALUES ` + v)
+		require.NoError(t, err)
+	}
 
 	log := logger.NewNoopLogger()
 	return NewRepository(postgres.NewClient(&postgres.EntClients{Writer: client, Reader: client}, log, nil), log), ctx
@@ -315,4 +322,51 @@ func TestQueryWaterfall_IntraPeriodChangesLongHistoryAndPartialPeriod(t *testing
 	assert.True(t, dec("4258.333333333").Equal(mrr.Totals[0].Opening), mrr.Totals[0].Opening.String())
 	assert.True(t, dec("4275").Equal(mrr.Totals[0].Closing), mrr.Totals[0].Closing.String())
 	assert.True(t, dec("16.666666667").Equal(mrr.Totals[0].Movements.Expansion), mrr.Totals[0].Movements.Expansion.String())
+}
+
+func TestQueryWaterfall_BillingCustomerView(t *testing.T) {
+	repo, ctx := setupWaterfallRepo(t,
+		`('f_parent','t1','e1','cus_legal','sub_parent','plan_anchor','prod_platform','2026-01-01',NULL,'usd',1200,0),`+
+			`('f_child_a','t1','e1','cus_brand_a','sub_child_a','plan_addon','prod_seats','2026-01-01',NULL,'usd',6000,0),`+
+			`('f_child_b','t1','e1','cus_brand_b','sub_child_b','plan_addon','prod_seats','2026-03-10',NULL,'usd',3000,0),`+
+			`('f_solo','t1','e1','cus_solo','sub_solo','plan_addon','prod_seats','2026-01-01',NULL,'usd',500,0),`+
+			`('f_child_del','t1','e1','cus_brand_c','sub_child_del','plan_addon','prod_seats','2026-01-01',NULL,'usd',100,0)`,
+		`('sub_parent','t1','e1','cus_legal','parent',NULL,'published')`,
+		`('sub_child_a','t1','e1','cus_brand_a','grouped_invoicing','sub_parent','published')`,
+		`('sub_child_b','t1','e1','cus_brand_b','grouped_invoicing','sub_parent','published')`,
+		`('sub_solo','t1','e1','cus_solo','inherited','sub_parent','published')`,
+		`('sub_child_del','t1','e1','cus_brand_c','grouped_invoicing','sub_parent','deleted')`)
+
+	res, err := repo.QueryWaterfall(ctx, acmeQuery())
+	require.NoError(t, err)
+	tot := res.Totals[0]
+	assert.True(t, dec("7800").Equal(tot.Opening), tot.Opening)
+	assert.True(t, dec("3000").Equal(tot.Movements.New), tot.Movements.New)
+	assert.True(t, tot.Movements.Expansion.IsZero(), tot.Movements.Expansion)
+	assert.Equal(t, analytics.ARRWaterfallCustomerCounts{Opening: 4, New: 1, Closing: 5}, tot.Customers)
+	require.Len(t, res.Items, 1)
+	assert.Equal(t, "cus_brand_b", res.Items[0].CustomerID)
+
+	q := acmeQuery()
+	q.CustomerView = types.ARRWaterfallCustomerViewBilling
+	res, err = repo.QueryWaterfall(ctx, q)
+	require.NoError(t, err)
+	tot = res.Totals[0]
+	assert.True(t, dec("7800").Equal(tot.Opening), tot.Opening)
+	assert.True(t, tot.Movements.New.IsZero(), tot.Movements.New)
+	assert.True(t, dec("3000").Equal(tot.Movements.Expansion), tot.Movements.Expansion)
+	assert.True(t, dec("10800").Equal(tot.Closing), tot.Closing)
+	assert.Equal(t, analytics.ARRWaterfallCustomerCounts{Opening: 3, Closing: 3}, tot.Customers)
+	require.Len(t, res.Items, 1)
+	assert.Equal(t, "cus_legal", res.Items[0].CustomerID)
+	assert.Equal(t, types.ARRWaterfallMovementExpansion, res.Items[0].Movement)
+
+	q.CustomerIDs = []string{"cus_legal"}
+	res, err = repo.QueryWaterfall(ctx, q)
+	require.NoError(t, err)
+	assert.True(t, dec("10200").Equal(res.Totals[0].Closing), res.Totals[0].Closing)
+	q.CustomerView = types.ARRWaterfallCustomerViewSubscription
+	res, err = repo.QueryWaterfall(ctx, q)
+	require.NoError(t, err)
+	assert.True(t, dec("1200").Equal(res.Totals[0].Closing), res.Totals[0].Closing)
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/flexprice/flexprice/ent/predicate"
 	entProduct "github.com/flexprice/flexprice/ent/product"
 	"github.com/flexprice/flexprice/ent/schema"
+	"github.com/flexprice/flexprice/internal/activity"
 	domainProduct "github.com/flexprice/flexprice/internal/domain/product"
 	"github.com/flexprice/flexprice/internal/dsl"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -191,6 +192,7 @@ func (r *repository) Delete(ctx context.Context, id string) error {
 	})
 	defer entRepo.FinishSpan(span)
 
+	ctx = activity.WithAction(ctx, id, activity.ProductArchived)
 	_, err := r.client.Writer(ctx).Product.UpdateOneID(id).
 		Where(
 			entProduct.TenantID(types.GetTenantID(ctx)),

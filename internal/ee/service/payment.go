@@ -708,9 +708,6 @@ func (s *paymentService) UpdatePayment(ctx context.Context, id string, req dto.U
 		return nil, err // Repository already using ierr
 	}
 	s.recordPaymentTransition(ctx, p, observedStatus)
-	if p.PaymentStatus != observedStatus {
-		postPaymentJournal(ctx, s.ServiceParams, p.ID)
-	}
 
 	s.publishSystemEvent(ctx, types.WebhookEventPaymentUpdated, p.ID)
 
@@ -1180,7 +1177,6 @@ func (s *paymentService) applyGatewayPaymentStatus(ctx context.Context, p *payme
 		return p, err
 	}
 	s.recordPaymentTransition(ctx, current, observedStatus)
-	postPaymentJournal(ctx, s.ServiceParams, current.ID)
 	s.publishSystemEvent(ctx, types.WebhookEventPaymentUpdated, current.ID)
 
 	attemptID := lo.CoalesceOrEmpty(backfillGatewayPaymentID, lo.FromPtr(p.GatewayPaymentID))

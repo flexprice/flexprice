@@ -29,7 +29,9 @@ func NewSubscriptionChangeHandler(
 
 // @Summary Preview subscription plan change
 // @ID previewSubscriptionChange
+// @Description Deprecated: use POST /subscriptions/{id}/change/v2/preview, which keeps the same subscription. Use this endpoint only to change the billing interval or to change a parent subscription, which v2 does not support.
 // @Description Use when showing a customer the cost of a plan change before they confirm (e.g. upgrade/downgrade preview with proration).
+// @Deprecated true
 // @Tags Subscriptions
 // @x-scope "read"
 // @Accept json
@@ -40,6 +42,7 @@ func NewSubscriptionChangeHandler(
 // @Success 200 {object} dto.SubscriptionChangePreviewResponse
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request"
 // @Failure 404 {object} ierr.ErrorResponse "Resource not found"
+// @Failure 409 {object} ierr.ErrorResponse "A checkout is already open for this subscription"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /subscriptions/{id}/change/preview [post]
 func (h *SubscriptionChangeHandler) PreviewSubscriptionChange(c *gin.Context) {
@@ -86,7 +89,9 @@ func (h *SubscriptionChangeHandler) PreviewSubscriptionChange(c *gin.Context) {
 
 // @Summary Execute subscription plan change
 // @ID executeSubscriptionChange
+// @Description Deprecated: use POST /subscriptions/{id}/change/v2/execute, which keeps the same subscription. Use this endpoint only to change the billing interval or to change a parent subscription, which v2 does not support.
 // @Description Use when applying a plan change (e.g. upgrade or downgrade). Executes proration and generates invoice or credit as needed.
+// @Deprecated true
 // @Tags Subscriptions
 // @Accept json
 // @Produce json
@@ -96,6 +101,7 @@ func (h *SubscriptionChangeHandler) PreviewSubscriptionChange(c *gin.Context) {
 // @Success 200 {object} dto.SubscriptionChangeExecuteResponse
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request"
 // @Failure 404 {object} ierr.ErrorResponse "Resource not found"
+// @Failure 409 {object} ierr.ErrorResponse "A checkout is already open for this subscription"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /subscriptions/{id}/change/execute [post]
 func (h *SubscriptionChangeHandler) ExecuteSubscriptionChange(c *gin.Context) {

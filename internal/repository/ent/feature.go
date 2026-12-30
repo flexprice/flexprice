@@ -3,6 +3,8 @@ package ent
 import (
 	"context"
 
+	"entgo.io/ent/dialect/sql"
+
 	"github.com/flexprice/flexprice/internal/clock"
 
 	"github.com/flexprice/flexprice/ent"
@@ -16,6 +18,7 @@ import (
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 )
 
 type featureRepository struct {
@@ -78,6 +81,9 @@ func (r *featureRepository) Create(ctx context.Context, f *domainFeature.Feature
 		SetEnvironmentID(f.EnvironmentID)
 	if f.GroupID != "" {
 		createQuery = createQuery.SetGroupID(f.GroupID)
+	}
+	if f.ProductID != "" {
+		createQuery = createQuery.SetProductID(f.ProductID)
 	}
 
 	if f.ReportingUnit != nil && f.ReportingUnit.ConversionRate != nil {
@@ -237,6 +243,50 @@ func (r *featureRepository) Count(ctx context.Context, filter *types.FeatureFilt
 	return count, nil
 }
 
+func (r *featureRepository) CountBy(ctx context.Context, filter *types.FeatureFilter, column string) (map[string]int, error) {
+	span := StartRepositorySpan(ctx, "feature", "count_by", map[string]interface{}{
+		"column": column,
+	})
+	defer FinishSpan(span)
+
+	if !feature.ValidColumn(column) {
+		return nil, ierr.NewErrorf("unknown column '%s' in feature count", column).
+			Mark(ierr.ErrValidation)
+	}
+
+	query := ApplyBaseFilters(ctx, r.client.Reader(ctx).Feature.Query(), filter, r.queryOpts)
+	query, err := r.queryOpts.applyEntityQueryOptions(ctx, filter, query)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, err
+	}
+
+	var rows []struct {
+		Value *string `json:"value"`
+		Count int     `json:"count"`
+	}
+	groupByColumn := func(s *sql.Selector) string {
+		s.GroupBy(s.C(column))
+		return sql.As(s.C(column), "value")
+	}
+	if err := query.Aggregate(groupByColumn, ent.As(ent.Count(), "count")).Scan(ctx, &rows); err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to count features").
+			Mark(ierr.ErrDatabase)
+	}
+
+	countByValue := make(map[string]int, len(rows))
+	for _, row := range rows {
+		if row.Value != nil && *row.Value != "" {
+			countByValue[*row.Value] = row.Count
+		}
+	}
+
+	SetSpanSuccess(span)
+	return countByValue, nil
+}
+
 func (r *featureRepository) ListAll(ctx context.Context, filter *types.FeatureFilter) ([]*domainFeature.Feature, error) {
 	if filter == nil {
 		filter = types.NewNoLimitFeatureFilter()
@@ -328,8 +378,10 @@ func (r *featureRepository) Update(ctx context.Context, f *domainFeature.Feature
 	}
 
 	SetSpanSuccess(span)
-	r.DeleteCache(ctx, f.ID)
-	r.deleteFeatureCacheByMeterID(ctx, f.MeterID)
+	afterCommit(ctx, func() {
+		r.DeleteCache(ctx, f.ID)
+		r.deleteFeatureCacheByMeterID(ctx, f.MeterID)
+	})
 	return nil
 }
 
@@ -387,6 +439,42 @@ func (r *featureRepository) Delete(ctx context.Context, id string) error {
 	SetSpanSuccess(span)
 	r.DeleteCache(ctx, id)
 	r.deleteFeatureCacheByMeterID(ctx, meterID)
+	return nil
+}
+
+func (r *featureRepository) SetProduct(ctx context.Context, ids []string, productID string) error {
+	span := StartRepositorySpan(ctx, "feature", "set_product", map[string]interface{}{
+		"count":      len(ids),
+		"product_id": productID,
+	})
+	defer FinishSpan(span)
+
+	writeCtx := ctx
+	for _, id := range ids {
+		writeCtx = activity.WithAction(writeCtx, id, activity.FeatureProductChanged)
+	}
+	features, err := r.client.Writer(ctx).Feature.Update().
+		Where(
+			feature.IDIn(ids...),
+			feature.TenantID(types.GetTenantID(ctx)),
+			feature.EnvironmentID(types.GetEnvironmentID(ctx)),
+		).
+		SetProductID(productID).
+		SetUpdatedAt(clock.Now()).
+		SetUpdatedBy(types.GetUserID(ctx)).
+		SaveReturning(writeCtx)
+	if err != nil {
+		SetSpanError(span, err)
+		return ierr.WithError(err).WithHint("Failed to update the product of features").Mark(ierr.ErrDatabase)
+	}
+
+	afterCommit(ctx, func() {
+		for _, f := range features {
+			r.DeleteCache(ctx, f.ID)
+			r.deleteFeatureCacheByMeterID(ctx, lo.FromPtr(f.MeterID))
+		}
+	})
+	SetSpanSuccess(span)
 	return nil
 }
 
@@ -651,6 +739,14 @@ func (o FeatureQueryOptions) applyEntityQueryOptions(ctx context.Context, f *typ
 	// Apply meter IDs filter if specified
 	if len(f.MeterIDs) > 0 {
 		query = query.Where(feature.MeterIDIn(f.MeterIDs...))
+	}
+
+	if len(f.ProductIDs) > 0 {
+		query = query.Where(feature.ProductIDIn(f.ProductIDs...))
+	}
+
+	if f.NoProduct {
+		query = query.Where(feature.ProductIDIsNil())
 	}
 
 	// Apply key filter if specified

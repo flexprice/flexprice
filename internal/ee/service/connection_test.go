@@ -1,6 +1,9 @@
 package service
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
@@ -60,9 +63,10 @@ func newConnectionServiceWithRealFactoryForTest(t *testing.T, cfg *config.Config
 		DB:                 testutil.NewMockPostgresClient(log),
 		TenantRepo:         testutil.NewInMemoryTenantStore(),
 		SettingsRepo:       testutil.NewInMemorySettingsStore(),
+		EncryptionService:  encSvc,
 	}
 
-	return NewConnectionService(params, encSvc), connRepo
+	return NewConnectionService(params), connRepo
 }
 
 // newConnectionServiceForTest builds a connectionService with an in-memory connection
@@ -83,15 +87,16 @@ func newConnectionServiceForTest(t *testing.T) (ConnectionService, *testutil.InM
 	connRepo := testutil.NewInMemoryConnectionStore()
 
 	params := ServiceParams{
-		Logger:         log,
-		Config:         cfg,
-		ConnectionRepo: connRepo,
-		DB:             testutil.NewMockPostgresClient(log),
-		TenantRepo:     testutil.NewInMemoryTenantStore(),
-		SettingsRepo:   testutil.NewInMemorySettingsStore(),
+		Logger:            log,
+		Config:            cfg,
+		ConnectionRepo:    connRepo,
+		DB:                testutil.NewMockPostgresClient(log),
+		TenantRepo:        testutil.NewInMemoryTenantStore(),
+		SettingsRepo:      testutil.NewInMemorySettingsStore(),
+		EncryptionService: encSvc,
 	}
 
-	return NewConnectionService(params, encSvc), connRepo
+	return NewConnectionService(params), connRepo
 }
 
 // TestCreateConnection_SecondPublishedGCSConnection_Succeeds proves GCS connections are
@@ -151,15 +156,16 @@ func newConnectionServiceForTestWithConfig(t *testing.T, cfg *config.Configurati
 	connRepo := testutil.NewInMemoryConnectionStore()
 
 	params := ServiceParams{
-		Logger:         log,
-		Config:         cfg,
-		ConnectionRepo: connRepo,
-		DB:             testutil.NewMockPostgresClient(log),
-		TenantRepo:     testutil.NewInMemoryTenantStore(),
-		SettingsRepo:   testutil.NewInMemorySettingsStore(),
+		Logger:            log,
+		Config:            cfg,
+		ConnectionRepo:    connRepo,
+		DB:                testutil.NewMockPostgresClient(log),
+		TenantRepo:        testutil.NewInMemoryTenantStore(),
+		SettingsRepo:      testutil.NewInMemorySettingsStore(),
+		EncryptionService: encSvc,
 	}
 
-	return NewConnectionService(params, encSvc), connRepo
+	return NewConnectionService(params), connRepo
 }
 
 // TestCreateConnection_FlexpriceManagedS3_Ambient_SucceedsAndPersistsNoCredentials proves
@@ -859,4 +865,83 @@ func TestDeleteConnection_RemoveConnection(t *testing.T) {
 			require.Equal(t, tt.wantPaused, handle.paused)
 		})
 	}
+}
+
+// A mailbox's address and grant come from its provider's sign-in, so the generic update refuses it, and only a
+// super_admin may delete it.
+func TestMailboxConnectionIsNotChangedThroughTheGenericRoutes(t *testing.T) {
+	svc, connRepo := newConnectionServiceForTest(t)
+	ctx := testutil.SetupContext()
+	created := &connection.Connection{
+		ID: types.GenerateUUIDWithPrefix("conn"), Name: "AR mailbox", ProviderType: types.SecretProviderNylas,
+		EnvironmentID:       types.GetEnvironmentID(ctx),
+		EncryptedSecretData: types.ConnectionMetadata{Nylas: &types.NylasConnectionMetadata{GrantID: "grant-1"}},
+		Metadata:            map[string]interface{}{"email_address": "ar@flex.test"},
+		BaseModel:           types.GetDefaultBaseModel(ctx),
+	}
+	require.NoError(t, connRepo.Create(ctx, created))
+
+	_, err := svc.UpdateConnection(ctx, created.ID, dto.UpdateConnectionRequest{
+		Metadata: map[string]interface{}{"email_address": "someone@else.test"},
+	})
+	require.True(t, ierr.IsValidation(err), "update refused: %v", err)
+	require.True(t, ierr.IsPermissionDenied(svc.DeleteConnection(ctx, created.ID)), "delete refused to a non super_admin")
+
+	stored, err := connRepo.Get(ctx, created.ID)
+	require.NoError(t, err, "still connected")
+	require.Equal(t, "ar@flex.test", stored.Metadata["email_address"], "address unchanged")
+}
+
+// DELETE /connections/:id removes a mailbox the way its own removal does, revoking the grant, for a super_admin.
+func TestDeleteConnection_RemovesAMailboxAndRevokesItsGrant(t *testing.T) {
+	revokes := 0
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			revokes++
+			return
+		}
+
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+
+	log := logger.NewNoopLogger()
+	cfg := &config.Configuration{Secrets: config.SecretsConfig{EncryptionKey: "test-encryption-key-for-unit-tests-only"}}
+	enc, err := security.NewEncryptionService(cfg, log)
+	require.NoError(t, err)
+	client := testNylasClient(t, srv.URL)
+
+	repo, db := testutil.NewInMemoryConnectionStore(), testutil.NewMockPostgresClient(log)
+	params := ServiceParams{
+		Logger:            log,
+		Config:            cfg,
+		ConnectionRepo:    repo,
+		DB:                db,
+		NylasClient:       client,
+		EncryptionService: enc,
+	}
+	svc := NewConnectionService(params)
+
+	ctx := context.WithValue(testutil.SetupContext(), types.CtxRoles, []string{types.RoleSuperAdmin.String()})
+	encrypted, err := enc.Encrypt("grant-1")
+	require.NoError(t, err)
+
+	mailbox := &connection.Connection{
+		ID: types.GenerateUUIDWithPrefix("conn"), Name: "ar@flex.test", ProviderType: types.SecretProviderNylas,
+		EnvironmentID:       types.GetEnvironmentID(ctx),
+		EncryptedSecretData: types.ConnectionMetadata{Nylas: &types.NylasConnectionMetadata{GrantID: encrypted}},
+		Metadata: map[string]interface{}{
+			"email_address": "ar@flex.test", types.MailboxMetaSenderStatus: string(types.MailboxStatusConnected),
+			"grant_hash": enc.Hash("grant-1"),
+		},
+		BaseModel: types.GetDefaultBaseModel(ctx),
+	}
+	require.NoError(t, repo.Create(ctx, mailbox))
+
+	require.NoError(t, svc.DeleteConnection(ctx, mailbox.ID))
+	require.Equal(t, 1, revokes)
+
+	_, err = repo.Get(ctx, mailbox.ID)
+	require.True(t, ierr.IsNotFound(err))
 }

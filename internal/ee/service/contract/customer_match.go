@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/flexprice/flexprice/internal/api/dto"
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/domain/suggestion"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
@@ -29,7 +30,7 @@ func (c *contractIngestService) MatchCustomer(ctx context.Context, contractID st
 	if err != nil || out == nil {
 		return err
 	}
-	if out.Result.CustomerMatch != nil && out.Result.CustomerMatch.Status != CustomerMatchPending {
+	if out.Result.CustomerMatch != nil && out.Result.CustomerMatch.Status != types.ContractCustomerMatchPending {
 		return nil
 	}
 
@@ -56,35 +57,41 @@ func (c *contractIngestService) MarkCustomerMatchUnavailable(ctx context.Context
 	if err != nil || out == nil {
 		return err
 	}
-	if out.Result.CustomerMatch != nil && out.Result.CustomerMatch.Status != CustomerMatchPending {
+	if out.Result.CustomerMatch != nil && out.Result.CustomerMatch.Status != types.ContractCustomerMatchPending {
 		return nil
 	}
 	return c.saveMatch(ctx, contract, out, &extraction.CustomerMatch{
-		Status: CustomerMatchUnavailable,
+		Status: types.ContractCustomerMatchUnavailable,
 		Reason: c.truncate(reason, maxErrorLength),
 	})
 }
 
 func (c *contractIngestService) initialMatch() *extraction.CustomerMatch {
 	if c.config != nil && !c.config.CustomerMatch.Enabled {
-		return &extraction.CustomerMatch{Status: CustomerMatchUnavailable, Reason: "Customer matching is turned off"}
+		return &extraction.CustomerMatch{Status: types.ContractCustomerMatchUnavailable, Reason: "Customer matching is turned off"}
 	}
 	if !c.matchingEnabled() {
-		return &extraction.CustomerMatch{Status: CustomerMatchUnavailable, Reason: "Customer matching is unavailable"}
+		return &extraction.CustomerMatch{Status: types.ContractCustomerMatchUnavailable, Reason: "Customer matching is unavailable"}
 	}
 
-	return &extraction.CustomerMatch{Status: CustomerMatchPending}
+	return &extraction.CustomerMatch{Status: types.ContractCustomerMatchPending}
 }
 
 func (c *contractIngestService) findCustomer(ctx context.Context, cust extraction.Customer) (*extraction.CustomerMatch, error) {
+	address := []string{}
+	for _, part := range []extraction.Term{cust.Line1, cust.Line2, cust.City, cust.State, cust.PostalCode, cust.Country} {
+		if part.IsSet() {
+			address = append(address, part.Value)
+		}
+	}
 	query := &customersuggestion.CustomerQuery{
 		Name:    strings.TrimSpace(cust.LegalName.Value),
 		Email:   strings.TrimSpace(cust.BillingEmail.Value),
-		Address: strings.TrimSpace(cust.BillingAddress.Value),
+		Address: strings.Join(address, ", "),
 		Contact: strings.TrimSpace(cust.PrimaryContact.Value),
 	}
 	if query.Name == "" && query.Email == "" {
-		return &extraction.CustomerMatch{Status: CustomerMatchNew, Reason: "No customer name or email in the contract"}, nil
+		return &extraction.CustomerMatch{Status: types.ContractCustomerMatchNew, Reason: "No customer name or email in the contract"}, nil
 	}
 
 	suggested, err := c.matcher.Suggest(ctx, &customersuggestion.CustomerRequest{
@@ -103,8 +110,8 @@ func (c *contractIngestService) findCustomer(ctx context.Context, cust extractio
 		return nil, err
 	}
 	// Without the AI only an alias can match; finding none says nothing about the other customers.
-	if match.Status == CustomerMatchNew && !c.matcher.IsConfigured() {
-		return &extraction.CustomerMatch{Status: CustomerMatchUnavailable, Reason: "Customer matching is unavailable"}, nil
+	if match.Status == types.ContractCustomerMatchNew && !c.matcher.IsConfigured() {
+		return &extraction.CustomerMatch{Status: types.ContractCustomerMatchUnavailable, Reason: "Customer matching is unavailable"}, nil
 	}
 	return match, nil
 }
@@ -119,13 +126,14 @@ func (c *contractIngestService) verify(ctx context.Context, query *customersugge
 	candidates := []extraction.MatchCandidate{}
 	unsupported := map[string]bool{}
 	for _, cand := range suggested.Candidates {
-		record, err := c.customerRecord(ctx, cand.CustomerID)
+		customer, err := c.publishedCustomer(ctx, cand.CustomerID)
 		if ierr.IsNotFound(err) {
 			continue
 		}
 		if err != nil {
 			return nil, err
 		}
+		record := customersuggestion.NewCustomerRecord(customer.Customer)
 		signals, dropped := c.checkSignals(query, record, cand.Evidence.Signals)
 		unsupported[record.ID] = dropped > 0 || !lo.Some(signals, identitySignals)
 		confidence := max(0, cand.Evidence.Confidence-dropped*unverifiedSignalPenalty)
@@ -144,7 +152,7 @@ func (c *contractIngestService) verify(ctx context.Context, query *customersugge
 	sort.SliceStable(candidates, func(i, j int) bool { return candidates[i].Confidence > candidates[j].Confidence })
 
 	// Every candidate of one run carries the same model and steps; the top one is read.
-	match := &extraction.CustomerMatch{Status: CustomerMatchNew, Candidates: candidates}
+	match := &extraction.CustomerMatch{Status: types.ContractCustomerMatchNew, Candidates: candidates}
 	if len(suggested.Candidates) > 0 && suggested.Candidates[0].Evidence != nil {
 		match.Model, match.Steps = suggested.Candidates[0].Evidence.Model, suggested.Candidates[0].Evidence.Steps
 	}
@@ -156,7 +164,7 @@ func (c *contractIngestService) verify(ctx context.Context, query *customersugge
 	top := candidates[0]
 	clearWinner := len(candidates) == 1 || candidates[1].Confidence < top.Confidence-runnerUpMargin
 	if top.CustomerID == suggested.GetBestCustomerID() && top.Confidence >= c.existingThreshold() && clearWinner && !unsupported[top.CustomerID] {
-		match.Status = CustomerMatchExisting
+		match.Status = types.ContractCustomerMatchExisting
 		match.CustomerID = top.CustomerID
 		match.Name = top.Name
 		match.Confidence = top.Confidence
@@ -164,7 +172,7 @@ func (c *contractIngestService) verify(ctx context.Context, query *customersugge
 		match.Reason = top.Reason
 		return match, nil
 	}
-	match.Status = CustomerMatchPossible
+	match.Status = types.ContractCustomerMatchPossible
 	match.Confidence = top.Confidence
 	match.Reason = "More than one customer could match, or the best match is not certain"
 	return match, nil
@@ -211,8 +219,8 @@ func (c *contractIngestService) signalHolds(query *customersuggestion.CustomerQu
 	}
 }
 
-// customerRecord reads a published customer; any other status is not found.
-func (c *contractIngestService) customerRecord(ctx context.Context, id string) (*customersuggestion.CustomerRecord, error) {
+// publishedCustomer reads a published customer; any other status is not found.
+func (c *contractIngestService) publishedCustomer(ctx context.Context, id string) (*dto.CustomerResponse, error) {
 	resp, err := c.customers.GetCustomer(ctx, id)
 	if err != nil {
 		return nil, err
@@ -220,7 +228,7 @@ func (c *contractIngestService) customerRecord(ctx context.Context, id string) (
 	if resp.Customer == nil || (resp.Customer.Status != "" && resp.Customer.Status != types.StatusPublished) {
 		return nil, ierr.NewError("customer not found").Mark(ierr.ErrNotFound)
 	}
-	return customersuggestion.NewCustomerRecord(resp.Customer), nil
+	return resp, nil
 }
 
 func (c *contractIngestService) loadExtraction(ctx context.Context, contractID string) (*domainContract.Contract, *extraction.Extraction, error) {
@@ -245,7 +253,6 @@ func (c *contractIngestService) loadExtraction(ctx context.Context, contractID s
 
 func (c *contractIngestService) saveMatch(ctx context.Context, contract *domainContract.Contract, out *extraction.Extraction, match *extraction.CustomerMatch) error {
 	out.Result.CustomerMatch = match
-	out.Result.ToCheck = c.countToCheck(out.Result, c.reviewThreshold, nil)
 	raw, err := json.Marshal(out)
 	if err != nil {
 		return ierr.WithError(err).

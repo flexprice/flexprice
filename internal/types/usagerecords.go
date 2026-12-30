@@ -67,12 +67,13 @@ type UsageRecordFilter struct {
 	PlanID             string `json:"plan_id,omitempty" form:"plan_id" validate:"omitempty"`
 	Currency           string `json:"currency,omitempty" form:"currency" validate:"omitempty"`
 
-	// Exact-match on the window boundaries. Together with SubscriptionID these identify a single row:
-	// they are the columns the table's unique index is built on.
+	// A daily window may contain multiple incremental records.
 	PeriodStart *time.Time `json:"period_start,omitempty" form:"period_start" validate:"omitempty"`
 	PeriodEnd   *time.Time `json:"period_end,omitempty" form:"period_end" validate:"omitempty"`
 
-	Synced *bool `json:"synced,omitempty" form:"synced" validate:"omitempty"`
+	// Internal inclusive cutoff for metering and conflict checks.
+	ReportingSince *time.Time `json:"-" form:"-"`
+	Synced         *bool      `json:"synced,omitempty" form:"synced" validate:"omitempty"`
 }
 
 // NewUsageRecordFilter creates a new UsageRecordFilter with default pagination.
