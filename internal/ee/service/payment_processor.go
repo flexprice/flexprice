@@ -987,6 +987,7 @@ func (p *paymentProcessor) handleInvoicePostProcessing(ctx context.Context, paym
 	}
 
 	paymentStatusBefore := invoice.PaymentStatus
+	paidInFullBefore := invoice.PaidInFull()
 
 	// Get all successful payments for this invoice
 	filter := &types.PaymentFilter{
@@ -1077,7 +1078,8 @@ func (p *paymentProcessor) handleInvoicePostProcessing(ctx context.Context, paym
 		return err
 	}
 
-	if invoice.PaymentStatus != paymentStatusBefore {
+	// A gateway can report SUCCEEDED while money is owed, so clearing that balance changes no status.
+	if invoice.PaymentStatus != paymentStatusBefore || invoice.PaidInFull() != paidInFullBefore {
 		publishInvoicePaymentUpdate(ctx, p.ServiceParams, invoice.ID)
 	}
 	if len(unclaimed) > 0 {

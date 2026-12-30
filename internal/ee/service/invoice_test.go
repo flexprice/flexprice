@@ -1552,6 +1552,33 @@ func (s *InvoiceServiceSuite) TestPaymentClosesTheThreadsOfASettledInvoice() {
 			},
 		},
 		{
+			name: "a processor payment clearing a balance reported as succeeded closes the threads",
+			pay: func(ctx context.Context, invoiceID string) error {
+				inv, err := s.invoiceRepo.Get(ctx, invoiceID)
+				s.Require().NoError(err)
+				inv.PaymentStatus = types.PaymentStatusSucceeded
+				inv.AmountPaid = part
+				inv.AmountRemaining = full.Sub(part)
+				s.Require().NoError(s.invoiceRepo.Update(ctx, inv))
+
+				paid := &payment.Payment{
+					ID:                types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PAYMENT),
+					DestinationType:   types.PaymentDestinationTypeInvoice,
+					DestinationID:     invoiceID,
+					PaymentMethodType: types.PaymentMethodTypeOffline,
+					Amount:            full,
+					Currency:          "usd",
+					PaymentStatus:     types.PaymentStatusSucceeded,
+					BaseModel:         types.GetDefaultBaseModel(ctx),
+				}
+				s.Require().NoError(s.GetStores().PaymentRepo.Create(ctx, paid))
+
+				processor := NewPaymentProcessorService(s.service.(*invoiceService).ServiceParams).(*paymentProcessor)
+				return processor.handleInvoicePostProcessing(ctx, paid)
+			},
+			wantClosed: true,
+		},
+		{
 			name: "partial payment reported as succeeded leaves the threads open",
 			pay: func(ctx context.Context, invoiceID string) error {
 				return s.service.ReconcilePaymentStatus(ctx, dto.ReconcilePaymentStatusRequest{

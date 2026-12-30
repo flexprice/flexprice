@@ -1102,6 +1102,40 @@ func (s *CreditNoteServiceSuite) createSettlingCreditNote(amountPaid, adjustment
 	return inv.ID, creditNote
 }
 
+// A gateway can mark a partly paid invoice SUCCEEDED, so a credit note that clears its balance changes no status and
+// must still announce the payment update.
+func (s *CreditNoteServiceSuite) TestAdjustmentClearingTheBalanceOfASucceededInvoicePublishesThePaymentUpdate() {
+	inv := &invoice.Invoice{
+		ID:              s.GetUUID(),
+		CustomerID:      s.testData.customer.ID,
+		InvoiceType:     types.InvoiceTypeOneOff,
+		InvoiceStatus:   types.InvoiceStatusFinalized,
+		PaymentStatus:   types.PaymentStatusSucceeded,
+		Currency:        "usd",
+		Subtotal:        decimal.NewFromInt(100),
+		Total:           decimal.NewFromInt(100),
+		AmountDue:       decimal.NewFromInt(100),
+		AmountPaid:      decimal.NewFromInt(40),
+		AmountRemaining: decimal.NewFromInt(60),
+		BaseModel:       types.GetDefaultBaseModel(s.GetContext()),
+	}
+	s.Require().NoError(s.GetStores().InvoiceRepo.Create(s.GetContext(), inv))
+
+	cn := &creditnote.CreditNote{
+		ID:             s.GetUUID(),
+		InvoiceID:      inv.ID,
+		CreditNoteType: types.CreditNoteTypeAdjustment,
+		TotalAmount:    decimal.NewFromInt(60),
+	}
+	s.Require().NoError(s.service.(*creditNoteService).RecalculateInvoiceAmountsForCreditNote(s.GetContext(), inv, cn))
+
+	s.Require().True(inv.PaidInFull())
+	published := lo.ContainsBy(s.GetWebhookPublisher().(*testutil.InMemoryWebhookPublisher).Events(), func(e *types.WebhookEvent) bool {
+		return e.EventName == types.WebhookEventInvoiceUpdatePayment && e.EntityID == inv.ID
+	})
+	s.True(published, "clearing the balance publishes the invoice's payment update")
+}
+
 // refundSettledInvoice refunds amount of what was paid on the invoice that settlingCN settled.
 func (s *CreditNoteServiceSuite) refundSettledInvoice(settlingCN *dto.CreditNoteResponse, amount int64, wantStatus types.PaymentStatus) {
 	s.Require().Len(settlingCN.LineItems, 1)

@@ -1070,6 +1070,7 @@ func (c *creditNoteService) RecalculateInvoiceAmountsForCreditNote(ctx context.C
 	}
 
 	paymentStatusBefore := inv.PaymentStatus
+	paidInFullBefore := inv.PaidInFull()
 
 	// Update amounts and payment status based on credit note type
 	if cn.CreditNoteType == types.CreditNoteTypeRefund {
@@ -1100,7 +1101,8 @@ func (c *creditNoteService) RecalculateInvoiceAmountsForCreditNote(ctx context.C
 		return err
 	}
 
-	if inv.PaymentStatus != paymentStatusBefore {
+	// A gateway can report SUCCEEDED while money is owed, so clearing that balance changes no status.
+	if inv.PaymentStatus != paymentStatusBefore || inv.PaidInFull() != paidInFullBefore {
 		publishInvoicePaymentUpdate(ctx, c.ServiceParams, inv.ID)
 	}
 
