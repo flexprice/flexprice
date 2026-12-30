@@ -104,7 +104,7 @@ func (s *planService) PublishPlanVersion(ctx context.Context, planID string, req
 
 // movePlanToNextVersion puts the plan on the version after its latest published one, the version
 // its unpublished price changes will be published as, so subscriptions created from now on are on
-// it. Every plan price write that moves a price sequence calls it under the plan pricing lock.
+// it. Every plan usage price write calls it under the plan pricing lock.
 func movePlanToNextVersion(ctx context.Context, params ServiceParams, planID string) error {
 	latestFilter := types.NewPlanVersionFilter()
 	latestFilter.PlanIDs = []string{planID}

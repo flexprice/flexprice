@@ -485,7 +485,7 @@ published. Where this section and an earlier one disagree, this section wins.
 | -- | -- | -- |
 | Where prices change | Inside `POST /plans/{id}/versions`, `{ audience, prices }` (3.2) | The existing price endpoints, unchanged. Saving a price does not publish it |
 | Unpublished state | None (3, 5) | A plan has unpublished changes while its price sequence is above the latest version's `price_sequence` |
-| `plans.version` | Not in the design | New column, default 0. Every plan price write sets it to the latest version + 1 under the plan lock, so it stays there until the next publish |
+| `plans.version` | Not in the design | New column, default 0. Every plan usage price write sets it to the latest version + 1 under the plan lock, so it stays there until the next publish. Fixed price writes leave it |
 | Subscription creation (3.3) | `plan_version` = latest version | `plan_version` = `plans.version`, read under the shared plan lock |
 | Publish API | `POST /plans/{id}/versions` creates and publishes | `POST /plans/{id}/versions/publish` with `{ audience }` inserts version N (latest + 1) with the plan's current sequence, then starts the publish run. `POST /plans/{id}/versions` is removed. With nothing unpublished it starts the latest version's run again, as the deprecated sync endpoint does, so a failed or rejected run can be retried. 400 only when the plan has no version yet |
 | Publish while the previous one is unfinished | 409 (3.2 step 1) | Unpublished changes publish version N + 1 even if N has not reached every target, because the run catches each subscription up from its own synced sequence. 409 only while a run for the plan is open |
@@ -515,8 +515,9 @@ published. Where this section and an earlier one disagree, this section wins.
 
 ### 12.3 Flow
 
-1. A plan price write (create, bulk create, critical update, delete) takes the plan lock, sets the new
-   price's `created_at`, and sets `plans.version` to the latest version + 1.
+1. A plan price write (create, bulk create, critical update, delete) takes the plan lock and sets the new
+   price's `created_at`. A usage price write also sets `plans.version` to the latest version + 1. A fixed
+   price write leaves it, because only usage prices are published, as in the price sync.
 2. A new subscription takes `plans.version` and the plan's current prices.
 3. Publish takes the plan lock. If the plan's sequence is above the latest version's, it inserts version
    N with the audience and the plan's sequence, and sets `plans.version = N`. Otherwise it returns the
@@ -623,7 +624,8 @@ Accepted edges:
 
 | Case | Expected |
 | -- | -- |
-| Plan price write | `plans.version` = latest + 1. A second write before the next publish leaves it there |
+| Plan usage price write | `plans.version` = latest + 1. A second write before the next publish leaves it there |
+| Plan fixed price write | `plans.version` unchanged, nothing unpublished |
 | Publish with unpublished changes | Version N inserted with the plan's sequence and the audience, `plans.version = N` |
 | Publish with nothing unpublished | No version inserted. The latest version's run starts again, 400 only when the plan has no version yet |
 | Publish with unpublished changes while the latest version still has targets | Version N + 1 inserted. Its run brings those subscriptions up from their own synced sequence |
