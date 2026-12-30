@@ -492,6 +492,26 @@ func (_u *InvoiceUpdate) ClearLastComputedAt() *InvoiceUpdate {
 	return _u
 }
 
+// SetOverdueAt sets the "overdue_at" field.
+func (_u *InvoiceUpdate) SetOverdueAt(v time.Time) *InvoiceUpdate {
+	_u.mutation.SetOverdueAt(v)
+	return _u
+}
+
+// SetNillableOverdueAt sets the "overdue_at" field if the given value is not nil.
+func (_u *InvoiceUpdate) SetNillableOverdueAt(v *time.Time) *InvoiceUpdate {
+	if v != nil {
+		_u.SetOverdueAt(*v)
+	}
+	return _u
+}
+
+// ClearOverdueAt clears the value of the "overdue_at" field.
+func (_u *InvoiceUpdate) ClearOverdueAt() *InvoiceUpdate {
+	_u.mutation.ClearOverdueAt()
+	return _u
+}
+
 // SetPeriodEnd sets the "period_end" field.
 func (_u *InvoiceUpdate) SetPeriodEnd(v time.Time) *InvoiceUpdate {
 	_u.mutation.SetPeriodEnd(v)
@@ -1017,6 +1037,12 @@ func (_u *InvoiceUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.LastComputedAtCleared() {
 		_spec.ClearField(invoice.FieldLastComputedAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.OverdueAt(); ok {
+		_spec.SetField(invoice.FieldOverdueAt, field.TypeTime, value)
+	}
+	if _u.mutation.OverdueAtCleared() {
+		_spec.ClearField(invoice.FieldOverdueAt, field.TypeTime)
 	}
 	if _u.mutation.BillingPeriodCleared() {
 		_spec.ClearField(invoice.FieldBillingPeriod, field.TypeString)
@@ -1669,6 +1695,26 @@ func (_u *InvoiceUpdateOne) ClearLastComputedAt() *InvoiceUpdateOne {
 	return _u
 }
 
+// SetOverdueAt sets the "overdue_at" field.
+func (_u *InvoiceUpdateOne) SetOverdueAt(v time.Time) *InvoiceUpdateOne {
+	_u.mutation.SetOverdueAt(v)
+	return _u
+}
+
+// SetNillableOverdueAt sets the "overdue_at" field if the given value is not nil.
+func (_u *InvoiceUpdateOne) SetNillableOverdueAt(v *time.Time) *InvoiceUpdateOne {
+	if v != nil {
+		_u.SetOverdueAt(*v)
+	}
+	return _u
+}
+
+// ClearOverdueAt clears the value of the "overdue_at" field.
+func (_u *InvoiceUpdateOne) ClearOverdueAt() *InvoiceUpdateOne {
+	_u.mutation.ClearOverdueAt()
+	return _u
+}
+
 // SetPeriodEnd sets the "period_end" field.
 func (_u *InvoiceUpdateOne) SetPeriodEnd(v time.Time) *InvoiceUpdateOne {
 	_u.mutation.SetPeriodEnd(v)
@@ -2224,6 +2270,12 @@ func (_u *InvoiceUpdateOne) sqlSave(ctx context.Context) (_node *Invoice, err er
 	}
 	if _u.mutation.LastComputedAtCleared() {
 		_spec.ClearField(invoice.FieldLastComputedAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.OverdueAt(); ok {
+		_spec.SetField(invoice.FieldOverdueAt, field.TypeTime, value)
+	}
+	if _u.mutation.OverdueAtCleared() {
+		_spec.ClearField(invoice.FieldOverdueAt, field.TypeTime)
 	}
 	if _u.mutation.BillingPeriodCleared() {
 		_spec.ClearField(invoice.FieldBillingPeriod, field.TypeString)

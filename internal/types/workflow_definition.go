@@ -5,6 +5,27 @@ import (
 	"github.com/samber/lo"
 )
 
+// WorkflowUseCase separates kinds of workflow definitions that share the workflow tables.
+type WorkflowUseCase string
+
+const (
+	// WorkflowUseCaseAutomation is a general workflow run from /v1/workflows.
+	WorkflowUseCaseAutomation WorkflowUseCase = "automation"
+	// WorkflowUseCaseDunningPlaybook is a Dunning Playbook run from /v1/playbooks, one run per overdue invoice.
+	WorkflowUseCaseDunningPlaybook WorkflowUseCase = "dunning_playbook"
+)
+
+var WorkflowUseCaseValues = []WorkflowUseCase{WorkflowUseCaseAutomation, WorkflowUseCaseDunningPlaybook}
+
+func (u WorkflowUseCase) Validate() error {
+	if !lo.Contains(WorkflowUseCaseValues, u) {
+		return ierr.NewErrorf("invalid workflow use case %q", u).
+			WithHint("The workflow use case must be automation or dunning_playbook.").
+			Mark(ierr.ErrValidation)
+	}
+	return nil
+}
+
 // WorkflowTriggerType is how a workflow's runs start.
 type WorkflowTriggerType string
 
