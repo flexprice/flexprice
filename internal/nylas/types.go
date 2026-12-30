@@ -127,7 +127,6 @@ type WebhookEvent struct {
 
 // MessageWebhook is a message notification.
 type MessageWebhook struct {
-	Type WebhookType        `json:"type"`
 	Data messageWebhookData `json:"data"`
 }
 
@@ -137,7 +136,6 @@ type messageWebhookData struct {
 
 // GrantWebhook is a grant notification.
 type GrantWebhook struct {
-	Type WebhookType `json:"type"`
 	// Time is when Nylas raised the notification, in Unix seconds; a redelivery keeps it.
 	Time int64            `json:"time"`
 	Data grantWebhookData `json:"data"`
