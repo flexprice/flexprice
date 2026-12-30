@@ -25,7 +25,7 @@ Wraps invoice operations that must be durable, retryable, and observable: comput
 - Never call `internal/ee/service` directly from a workflow function — always via activity.
 
 ## Common pitfalls
-- Recalculate voids the original before it creates the replacement. A retry must accept an already voided invoice, and if every attempt fails the original stays voided with no replacement.
+- Recalculate voids the original before it creates the replacement. A retry must accept an already voided invoice, and a failed run can leave a replacement draft that the original does not link to.
 - Side effects (random values, timestamps) must use `workflow.Now(ctx)` and `workflow.SideEffect()` — not `time.Now()`.
 - Non-deterministic code in workflow functions breaks replay. All branching must be deterministic on the same history.
 - Workflow versioning: use `workflow.GetVersion()` when changing workflow logic to preserve running instances.
