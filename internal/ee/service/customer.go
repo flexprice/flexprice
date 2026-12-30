@@ -591,7 +591,7 @@ func (s *customerService) handleCustomerOnboarding(ctx context.Context, customer
 	settingsService := &settingsService{
 		ServiceParams: s.ServiceParams,
 	}
-	workflowConfig, err := GetSetting[*workflowModels.WorkflowConfig](settingsService, ctx, types.SettingKeyCustomerOnboarding)
+	workflowConfig, err := GetSetting[*workflowModels.WorkflowConfig](ctx, settingsService, types.SettingKeyCustomerOnboarding)
 	if err != nil {
 		return err
 	}

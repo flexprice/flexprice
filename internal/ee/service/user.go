@@ -550,7 +550,7 @@ func (s *userService) InviteUser(ctx context.Context, req *dto.CreateUserRequest
 			WithHint("User creation requires settings service for add_user_config.").
 			Mark(ierr.ErrValidation)
 	}
-	addUserConfig, err := GetSetting[settings.TenantConfig](svc, ctx, types.SettingKeyTenantConfig)
+	addUserConfig, err := GetSetting[settings.TenantConfig](ctx, svc, types.SettingKeyTenantConfig)
 	if err != nil {
 		return nil, nil, err
 	}

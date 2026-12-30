@@ -162,7 +162,7 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 	}
 	sub := req.ToSubscription(ctx)
 	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-	ccCfg, err := GetSetting[types.CustomCurrencyConfig](settingsSvc, ctx, types.SettingKeyCustomCurrencyConfig)
+	ccCfg, err := GetSetting[types.CustomCurrencyConfig](ctx, settingsSvc, types.SettingKeyCustomCurrencyConfig)
 	if err != nil {
 		return nil, err
 	}
@@ -800,7 +800,7 @@ func (s *subscriptionService) CreateSubscription(ctx context.Context, req dto.Cr
 		if skipped || !invResp.AmountDue.GreaterThan(decimal.Zero) {
 			if !skipped {
 				settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-				invoiceConfig, err := GetSetting[types.InvoiceConfig](settingsSvc, ctx, types.SettingKeyInvoiceConfig)
+				invoiceConfig, err := GetSetting[types.InvoiceConfig](ctx, settingsSvc, types.SettingKeyInvoiceConfig)
 				if err != nil {
 					if archErr := s.archiveDraftCheckoutSubscription(ctx, response.ID); archErr != nil {
 						s.Logger.Error(ctx, "failed to archive draft checkout subscription", "error", archErr, "subscription_id", response.ID)
@@ -4718,7 +4718,7 @@ func (s *subscriptionService) PauseSubscription(
 			}
 		} else {
 			settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-			subscriptionConfig, err := GetSetting[settings.SubscriptionConfig](settingsSvc, txCtx, types.SettingKeySubscriptionConfig)
+			subscriptionConfig, err := GetSetting[settings.SubscriptionConfig](txCtx, settingsSvc, types.SettingKeySubscriptionConfig)
 			if err != nil {
 				return err
 			}
@@ -6037,7 +6037,7 @@ func (s *subscriptionService) ProcessOverdueSubscriptionInvoices(ctx context.Con
 		tenantCtx := context.WithValue(ctx, types.CtxTenantID, env.TenantID)
 		tenantCtx = context.WithValue(tenantCtx, types.CtxEnvironmentID, env.EnvironmentID)
 
-		config, err := GetSetting[settings.SubscriptionConfig](settingsSvc, tenantCtx, types.SettingKeySubscriptionConfig)
+		config, err := GetSetting[settings.SubscriptionConfig](tenantCtx, settingsSvc, types.SettingKeySubscriptionConfig)
 		if err != nil {
 			s.Logger.Error(ctx, "failed to get subscription config for overdue processing",
 				"error", err,
@@ -6270,7 +6270,7 @@ func (s *subscriptionService) ProcessAutoCancellationSubscriptions(ctx context.C
 		tenantCtx := context.WithValue(ctx, types.CtxTenantID, env.TenantID)
 		tenantCtx = context.WithValue(tenantCtx, types.CtxEnvironmentID, env.EnvironmentID)
 
-		envConfig, err := GetSetting[settings.SubscriptionConfig](settingsSvc, tenantCtx, types.SettingKeySubscriptionConfig)
+		envConfig, err := GetSetting[settings.SubscriptionConfig](tenantCtx, settingsSvc, types.SettingKeySubscriptionConfig)
 		if err != nil {
 			s.Logger.Error(ctx, "failed to get subscription config for auto-cancellation",
 				"error", err,
@@ -9231,7 +9231,7 @@ func (s *subscriptionService) ListEarlyCycleEnvironments(ctx context.Context) ([
 // not raised yet.
 func (s *subscriptionService) ListEarlyCycleSubscriptions(ctx context.Context) ([]*subscription.Subscription, error) {
 	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-	config, err := GetSetting[settings.SubscriptionConfig](settingsSvc, ctx, types.SettingKeySubscriptionConfig)
+	config, err := GetSetting[settings.SubscriptionConfig](ctx, settingsSvc, types.SettingKeySubscriptionConfig)
 	if err != nil {
 		return nil, err
 	}
@@ -9289,7 +9289,7 @@ func (s *subscriptionService) ListEarlyCycleSubscriptions(ctx context.Context) (
 // period end, under renewal_invoice_lead_days. The billing workflow checks it on fresh data before raising it.
 func (s *subscriptionService) IsEarlyCycleDue(ctx context.Context, subscriptionID string) (bool, error) {
 	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-	config, err := GetSetting[settings.SubscriptionConfig](settingsSvc, ctx, types.SettingKeySubscriptionConfig)
+	config, err := GetSetting[settings.SubscriptionConfig](ctx, settingsSvc, types.SettingKeySubscriptionConfig)
 	if err != nil {
 		return false, err
 	}

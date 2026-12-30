@@ -244,8 +244,8 @@ func ResolveCustomerForUsageEvent(
 func executeCustomerOnboardingForEvent(ctx context.Context, params ServiceParams, event *events.Event) (*customer.Customer, error) {
 	settingsService := &settingsService{ServiceParams: params}
 	workflowConfig, err := GetSetting[*workflowModels.WorkflowConfig](
-		settingsService,
 		ctx,
+		settingsService,
 		types.SettingKeyCustomerOnboarding,
 	)
 	if err != nil {
@@ -408,7 +408,7 @@ func (s *meterUsageTrackingService) effectiveUsageAlertTiming(ctx context.Contex
 	delay, staleAfter = s.Config.UsageAlerts.ScheduleDelay, s.Config.UsageAlerts.StaleAfter
 	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
 
-	tenantCfg, err := GetSetting[settings.UsageAlertConfig](settingsSvc, ctx, types.SettingKeyUsageAlertConfig)
+	tenantCfg, err := GetSetting[settings.UsageAlertConfig](ctx, settingsSvc, types.SettingKeyUsageAlertConfig)
 	if err != nil {
 		s.Logger.Error(ctx, "usage alerts: failed to read usage alert setting, using deployment defaults",
 			"error", err,
@@ -431,7 +431,7 @@ func (s *meterUsageTrackingService) effectiveUsageAlertFlags(ctx context.Context
 	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
 
 	if s.Config.UsageAlerts.WalletAlertsEnabled {
-		walletCfg, err := GetSetting[types.AlertSettings](settingsSvc, ctx, types.SettingKeyWalletBalanceAlertConfig)
+		walletCfg, err := GetSetting[types.AlertSettings](ctx, settingsSvc, types.SettingKeyWalletBalanceAlertConfig)
 		if err != nil && !ierr.IsNotFound(err) {
 			s.Logger.Error(ctx, "usage alerts: failed to read wallet alert setting, treating as disabled",
 				"error", err,
@@ -441,7 +441,7 @@ func (s *meterUsageTrackingService) effectiveUsageAlertFlags(ctx context.Context
 		wallet = walletCfg.IsAlertEnabled()
 	}
 	if s.Config.UsageAlerts.SpendAlertsEnabled {
-		spendCfg, err := GetSetting[types.AlertToggleConfig](settingsSvc, ctx, types.SettingKeySubscriptionAlertConfig)
+		spendCfg, err := GetSetting[types.AlertToggleConfig](ctx, settingsSvc, types.SettingKeySubscriptionAlertConfig)
 		if err != nil && !ierr.IsNotFound(err) {
 			s.Logger.Error(ctx, "usage alerts: failed to read subscription alert setting, treating as disabled",
 				"error", err,
@@ -451,7 +451,7 @@ func (s *meterUsageTrackingService) effectiveUsageAlertFlags(ctx context.Context
 		spend = spendCfg.IsAlertEnabled()
 	}
 	if s.Config.UsageAlerts.EntitlementAlertsEnabled {
-		entCfg, err := GetSetting[types.AlertToggleConfig](settingsSvc, ctx, types.SettingKeyEntitlementAlertConfig)
+		entCfg, err := GetSetting[types.AlertToggleConfig](ctx, settingsSvc, types.SettingKeyEntitlementAlertConfig)
 		if err != nil && !ierr.IsNotFound(err) {
 			s.Logger.Error(ctx, "usage alerts: failed to read entitlement alert setting, treating as disabled",
 				"error", err,

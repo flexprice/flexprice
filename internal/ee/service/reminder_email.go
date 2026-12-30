@@ -211,7 +211,7 @@ func (s *emailNotificationService) lockForSend(ctx context.Context, id string, r
 }
 
 func (s *emailNotificationService) ReminderEmailExtras(ctx context.Context, invoiceID string) (*dto.ReminderEmailExtras, error) {
-	cfg, err := GetSetting[settings.EmailNotificationConfig](NewSettingsService(s.ServiceParams), ctx, types.SettingKeyEmailNotificationConfig)
+	cfg, err := GetSetting[settings.EmailNotificationConfig](ctx, NewSettingsService(s.ServiceParams), types.SettingKeyEmailNotificationConfig)
 	if err != nil {
 		return nil, err
 	}

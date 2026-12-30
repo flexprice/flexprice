@@ -630,7 +630,7 @@ func (s *customerPortalService) validatePropertyKeys(ctx context.Context, req dt
 
 // usageProperties returns the tenant's portal usage-property config, or nil when unset.
 func (s *customerPortalService) usageProperties(ctx context.Context) (*domainSettings.CustomerPortalUsageProperties, error) {
-	cfg, err := GetSetting[domainSettings.CustomerPortalConfig](&settingsService{ServiceParams: s.ServiceParams}, ctx, types.SettingKeyCustomerPortalConfig)
+	cfg, err := GetSetting[domainSettings.CustomerPortalConfig](ctx, &settingsService{ServiceParams: s.ServiceParams}, types.SettingKeyCustomerPortalConfig)
 	if err != nil {
 		return nil, err
 	}
