@@ -5,7 +5,6 @@ import (
 
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
-	"github.com/flexprice/flexprice/internal/domain/invoice"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
@@ -45,7 +44,7 @@ func (s *emailThreadService) recordInvoiceThread(ctx context.Context, t *emailth
 	}
 
 	t.ThreadStatus = types.EmailThreadStatusOpen
-	if invoiceSettled(inv) {
+	if inv.PaidInFull() {
 		t.ThreadStatus = types.EmailThreadStatusClosed
 	}
 
@@ -83,9 +82,4 @@ func (s *emailThreadService) RecordMailboxSend(ctx context.Context, sent *emaill
 	}
 
 	return s.recomputeReplyState(ctx, threadID, mailbox)
-}
-
-// invoiceSettled checks the balance too: a gateway can report SUCCEEDED for a partial payment.
-func invoiceSettled(inv *invoice.Invoice) bool {
-	return inv.PaymentStatus.SettlesInvoice() && !inv.AmountRemaining.IsPositive()
 }

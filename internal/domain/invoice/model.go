@@ -250,6 +250,11 @@ func (i *Invoice) GetRemainingAmount() decimal.Decimal {
 	return i.AmountDue.Sub(i.AmountPaid)
 }
 
+// PaidInFull checks the balance too: a gateway can report SUCCEEDED for a partial payment.
+func (i *Invoice) PaidInFull() bool {
+	return i.PaymentStatus.SettlesInvoice() && !i.AmountRemaining.IsPositive()
+}
+
 // ResolveServicePeriod returns the coverage envelope of this invoice's selected line items.
 // A nil include selects all items. The end stays exclusive; invalid periods are ignored.
 func (i *Invoice) ResolveServicePeriod(include func(*InvoiceLineItem) bool) (start, end *time.Time) {
