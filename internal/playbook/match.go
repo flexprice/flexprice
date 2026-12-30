@@ -74,14 +74,25 @@ func amountCmp(params ...any) (any, error) {
 	return a.Cmp(b), nil
 }
 
-var programs sync.Map // condition source -> *vm.Program; sources are deterministic, so caching is safe
+// maxCachedPrograms bounds the compiled-program cache, because preview compiles unsaved drafts.
+const maxCachedPrograms = 256
+
+var (
+	programsMu       sync.Mutex
+	programsBySource = map[string]*vm.Program{}
+)
 
 // CompileConditions compiles all conditions into one type-checked boolean expr program; no conditions match everything.
 func CompileConditions(conds []Condition) (*vm.Program, error) {
 	src := ConditionSource(conds)
-	if p, ok := programs.Load(src); ok {
-		return p.(*vm.Program), nil
+
+	programsMu.Lock()
+	cached, ok := programsBySource[src]
+	programsMu.Unlock()
+	if ok {
+		return cached, nil
 	}
+
 	p, err := expr.Compile(src,
 		expr.Env(Subject{}),
 		expr.AsBool(),
@@ -92,7 +103,14 @@ func CompileConditions(conds []Condition) (*vm.Program, error) {
 			WithHint("The Playbook conditions could not be compiled.").
 			Mark(ierr.ErrValidation)
 	}
-	programs.Store(src, p)
+
+	programsMu.Lock()
+	if len(programsBySource) >= maxCachedPrograms {
+		clear(programsBySource)
+	}
+	programsBySource[src] = p
+	programsMu.Unlock()
+
 	return p, nil
 }
 

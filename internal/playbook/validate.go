@@ -30,6 +30,7 @@ const (
 	maxSteps      = 20
 	maxConditions = 20
 	maxWaitDays   = 365
+	maxPromises   = 10
 )
 
 var (
@@ -182,8 +183,8 @@ func validatePromiseConfig(p PromiseConfig, add func(string, string)) {
 	if p.FollowUpApproval.Validate() != nil {
 		add("promise_config.follow_up_approval", "must be ask or auto.")
 	}
-	if p.MaxPromises < 1 {
-		add("promise_config.max_promises", "must be at least 1.")
+	if p.MaxPromises < 1 || p.MaxPromises > maxPromises {
+		add("promise_config.max_promises", fmt.Sprintf("must be from 1 to %d.", maxPromises))
 	}
 	if p.AdditionalPromiseApproval.Validate() != nil {
 		add("promise_config.additional_promise_approval", "must be ask or auto.")

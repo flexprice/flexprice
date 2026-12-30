@@ -78,6 +78,7 @@ func TestParseConfigRejects(t *testing.T) {
 		want string
 	}{
 		{"max promises zero", `{` + minimalSteps + `,"promise_config":{"max_promises":0}}`, "config.promise_config.max_promises"},
+		{"max promises above the limit", `{` + minimalSteps + `,"promise_config":{"max_promises":1000000000}}`, "config.promise_config.max_promises"},
 		{"bad additional approval", `{` + minimalSteps + `,"promise_config":{"additional_promise_approval":"maybe"}}`, "config.promise_config.additional_promise_approval"},
 		{"no steps", `{"steps":[]}`, "config.steps"},
 		{"unknown field", `{` + minimalSteps + `,"colour":"red"}`, "config.colour"},
