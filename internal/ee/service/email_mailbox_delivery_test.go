@@ -125,10 +125,7 @@ func newMailboxFixture(t *testing.T) (*mailboxFixture, context.Context) {
 
 // useNylas points the fixture's mailboxes at client.
 func (f *mailboxFixture) useNylas(client nylas.Client) {
-	params := f.svc.ServiceParams
-	params.ConnectionRepo = f.conns
-
-	f.svc.Mailboxes = NewMailboxService(params, client, f.svc.EncryptionService)
+	f.svc.NylasClient = client
 }
 
 // connect stores the mailbox as connected with the grant, as the locked send reads it.
@@ -302,7 +299,7 @@ func TestRateLimitedMailboxEmailIsListedOnceItsMailboxIsLost(t *testing.T) {
 	}
 	require.False(t, listed(), "waiting out the rate limit on a usable mailbox")
 
-	require.NoError(t, f.svc.Mailboxes.(*mailboxService).patchMetadata(ctx, conn,
+	require.NoError(t, NewMailboxService(f.svc.ServiceParams).(*mailboxService).patchMetadata(ctx, conn,
 		map[string]interface{}{types.MailboxMetaSenderStatus: string(types.MailboxStatusReauthRequired)}, nil))
 	require.True(t, listed(), "the mailbox is lost, so the wait no longer applies")
 }
@@ -425,7 +422,7 @@ func TestMailboxSendStopsWhenTheMailboxIsBeingRemoved(t *testing.T) {
 	conn := f.connect(ctx, t, "conn_gone", "grant")
 	_, err := f.svc.noteMailboxKeyUse(ctx, f.email.ID, "conn_gone", "grant")
 	require.NoError(t, err)
-	require.NoError(t, f.svc.Mailboxes.(*mailboxService).patchMetadata(ctx, conn,
+	require.NoError(t, NewMailboxService(f.svc.ServiceParams).(*mailboxService).patchMetadata(ctx, conn,
 		map[string]interface{}{types.MailboxMetaSenderStatus: string(types.MailboxStatusDisconnected)}, nil))
 
 	var a mailboxAttempt

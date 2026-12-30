@@ -368,6 +368,7 @@ func main() {
 			service.NewCreditNoteService,
 			service.NewRefundService,
 			service.NewConnectionService,
+			service.NewMailboxService,
 			service.NewMarketplaceService,
 			service.NewUsageRecordService,
 			service.NewEntityIntegrationMappingService,
@@ -1105,16 +1106,13 @@ func serviceParamsProviders() fx.Option {
 	return fx.Provide(
 		fx.Annotate(revenue.New, fx.ParamTags(`name:"base"`)),
 		fx.Annotate(selfbilling.New, fx.ParamTags(`name:"base"`)),
-		fx.Annotate(service.NewMailboxService, fx.ParamTags(`name:"base"`)),
-		fx.Annotate(enrichServiceParams, fx.ParamTags(`name:"base"`, ``, ``, ``, ``)),
+		fx.Annotate(enrichServiceParams, fx.ParamTags(`name:"base"`, ``, ``, ``)),
 	)
 }
 
 // enrichServiceParams returns the ServiceParams the rest of the app consumes: the base params plus
-// the revenue-facts service the invoice hooks call, the self-billing hook, the connected mailboxes and the
-// collections hooks.
-func enrichServiceParams(base service.ServiceParams, revenueFacts interfaces.RevenueService, selfBilling selfbilling.Service, rbacService *rbac.RBACService, mailboxes service.MailboxService) service.ServiceParams {
-	base.Mailboxes = mailboxes
+// the revenue-facts service the invoice hooks call, the self-billing hook and the collections hooks.
+func enrichServiceParams(base service.ServiceParams, revenueFacts interfaces.RevenueService, selfBilling selfbilling.Service, rbacService *rbac.RBACService) service.ServiceParams {
 	base.RevenueFacts = revenueFacts
 	base.SelfBilling = selfBilling
 	base.RBAC = rbacService

@@ -120,8 +120,9 @@ func (s *emailNotificationService) sendFromMailboxLocked(ctx context.Context, id
 
 		return nil
 	}
+	mailboxes := NewMailboxService(s.ServiceParams)
 	// Archiving waits for the shared lock, so a send after an archive or reconnect is deferred to the next dispatch.
-	live, err := s.Mailboxes.HoldsGrant(ctx, send.conn.ID, s.EncryptionService.Hash(grantID), false)
+	live, err := mailboxes.HoldsGrant(ctx, send.conn.ID, s.EncryptionService.Hash(grantID), false)
 	if err != nil {
 		return err
 	}
@@ -130,7 +131,7 @@ func (s *emailNotificationService) sendFromMailboxLocked(ctx context.Context, id
 		return errMailboxChanged
 	}
 	// Removal marks the mailbox disconnected before archiving it; the shared lock just taken keeps it so until commit.
-	current, err := s.Mailboxes.current(ctx, send.conn.ID)
+	current, err := mailboxes.current(ctx, send.conn.ID)
 	if err != nil {
 		return err
 	}
@@ -464,12 +465,13 @@ func (s *emailNotificationService) usableMailbox(ctx context.Context, e *emaillo
 			Mark(ierr.ErrInvalidOperation)
 	}
 
-	conn, grantID, err := s.Mailboxes.Grant(ctx, connectionID)
+	mailboxes := NewMailboxService(s.ServiceParams)
+	conn, grantID, err := mailboxes.Grant(ctx, connectionID)
 	if err != nil {
 		return nil, "", nil, err
 	}
 
-	client, err := s.Mailboxes.Client()
+	client, err := mailboxes.Client()
 	if err != nil {
 		return nil, "", nil, err
 	}

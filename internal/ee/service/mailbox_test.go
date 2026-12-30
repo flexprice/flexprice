@@ -38,7 +38,12 @@ func senderTestMailboxes(t *testing.T, repo connection.Repository, webhookSecret
 	cfg.Email.Nylas.APIKey, cfg.Email.Nylas.WebhookSecret = "key", webhookSecret
 	client := testNylasClient(t, "https://api.us.nylas.com")
 
-	return NewMailboxService(ServiceParams{Logger: logger.NewNoopLogger(), Config: cfg, ConnectionRepo: repo}, client, nil), cfg
+	return NewMailboxService(ServiceParams{
+		Logger:         logger.NewNoopLogger(),
+		Config:         cfg,
+		ConnectionRepo: repo,
+		NylasClient:    client,
+	}), cfg
 }
 
 func connectedTestMailbox(ctx context.Context, t *testing.T, repo connection.Repository, id, owner string) {
@@ -132,7 +137,11 @@ func TestDefaultNylasSender_StaysOnTheSharedSenderUnlessRepliesAreReceived(t *te
 			return s
 		},
 		"no nylas client": func() MailboxService {
-			return NewMailboxService(ServiceParams{Logger: logger.NewNoopLogger(), Config: cfg, ConnectionRepo: repo}, nil, nil)
+			return NewMailboxService(ServiceParams{
+				Logger:         logger.NewNoopLogger(),
+				Config:         cfg,
+				ConnectionRepo: repo,
+			})
 		},
 		"local email provider": func() MailboxService {
 			s, cfg := senderTestMailboxes(t, repo, "whsec")

@@ -79,8 +79,14 @@ func mailboxStoreTestService(t *testing.T) (*mailboxService, *testutil.InMemoryC
 	require.NoError(t, err)
 
 	repo := testutil.NewInMemoryConnectionStore()
-	params := ServiceParams{Logger: log, Config: cfg, ConnectionRepo: repo, DB: testutil.NewMockPostgresClient(log)}
-	mailboxes := NewMailboxService(params, nil, enc).(*mailboxService)
+	params := ServiceParams{
+		Logger:            log,
+		Config:            cfg,
+		ConnectionRepo:    repo,
+		DB:                testutil.NewMockPostgresClient(log),
+		EncryptionService: enc,
+	}
+	mailboxes := NewMailboxService(params).(*mailboxService)
 	mailboxes.connectionService = storesConnections{repo: repo, encryption: enc}
 
 	return mailboxes, repo
