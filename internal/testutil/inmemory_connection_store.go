@@ -153,7 +153,7 @@ func connectionFilterFn(ctx context.Context, c *connection.Connection, filter in
 	if !connectionMatchesConditions(c, f.Filters) {
 		return false
 	}
-	if hash, _ := c.Metadata["grant_hash"].(string); f.GrantHash != "" && hash != f.GrantHash {
+	if hash, _ := c.Metadata[types.MailboxMetaGrantHash].(string); f.GrantHash != "" && hash != f.GrantHash {
 		return false
 	}
 

@@ -651,9 +651,8 @@ func TestConnectionHoldsGrantOnlyWhilePublishedWithIt(t *testing.T) {
 		var got bool
 
 		require.NoError(t, f.svc.DB.WithTx(ctx, func(txCtx context.Context) error {
-			var err error
-
-			got, err = mailboxes.HoldsGrant(txCtx, f.connID, h, false)
+			held, err := mailboxes.holdsGrant(txCtx, f.connID, h, false)
+			got = held != nil
 
 			return err
 		}))
@@ -671,18 +670,18 @@ func TestConnectionHoldsGrantOnlyWhilePublishedWithIt(t *testing.T) {
 
 	other := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv) // its own transaction
 	require.NoError(t, f.svc.DB.WithTx(ctx, func(txCtx context.Context) error {
-		if _, err := mailboxes.HoldsGrant(txCtx, f.connID, hash, false); err != nil {
+		if _, err := mailboxes.holdsGrant(txCtx, f.connID, hash, false); err != nil {
 			return err
 		}
 
 		require.NoError(t, f.svc.DB.WithTx(other, func(otherCtx context.Context) error {
-			held, err := mailboxes.HoldsGrant(otherCtx, f.connID, hash, false)
-			require.True(t, held)
+			held, err := mailboxes.holdsGrant(otherCtx, f.connID, hash, false)
+			require.NotNil(t, held)
 
 			return err
 		}), "sends do not wait for each other")
 		err := f.svc.DB.WithTx(other, func(otherCtx context.Context) error {
-			_, err := mailboxes.HoldsGrant(otherCtx, f.connID, hash, true)
+			_, err := mailboxes.holdsGrant(otherCtx, f.connID, hash, true)
 			return err
 		})
 		require.ErrorContains(t, err, "lock", "the change waits for the send")
@@ -701,12 +700,12 @@ func TestGrantHoldersAreFoundAcrossTenantsAndLockedWhileHeld(t *testing.T) {
 	mailboxes := f.mailboxes(entrepo.NewConnectionRepository(f.svc.DB, f.svc.Logger, nil))
 	hash := f.svc.EncryptionService.Hash(recoveryGrant)
 
-	holders, err := mailboxes.GrantHolders(context.Background(), hash)
+	holders, err := mailboxes.grantHolders(context.Background(), hash)
 	require.NoError(t, err)
 	require.Len(t, holders, 1)
 	require.Equal(t, f.tenantID, holders[f.connID].TenantID)
 	require.Equal(t, recoveryEnv, holders[f.connID].EnvironmentID)
-	none, err := mailboxes.GrantHolders(context.Background(), f.svc.EncryptionService.Hash("another-grant"))
+	none, err := mailboxes.grantHolders(context.Background(), f.svc.EncryptionService.Hash("another-grant"))
 	require.NoError(t, err)
 	require.Empty(t, none)
 
@@ -714,9 +713,8 @@ func TestGrantHoldersAreFoundAcrossTenantsAndLockedWhileHeld(t *testing.T) {
 		var got bool
 
 		require.NoError(t, f.svc.DB.WithTx(ctx, func(txCtx context.Context) error {
-			var err error
-
-			got, err = mailboxes.HoldsGrant(txCtx, f.connID, h, true)
+			held, err := mailboxes.holdsGrant(txCtx, f.connID, h, true)
+			got = held != nil
 
 			return err
 		}))
@@ -854,7 +852,7 @@ func TestRemovingAMailboxAwaitingReconnectionIsStillFenced(t *testing.T) {
 	require.NoError(t, patchMailbox(ctx, conns, conn, map[string]interface{}{
 		types.MailboxMetaSenderStatus: string(types.MailboxStatusReauthRequired), "grant_hash": f.svc.EncryptionService.Hash("newer-grant"),
 	}))
-	_, _, grantErr := NewMailboxService(f.svc.ServiceParams).Grant(ctx, f.connID)
+	_, _, grantErr := NewMailboxService(f.svc.ServiceParams).grant(ctx, f.connID)
 	require.Error(t, grantErr, "the mailbox cannot send")
 
 	stale := f.mailboxes(staleConnections{Repository: conns, hash: f.svc.EncryptionService.Hash(recoveryGrant), encryptedGrant: encryptedOld})

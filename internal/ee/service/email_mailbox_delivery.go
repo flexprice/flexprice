@@ -119,23 +119,14 @@ func (s *emailNotificationService) sendFromMailboxLocked(ctx context.Context, id
 
 		return nil
 	}
-	mailboxes := NewMailboxService(s.ServiceParams)
 	// Archiving waits for the shared lock, so a send after an archive or reconnect is deferred to the next dispatch.
-	live, err := mailboxes.HoldsGrant(ctx, send.conn.ID, s.EncryptionService.Hash(grantID), false)
+	// Removal marks the mailbox disconnected before archiving it, and the shared lock keeps it so until commit.
+	held, err := NewMailboxService(s.ServiceParams).holdsGrant(ctx, send.conn.ID, s.EncryptionService.Hash(grantID), false)
 	if err != nil {
 		return err
 	}
 
-	if !live {
-		return errMailboxChanged
-	}
-	// Removal marks the mailbox disconnected before archiving it; the shared lock just taken keeps it so until commit.
-	current, err := mailboxes.current(ctx, send.conn.ID)
-	if err != nil {
-		return err
-	}
-
-	if !current.MailboxSendable() {
+	if held == nil || !held.MailboxSendable() {
 		return errMailboxChanged
 	}
 
@@ -227,7 +218,7 @@ func (s *emailNotificationService) recordMailboxSend(ctx context.Context, cur *e
 	}
 
 	bodyText := lo.CoalesceOrEmpty(cur.Metadata[emaillog.MetaReminderBody], send.composed.content.Text)
-	b = b.WithThreadMessage(utils.MapString(send.conn.Metadata, "display_name"), bodyText, send.attachmentNames())
+	b = b.WithThreadMessage(utils.MapString(send.conn.Metadata, types.MailboxMetaDisplayName), bodyText, send.attachmentNames())
 	if send.resumed && res.ProviderThreadID != "" {
 		// Saved with the sent status: replies may already be in the thread, and are read from the mailbox until
 		// that succeeds (ReconcileMailboxThread).
@@ -434,13 +425,12 @@ func (s *emailNotificationService) usableMailbox(ctx context.Context, e *emaillo
 			Mark(ierr.ErrInvalidOperation)
 	}
 
-	mailboxes := NewMailboxService(s.ServiceParams)
-	conn, grantID, err := mailboxes.Grant(ctx, connectionID)
+	conn, grantID, err := NewMailboxService(s.ServiceParams).grant(ctx, connectionID)
 	if err != nil {
 		return nil, "", nil, err
 	}
 
-	client, err := mailboxes.Client()
+	client, err := requireNylasClient(s.NylasClient)
 	if err != nil {
 		return nil, "", nil, err
 	}

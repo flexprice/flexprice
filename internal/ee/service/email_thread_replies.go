@@ -47,7 +47,7 @@ func (s *emailThreadService) threadMailboxes(ctx context.Context, threads []*ema
 
 	addresses := map[string]string{}
 	for _, c := range conns {
-		addresses[c.ID] = utils.MapString(c.Metadata, "email_address")
+		addresses[c.ID] = utils.MapString(c.Metadata, types.MailboxMetaEmailAddress)
 	}
 
 	for _, t := range threads {

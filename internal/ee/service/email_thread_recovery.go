@@ -65,12 +65,12 @@ func (s *emailThreadService) ReconcileMailboxThread(ctx context.Context, logID s
 
 	connID := lo.FromPtr(e.ConnectionID)
 
-	_, grantID, err := NewMailboxService(s.ServiceParams).Grant(ctx, connID)
+	_, grantID, err := NewMailboxService(s.ServiceParams).grant(ctx, connID)
 	if err != nil {
 		return err
 	}
 
-	client, err := NewMailboxService(s.ServiceParams).Client()
+	client, err := requireNylasClient(s.NylasClient)
 	if err != nil {
 		return err
 	}
@@ -189,12 +189,12 @@ func (s *emailThreadService) recordSentThread(ctx context.Context, logID, grantI
 
 // mailboxStillHolds keeps the mailbox's shared lock for the transaction, so it cannot change before commit.
 func (s *emailThreadService) mailboxStillHolds(ctx context.Context, connID, grantID string) error {
-	live, err := NewMailboxService(s.ServiceParams).HoldsGrant(ctx, connID, s.EncryptionService.Hash(grantID), false)
+	held, err := NewMailboxService(s.ServiceParams).holdsGrant(ctx, connID, s.EncryptionService.Hash(grantID), false)
 	if err != nil {
 		return err
 	}
 
-	if !live {
+	if held == nil {
 		return ierr.NewError("mailbox changed while its thread was read").
 			WithHint("The thread is read again with the mailbox's current connection").
 			Mark(ierr.ErrVersionConflict)

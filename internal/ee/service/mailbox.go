@@ -36,22 +36,16 @@ type MailboxService interface {
 	// CompleteOAuth connects the mailbox of a sign-in the calling user started in this environment.
 	CompleteOAuth(ctx context.Context, req *dto.CompleteMailboxOAuthRequest) (*dto.CompleteMailboxOAuthResponse, error)
 
-	// Client is the deployment's Nylas client, or an invalid-operation error when Nylas is not configured.
-	Client() (nylas.Client, error)
+	// holdsGrant locks the mailbox, and its row when forUpdate, until the transaction ends, and returns it while it is
+	// still published with the grant whose hash is grantHash; nil when it is not, or is missing.
+	holdsGrant(ctx context.Context, id, grantHash string, forUpdate bool) (*connection.Connection, error)
 
-	// HoldsGrant locks the mailbox, and its row when forUpdate, until the transaction ends, and reports whether it is
-	// still published with the grant whose hash is grantHash. A missing mailbox does not hold it.
-	HoldsGrant(ctx context.Context, id, grantHash string, forUpdate bool) (bool, error)
+	// grant is a sendable mailbox and its decrypted grant ID, read from the primary.
+	grant(ctx context.Context, connectionID string) (*connection.Connection, string, error)
 
-	// Grant is a sendable mailbox and its decrypted grant ID, read from the primary.
-	Grant(ctx context.Context, connectionID string) (*connection.Connection, string, error)
-
-	// GrantHolders are the Nylas mailboxes, in any tenant or environment, holding the grant whose hash is grantHash,
+	// grantHolders are the Nylas mailboxes, in any tenant or environment, holding the grant whose hash is grantHash,
 	// keyed by connection ID.
-	GrantHolders(ctx context.Context, grantHash string) (map[string]*connection.Connection, error)
-
-	// current reads the mailbox, published or archived, for the email sends of this package.
-	current(ctx context.Context, id string) (*connection.Connection, error)
+	grantHolders(ctx context.Context, grantHash string) (map[string]*connection.Connection, error)
 
 	// defaultSender is the mailbox reminders send from, or nil when they stay on the shared sender.
 	defaultSender(ctx context.Context) (*connection.Connection, error)
@@ -95,13 +89,15 @@ func connectionNotFound(id string) error {
 // grantLockKeyPrefix keys the advisory lock held while a Nylas grant is stored on a mailbox or revoked, by grant hash.
 const grantLockKeyPrefix = "nylas_grant:"
 
-// Client is the deployment's Nylas client, or an invalid-operation error when Nylas is not configured.
-func (s *mailboxService) Client() (nylas.Client, error) {
-	if s.client == nil {
-		return nil, ierr.NewError("nylas is not configured").WithHint("Connected mailboxes are not configured").Mark(ierr.ErrInvalidOperation)
+// requireNylasClient returns the deployment's Nylas client, or an invalid-operation error when Nylas is not configured.
+func requireNylasClient(client nylas.Client) (nylas.Client, error) {
+	if client == nil {
+		return nil, ierr.NewError("nylas is not configured").
+			WithHint("Connected mailboxes are not configured").
+			Mark(ierr.ErrInvalidOperation)
 	}
 
-	return s.client, nil
+	return client, nil
 }
 
 // lock is shared by sends and exclusive for a change, held until the transaction ends.
@@ -135,7 +131,7 @@ func (s *mailboxService) current(ctx context.Context, id string) (*connection.Co
 	return conns[0], nil
 }
 
-func (s *mailboxService) HoldsGrant(ctx context.Context, id, grantHash string, forUpdate bool) (bool, error) {
+func (s *mailboxService) holdsGrant(ctx context.Context, id, grantHash string, forUpdate bool) (*connection.Connection, error) {
 	var conn *connection.Connection
 
 	err := s.db.WithTx(ctx, func(txCtx context.Context) error {
@@ -153,14 +149,18 @@ func (s *mailboxService) HoldsGrant(ctx context.Context, id, grantHash string, f
 		return err
 	})
 	if ierr.IsNotFound(err) {
-		return false, nil
+		return nil, nil
 	}
 
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 
-	return conn.Status == types.StatusPublished && utils.MapString(conn.Metadata, "grant_hash") == grantHash, nil
+	if conn.Status != types.StatusPublished || utils.MapString(conn.Metadata, types.MailboxMetaGrantHash) != grantHash {
+		return nil, nil
+	}
+
+	return conn, nil
 }
 
 // patchMetadata writes patch, and secret when not nil, over the stored mailbox read under its row lock, so keys patch
@@ -231,8 +231,8 @@ func (s *mailboxService) defaultSender(ctx context.Context) (*connection.Connect
 	return mailboxes[0], nil
 }
 
-// Grant reads the primary: a cached or replica copy can still show a removed or reconnected mailbox as it was.
-func (s *mailboxService) Grant(ctx context.Context, connectionID string) (*connection.Connection, string, error) {
+// grant reads the primary: a cached or replica copy can still show a removed or reconnected mailbox as it was.
+func (s *mailboxService) grant(ctx context.Context, connectionID string) (*connection.Connection, string, error) {
 	conn, err := s.primaryConnection(ctx, connectionID)
 	if err != nil {
 		return nil, "", err
@@ -269,8 +269,8 @@ func (s *mailboxService) primaryConnection(ctx context.Context, connectionID str
 	return conn, err
 }
 
-// GrantHolders reads the writer: a mailbox committed moments ago may not have reached a replica yet.
-func (s *mailboxService) GrantHolders(ctx context.Context, grantHash string) (map[string]*connection.Connection, error) {
+// grantHolders reads the writer: a mailbox committed moments ago may not have reached a replica yet.
+func (s *mailboxService) grantHolders(ctx context.Context, grantHash string) (map[string]*connection.Connection, error) {
 	conns, err := s.connections.List(types.WithForceWriter(ctx), &types.ConnectionFilter{
 		ProviderType:  types.SecretProviderNylas,
 		GrantHash:     grantHash,
@@ -297,13 +297,13 @@ func (s *mailboxService) Delete(ctx context.Context, id string) error {
 	// The grant is read from the row, even while the mailbox awaits reauthorization, so removing it revokes the grant.
 	grantID, grantErr := s.storedGrantID(conn)
 
-	readHash := utils.MapString(conn.Metadata, "grant_hash") // still fenced when the grant cannot be read
+	readHash := utils.MapString(conn.Metadata, types.MailboxMetaGrantHash) // still fenced when the grant cannot be read
 	if grantErr == nil {
 		readHash = s.encryption.Hash(grantID)
 	}
 
 	// Without Nylas configured the grant cannot be revoked, which must not stop the mailbox being removed.
-	client, clientErr := s.Client()
+	client, clientErr := requireNylasClient(s.client)
 	if clientErr != nil && grantErr == nil {
 		s.logger.Error(ctx, "removing a mailbox without revoking its grant", "error", clientErr, "connection_id", id)
 	}
@@ -382,12 +382,12 @@ func (s *mailboxService) underGrantLock(ctx context.Context, id, grantHash strin
 			return ierr.WithError(err).WithHint("The mailbox is being updated; try removing it again").Mark(ierr.ErrServiceUnavailable)
 		}
 
-		current, err := s.HoldsGrant(txCtx, id, grantHash, true)
+		held, err := s.holdsGrant(txCtx, id, grantHash, true)
 		if err != nil {
 			return err
 		}
 
-		if !current {
+		if held == nil {
 			return mailboxErrMailboxChanged()
 		}
 

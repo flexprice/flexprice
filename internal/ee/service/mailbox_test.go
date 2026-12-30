@@ -183,7 +183,7 @@ func TestNylasGrant_ReadsTheReconnectedMailboxPastAStaleCopy(t *testing.T) {
 	expired.Metadata = lo.Assign(map[string]interface{}{}, conn.Metadata, map[string]interface{}{types.MailboxMetaSenderStatus: string(types.MailboxStatusReauthRequired)})
 	s.connections = &staleConnectionReads{InMemoryConnectionStore: repo, stale: map[string]*connection.Connection{conn.ID: &expired}}
 
-	_, grantID, err := s.Grant(ctx, conn.ID)
+	_, grantID, err := s.grant(ctx, conn.ID)
 	require.NoError(t, err, "the primary shows the mailbox connected again")
 	require.Equal(t, "grant-new", grantID)
 
@@ -191,7 +191,7 @@ func TestNylasGrant_ReadsTheReconnectedMailboxPastAStaleCopy(t *testing.T) {
 	connected := *conn
 	s.connections = &staleConnectionReads{InMemoryConnectionStore: repo, stale: map[string]*connection.Connection{conn.ID: &connected}}
 	require.NoError(t, repo.Update(ctx, &expired))
-	_, _, err = s.Grant(ctx, conn.ID)
+	_, _, err = s.grant(ctx, conn.ID)
 	require.True(t, ierr.IsInvalidOperation(err), "got %v", err)
 }
 

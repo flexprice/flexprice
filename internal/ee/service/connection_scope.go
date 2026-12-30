@@ -79,7 +79,7 @@ func requireNewMailbox(ctx context.Context, p ServiceParams, address string) err
 	}
 
 	existing, found := lo.Find(mailboxes, func(c *connection.Connection) bool {
-		return strings.EqualFold(utils.MapString(c.Metadata, "email_address"), address)
+		return strings.EqualFold(utils.MapString(c.Metadata, types.MailboxMetaEmailAddress), address)
 	})
 	if !found {
 		return nil

@@ -37,7 +37,7 @@ func (s *emailThreadService) recordNylasMessage(ctx context.Context, msg *nylas.
 
 	ctx = types.SetEnvironmentID(types.SetTenantID(ctx, match.TenantID), match.EnvironmentID)
 
-	client, err := NewMailboxService(s.ServiceParams).Client()
+	client, err := requireNylasClient(s.NylasClient)
 	if err != nil {
 		return err
 	}
@@ -100,12 +100,12 @@ func (s *emailThreadService) storeNylasMessage(ctx context.Context, messageLog *
 	threadID, providerMessageID := lo.FromPtr(messageLog.EmailThreadID), lo.FromPtr(messageLog.ProviderMessageID)
 	outbound := messageLog.Direction == types.EmailDirectionOutbound
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		live, err := NewMailboxService(s.ServiceParams).HoldsGrant(txCtx, lo.FromPtr(messageLog.ConnectionID), s.EncryptionService.Hash(grantID), false)
+		held, err := NewMailboxService(s.ServiceParams).holdsGrant(txCtx, lo.FromPtr(messageLog.ConnectionID), s.EncryptionService.Hash(grantID), false)
 		if err != nil {
 			return err
 		}
 
-		if !live {
+		if held == nil {
 			s.Logger.Info(txCtx, "mailbox no longer holds the message's grant, ignoring it", "thread_id", threadID)
 			return nil
 		}
