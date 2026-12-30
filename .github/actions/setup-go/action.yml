@@ -1,0 +1,41 @@
+name: Set up Go with the build cache
+description: >-
+  Installs Go and, on pull requests, restores the modules and compiled packages
+  the last push to the base branch saved. setup-go's own cache is keyed on
+  go.sum alone, so the first job to finish fills it and no later build updates it.
+
+outputs:
+  cache-key:
+    description: The key the test job saves the cache under on a push.
+    value: ${{ steps.key.outputs.key }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+      with:
+        go-version-file: go.mod
+        cache: false
+
+    - id: key
+      shell: bash
+      run: |
+        prefix="go-build-$RUNNER_OS-$(go env GOVERSION)"
+        echo "prefix=$prefix-" >> "$GITHUB_OUTPUT"
+        echo "key=$prefix-$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
+    # A push starts from nothing on purpose: the cache it saves then holds this
+    # commit's build and no more, and every test really runs on the base branch.
+    - if: github.event_name == 'pull_request'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cache/go-build
+          ~/go/pkg/mod
+        key: ${{ steps.key.outputs.key }}
+        restore-keys: ${{ steps.key.outputs.prefix }}
+
+    # Quick when the cache holds the modules. Lint reads every line go vet prints
+    # as a finding, so "go: downloading" must not reach it.
+    - shell: bash
+      run: go mod download

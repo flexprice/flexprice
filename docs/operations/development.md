@@ -61,7 +61,7 @@ Set `LINT_BASE` to the actual PR target, for example `make check-changed LINT_BA
 |---|---|
 | Run one suite | `go test -race ./internal/ee/service -run TestWalletServiceSuite` |
 | Agent docs name real paths | `make check-agent-docs` |
-| Full test suite | `make test`, `make test-coverage` |
+| Full test suite | `make test`; `make test-race` adds the race detector, which CI runs after a merge into `develop` or `main` |
 | Branch-scoped pre-push checks: gofmt and goimports on changed files, codelint and golangci-lint on changed lines, loglint, agent docs, `go test -race` on changed packages | `make check-changed` and, for migrations, `make migrate-check` |
 | Logging lint, whole repo | `make lint-ci` |
 | Codelint on changed lines only | `make lint-changed` ([tools/lint/README.md](../../tools/lint/README.md)) |

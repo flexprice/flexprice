@@ -81,7 +81,7 @@ make wt-ports    # list all worktrees, their ports, running/stopped status
 ## Testing
 
 ```bash
-make test              # install-typst + go test -v -race ./internal/...
+make test              # install-typst + go test ./internal/... ./cmd/server
 go test ./internal/... # quicker smoke check (no -race; still needs typst on PATH)
 ```
 

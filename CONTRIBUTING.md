@@ -155,7 +155,6 @@ We use [testutil](./internal/testutil) package to create test data and setup tes
    - Each package should have corresponding `*_test.go` files
    - Use table-driven tests when testing multiple scenarios
    - Mock external dependencies using interfaces
-   - Aim for >80% test coverage for critical paths
 
 2. **Integration Tests**
    - Place integration tests in a separate `integration` package
@@ -169,7 +168,7 @@ Use the following make commands:
 ```
 make test # Run all tests
 make test-verbose # Run all tests with verbose output
-make test-coverage # Run all tests and generate coverage report
+make test-race # Run all tests with the race detector
 ```
 
 
