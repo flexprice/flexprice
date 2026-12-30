@@ -295,6 +295,8 @@ func TestSendWindow(t *testing.T) {
 		{"the customer's time zone", time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), "Asia/Kolkata", false, "09:00", "17:00", time.Date(2026, 12, 4, 3, 30, 0, 0, time.UTC)},
 		// 02:30 does not exist on 14 March 2027 in New York; the window opens at 03:30 EDT, not 01:30 EST.
 		{"a window start the clock skips opens after the gap", time.Date(2027, 3, 11, 5, 0, 0, 0, time.UTC), "America/New_York", false, "02:30", "04:00", time.Date(2027, 3, 14, 7, 30, 0, 0, time.UTC)},
+		// A 02:30–03:00 window lies wholly inside the 14 March gap, so that day has no window and the next day's opens.
+		{"a window the clock skips entirely moves to the next day", time.Date(2027, 3, 11, 5, 0, 0, 0, time.UTC), "America/New_York", false, "02:30", "03:00", time.Date(2027, 3, 15, 6, 30, 0, 0, time.UTC)},
 		// Midnight does not exist on 5 September 2027 in Santiago; the next day still starts on 5 September.
 		{"a skipped midnight still moves to the next day", time.Date(2027, 9, 1, 22, 0, 0, 0, time.UTC), "America/Santiago", false, "09:00", "17:00", time.Date(2027, 9, 5, 12, 0, 0, 0, time.UTC)},
 	}

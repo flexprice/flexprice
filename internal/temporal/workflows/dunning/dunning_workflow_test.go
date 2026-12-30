@@ -10,6 +10,7 @@ import (
 	"github.com/flexprice/flexprice/internal/playbook"
 	"github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/testsuite"
@@ -195,6 +196,33 @@ func TestDunningWorkflow_DryRunCaseA(t *testing.T) {
 	assert.Equal(t, playbook.PromiseMissed, f.last.State.Promises[0].Status)
 	require.NotNil(t, f.steps[2].PromisedDate)
 	assert.Equal(t, at(time.December, 27, 0), *f.steps[2].PromisedDate)
+}
+
+func TestDunningWorkflow_PromiseDuringTheInvoiceReadHoldsTheDueStep(t *testing.T) {
+	env, f := newEnv(t)
+	// Every invoice read takes an hour, so the firm reminder due Dec 11 12:00 waits for a read that ends at 13:00.
+	env.OnActivity(models.ActivityDunningLoadInvoice, mock.Anything, mock.Anything).
+		Return(func(context.Context, models.DunningScope) (models.DunningInvoice, error) {
+			return models.DunningInvoice{Owed: !f.paid}, nil
+		}).
+		After(time.Hour)
+	after(env, at(time.December, 4, 12), func() { approve(t, env, "s1") })
+	after(env, time.Date(2026, time.December, 11, 12, 30, 0, 0, time.UTC), func() {
+		update(t, env, models.DunningUpdateRecordPromise, models.RecordPromiseUpdate{PromiseInput: playbook.PromiseInput{
+			PromisedDate: at(time.December, 20, 0),
+			Source:       "operator",
+		}}, false)
+	})
+	after(env, at(time.December, 15, 10), func() {
+		f.paid = true
+		env.SignalWorkflow(models.DunningSignalPaymentReceived, models.PaymentReceivedSignal{PaymentID: "pay_1"})
+	})
+
+	env.ExecuteWorkflow(DunningWorkflow, input(highValue(t)))
+
+	require.NoError(t, env.GetWorkflowError())
+	assert.Equal(t, []string{"Dec 4 10:00 stage s1"}, f.calls, "the promise made during the read holds the firm reminder")
+	assert.Equal(t, playbook.OutcomePaid, f.last.State.Outcome)
 }
 
 func TestDunningWorkflow_PaymentEndsTheRun(t *testing.T) {

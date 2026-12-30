@@ -301,10 +301,16 @@ func (w window) snap(t time.Time) time.Time {
 			continue
 		}
 
-		if start := w.at(day, w.start); t.Before(start) {
+		// A window the clock change skips entirely has no instant on that day.
+		start, end := w.at(day, w.start), w.at(day, w.end)
+		if !start.Before(end) {
+			continue
+		}
+
+		if t.Before(start) {
 			return start
 		}
-		if t.Before(w.at(day, w.end)) {
+		if t.Before(end) {
 			return t
 		}
 	}
