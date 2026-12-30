@@ -19882,7 +19882,7 @@ const docTemplate = `{
         },
         "/webhook-events/invoice.communication.triggered": {
             "post": {
-                "description": "Fired when an invoice communication (e.g. email notification) is triggered. ` + "`" + `invoice.line_items` + "`" + ` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it), and ` + "`" + `invoice.subscription.plan.prices` + "`" + ` carries only the prices this invoice references, not the plan's full catalogue. Doc-only for parsing.",
+                "description": "Fired when an invoice communication (e.g. email notification) is triggered. ` + "`" + `invoice.line_items` + "`" + ` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it). ` + "`" + `invoice.subscription` + "`" + ` leaves out its line items and its plan's prices; fetch them with GET /subscriptions/{id} and GET /prices/{id}. Doc-only for parsing.",
                 "consumes": [
                     "application/json"
                 ],
@@ -19905,7 +19905,7 @@ const docTemplate = `{
         },
         "/webhook-events/invoice.create.drafted": {
             "post": {
-                "description": "Fired when a new invoice is created in draft state. ` + "`" + `invoice.line_items` + "`" + ` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it), and ` + "`" + `invoice.subscription.plan.prices` + "`" + ` carries only the prices this invoice references, not the plan's full catalogue. Doc-only for parsing.",
+                "description": "Fired when a new invoice is created in draft state. ` + "`" + `invoice.line_items` + "`" + ` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it). ` + "`" + `invoice.subscription` + "`" + ` leaves out its line items and its plan's prices; fetch them with GET /subscriptions/{id} and GET /prices/{id}. Doc-only for parsing.",
                 "consumes": [
                     "application/json"
                 ],
@@ -19951,7 +19951,7 @@ const docTemplate = `{
         },
         "/webhook-events/invoice.payment.overdue": {
             "post": {
-                "description": "Fired when an invoice payment is overdue past the due date. ` + "`" + `invoice.line_items` + "`" + ` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it), and ` + "`" + `invoice.subscription.plan.prices` + "`" + ` carries only the prices this invoice references, not the plan's full catalogue. Doc-only for parsing.",
+                "description": "Fired when an invoice payment is overdue past the due date. ` + "`" + `invoice.line_items` + "`" + ` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it). ` + "`" + `invoice.subscription` + "`" + ` leaves out its line items and its plan's prices; fetch them with GET /subscriptions/{id} and GET /prices/{id}. Doc-only for parsing.",
                 "consumes": [
                     "application/json"
                 ],
@@ -20020,7 +20020,7 @@ const docTemplate = `{
         },
         "/webhook-events/invoice.update": {
             "post": {
-                "description": "Fired when an invoice is updated. ` + "`" + `invoice.line_items` + "`" + ` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it), and ` + "`" + `invoice.subscription.plan.prices` + "`" + ` carries only the prices this invoice references, not the plan's full catalogue. Doc-only for parsing.",
+                "description": "Fired when an invoice is updated. ` + "`" + `invoice.line_items` + "`" + ` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it). ` + "`" + `invoice.subscription` + "`" + ` leaves out its line items and its plan's prices; fetch them with GET /subscriptions/{id} and GET /prices/{id}. Doc-only for parsing.",
                 "consumes": [
                     "application/json"
                 ],
@@ -20043,7 +20043,7 @@ const docTemplate = `{
         },
         "/webhook-events/invoice.update.finalized": {
             "post": {
-                "description": "Fired when an invoice is finalized and locked for payment. ` + "`" + `invoice.line_items` + "`" + ` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it), and ` + "`" + `invoice.subscription.plan.prices` + "`" + ` carries only the prices this invoice references, not the plan's full catalogue. Doc-only for parsing.",
+                "description": "Fired when an invoice is finalized and locked for payment. ` + "`" + `invoice.line_items` + "`" + ` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it). ` + "`" + `invoice.subscription` + "`" + ` leaves out its line items and its plan's prices; fetch them with GET /subscriptions/{id} and GET /prices/{id}. Doc-only for parsing.",
                 "consumes": [
                     "application/json"
                 ],
@@ -20066,7 +20066,7 @@ const docTemplate = `{
         },
         "/webhook-events/invoice.update.payment": {
             "post": {
-                "description": "Fired when an invoice payment status changes. ` + "`" + `invoice.line_items` + "`" + ` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it), and ` + "`" + `invoice.subscription.plan.prices` + "`" + ` carries only the prices this invoice references, not the plan's full catalogue. Doc-only for parsing.",
+                "description": "Fired when an invoice payment status changes. ` + "`" + `invoice.line_items` + "`" + ` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it). ` + "`" + `invoice.subscription` + "`" + ` leaves out its line items and its plan's prices; fetch them with GET /subscriptions/{id} and GET /prices/{id}. Doc-only for parsing.",
                 "consumes": [
                     "application/json"
                 ],
@@ -20089,7 +20089,7 @@ const docTemplate = `{
         },
         "/webhook-events/invoice.update.voided": {
             "post": {
-                "description": "Fired when an invoice is voided (e.g. order cancelled or duplicate). ` + "`" + `invoice.line_items` + "`" + ` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it), and ` + "`" + `invoice.subscription.plan.prices` + "`" + ` carries only the prices this invoice references, not the plan's full catalogue. Doc-only for parsing.",
+                "description": "Fired when an invoice is voided (e.g. order cancelled or duplicate). ` + "`" + `invoice.line_items` + "`" + ` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it). ` + "`" + `invoice.subscription` + "`" + ` leaves out its line items and its plan's prices; fetch them with GET /subscriptions/{id} and GET /prices/{id}. Doc-only for parsing.",
                 "consumes": [
                     "application/json"
                 ],
@@ -30538,11 +30538,29 @@ const docTemplate = `{
         "EmailLogResponse": {
             "type": "object",
             "properties": {
+                "answered_email_log_id": {
+                    "description": "AnsweredEmailLogID is the thread message a console reply answers.",
+                    "type": "string"
+                },
+                "attachments": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "body_text": {
+                    "description": "BodyText is what the sender wrote, without the quoted history.",
+                    "type": "string"
+                },
                 "cc_addresses": {
                     "type": "array",
                     "items": {
                         "type": "string"
                     }
+                },
+                "connection_id": {
+                    "description": "ConnectionID is the connected mailbox that sent or received the email.",
+                    "type": "string"
                 },
                 "created_at": {
                     "type": "string"
@@ -30559,6 +30577,12 @@ const docTemplate = `{
                 "delivery_status": {
                     "$ref": "#/definitions/types.EmailDeliveryStatus"
                 },
+                "direction": {
+                    "$ref": "#/definitions/types.EmailDirection"
+                },
+                "email_thread_id": {
+                    "type": "string"
+                },
                 "entity_id": {
                     "type": "string"
                 },
@@ -30571,6 +30595,9 @@ const docTemplate = `{
                 "from_address": {
                     "type": "string"
                 },
+                "from_name": {
+                    "type": "string"
+                },
                 "id": {
                     "type": "string"
                 },
@@ -30579,6 +30606,17 @@ const docTemplate = `{
                 },
                 "metadata": {
                     "$ref": "#/definitions/types.Metadata"
+                },
+                "next_attempt_at": {
+                    "description": "NextAttemptAt is when a queued email waiting out a provider rate limit may be tried again.",
+                    "type": "string"
+                },
+                "pending_provider_thread_cursor": {
+                    "type": "string"
+                },
+                "pending_provider_thread_id": {
+                    "description": "PendingProviderThreadID is the provider thread of a sent email whose thread is not yet fully recorded, and\nPendingProviderThreadCursor the page of it to read next.",
+                    "type": "string"
                 },
                 "provider": {
                     "$ref": "#/definitions/types.EmailProvider"
@@ -44046,9 +44084,9 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                604800000000000,
+                3600000000000,
                 7200000000000,
-                3600000000000
+                604800000000000
             ],
             "properties": {
                 "unit": {
@@ -44059,9 +44097,9 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "CollectionsPaidWindow",
+                "EntitlementGrantMinDuration",
                 "ExportWorkflowTimeout",
-                "EntitlementGrantMinDuration"
+                "CollectionsPaidWindow"
             ]
         },
         "types.DurationUnit": {
@@ -44090,7 +44128,8 @@ const docTemplate = `{
                 "complained",
                 "failed",
                 "suppressed",
-                "skipped"
+                "skipped",
+                "received"
             ],
             "x-enum-varnames": [
                 "EmailDeliveryStatusQueued",
@@ -44101,7 +44140,8 @@ const docTemplate = `{
                 "EmailDeliveryStatusComplained",
                 "EmailDeliveryStatusFailed",
                 "EmailDeliveryStatusSuppressed",
-                "EmailDeliveryStatusSkipped"
+                "EmailDeliveryStatusSkipped",
+                "EmailDeliveryStatusReceived"
             ]
         },
         "types.EmailLogFilter": {
@@ -44118,6 +44158,14 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/types.EmailDeliveryStatus"
                     }
+                },
+                "direction": {
+                    "description": "Direction selects emails sent to customers (outbound, the default) or received from them (inbound).",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.EmailDirection"
+                        }
+                    ]
                 },
                 "end_time": {
                     "type": "string"
@@ -44171,33 +44219,45 @@ const docTemplate = `{
             "type": "string",
             "enum": [
                 "resend",
-                "local"
+                "local",
+                "nylas"
             ],
             "x-enum-varnames": [
                 "EmailProviderResend",
-                "EmailProviderLocal"
+                "EmailProviderLocal",
+                "EmailProviderNylas"
             ]
         },
         "types.EmailTemplateKey": {
             "type": "string",
             "enum": [
                 "invoice_finalized",
-                "invoice_payment_reminder"
+                "invoice_payment_reminder",
+                "dunning_reply",
+                "customer_reply",
+                "mailbox_message"
             ],
             "x-enum-varnames": [
                 "EmailTemplateInvoiceFinalized",
-                "EmailTemplateInvoicePaymentReminder"
+                "EmailTemplateInvoicePaymentReminder",
+                "EmailTemplateDunningReply",
+                "EmailTemplateCustomerReply",
+                "EmailTemplateMailboxMessage"
             ]
         },
         "types.EmailTrigger": {
             "type": "string",
             "enum": [
                 "auto",
-                "manual"
+                "manual",
+                "inbound",
+                "external"
             ],
             "x-enum-varnames": [
                 "EmailTriggerAuto",
-                "EmailTriggerManual"
+                "EmailTriggerManual",
+                "EmailTriggerInbound",
+                "EmailTriggerExternal"
             ]
         },
         "types.EntitlementAggregationMode": {
@@ -47624,7 +47684,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "period_start": {
-                    "description": "Exact-match on the window boundaries. Together with SubscriptionID these identify a single row:\nthey are the columns the table's unique index is built on.",
+                    "description": "A daily window may contain multiple incremental records.",
                     "type": "string"
                 },
                 "plan_id": {
@@ -49994,6 +50054,17 @@ const docTemplate = `{
                 "CustomerDeletionStateCancelled"
             ]
         },
+        "types.EmailDirection": {
+            "type": "string",
+            "enum": [
+                "outbound",
+                "inbound"
+            ],
+            "x-enum-varnames": [
+                "EmailDirectionOutbound",
+                "EmailDirectionInbound"
+            ]
+        },
         "types.EmailType": {
             "type": "string",
             "enum": [
@@ -51607,26 +51678,6 @@ const docTemplate = `{
                 }
             }
         },
-        "webhookDto.Meter": {
-            "type": "object",
-            "properties": {
-                "aggregation": {
-                    "$ref": "#/definitions/meter.Aggregation"
-                },
-                "event_name": {
-                    "type": "string"
-                },
-                "id": {
-                    "type": "string"
-                },
-                "name": {
-                    "type": "string"
-                },
-                "reset_usage": {
-                    "$ref": "#/definitions/types.ResetUsage"
-                }
-            }
-        },
         "webhookDto.Payment": {
             "type": "object",
             "properties": {
@@ -51754,86 +51805,6 @@ const docTemplate = `{
                 },
                 "name": {
                     "type": "string"
-                },
-                "prices": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/webhookDto.Price"
-                    }
-                }
-            }
-        },
-        "webhookDto.Price": {
-            "type": "object",
-            "properties": {
-                "amount": {
-                    "type": "string"
-                },
-                "billing_cadence": {
-                    "$ref": "#/definitions/types.BillingCadence"
-                },
-                "billing_model": {
-                    "$ref": "#/definitions/types.BillingModel"
-                },
-                "billing_period": {
-                    "$ref": "#/definitions/types.BillingPeriod"
-                },
-                "billing_period_count": {
-                    "type": "integer"
-                },
-                "currency": {
-                    "type": "string"
-                },
-                "description": {
-                    "type": "string"
-                },
-                "display_amount": {
-                    "type": "string"
-                },
-                "display_name": {
-                    "type": "string"
-                },
-                "display_price_unit_amount": {
-                    "type": "string"
-                },
-                "id": {
-                    "type": "string"
-                },
-                "invoice_cadence": {
-                    "$ref": "#/definitions/types.InvoiceCadence"
-                },
-                "lookup_key": {
-                    "type": "string"
-                },
-                "metadata": {
-                    "$ref": "#/definitions/price.JSONBMetadata"
-                },
-                "meter": {
-                    "$ref": "#/definitions/webhookDto.Meter"
-                },
-                "meter_id": {
-                    "type": "string"
-                },
-                "price_unit": {
-                    "type": "string"
-                },
-                "price_unit_amount": {
-                    "type": "string"
-                },
-                "tier_mode": {
-                    "$ref": "#/definitions/types.BillingTier"
-                },
-                "tiers": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/price.PriceTier"
-                    }
-                },
-                "transform_quantity": {
-                    "$ref": "#/definitions/price.JSONBTransformQuantity"
-                },
-                "type": {
-                    "$ref": "#/definitions/types.PriceType"
                 }
             }
         },
@@ -52042,12 +52013,6 @@ const docTemplate = `{
                 "invoicing_customer_id": {
                     "type": "string"
                 },
-                "line_items": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/webhookDto.SubscriptionLineItem"
-                    }
-                },
                 "lookup_key": {
                     "type": "string"
                 },
@@ -52061,7 +52026,7 @@ const docTemplate = `{
                     "$ref": "#/definitions/types.PauseStatus"
                 },
                 "plan": {
-                    "description": "Plan, LineItems and CouponAssociations are populated only on the invoice\nwebhook (newInvoiceSubscription), where a consumer needs to price a line.",
+                    "description": "Plan and CouponAssociations are populated only on the invoice webhook (newInvoiceSubscription).",
                     "allOf": [
                         {
                             "$ref": "#/definitions/webhookDto.Plan"
@@ -52084,74 +52049,6 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "trial_start": {
-                    "type": "string"
-                }
-            }
-        },
-        "webhookDto.SubscriptionLineItem": {
-            "type": "object",
-            "properties": {
-                "billing_period": {
-                    "$ref": "#/definitions/types.BillingPeriod"
-                },
-                "billing_period_count": {
-                    "type": "integer"
-                },
-                "currency": {
-                    "type": "string"
-                },
-                "display_name": {
-                    "type": "string"
-                },
-                "end_date": {
-                    "type": "string"
-                },
-                "entity_id": {
-                    "type": "string"
-                },
-                "entity_type": {
-                    "$ref": "#/definitions/types.SubscriptionLineItemEntityType"
-                },
-                "id": {
-                    "type": "string"
-                },
-                "invoice_cadence": {
-                    "$ref": "#/definitions/types.InvoiceCadence"
-                },
-                "metadata": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "type": "string"
-                    }
-                },
-                "meter_display_name": {
-                    "type": "string"
-                },
-                "meter_id": {
-                    "type": "string"
-                },
-                "plan_display_name": {
-                    "type": "string"
-                },
-                "price": {
-                    "$ref": "#/definitions/webhookDto.Price"
-                },
-                "price_id": {
-                    "type": "string"
-                },
-                "price_type": {
-                    "$ref": "#/definitions/types.PriceType"
-                },
-                "price_unit": {
-                    "type": "string"
-                },
-                "quantity": {
-                    "type": "string"
-                },
-                "start_date": {
-                    "type": "string"
-                },
-                "subscription_id": {
                     "type": "string"
                 }
             }

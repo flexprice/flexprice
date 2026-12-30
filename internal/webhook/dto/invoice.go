@@ -4,11 +4,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
-	"github.com/flexprice/flexprice/internal/domain/meter"
-	"github.com/flexprice/flexprice/internal/domain/price"
-	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 )
 
@@ -106,40 +102,6 @@ type Plan struct {
 	LookupKey   string         `json:"lookup_key,omitempty"`
 	Description string         `json:"description,omitempty"`
 	Metadata    types.Metadata `json:"metadata,omitempty"`
-	Prices      []*Price       `json:"prices,omitempty"`
-}
-
-type Price struct {
-	ID                     string                       `json:"id"`
-	Amount                 decimal.Decimal              `json:"amount" swaggertype:"string"`
-	DisplayAmount          string                       `json:"display_amount"`
-	Currency               string                       `json:"currency"`
-	Type                   types.PriceType              `json:"type"`
-	BillingPeriod          types.BillingPeriod          `json:"billing_period"`
-	BillingPeriodCount     int                          `json:"billing_period_count"`
-	BillingModel           types.BillingModel           `json:"billing_model"`
-	BillingCadence         types.BillingCadence         `json:"billing_cadence"`
-	InvoiceCadence         types.InvoiceCadence         `json:"invoice_cadence"`
-	DisplayName            string                       `json:"display_name,omitempty"`
-	LookupKey              string                       `json:"lookup_key,omitempty"`
-	Description            string                       `json:"description,omitempty"`
-	TierMode               types.BillingTier            `json:"tier_mode,omitempty"`
-	Tiers                  price.JSONBTiers             `json:"tiers,omitempty"`
-	TransformQuantity      price.JSONBTransformQuantity `json:"transform_quantity,omitempty"`
-	MeterID                string                       `json:"meter_id,omitempty"`
-	PriceUnit              *string                      `json:"price_unit,omitempty"`
-	PriceUnitAmount        *decimal.Decimal             `json:"price_unit_amount,omitempty" swaggertype:"string"`
-	DisplayPriceUnitAmount string                       `json:"display_price_unit_amount,omitempty"`
-	Metadata               price.JSONBMetadata          `json:"metadata,omitempty"`
-	Meter                  *Meter                       `json:"meter,omitempty"`
-}
-
-type Meter struct {
-	ID          string            `json:"id"`
-	Name        string            `json:"name"`
-	EventName   string            `json:"event_name"`
-	Aggregation meter.Aggregation `json:"aggregation"`
-	ResetUsage  types.ResetUsage  `json:"reset_usage,omitempty"`
 }
 
 type TaxApplied struct {
@@ -248,110 +210,16 @@ func newInvoiceLineItem(item *dto.InvoiceLineItemResponse) *InvoiceLineItem {
 	}
 }
 
-func newMeter(resp *dto.MeterResponse) *Meter {
-	if resp == nil {
-		return nil
-	}
-	return &Meter{
-		ID:          resp.ID,
-		Name:        resp.Name,
-		EventName:   resp.EventName,
-		Aggregation: resp.Aggregation,
-		ResetUsage:  resp.ResetUsage,
-	}
-}
-
-func newPriceFromDomain(p *price.Price, m *Meter) *Price {
-	if p == nil {
-		return nil
-	}
-	return &Price{
-		ID:                     p.ID,
-		Amount:                 p.Amount,
-		DisplayAmount:          p.DisplayAmount,
-		Currency:               p.Currency,
-		Type:                   p.Type,
-		BillingPeriod:          p.BillingPeriod,
-		BillingPeriodCount:     p.BillingPeriodCount,
-		BillingModel:           p.BillingModel,
-		BillingCadence:         p.BillingCadence,
-		InvoiceCadence:         p.InvoiceCadence,
-		DisplayName:            p.DisplayName,
-		LookupKey:              p.LookupKey,
-		Description:            p.Description,
-		TierMode:               p.TierMode,
-		Tiers:                  p.Tiers,
-		TransformQuantity:      p.TransformQuantity,
-		MeterID:                p.MeterID,
-		PriceUnit:              p.PriceUnit,
-		PriceUnitAmount:        p.PriceUnitAmount,
-		DisplayPriceUnitAmount: p.DisplayPriceUnitAmount,
-		Metadata:               p.Metadata,
-		Meter:                  m,
-	}
-}
-
-func newPrice(resp *dto.PriceResponse) *Price {
-	if resp == nil {
-		return nil
-	}
-	return newPriceFromDomain(resp.Price, newMeter(resp.Meter))
-}
-
-// newPlan keeps only the prices in referencedPriceIDs. A plan's full price
-// catalogue is fixed overhead unrelated to the invoice being sent, and consumers
-// resolve prices by the price_id on a line item.
-func newPlan(resp *dto.PlanResponse, referencedPriceIDs map[string]struct{}) *Plan {
+func newPlan(resp *dto.PlanResponse) *Plan {
 	if resp == nil || resp.Plan == nil {
 		return nil
 	}
-
-	prices := make([]*Price, 0, len(referencedPriceIDs))
-	for _, p := range resp.Prices {
-		if p == nil || p.Price == nil {
-			continue
-		}
-		if _, ok := referencedPriceIDs[p.ID]; !ok {
-			continue
-		}
-		prices = append(prices, newPrice(p))
-	}
-
 	return &Plan{
 		ID:          resp.ID,
 		Name:        resp.Name,
 		LookupKey:   resp.LookupKey,
 		Description: resp.Description,
 		Metadata:    resp.Metadata,
-		Prices:      prices,
-	}
-}
-
-func newSubscriptionLineItem(item *subscription.SubscriptionLineItem) *SubscriptionLineItem {
-	if item == nil {
-		return nil
-	}
-	return &SubscriptionLineItem{
-		ID:                 item.ID,
-		SubscriptionID:     item.SubscriptionID,
-		EntityID:           item.EntityID,
-		EntityType:         item.EntityType,
-		PlanDisplayName:    item.PlanDisplayName,
-		PriceID:            item.PriceID,
-		PriceType:          item.PriceType,
-		MeterID:            item.MeterID,
-		MeterDisplayName:   item.MeterDisplayName,
-		DisplayName:        item.DisplayName,
-		Quantity:           item.Quantity,
-		Currency:           item.Currency,
-		BillingPeriod:      item.BillingPeriod,
-		BillingPeriodCount: item.BillingPeriodCount,
-		InvoiceCadence:     item.InvoiceCadence,
-		StartDate:          item.StartDate,
-		EndDate:            item.EndDate,
-		PriceUnit:          item.PriceUnit,
-		Metadata:           item.Metadata,
-		Price:              newPriceFromDomain(item.Price, nil),
 	}
 }
 
@@ -380,29 +248,15 @@ func newCouponAssociations(resp *dto.SubscriptionResponse) []*CouponAssociation 
 	return associations
 }
 
-// newInvoiceSubscription is the invoice-webhook view of a subscription: the base
-// subscription fields plus the plan, line items and coupon associations an invoice
-// consumer needs to price a line. NewSubscription stays untouched so subscription.*
-// webhooks keep their existing payload.
-func newInvoiceSubscription(resp *dto.SubscriptionResponse, referencedPriceIDs map[string]struct{}) *Subscription {
+// newInvoiceSubscription omits subscription line items and plan prices to stay under the Svix payload limit.
+func newInvoiceSubscription(resp *dto.SubscriptionResponse) *Subscription {
 	sub := NewSubscription(resp)
 	if sub == nil {
 		return nil
 	}
 
-	sub.Plan = newPlan(resp.Plan, referencedPriceIDs)
+	sub.Plan = newPlan(resp.Plan)
 	sub.CouponAssociations = newCouponAssociations(resp)
-
-	lineItems := make([]*SubscriptionLineItem, 0, len(resp.LineItems))
-	for _, item := range resp.LineItems {
-		if li := newSubscriptionLineItem(item); li != nil {
-			lineItems = append(lineItems, li)
-		}
-	}
-	if len(lineItems) > 0 {
-		sub.LineItems = lineItems
-	}
-
 	return sub
 }
 
@@ -472,26 +326,6 @@ func newCouponApplications(applications []*dto.CouponApplicationResponse) []*Cou
 	return applied
 }
 
-// referencedPriceIDs collects the prices a consumer can actually reach from this
-// payload: those on the line items being sent, plus those on the subscription's
-// own line items.
-func referencedPriceIDs(lineItems []*InvoiceLineItem, sub *dto.SubscriptionResponse) map[string]struct{} {
-	ids := make(map[string]struct{})
-	for _, item := range lineItems {
-		if id := lo.FromPtr(item.PriceID); id != "" {
-			ids[id] = struct{}{}
-		}
-	}
-	if sub != nil {
-		for _, item := range sub.LineItems {
-			if item != nil && item.PriceID != "" {
-				ids[item.PriceID] = struct{}{}
-			}
-		}
-	}
-	return ids
-}
-
 func NewInvoice(resp *dto.InvoiceResponse) *Invoice {
 	if resp == nil {
 		return nil
@@ -548,7 +382,7 @@ func NewInvoice(resp *dto.InvoiceResponse) *Invoice {
 		InvoicePDFURL:              resp.InvoicePDFURL,
 		Metadata:                   resp.Metadata,
 		Customer:                   customer,
-		Subscription:               newInvoiceSubscription(resp.Subscription, referencedPriceIDs(lineItems, resp.Subscription)),
+		Subscription:               newInvoiceSubscription(resp.Subscription),
 		LineItems:                  lineItems,
 		Taxes:                      newTaxes(resp.Taxes),
 		TaxSummary:                 resp.TaxSummary,
