@@ -96,10 +96,10 @@ Producers enqueue onto configured **system event** Kafka topic; **`internal/webh
 
 ## Repository conventions
 
-- **Schemas:** Edit `ent/schema/*.go`, run `make generate-ent`, then draft the SQL migration as [`ent/schema/AGENTS.md`](../ent/schema/AGENTS.md) describes. To run the SQL you drafted, use `make migrate-up` with `DATABASE_URL` set to a local database. `make migrate-local` only syncs your local tables from the Ent schema and does not run it. Never `make migrate-ent`: it reads `.env`, which can point at production.
+- **Schemas:** Edit `ent/schema/*.go`, run `make generate-ent`, then draft the SQL migration as [`ent/schema/AGENTS.md`](../ent/schema/AGENTS.md) describes. To run the SQL you drafted, use `make migrate-up` with `DATABASE_URL` set to an empty local database. It stops at the baseline on one built by `make migrate-local`, which only syncs tables from the Ent schema and does not run the SQL. Never `make migrate-ent`: it reads `.env`, which can point at production.
 - **Migrations folders:**  
   - `migrations/versioned/postgres/` — every new Postgres change (dbmate)
-  - `migrations/clickhouse/`, `migrations/versioned/clickhouse/`, `migrations/versioned/clickhouse/replicated/` — a ClickHouse change goes in all three. `make migrate-clickhouse`, the local backend and the Helm job apply the first, and `make migrate-check-clickhouse-parity` compares them
+  - `migrations/clickhouse/`, `migrations/versioned/clickhouse/`, `migrations/versioned/clickhouse/replicated/` — a ClickHouse change goes in all three. `make migrate-clickhouse` and the local backend apply the first, and so does the Helm job unless `migration.clickhouseFile` is set. `make migrate-check-clickhouse-parity` compares them
   - `migrations/baseline/` — the schema snapshot versioned migrations start from  
   - `migrations/postgres/` — the older Postgres scripts; Compose still runs them when it creates the database
 - **Tests:** Prefer colocated `_test.go` files; reuse `internal/testutil` for DB scaffolding.

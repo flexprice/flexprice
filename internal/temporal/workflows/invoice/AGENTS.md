@@ -11,16 +11,6 @@ owns:
 ## Purpose
 Wraps invoice operations that must be durable, retryable, and observable: compute, finalize, void and replace, attempt payment. Temporal guarantees at-least-once execution; workflows must therefore be idempotent.
 
-## Key files
-| File | Role |
-|---|---|
-| `compute_invoice_workflow.go` | Recompute a draft invoice's totals from usage data |
-| `draft_and_compute_subscription_invoice_workflow.go` | Create draft + compute in one durable operation |
-| `finalize_draft_invoice_workflow.go` | Finalize an already computed draft, then attempt payment |
-| `process_invoice_workflow.go` | Compute, finalize, attempt payment; stops after compute when the invoice is `SKIPPED` |
-| `recalculate_invoice_workflow.go` | Void a subscription invoice, unless it is already voided, then create its replacement |
-| `schedule_draft_finalization_workflow.go` | Scheduled batch: finalize all ready draft invoices |
-
 ## Patterns to follow
 - Workflow functions are thin orchestrators — call activities, not service methods directly.
 - Activities in `internal/temporal/activities/` carry the actual logic; workflows compose them.
@@ -35,6 +25,7 @@ Wraps invoice operations that must be durable, retryable, and observable: comput
 - Never call `internal/ee/service` directly from a workflow function — always via activity.
 
 ## Common pitfalls
+- Recalculate voids the original before it creates the replacement. A retry must accept an already voided invoice, and if every attempt fails the original stays voided with no replacement.
 - Side effects (random values, timestamps) must use `workflow.Now(ctx)` and `workflow.SideEffect()` — not `time.Now()`.
 - Non-deterministic code in workflow functions breaks replay. All branching must be deterministic on the same history.
 - Workflow versioning: use `workflow.GetVersion()` when changing workflow logic to preserve running instances.
