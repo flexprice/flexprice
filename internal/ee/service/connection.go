@@ -12,6 +12,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/security"
 	"github.com/flexprice/flexprice/internal/temporal/exportschedule"
 	temporalService "github.com/flexprice/flexprice/internal/temporal/service"
 	"github.com/flexprice/flexprice/internal/types"
@@ -37,11 +38,15 @@ type ConnectionService interface {
 
 type connectionService struct {
 	ServiceParams
+	encryptionService security.EncryptionService
 }
 
 // NewConnectionService creates a new connection service
 func NewConnectionService(params ServiceParams) ConnectionService {
-	return &connectionService{ServiceParams: params}
+	return &connectionService{
+		ServiceParams:     params,
+		encryptionService: params.EncryptionService,
+	}
 }
 
 // encryptMetadata encrypts the structured encrypted secret data
@@ -51,7 +56,7 @@ func (s *connectionService) encryptMetadata(encryptedSecretData types.Connection
 	switch providerType {
 	case types.SecretProviderNylas:
 		if encryptedSecretData.Nylas != nil {
-			grantID, err := s.EncryptionService.Encrypt(encryptedSecretData.Nylas.GrantID)
+			grantID, err := s.encryptionService.Encrypt(encryptedSecretData.Nylas.GrantID)
 			if err != nil {
 				return types.ConnectionMetadata{}, err
 			}
@@ -59,15 +64,15 @@ func (s *connectionService) encryptMetadata(encryptedSecretData types.Connection
 		}
 	case types.SecretProviderStripe:
 		if encryptedSecretData.Stripe != nil {
-			encryptedPublishableKey, err := s.EncryptionService.Encrypt(encryptedSecretData.Stripe.PublishableKey)
+			encryptedPublishableKey, err := s.encryptionService.Encrypt(encryptedSecretData.Stripe.PublishableKey)
 			if err != nil {
 				return types.ConnectionMetadata{}, err
 			}
-			encryptedSecretKey, err := s.EncryptionService.Encrypt(encryptedSecretData.Stripe.SecretKey)
+			encryptedSecretKey, err := s.encryptionService.Encrypt(encryptedSecretData.Stripe.SecretKey)
 			if err != nil {
 				return types.ConnectionMetadata{}, err
 			}
-			encryptedWebhookSecret, err := s.EncryptionService.Encrypt(encryptedSecretData.Stripe.WebhookSecret)
+			encryptedWebhookSecret, err := s.encryptionService.Encrypt(encryptedSecretData.Stripe.WebhookSecret)
 			if err != nil {
 				return types.ConnectionMetadata{}, err
 			}
@@ -82,11 +87,11 @@ func (s *connectionService) encryptMetadata(encryptedSecretData types.Connection
 
 	case types.SecretProviderS3:
 		if encryptedSecretData.S3 != nil {
-			encryptedAccessKeyID, err := s.EncryptionService.Encrypt(encryptedSecretData.S3.AWSAccessKeyID)
+			encryptedAccessKeyID, err := s.encryptionService.Encrypt(encryptedSecretData.S3.AWSAccessKeyID)
 			if err != nil {
 				return types.ConnectionMetadata{}, err
 			}
-			encryptedSecretAccessKey, err := s.EncryptionService.Encrypt(encryptedSecretData.S3.AWSSecretAccessKey)
+			encryptedSecretAccessKey, err := s.encryptionService.Encrypt(encryptedSecretData.S3.AWSSecretAccessKey)
 			if err != nil {
 				return types.ConnectionMetadata{}, err
 			}
@@ -94,7 +99,7 @@ func (s *connectionService) encryptMetadata(encryptedSecretData types.Connection
 			// Encrypt session token if provided (for temporary credentials)
 			var encryptedSessionToken string
 			if encryptedSecretData.S3.AWSSessionToken != "" {
-				encryptedSessionToken, err = s.EncryptionService.Encrypt(encryptedSecretData.S3.AWSSessionToken)
+				encryptedSessionToken, err = s.encryptionService.Encrypt(encryptedSecretData.S3.AWSSessionToken)
 				if err != nil {
 					return types.ConnectionMetadata{}, err
 				}
@@ -109,11 +114,11 @@ func (s *connectionService) encryptMetadata(encryptedSecretData types.Connection
 
 	case types.SecretProviderHubSpot:
 		if encryptedSecretData.HubSpot != nil {
-			encryptedAccessToken, err := s.EncryptionService.Encrypt(encryptedSecretData.HubSpot.AccessToken)
+			encryptedAccessToken, err := s.encryptionService.Encrypt(encryptedSecretData.HubSpot.AccessToken)
 			if err != nil {
 				return types.ConnectionMetadata{}, err
 			}
-			encryptedClientSecret, err := s.EncryptionService.Encrypt(encryptedSecretData.HubSpot.ClientSecret)
+			encryptedClientSecret, err := s.encryptionService.Encrypt(encryptedSecretData.HubSpot.ClientSecret)
 			if err != nil {
 				return types.ConnectionMetadata{}, err
 			}
@@ -127,7 +132,7 @@ func (s *connectionService) encryptMetadata(encryptedSecretData types.Connection
 
 	case types.SecretProviderChargebee:
 		if encryptedSecretData.Chargebee != nil {
-			encryptedAPIKey, err := s.EncryptionService.Encrypt(encryptedSecretData.Chargebee.APIKey)
+			encryptedAPIKey, err := s.encryptionService.Encrypt(encryptedSecretData.Chargebee.APIKey)
 			if err != nil {
 				return types.ConnectionMetadata{}, err
 			}
@@ -135,7 +140,7 @@ func (s *connectionService) encryptMetadata(encryptedSecretData types.Connection
 			// Encrypt webhook secret if provided
 			var encryptedWebhookSecret string
 			if encryptedSecretData.Chargebee.WebhookSecret != "" {
-				encryptedWebhookSecret, err = s.EncryptionService.Encrypt(encryptedSecretData.Chargebee.WebhookSecret)
+				encryptedWebhookSecret, err = s.encryptionService.Encrypt(encryptedSecretData.Chargebee.WebhookSecret)
 				if err != nil {
 					return types.ConnectionMetadata{}, err
 				}
@@ -144,7 +149,7 @@ func (s *connectionService) encryptMetadata(encryptedSecretData types.Connection
 			// Encrypt webhook username if provided
 			var encryptedWebhookUsername string
 			if encryptedSecretData.Chargebee.WebhookUsername != "" {
-				encryptedWebhookUsername, err = s.EncryptionService.Encrypt(encryptedSecretData.Chargebee.WebhookUsername)
+				encryptedWebhookUsername, err = s.encryptionService.Encrypt(encryptedSecretData.Chargebee.WebhookUsername)
 				if err != nil {
 					return types.ConnectionMetadata{}, err
 				}
@@ -153,7 +158,7 @@ func (s *connectionService) encryptMetadata(encryptedSecretData types.Connection
 			// Encrypt webhook password if provided
 			var encryptedWebhookPassword string
 			if encryptedSecretData.Chargebee.WebhookPassword != "" {
-				encryptedWebhookPassword, err = s.EncryptionService.Encrypt(encryptedSecretData.Chargebee.WebhookPassword)
+				encryptedWebhookPassword, err = s.encryptionService.Encrypt(encryptedSecretData.Chargebee.WebhookPassword)
 				if err != nil {
 					return types.ConnectionMetadata{}, err
 				}
@@ -171,11 +176,11 @@ func (s *connectionService) encryptMetadata(encryptedSecretData types.Connection
 
 	case types.SecretProviderRazorpay:
 		if encryptedSecretData.Razorpay != nil {
-			encryptedKeyID, err := s.EncryptionService.Encrypt(encryptedSecretData.Razorpay.KeyID)
+			encryptedKeyID, err := s.encryptionService.Encrypt(encryptedSecretData.Razorpay.KeyID)
 			if err != nil {
 				return types.ConnectionMetadata{}, err
 			}
-			encryptedSecretKey, err := s.EncryptionService.Encrypt(encryptedSecretData.Razorpay.SecretKey)
+			encryptedSecretKey, err := s.encryptionService.Encrypt(encryptedSecretData.Razorpay.SecretKey)
 			if err != nil {
 				return types.ConnectionMetadata{}, err
 			}
@@ -183,7 +188,7 @@ func (s *connectionService) encryptMetadata(encryptedSecretData types.Connection
 			// Encrypt webhook secret if provided (optional)
 			var encryptedWebhookSecret string
 			if encryptedSecretData.Razorpay.WebhookSecret != "" {
-				encryptedWebhookSecret, err = s.EncryptionService.Encrypt(encryptedSecretData.Razorpay.WebhookSecret)
+				encryptedWebhookSecret, err = s.encryptionService.Encrypt(encryptedSecretData.Razorpay.WebhookSecret)
 				if err != nil {
 					return types.ConnectionMetadata{}, err
 				}
@@ -204,11 +209,11 @@ func (s *connectionService) encryptMetadata(encryptedSecretData types.Connection
 				Mark(ierr.ErrValidation)
 		}
 		// Encrypt client credentials
-		encryptedClientID, err := s.EncryptionService.Encrypt(encryptedSecretData.QuickBooks.ClientID)
+		encryptedClientID, err := s.encryptionService.Encrypt(encryptedSecretData.QuickBooks.ClientID)
 		if err != nil {
 			return types.ConnectionMetadata{}, err
 		}
-		encryptedClientSecret, err := s.EncryptionService.Encrypt(encryptedSecretData.QuickBooks.ClientSecret)
+		encryptedClientSecret, err := s.encryptionService.Encrypt(encryptedSecretData.QuickBooks.ClientSecret)
 		if err != nil {
 			return types.ConnectionMetadata{}, err
 		}
@@ -216,7 +221,7 @@ func (s *connectionService) encryptMetadata(encryptedSecretData types.Connection
 		// Encrypt optional auth_code if provided (for initial setup)
 		var encryptedAuthCode string
 		if encryptedSecretData.QuickBooks.AuthCode != "" {
-			encryptedAuthCode, err = s.EncryptionService.Encrypt(encryptedSecretData.QuickBooks.AuthCode)
+			encryptedAuthCode, err = s.encryptionService.Encrypt(encryptedSecretData.QuickBooks.AuthCode)
 			if err != nil {
 				return types.ConnectionMetadata{}, err
 			}
@@ -225,13 +230,13 @@ func (s *connectionService) encryptMetadata(encryptedSecretData types.Connection
 		// Encrypt tokens if already present (for connection updates or manual token provision)
 		var encryptedAccessToken, encryptedRefreshToken string
 		if encryptedSecretData.QuickBooks.AccessToken != "" {
-			encryptedAccessToken, err = s.EncryptionService.Encrypt(encryptedSecretData.QuickBooks.AccessToken)
+			encryptedAccessToken, err = s.encryptionService.Encrypt(encryptedSecretData.QuickBooks.AccessToken)
 			if err != nil {
 				return types.ConnectionMetadata{}, err
 			}
 		}
 		if encryptedSecretData.QuickBooks.RefreshToken != "" {
-			encryptedRefreshToken, err = s.EncryptionService.Encrypt(encryptedSecretData.QuickBooks.RefreshToken)
+			encryptedRefreshToken, err = s.encryptionService.Encrypt(encryptedSecretData.QuickBooks.RefreshToken)
 			if err != nil {
 				return types.ConnectionMetadata{}, err
 			}
@@ -240,7 +245,7 @@ func (s *connectionService) encryptMetadata(encryptedSecretData types.Connection
 		// Encrypt webhook verifier token if provided (optional, for webhook security)
 		var encryptedWebhookVerifierToken string
 		if encryptedSecretData.QuickBooks.WebhookVerifierToken != "" {
-			encryptedWebhookVerifierToken, err = s.EncryptionService.Encrypt(encryptedSecretData.QuickBooks.WebhookVerifierToken)
+			encryptedWebhookVerifierToken, err = s.encryptionService.Encrypt(encryptedSecretData.QuickBooks.WebhookVerifierToken)
 			if err != nil {
 				return types.ConnectionMetadata{}, err
 			}
@@ -267,7 +272,7 @@ func (s *connectionService) encryptMetadata(encryptedSecretData types.Connection
 				Mark(ierr.ErrValidation)
 		}
 		// Encrypt API key
-		encryptedAPIKey, err := s.EncryptionService.Encrypt(encryptedSecretData.Nomod.APIKey)
+		encryptedAPIKey, err := s.encryptionService.Encrypt(encryptedSecretData.Nomod.APIKey)
 		if err != nil {
 			return types.ConnectionMetadata{}, err
 		}
@@ -278,7 +283,7 @@ func (s *connectionService) encryptMetadata(encryptedSecretData types.Connection
 
 		// Encrypt webhook secret if provided
 		if encryptedSecretData.Nomod.WebhookSecret != "" {
-			encryptedWebhookSecret, err := s.EncryptionService.Encrypt(encryptedSecretData.Nomod.WebhookSecret)
+			encryptedWebhookSecret, err := s.encryptionService.Encrypt(encryptedSecretData.Nomod.WebhookSecret)
 			if err != nil {
 				return types.ConnectionMetadata{}, err
 			}
@@ -295,7 +300,7 @@ func (s *connectionService) encryptMetadata(encryptedSecretData types.Connection
 				Mark(ierr.ErrValidation)
 		}
 		// Encrypt secret key (required)
-		encryptedSecretKey, err := s.EncryptionService.Encrypt(encryptedSecretData.Moyasar.SecretKey)
+		encryptedSecretKey, err := s.encryptionService.Encrypt(encryptedSecretData.Moyasar.SecretKey)
 		if err != nil {
 			return types.ConnectionMetadata{}, err
 		}
@@ -306,7 +311,7 @@ func (s *connectionService) encryptMetadata(encryptedSecretData types.Connection
 
 		// Encrypt publishable key if provided (optional)
 		if encryptedSecretData.Moyasar.PublishableKey != "" {
-			encryptedPublishableKey, err := s.EncryptionService.Encrypt(encryptedSecretData.Moyasar.PublishableKey)
+			encryptedPublishableKey, err := s.encryptionService.Encrypt(encryptedSecretData.Moyasar.PublishableKey)
 			if err != nil {
 				return types.ConnectionMetadata{}, err
 			}
@@ -315,7 +320,7 @@ func (s *connectionService) encryptMetadata(encryptedSecretData types.Connection
 
 		// Encrypt webhook secret if provided (optional)
 		if encryptedSecretData.Moyasar.WebhookSecret != "" {
-			encryptedWebhookSecret, err := s.EncryptionService.Encrypt(encryptedSecretData.Moyasar.WebhookSecret)
+			encryptedWebhookSecret, err := s.encryptionService.Encrypt(encryptedSecretData.Moyasar.WebhookSecret)
 			if err != nil {
 				return types.ConnectionMetadata{}, err
 			}
@@ -331,11 +336,11 @@ func (s *connectionService) encryptMetadata(encryptedSecretData types.Connection
 				WithHint("Paddle connection requires encrypted_secret_data with api_key and webhook_secret").
 				Mark(ierr.ErrValidation)
 		}
-		encryptedAPIKey, err := s.EncryptionService.Encrypt(encryptedSecretData.Paddle.APIKey)
+		encryptedAPIKey, err := s.encryptionService.Encrypt(encryptedSecretData.Paddle.APIKey)
 		if err != nil {
 			return types.ConnectionMetadata{}, err
 		}
-		encryptedWebhookSecret, err := s.EncryptionService.Encrypt(encryptedSecretData.Paddle.WebhookSecret)
+		encryptedWebhookSecret, err := s.encryptionService.Encrypt(encryptedSecretData.Paddle.WebhookSecret)
 		if err != nil {
 			return types.ConnectionMetadata{}, err
 		}
@@ -344,7 +349,7 @@ func (s *connectionService) encryptMetadata(encryptedSecretData types.Connection
 			WebhookSecret: encryptedWebhookSecret,
 		}
 		if encryptedSecretData.Paddle.ClientSideToken != "" {
-			encryptedClientSideToken, err := s.EncryptionService.Encrypt(encryptedSecretData.Paddle.ClientSideToken)
+			encryptedClientSideToken, err := s.encryptionService.Encrypt(encryptedSecretData.Paddle.ClientSideToken)
 			if err != nil {
 				return types.ConnectionMetadata{}, err
 			}
@@ -358,11 +363,11 @@ func (s *connectionService) encryptMetadata(encryptedSecretData types.Connection
 				WithHint("Whop connection requires encrypted_secret_data with api_key and company_id").
 				Mark(ierr.ErrValidation)
 		}
-		encryptedAPIKey, err := s.EncryptionService.Encrypt(encryptedSecretData.Whop.APIKey)
+		encryptedAPIKey, err := s.encryptionService.Encrypt(encryptedSecretData.Whop.APIKey)
 		if err != nil {
 			return types.ConnectionMetadata{}, err
 		}
-		encryptedCompanyID, err := s.EncryptionService.Encrypt(encryptedSecretData.Whop.CompanyID)
+		encryptedCompanyID, err := s.encryptionService.Encrypt(encryptedSecretData.Whop.CompanyID)
 		if err != nil {
 			return types.ConnectionMetadata{}, err
 		}
@@ -373,7 +378,7 @@ func (s *connectionService) encryptMetadata(encryptedSecretData types.Connection
 		}
 		// Encrypt webhook secret if provided
 		if encryptedSecretData.Whop.WebhookSecret != "" {
-			encryptedWebhookSecret, encErr := s.EncryptionService.Encrypt(encryptedSecretData.Whop.WebhookSecret)
+			encryptedWebhookSecret, encErr := s.encryptionService.Encrypt(encryptedSecretData.Whop.WebhookSecret)
 			if encErr != nil {
 				return types.ConnectionMetadata{}, encErr
 			}
@@ -388,7 +393,7 @@ func (s *connectionService) encryptMetadata(encryptedSecretData types.Connection
 				WithHint("Tabs connection requires encrypted_secret_data with api_key").
 				Mark(ierr.ErrValidation)
 		}
-		encryptedAPIKey, err := s.EncryptionService.Encrypt(encryptedSecretData.Tabs.APIKey)
+		encryptedAPIKey, err := s.encryptionService.Encrypt(encryptedSecretData.Tabs.APIKey)
 		if err != nil {
 			return types.ConnectionMetadata{}, err
 		}
@@ -403,11 +408,11 @@ func (s *connectionService) encryptMetadata(encryptedSecretData types.Connection
 				WithHint("AWS Marketplace connection requires encrypted_secret_data with role_arn and external_id").
 				Mark(ierr.ErrValidation)
 		}
-		encryptedRoleArn, err := s.EncryptionService.Encrypt(encryptedSecretData.AWSMarketplace.RoleArn)
+		encryptedRoleArn, err := s.encryptionService.Encrypt(encryptedSecretData.AWSMarketplace.RoleArn)
 		if err != nil {
 			return types.ConnectionMetadata{}, err
 		}
-		encryptedExternalID, err := s.EncryptionService.Encrypt(encryptedSecretData.AWSMarketplace.ExternalID)
+		encryptedExternalID, err := s.encryptionService.Encrypt(encryptedSecretData.AWSMarketplace.ExternalID)
 		if err != nil {
 			return types.ConnectionMetadata{}, err
 		}
@@ -423,7 +428,7 @@ func (s *connectionService) encryptMetadata(encryptedSecretData types.Connection
 				WithHint("GCP Marketplace connection requires encrypted_secret_data with credentials_json").
 				Mark(ierr.ErrValidation)
 		}
-		encryptedCredentialsJSON, err := s.EncryptionService.Encrypt(encryptedSecretData.GCPMarketplace.CredentialsJSON)
+		encryptedCredentialsJSON, err := s.encryptionService.Encrypt(encryptedSecretData.GCPMarketplace.CredentialsJSON)
 		if err != nil {
 			return types.ConnectionMetadata{}, err
 		}
@@ -438,15 +443,15 @@ func (s *connectionService) encryptMetadata(encryptedSecretData types.Connection
 				WithHint("Azure Marketplace connection requires encrypted_secret_data with tenant_id, client_id and client_secret").
 				Mark(ierr.ErrValidation)
 		}
-		encryptedTenantID, err := s.EncryptionService.Encrypt(encryptedSecretData.AzureMarketplace.TenantID)
+		encryptedTenantID, err := s.encryptionService.Encrypt(encryptedSecretData.AzureMarketplace.TenantID)
 		if err != nil {
 			return types.ConnectionMetadata{}, err
 		}
-		encryptedClientID, err := s.EncryptionService.Encrypt(encryptedSecretData.AzureMarketplace.ClientID)
+		encryptedClientID, err := s.encryptionService.Encrypt(encryptedSecretData.AzureMarketplace.ClientID)
 		if err != nil {
 			return types.ConnectionMetadata{}, err
 		}
-		encryptedClientSecret, err := s.EncryptionService.Encrypt(encryptedSecretData.AzureMarketplace.ClientSecret)
+		encryptedClientSecret, err := s.encryptionService.Encrypt(encryptedSecretData.AzureMarketplace.ClientSecret)
 		if err != nil {
 			return types.ConnectionMetadata{}, err
 		}
@@ -476,42 +481,42 @@ func (s *connectionService) encryptMetadata(encryptedSecretData types.Connection
 			OAuthSessionData:     z.OAuthSessionData,
 		}
 		if z.ClientID != "" {
-			v, encErr := s.EncryptionService.Encrypt(z.ClientID)
+			v, encErr := s.encryptionService.Encrypt(z.ClientID)
 			if encErr != nil {
 				return types.ConnectionMetadata{}, encErr
 			}
 			out.ClientID = v
 		}
 		if z.ClientSecret != "" {
-			v, encErr := s.EncryptionService.Encrypt(z.ClientSecret)
+			v, encErr := s.encryptionService.Encrypt(z.ClientSecret)
 			if encErr != nil {
 				return types.ConnectionMetadata{}, encErr
 			}
 			out.ClientSecret = v
 		}
 		if z.RefreshToken != "" {
-			v, encErr := s.EncryptionService.Encrypt(z.RefreshToken)
+			v, encErr := s.encryptionService.Encrypt(z.RefreshToken)
 			if encErr != nil {
 				return types.ConnectionMetadata{}, encErr
 			}
 			out.RefreshToken = v
 		}
 		if z.AccessToken != "" {
-			v, encErr := s.EncryptionService.Encrypt(z.AccessToken)
+			v, encErr := s.encryptionService.Encrypt(z.AccessToken)
 			if encErr != nil {
 				return types.ConnectionMetadata{}, encErr
 			}
 			out.AccessToken = v
 		}
 		if z.AuthCode != "" {
-			v, encErr := s.EncryptionService.Encrypt(z.AuthCode)
+			v, encErr := s.encryptionService.Encrypt(z.AuthCode)
 			if encErr != nil {
 				return types.ConnectionMetadata{}, encErr
 			}
 			out.AuthCode = v
 		}
 		if z.WebhookSecret != "" {
-			v, encErr := s.EncryptionService.Encrypt(z.WebhookSecret)
+			v, encErr := s.encryptionService.Encrypt(z.WebhookSecret)
 			if encErr != nil {
 				return types.ConnectionMetadata{}, encErr
 			}
@@ -525,7 +530,7 @@ func (s *connectionService) encryptMetadata(encryptedSecretData types.Connection
 			encryptedData := make(map[string]interface{})
 			for key, value := range encryptedSecretData.Generic.Data {
 				if strValue, ok := value.(string); ok {
-					encryptedValue, err := s.EncryptionService.Encrypt(strValue)
+					encryptedValue, err := s.encryptionService.Encrypt(strValue)
 					if err != nil {
 						return types.ConnectionMetadata{}, err
 					}
@@ -1091,7 +1096,7 @@ func (s *connectionService) UpdateConnection(ctx context.Context, id string, req
 			return nil, ierr.NewError("Zoho Books connection metadata is missing").
 				Mark(ierr.ErrValidation)
 		}
-		encWS, encErr := s.EncryptionService.Encrypt(req.EncryptedSecretData.ZohoBooks.WebhookSecret)
+		encWS, encErr := s.encryptionService.Encrypt(req.EncryptedSecretData.ZohoBooks.WebhookSecret)
 		if encErr != nil {
 			s.Logger.Error(ctx, "failed to encrypt Zoho webhook secret", "error", encErr, "connection_id", id)
 			return nil, encErr
@@ -1109,7 +1114,7 @@ func (s *connectionService) UpdateConnection(ctx context.Context, id string, req
 			return nil, ierr.NewError("Whop connection metadata is missing").
 				Mark(ierr.ErrValidation)
 		}
-		encWS, encErr := s.EncryptionService.Encrypt(req.EncryptedSecretData.Whop.WebhookSecret)
+		encWS, encErr := s.encryptionService.Encrypt(req.EncryptedSecretData.Whop.WebhookSecret)
 		if encErr != nil {
 			s.Logger.Error(ctx, "failed to encrypt Whop webhook secret", "error", encErr, "connection_id", id)
 			return nil, encErr
@@ -1139,7 +1144,7 @@ func (s *connectionService) UpdateConnection(ctx context.Context, id string, req
 			if field.value == "" {
 				continue
 			}
-			encrypted, encErr := s.EncryptionService.Encrypt(field.value)
+			encrypted, encErr := s.encryptionService.Encrypt(field.value)
 			if encErr != nil {
 				s.Logger.Error(ctx, "failed to encrypt Stripe secret", "error", encErr, "connection_id", id)
 				return nil, encErr
@@ -1171,12 +1176,12 @@ func (s *connectionService) UpdateConnection(ctx context.Context, id string, req
 			return nil, ierr.NewError("Chargebee connection metadata is missing").
 				Mark(ierr.ErrValidation)
 		}
-		encUser, encErr := s.EncryptionService.Encrypt(req.EncryptedSecretData.Chargebee.WebhookUsername)
+		encUser, encErr := s.encryptionService.Encrypt(req.EncryptedSecretData.Chargebee.WebhookUsername)
 		if encErr != nil {
 			s.Logger.Error(ctx, "failed to encrypt Chargebee webhook username", "error", encErr, "connection_id", id)
 			return nil, encErr
 		}
-		encPass, encErr := s.EncryptionService.Encrypt(req.EncryptedSecretData.Chargebee.WebhookPassword)
+		encPass, encErr := s.encryptionService.Encrypt(req.EncryptedSecretData.Chargebee.WebhookPassword)
 		if encErr != nil {
 			s.Logger.Error(ctx, "failed to encrypt Chargebee webhook password", "error", encErr, "connection_id", id)
 			return nil, encErr
