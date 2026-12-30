@@ -60,7 +60,10 @@ const (
 
 // mailboxes is the fixture's mailbox service reading connections from repo.
 func (f *recoveryFixture) mailboxes(repo connection.Repository) service.MailboxService {
-	return service.NewMailboxService(f.client, repo, f.svc.DB, f.svc.EncryptionService, f.svc.Config, f.svc.Logger)
+	params := f.engine
+	params.ConnectionRepo = repo
+
+	return service.NewMailboxService(params, f.client, f.engine.EncryptionService)
 }
 
 func newRecoveryFixture(t *testing.T) *recoveryFixture {

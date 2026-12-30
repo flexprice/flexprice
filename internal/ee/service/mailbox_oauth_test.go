@@ -81,10 +81,11 @@ func mailboxStoreTestService(t *testing.T) (*mailboxService, *testutil.InMemoryC
 	require.NoError(t, err)
 
 	repo := testutil.NewInMemoryConnectionStore()
-	mailboxes := NewMailboxService(nil, repo, testutil.NewMockPostgresClient(log), enc, cfg, log)
-	mailboxes.SetConnectionService(storesConnections{repo: repo, encryption: enc})
+	params := ServiceParams{Logger: log, Config: cfg, ConnectionRepo: repo, DB: testutil.NewMockPostgresClient(log)}
+	mailboxes := NewMailboxService(params, nil, enc).(*mailboxService)
+	mailboxes.connectionService = storesConnections{repo: repo, encryption: enc}
 
-	return mailboxes.(*mailboxService), repo
+	return mailboxes, repo
 }
 
 // Nylas returns the browser to the configured redirect URL as given, since Nylas matches it exactly.
