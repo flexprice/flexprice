@@ -12,7 +12,6 @@ import (
 	collectionsdomain "github.com/flexprice/flexprice/internal/domain/collections"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
-	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
 	"github.com/samber/lo"
@@ -459,8 +458,8 @@ func (s *emailThreadService) supersedeMailboxCopy(ctx context.Context, threadID,
 
 // holdAnswer holds a mailbox answer out of the reply state, marked ambiguous with the console replies it may be a copy
 // of when there are any.
-func (s *emailThreadService) holdAnswer(ctx context.Context, threadID, id string, ambiguousFor []string) error {
-	e, err := s.threadMessage(ctx, threadID, id)
+func (s *emailThreadService) holdAnswer(ctx context.Context, id string, ambiguousFor []string) error {
+	e, err := s.EmailLogRepo.Get(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -481,16 +480,10 @@ func (s *emailThreadService) holdAnswer(ctx context.Context, threadID, id string
 }
 
 // releaseAnswer puts a held mailbox answer back into the reply state.
-func (s *emailThreadService) releaseAnswer(ctx context.Context, threadID, id string) error {
-	e, err := s.threadMessage(ctx, threadID, id)
+func (s *emailThreadService) releaseAnswer(ctx context.Context, id string) error {
+	e, err := s.EmailLogRepo.Get(ctx, id)
 	if err != nil {
 		return err
-	}
-
-	_, held := e.Metadata[emaillog.MetaHeldForConsoleReply]
-	_, ambiguous := e.Metadata[emaillog.MetaAmbiguousReplyCopy]
-	if !held && !ambiguous {
-		return nil
 	}
 
 	next := *e
@@ -500,20 +493,4 @@ func (s *emailThreadService) releaseAnswer(ctx context.Context, threadID, id str
 	delete(next.Metadata, emaillog.MetaAmbiguousReplyCopy)
 
 	return s.EmailLogRepo.Update(ctx, &next)
-}
-
-// threadMessage is the email id, refused unless it belongs to the thread.
-func (s *emailThreadService) threadMessage(ctx context.Context, threadID, id string) (*emaillog.EmailLog, error) {
-	e, err := s.EmailLogRepo.Get(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-
-	if lo.FromPtr(e.EmailThreadID) != threadID {
-		return nil, ierr.NewError("email not in thread").
-			WithHint("Email was not found in the thread").
-			Mark(ierr.ErrNotFound)
-	}
-
-	return e, nil
 }

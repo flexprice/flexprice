@@ -159,12 +159,6 @@ func (s *emailThreadService) recordSentReply(ctx context.Context, log *emaillog.
 // replyMailbox is the thread's mailbox and its grant, refused unless the mailbox is in the billing entity scope of ctx,
 // the invoice's, where a reminder picks its mailbox.
 func (s *emailThreadService) replyMailbox(ctx context.Context, connectionID string) (*connection.Connection, string, error) {
-	if connectionID == "" {
-		return nil, "", ierr.NewError("thread mailbox is unavailable").
-			WithHint("Reconnect the mailbox used by this conversation").
-			Mark(ierr.ErrInvalidOperation)
-	}
-
 	conn, grantID, err := NewMailboxService(s.ServiceParams).grant(ctx, connectionID)
 	if err != nil {
 		return nil, "", err
@@ -262,7 +256,7 @@ func (s *emailThreadService) loadReplyThread(ctx context.Context, invoiceID, thr
 		return nil, err
 	}
 
-	if thread.EntityType != types.SystemEntityTypeInvoice || thread.EntityID != invoiceID || thread.Status != types.StatusPublished {
+	if thread.EntityID != invoiceID || thread.Status != types.StatusPublished {
 		return nil, notFound
 	}
 

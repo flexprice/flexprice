@@ -178,7 +178,7 @@ func TestReplyToThread_MailboxMustBelongToTheInvoicesBillingEntity(t *testing.T)
 	}
 
 	_, _, err = svc.replyMailbox(scoped, "")
-	require.True(t, ierr.IsInvalidOperation(err), "a thread without a mailbox is refused: %v", err)
+	require.True(t, ierr.IsNotFound(err), "a thread without a mailbox is refused: %v", err)
 }
 
 // Console replies hold a writer connection while they send, so only a few send at once; one beyond that waits for a

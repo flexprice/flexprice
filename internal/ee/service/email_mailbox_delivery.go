@@ -381,7 +381,6 @@ func (s *emailNotificationService) queuedForDispatch(ctx context.Context, limit 
 	}
 
 	queued := lo.UniqBy(append(ready, stranded...), func(e *emaillog.EmailLog) string { return e.ID })
-	queued = lo.Reject(queued, func(e *emaillog.EmailLog, _ int) bool { return e.TemplateKey == types.EmailTemplateDunningReply })
 	sort.SliceStable(queued, func(i, j int) bool {
 		mi := queued[i].Trigger == types.EmailTriggerManual
 		mj := queued[j].Trigger == types.EmailTriggerManual

@@ -275,10 +275,8 @@ func (s *emailThreadService) takeOverStalledReply(ctx context.Context, logID str
 	threadID := lo.FromPtr(log.EmailThreadID)
 
 	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		if threadID != "" {
-			if err := s.lockThreadInvoice(txCtx, threadID); err != nil {
-				return err
-			}
+		if err := s.lockThreadInvoice(txCtx, threadID); err != nil {
+			return err
 		}
 
 		cur, err := s.EmailLogRepo.GetForUpdate(txCtx, logID)
@@ -287,7 +285,7 @@ func (s *emailThreadService) takeOverStalledReply(ctx context.Context, logID str
 		}
 
 		next := failReplyMaybeSent(cur, "its request stopped before recording the outcome")
-		if err := s.EmailLogRepo.Update(txCtx, next); err != nil || threadID == "" {
+		if err := s.EmailLogRepo.Update(txCtx, next); err != nil {
 			return err
 		}
 

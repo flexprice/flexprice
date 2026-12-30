@@ -202,7 +202,7 @@ func (s *emailThreadService) applyMessageReplyState(ctx context.Context, message
 		}
 
 		if held {
-			if err := s.holdAnswer(ctx, threadID, id, nil); err != nil {
+			if err := s.holdAnswer(ctx, id, nil); err != nil {
 				return err
 			}
 		}
@@ -330,23 +330,8 @@ const consoleReplyWindow = 10 * time.Minute
 // consoleAnswerHeld reports a console reply still sending, however long ago it was queued: until the stalled reply
 // sweep takes it over, a mailbox copy may be its copy and so cannot say which message it answered.
 func (s *emailThreadService) consoleAnswerHeld(ctx context.Context, threadID string) (bool, error) {
-	t, err := s.EmailThreadRepo.Get(ctx, threadID)
-	if ierr.IsNotFound(err) {
-		return false, nil
-	}
-
-	if err != nil {
-		return false, err
-	}
-
-	if t.EntityType != types.SystemEntityTypeInvoice {
-		return false, nil
-	}
-
 	filter := threadLogFilter(threadID)
 	filter.AnyStatus = false
-	filter.EntityType = types.SystemEntityTypeInvoice
-	filter.EntityIDs = []string{t.EntityID}
 	filter.TemplateKeys = []types.EmailTemplateKey{types.EmailTemplateDunningReply}
 	filter.DeliveryStatuses = []types.EmailDeliveryStatus{types.EmailDeliveryStatusQueued}
 
@@ -400,7 +385,7 @@ func (s *emailThreadService) recordConsoleReplyCopies(ctx context.Context, threa
 
 	for _, m := range logs {
 		if matched := ambiguous[m.ID]; len(matched) > 0 {
-			if err := s.holdAnswer(ctx, threadID, m.ID, matched); err != nil {
+			if err := s.holdAnswer(ctx, m.ID, matched); err != nil {
 				return err
 			}
 		}
@@ -420,7 +405,7 @@ func (s *emailThreadService) recordConsoleReplyCopies(ctx context.Context, threa
 	}
 
 	for _, id := range resolved {
-		if err := s.releaseAnswer(ctx, threadID, id); err != nil {
+		if err := s.releaseAnswer(ctx, id); err != nil {
 			return err
 		}
 	}
@@ -558,7 +543,7 @@ func (s *emailThreadService) settleAnswerHeldForConsoleReply(ctx context.Context
 				continue
 			}
 
-			if err := s.releaseAnswer(txCtx, threadID, m.ID); err != nil {
+			if err := s.releaseAnswer(txCtx, m.ID); err != nil {
 				return err
 			}
 		}
