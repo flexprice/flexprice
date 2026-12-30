@@ -77,7 +77,12 @@ func (s *reminderService) List(ctx context.Context, req *dto.ListRemindersReques
 		filter.Statuses = []types.ReminderStatus{types.ReminderStatus(req.Status)}
 	}
 
-	query := collectionsdomain.Query{AsOf: asOf, Text: req.Q, Currency: normalizedCurrency(req.Currency), Range: req.ToDomain()}
+	query := collectionsdomain.Query{
+		AsOf:     asOf,
+		Text:     req.Q,
+		Currency: normalizedCurrency(req.Currency),
+		Range:    req.ToDomain(),
+	}
 
 	invoices, hasMore, err := s.CollectionsRepo.ListInvoicesWithReminders(ctx, query, filter, req.PageOffset(), req.PageLimit())
 	if err != nil {
@@ -637,7 +642,10 @@ func (s *reminderService) reminderEmails(ctx context.Context, rows []collections
 	for _, e := range logs {
 		if e.TemplateKey == types.EmailTemplateInvoicePaymentReminder && lo.FromPtr(e.IdempotencyKey) == keys[e.EntityID] {
 			emails[e.EntityID] = &dto.ReminderEmailStatus{
-				Status: e.DeliveryStatus, To: e.ToAddresses, SentAt: e.SentAt, StatusReason: lo.FromPtr(e.StatusReason),
+				Status:       e.DeliveryStatus,
+				To:           e.ToAddresses,
+				SentAt:       e.SentAt,
+				StatusReason: lo.FromPtr(e.StatusReason),
 			}
 		}
 	}
