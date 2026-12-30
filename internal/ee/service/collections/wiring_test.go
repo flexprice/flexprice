@@ -10,9 +10,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// wire completes engine params as the server does: the mailbox service on client, then the collections hooks.
+// wire completes engine params as the server does: the Nylas client, then the collections hooks.
 func wire(sp service.ServiceParams, client nylas.Client) service.ServiceParams {
-	sp.Mailboxes = service.NewMailboxService(sp, client, sp.EncryptionService)
+	sp.NylasClient = client
 	sp.Collections = NewHooks(NewServiceParams(sp, service.NewSettingsService(sp), service.NewEmailNotificationService(sp)))
 
 	return sp

@@ -45,11 +45,12 @@ func TestHandleNylasWebhook_AGrantNotificationAsksForTheMailboxToBeReconnected(t
 	svc := newReminderService(ServiceParams{
 		Logger: log, Config: cfg, DB: db, EncryptionService: enc, ConnectionRepo: conns,
 		Mailboxes: service.NewMailboxService(service.ServiceParams{
-			Logger:         log,
-			Config:         cfg,
-			ConnectionRepo: conns,
-			DB:             db,
-		}, nil, enc),
+			Logger:            log,
+			Config:            cfg,
+			ConnectionRepo:    conns,
+			DB:                db,
+			EncryptionService: enc,
+		}),
 	})
 	status := func() string {
 		c, err := conns.Get(ctx, "conn_1")

@@ -70,16 +70,14 @@ type mailboxService struct {
 	now               func() time.Time
 }
 
-// NewMailboxService takes a nil client when Nylas is not configured. params are the base ServiceParams, built before
-// this service and so without it: the connection service CompleteOAuth creates a mailbox's connection with never
-// reaches Mailboxes, which only removing a mailbox uses.
-func NewMailboxService(params ServiceParams, client nylas.Client, encryption security.EncryptionService) MailboxService {
+// NewMailboxService builds the mailbox service from ServiceParams; its client is nil when Nylas is not configured.
+func NewMailboxService(params ServiceParams) MailboxService {
 	return &mailboxService{
-		client:            client,
+		client:            params.NylasClient,
 		connections:       params.ConnectionRepo,
-		connectionService: NewConnectionService(params, encryption),
+		connectionService: NewConnectionService(params, params.EncryptionService),
 		db:                params.DB,
-		encryption:        encryption,
+		encryption:        params.EncryptionService,
 		config:            params.Config,
 		logger:            params.Logger,
 		now:               clock.Now,

@@ -39,7 +39,7 @@ func (s *emailNotificationService) QueueReminderEmail(ctx context.Context, r ema
 	if err != nil {
 		return nil, err
 	}
-	mailbox, err := s.Mailboxes.defaultSender(scopedCtx)
+	mailbox, err := NewMailboxService(s.ServiceParams).defaultSender(scopedCtx)
 	if err != nil {
 		return nil, err
 	}
