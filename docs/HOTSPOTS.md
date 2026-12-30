@@ -66,11 +66,11 @@ Legend: **Impact radius** estimates blast radius across teams/features.
 
 ---
 
-## 7. Generated Ent layer (`internal/repository/ent/**`)
+## 7. Generated Ent layer (`ent/**`, except `ent/schema`)
 
 | Attribute | Evidence |
 | --------- | ------- |
-| **Why risky** | Easy to mistakenly hand-edit regenerated files; merges can produce subtle runtime mismatches versus schema snapshots. Risky DDL from schema drift if migrations not staged carefully. |
+| **Why risky** | Easy to mistakenly hand-edit regenerated files (the repositories in `internal/repository/ent/` are hand-written and safe to edit); merges can produce subtle runtime mismatches versus schema snapshots. Risky DDL from schema drift if migrations not staged carefully. |
 | **Impact radius** | All transactional persistence paths. |
 | **Suggested improvements** | Always edit schema source; enforce CI diff checks on regenerated code; segregate destructive migrations with expand/contract playbook. |
 
@@ -80,19 +80,15 @@ Legend: **Impact radius** estimates blast radius across teams/features.
 
 | Attribute | Evidence |
 | --------- | ------- |
-| **Why risky** | Multiple consumer sections (`events`, `events_lazy`, `events_post_processing`, `wallet_alert`, benchmarking, onboarding, transform pipelines) multiply misconfiguration probabilities (wrong group ID → duplicate processing). |
+| **Why risky** | Multiple consumer sections (`events`, `events_lazy`, bulk, `wallet_alert`, activity logs, benchmarking, onboarding, transform pipelines) multiply misconfiguration probabilities (wrong group ID → duplicate processing). |
 | **Impact radius** | Metering accuracy, downstream billing completeness, alerting. |
 | **Suggested improvements** | Centralize naming constants; CI validation asserting expected handler ↔ topic coupling; dashboards for lag per documented pair. |
 
 ---
 
-## 9. Feature usage tracker complexity (`internal/ee/service/feature_usage_tracking.go` reported large + Temporal pings)
+## 9. Retired: feature usage tracker
 
-| Attribute | Evidence |
-| --------- | ------- |
-| **Why risky** | Computation + ClickHouse interplay + Temporal scheduling intertwined — difficult to replay deterministically vs raw events repository. |
-| **Impact radius** | Entitlements, usage limits, alerting, dashboards, exports depending on aggregates. |
-| **Suggested improvements** | Split read vs write pathways; crystallize deterministic recompute jobs with idempotency markers. |
+`feature_usage_tracking.go` was removed in 9c1eb3f85. Reads moved to `internal/ee/service/meter_usage.go`, writes to `meter_usage_tracking.go`.
 
 ---
 

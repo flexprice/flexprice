@@ -61,7 +61,7 @@ Client → Gin (api/v1/events) → EventService (+ publisher.EventPublisher)
   → Kafka (events topic configured)
     → Watermill Router (middleware: poison/DLQ, retry, throttle per handler)
       → EventConsumptionService → ClickHouse (events.Repository impl)
-      → Optional post-processing hooks / feature pipelines (parallel consumers per config)
+      → MeterUsageTrackingService → meter_usage (parallel consumers per config)
 ```
 
 **Upstream:** External clients / SDKs.  
@@ -93,7 +93,7 @@ Domain action / activity → Kafka system_events topic → WebhookService consum
 
 `internal/ee/service/factory.go` defines **`ServiceParams`**, the shared dependency struct for constructing services:
 
-- **Repositories**: ~35+ interfaces (PostgreSQL aggregates + event-related repos split by concern).
+- **Repositories**: every repository interface, around 80 (PostgreSQL aggregates + event-related repos split by concern).
 - **Cross-cutting**: `Logger`, `Config`, `postgres.IClient`, publishers (`publisher.EventPublisher`, `webhook` publisher via params), HTTP client, proration calculator, **`integration.Factory`**, pubsubs for wallet alerts and usage benchmarks.
 
 **Why it matters:** Nearly every feature service constructor fans in through this struct → **high fan-in** on `factory.go` and **high fan-out** from any service holding `ServiceParams` (implicit access to the whole persistence surface).
@@ -121,7 +121,7 @@ Domain action / activity → Kafka system_events topic → WebhookService consum
 | `cmd/server/main.go` | Essentially every production package registered in Fx |
 | `internal/temporal/registration.go` | Instantiates many **inline** services + activities/workflows from multiple integrations |
 | `internal/webhook/handler`, `payload` | Multiple read services to assemble webhook payloads |
-| Large services (`subscription`, `invoice`, `billing`, `feature_usage_tracking`) | Many repos + Temporal + integrations + publishers |
+| Large services (`subscription`, `invoice`, `billing`, `meter_usage`) | Many repos + Temporal + integrations + publishers |
 
 ---
 
@@ -144,7 +144,7 @@ Go compile-time cycles are avoided, but **logical cycles** appear:
 
 1. **Temporal registration** constructs `service.New*` inside `registration.go`, duplicating some Fx wiring paths — risk of divergence between DI graph and worker-local instances.
 2. **Global Temporal accessor** (`GetGlobalTemporalService`) lets API handlers and deep services enqueue workflows **without** explicit constructor injection → hidden coupling + harder testing boundaries.
-3. **Feature pipelines**: event consumption triggers feature usage and may schedule Temporal work → depends on operational ordering (`registerRouterHandlers` in `cmd/server/main.go`).
+3. **Usage pipelines**: meter usage tracking writes the rows billing reads and may start Temporal work → depends on operational ordering (`registerRouterHandlers` in `cmd/server/main.go`).
 
 ---
 
@@ -173,6 +173,6 @@ Go compile-time cycles are avoided, but **logical cycles** appear:
 
 Automated layering checks (not committed here) commonly use:
 
-- `go-flowchart` / `goviz` / `graphify-out/graph.json` (see `CLAUDE.md` graphify section if generated in repo).
+- `go-flowchart` / `goviz` / `graphify-out/graph.json` (see the Graphify section of [`ARCHITECTURE.md`](ARCHITECTURE.md)).
 
 When adding such tooling, regenerate docs or link generated artifacts rather than contradicting verified structure.

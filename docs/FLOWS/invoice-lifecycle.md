@@ -39,7 +39,7 @@ Temporal integration points noted in hotspots: **`internal/api/v1/invoice`** dir
 - `internal/ee/service/invoice.go` (dominant orchestrator)
 - `internal/api/v1/invoice.go`
 - `internal/domain/invoice/**`
-- `internal/repository/ent` invoice + line entities
+- `internal/repository/ent` invoice + line item repositories
 - `internal/temporal/workflows/invoice*` + correlated activities (`internal/temporal/activities/invoice`)
 - PSP-specific sync workflows (QuickBooks/Zoho/etc.)
 
@@ -83,13 +83,15 @@ Poison/partial commit prevention requires explicit compensation patterns impleme
 
 ## State transitions
 
-Consult `internal/types` + invoice domain enums; typical arcs:
+`invoice_status` (`types.InvoiceStatus`) and `payment_status` (`types.PaymentStatus`) move separately. There is no "open" or "paid" invoice status.
 
 ```
-draft → open/pending_payment → paid
-draft → void
-paid → refunded / credited (via credit notes)
+DRAFT ↔ SKIPPED                      compute finds nothing to bill; a later compute can reopen it
+DRAFT → FINALIZED                    one-way
+DRAFT / SKIPPED / FINALIZED → VOIDED one-way; value the customer already paid is refunded
 ```
+
+A paid invoice is `FINALIZED` with `payment_status` `SUCCEEDED` or `OVERPAID`. Refunds and credit notes change `payment_status` and the refunded amount, never `invoice_status`.
 
 ## Related flows
 

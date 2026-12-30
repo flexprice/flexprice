@@ -89,7 +89,7 @@ Temporal workflows retry activities; webhook publisher emits post-state notifica
 Representative coarse states (consult domain enums/models for authoritative lists):
 
 ```
-draft invoice → finalized → paid / void / credited
+draft invoice → finalized (paid, refunded and credited are its payment status) → voided
 wallet balance adjusts with applications of credits/grants alongside invoice settlement
 subscriptions advance billing periods (active ↔ paused ↔ cancelled variants)
 ```

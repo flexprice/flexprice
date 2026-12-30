@@ -31,7 +31,7 @@ Shared workflows live in [Flexprice Harness](https://github.com/flexprice/harnes
 - **billing entity**: the legal entity a connection belongs to when billing entities are on. See [Billing entity scope](#billing-entity-scope).
 - **customer**, **plan**, **price**, **subscription**, **line item**: who is billed, the catalogue, one charge, the customer's active plan, one priced row on it.
 - **period edge**: a billing period boundary. Edges are whole seconds; see [Time precision](#time-precision).
-- **invoice**: `draft` is recomputable, `finalized` is a document, `voided` is dead. Finalize and void are one-way.
+- **invoice**: `draft` is recomputable, `skipped` is a draft with nothing to bill, `finalized` is a document, `voided` is dead. Finalize and void are one-way. Whether it is paid is its separate `payment_status`.
 - **wallet**, **credit grant**, **commitment**: prepaid balance, an allocation into it, and a promise to spend that is billed by **billing terms** and **instalments**.
 - **meter**, **event**, **meter_usage**: what we measure, one raw usage record, the windowed aggregate ClickHouse serves.
 - **feature**, **entitlement**: a capability and the customer's allowance for it.
@@ -56,7 +56,7 @@ Shared workflows live in [Flexprice Harness](https://github.com/flexprice/harnes
 | `internal/domain/<entity>/` | Models, repository interfaces, builders, `FromEnt` | Depends on nothing above it |
 | `internal/repository/ent/`, `internal/repository/clickhouse/` | Repository implementations | The only packages that run queries; see `internal/repository/ent/AGENTS.md` |
 | `internal/ee/service/` | All business logic; `ServiceParams` in `factory.go` wires it | Keep related helpers with their service. Name new files for distinct responsibilities. |
-| `internal/ee/service/{admin,revenue,selfbilling}/` | Sub-domains with their own `AGENTS.md` | |
+| `internal/ee/service/{admin,revenue}/` | Sub-domains with their own `AGENTS.md` | |
 | `internal/api/v1/`, `internal/api/dto/` | Public handlers and wire types | Parse, validate, delegate, respond |
 | `internal/api/admin/` | Operator handlers, admin mode only | Never mounted on the public router |
 | `internal/integration/<provider>/` | Provider adapters behind `internal/integration/factory.go` | Gateway SDK types stay here |
@@ -69,6 +69,7 @@ Shared workflows live in [Flexprice Harness](https://github.com/flexprice/harnes
 | `ent/schema/` | Data model | See `ent/schema/AGENTS.md` |
 | `migrations/versioned/` | dbmate SQL, Postgres and ClickHouse | New file sorts last; `make migrate-check` passes |
 | `docs/FLOWS/`, `docs/design/` | How a flow works end to end; dated design docs | Update the flow doc when the flow changes |
+| `docs/prds/` | Historical, except the files its `README.md` lists | Never evidence of how the code behaves today |
 
 There is no internal/service package any more; business logic lives in `internal/ee/service/`.
 

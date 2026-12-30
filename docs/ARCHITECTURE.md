@@ -29,7 +29,7 @@ FlexPrice is monetization infrastructure: **metering**, **pricing**, **subscript
 
 | Layer | Location | Responsibility | May import |
 | ----- | -------- | ------------- | ----------- |
-| **Domain** | `internal/domain/` | Entities, repo interfaces | stdlib / shared primitives only |
+| **Domain** | `internal/domain/` | Entities, repo interfaces, `FromEnt` mappers | shared primitives, other domain packages, generated `ent` types for the mappers |
 | **Repository** | `internal/repository/` | Persist domain models via Ent / ClickHouse | domain, infra clients |
 | **Service** | `internal/ee/service/` | Business rules orchestration | domain, repos, integrations, Temporal client interfaces, publishers |
 | **API** | `internal/api/` | HTTP serialization, routing, coarse validation | services, dto, middleware |
@@ -86,7 +86,7 @@ Controlled by **`FLEXPRICE_DEPLOYMENT_MODE`** (see [`REPO_MAP.md`](REPO_MAP.md) 
 2. `EventService` validates and maps payloads to domain models.
 3. `publisher.EventPublisher` routes to Kafka and/or DynamoDB depending on runtime config (`config.Event`).
 4. `EventConsumptionService` (and sibling lazy/replay consumers) subscribe via Watermill, apply throttles (`middleware.NewThrottle` per handler registration), persist into ClickHouse.
-5. Derivative trackers (`feature_usage_tracking`, cost sheet meter usage, etc.) subscribe to overlapping topics/partitions consistent with YAML consumer groups — **consult `internal/config/config.yaml` when changing concurrency semantics**.
+5. Derivative trackers (`meter_usage_tracking`, wallet balance alerts, etc.) subscribe to overlapping topics/partitions consistent with YAML consumer groups — **consult `internal/config/config.yaml` when changing concurrency semantics**.
 
 ### System / outbound webhooks
 
@@ -96,11 +96,11 @@ Producers enqueue onto configured **system event** Kafka topic; **`internal/webh
 
 ## Repository conventions
 
-- **Schemas:** Edit `ent/schema/*.go`; run **`make generate-ent`** then **`make migrate-ent`** (or generate SQL migrations for prod flow per `Makefile`).
+- **Schemas:** Edit `ent/schema/*.go`, run `make generate-ent`, then draft the SQL migration as [`ent/schema/AGENTS.md`](../ent/schema/AGENTS.md) describes. Apply it locally with `make migrate-local`. Never `make migrate-ent`: it reads `.env`, which can point at production.
 - **Migrations folders:**  
-  - `migrations/postgres/` — foundational SQL snapshots / seeds  
-  - `migrations/clickhouse/` — ClickHouse DDL lineage  
-  Always confirm whether Ent auto-migrations vs explicit SQL applies in deployment target before shipping risky DDL.
+  - `migrations/versioned/` — every new Postgres and ClickHouse change (dbmate)  
+  - `migrations/baseline/` — the schema snapshot versioned migrations start from  
+  - `migrations/postgres/`, `migrations/clickhouse/` — the older lineage; Compose and local setup still read them
 - **Tests:** Prefer colocated `_test.go` files; reuse `internal/testutil` for DB scaffolding.
 
 ---

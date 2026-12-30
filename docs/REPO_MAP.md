@@ -16,8 +16,9 @@ FlexPrice is a **Go monolith** (Gin HTTP + Uber Fx DI) that can split by **deplo
 
 | Entry | Role |
 | ----- | ---- |
-| `cmd/server/main.go` | Sole application binary: wires Fx modules, registers HTTP handlers, starts pub/sub router (optional), Temporal workers (optional), Gin server |
+| `cmd/server/main.go` | The server binary: wires Fx modules, registers HTTP handlers, starts pub/sub router (optional), Temporal workers (optional), Gin server |
 | `cmd/migrate/main.go` | Database migration tooling (separate binary) |
+| `cmd/dlq/main.go` | Replays dead-letter messages (separate binary) |
 
 There is **no separate `consumer` binary** in `cmd/`; consumer behavior is activated via `FLEXPRICE_DEPLOYMENT_MODE` (see `internal/types` and `cmd/server/main.go`).
 
@@ -30,9 +31,9 @@ Controlled by configuration (`deployment.mode`). Same codebase, different runtim
 | Mode | HTTP API | Kafka message router / handlers | Temporal workers |
 | ---- | -------- | -------------------------------- | ---------------- |
 | `local` (default) | Yes | Full processing registrations | Yes |
-| `api` | Yes | Router runs; ingestion handlers **not** registered | No |
+| `api` | Yes | Router runs with no handlers registered | No |
 | `consumer` | No | Full processing registrations | No |
-| `temporal_worker` | No | Minimal (webhook/integration paths for activity-side publishing) | Yes |
+| `temporal_worker` | No | Router runs with no handlers registered; events its activities publish are consumed by a `consumer` process | Yes |
 | `admin` | Admin portal API only. Public API is not mounted | No | No |
 
 ### Admin portal
@@ -80,8 +81,8 @@ flowchart TB
   api --> infra
 ```
 
-- **Domain** (`internal/domain/*`): Models and repository **interfaces only** — no Implementations importing Ent.
-- **Repository** (`internal/repository/*`): PostgreSQL via **Ent generated code** under `repository/ent/`, analytics via **`repository/clickhouse/`**.
+- **Domain** (`internal/domain/*`): Models, builders and repository **interfaces**. Ent is imported only for the `FromEnt` mappers.
+- **Repository** (`internal/repository/*`): hand-written. PostgreSQL in `internal/repository/ent/`, on top of the Ent client generated into the top-level `ent/`; analytics in `internal/repository/clickhouse/`.
 - **Service** (`internal/ee/service/*`): Business orchestration; primary consumer of domain interfaces and infrastructure facades.
 - **API** (`internal/api/v1`, `internal/api/cron` — one remaining legacy trigger, `internal/api/dto`): HTTP adapters; validates and maps DTOs; **no duplicated business rules**.
 - **Admin portal** (`internal/api/admin`, `internal/api/dto/admin`, `internal/ee/service/admin`): operator API for tenant accounts and settings. Served only when `deployment.mode=admin`. Not part of the public API.
@@ -113,7 +114,7 @@ flowchart TB
 | Shared types | `internal/types/` | Context keys, headers, enums, deployment constants |
 | Test utilities | `internal/testutil/` | DB setup, fixtures, in-memory stores |
 | Ent schema | `ent/schema/` | Source of truth for PostgreSQL entities (run `make generate-ent`) |
-| SQL migrations | `migrations/postgres/`, `migrations/clickhouse/` | Versioned DDL (parallel to Ent migrations in workflows) |
+| SQL migrations | `migrations/versioned/` | dbmate SQL for Postgres and ClickHouse; see `ent/schema/AGENTS.md`. `migrations/postgres/` and `migrations/clickhouse/` are the older lineage |
 | SDKs | `api/go`, `api/python`, `api/typescript`, `api/mcp` | Generated from OpenAPI; custom overlay in `api/custom/` |
 | Ops / local | `docker-compose*.yml`, `Makefile` | Compose stacks, codegen, test shortcuts |
 
@@ -123,13 +124,13 @@ flowchart TB
 
 ### PostgreSQL (transactional)
 
-- **ORM:** Ent (`ent/schema/*` → generated `repository/ent/*`).
+- **ORM:** Ent (`ent/schema/*` → generated `ent/*`). The repositories in `internal/repository/ent/*` are hand-written.
 - Core aggregates: tenants, environments, users, customers, plans, prices, subscriptions, invoices, payments, wallets, coupons, addons, integrations, secrets, workflows, scheduled tasks, etc.
 
 ### ClickHouse (metering / analytics)
 
-- Consumption services write/query via `repository/clickhouse/` (events, processed events, feature usage, cost sheet usage, meter usage, raw events, benchmarks).
-- Migrations under `migrations/clickhouse/`.
+- Consumption services write/query via `repository/clickhouse/` (events, processed events, meter usage, raw events, benchmarks).
+- Migrations under `migrations/versioned/clickhouse/`.
 
 ### Kafka topics (from `internal/config/config.yaml`)
 
@@ -138,7 +139,7 @@ Representative configured topics:
 - **`events`** — primary usage event stream after API ingest / publish pipeline.
 - **`events_lazy`** — deferred/low-priority processing path.
 - **`events_backfill`** — replay/backfill inputs.
-- **`events_post_processing`** (+ backfill variant) — post-processing stage.
+- **`staging_events_bulk`** — bulk ingestion.
 - **`events_dlq`** — dead-letter when configured for the Watermill router.
 - **`flexprice_system_events`** (webhook/system event bus naming in config sections).
 - **`wallet_alert`**, benchmarking topics, **`onboarding_events`**, transform pipeline topics (staging-oriented keys in yaml).
@@ -171,7 +172,7 @@ Exact binding is **per config section** (event processing vs webhook vs integrat
 
 ### Generated code
 
-- **Do not hand-edit** `internal/repository/ent/*` (Ent codegen), large portions of **`api/*/generated`**, etc. Prefer schema + codegen + merge-custom for SDKs.
+- **Do not hand-edit** `ent/` (except `ent/schema`), `api/{go,python,typescript}` or `docs/swagger`. Edit the schema, the handler annotations or `api/custom/`, then regenerate. `internal/repository/ent/` is not generated.
 
 ---
 

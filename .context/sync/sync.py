@@ -120,7 +120,6 @@ Rules:
   - Update "Patterns" or "Common pitfalls" if the diff reveals new patterns or removes old ones.
   - Do NOT rewrite sections that have not changed.
   - Do NOT add improvement suggestions or TODOs — those go in .context/findings/.
-  - Bump synced_sha to HEAD SHA and synced_at to current ISO 8601 UTC timestamp in the frontmatter.
 Output: the COMPLETE updated AGENTS.md content, nothing else.
 After the LLM produces the file, run:
   python3 .context/sync/sync.py --advance --file """ + node['file'] + "\n")

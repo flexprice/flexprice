@@ -1,5 +1,7 @@
 # Meter Usage Detailed Analytics — Complete Flow
 
+> **Status: historical (June 2026).** The endpoint and the query sections still give the outline, but the cost and commitment sections describe `feature_usage_tracking.go`, which was removed in 9c1eb3f85, and the line numbers no longer match. Costs are now computed by `calculateCosts` in `internal/ee/service/meter_usage.go`; read that instead.
+
 This document traces the full execution path of the `POST /v1/meter-usage/detailed-analytics` endpoint, from HTTP request through every function call and SQL query fired to ClickHouse.
 
 ---
