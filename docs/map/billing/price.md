@@ -6,7 +6,7 @@ Last checked against `e76989e96` on 2026-12-30. Struct: `internal/domain/price/m
 
 ## Why it is shaped this way
 
-- **The amount never changes.** `internal/ee/service/price.go:UpdatePrice` ends the current row and creates a new one that starts at the same instant. Old invoices and old line items keep pointing at the rate they were billed on.
+- **The amount never changes.** `internal/ee/service/price.go:UpdatePrice` ends the current row and creates a new one that starts at the same instant. Old invoices and old line items keep pointing at the rate they were billed on. The exception is two import scripts, `scripts/internal/feature_import.go` and `scripts/internal/pricing_import.go`, which update the amount in place with SQL.
 - **`ParentPriceID` is the root of the chain, not the previous version.** Every later version carries the same one.
 - **An override is a price owned by the subscription.** `OverrideSource` says whether someone typed it (`MANUAL`) or it was computed from a markup (`MARKUP`). Only a markup copy sets `OverriddenPriceID`.
 - **`Sequence` is the sync cursor.** It moves when a price is created or ended, and plan price sync compares it with the subscription's `SyncedPriceSequence`.
@@ -40,7 +40,8 @@ Last checked against `e76989e96` on 2026-12-30. Struct: `internal/domain/price/m
   - `internal/ee/service/subscription.go:buildOverridePriceRequest` for a subscription override, and `internal/ee/service/subscription_markup.go:buildMarkupPriceRequest`, which adds to it for a marked-up copy
   - `internal/api/dto/subscription_line_item.go:ToCreatePriceRequest` for a price created with a line item
   - both create paths in `internal/repository/ent/price.go`, and `internal/domain/price/model.go:FromEnt`
-- **How a cost is calculated.** Every consumer in [where usage becomes money](../README.md#where-usage-becomes-money), and also proration in `internal/ee/service/line_item_proration.go`, ARR in `internal/ee/service/arr_pricing.go` and cost sheets in `internal/ee/service/costsheet_usage_tracking.go`.
+- **How a cost is calculated.** Every consumer in [where usage becomes money](usage-to-money.md), and also proration in `internal/ee/service/line_item_proration.go`, ARR in `internal/ee/service/arr_pricing.go` and cost sheets in `internal/ee/service/costsheet_usage_tracking.go`.
+- **Plan price sync.** The live one is `internal/ee/service/plan.go:SyncPlanPricesV2`; both sync routes use it. `internal/ee/service/plan.go:SyncPlanPrices` is left over: its handler is not routed, but its workflow can still be started by hand from Temporal, so check with a maintainer before deleting it.
 - **`BucketSize`.** Read it through `internal/domain/price/model.go:ResolveBucketSize`. A direct read misses older setups where the size is on the meter.
 
 **Does not hit**
@@ -56,3 +57,9 @@ Last checked against `e76989e96` on 2026-12-30. Struct: `internal/domain/price/m
 | `internal/ee/service/price.go:CreatePrice` and `internal/ee/service/price.go:CreateBulkPrice` | Creation, with validation |
 | `internal/ee/service/price.go:UpdatePrice` and `internal/ee/service/price.go:DeletePrice` | A new version, or an end date. Delete does not remove the row |
 | `internal/ee/service/plan.go:ClonePlan` and `internal/temporal/activities/environment/environment_activities.go` | Copies written straight to the repository, **without** the validation in `CreatePrice` |
+
+A starting point for finding the others:
+
+```bash
+git grep -niE 'pricerepo\.(create|update|delete|set|clear)|\.price\.(create|update|delete)[a-z]*\(|update +prices( |$)' -- 'internal/**/*.go' 'scripts/**/*.go' ':!*_test.go' ':!internal/testutil'
+```

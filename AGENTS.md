@@ -15,6 +15,8 @@ Flexprice is monetization infrastructure for AI-native and SaaS companies: usage
 
 We like small systems that make the correct behaviour unsurprising. Find the real constraint, then fight for the smallest change that satisfies it. Do not preserve complexity because it exists, and do not add machinery because it looks thorough.
 
+Before changing how a subscription, line item, price or invoice behaves, or how usage becomes money (billing, wallet balance, usage analytics), open the matching page through `docs/map/README.md`. It lists the other writers, copies and readers. When you delegate, name the page in the task.
+
 Use `discover` before adding an abstraction. Most of what you need already exists: a service method, a builder, a `testutil` store, a flow in `docs/FLOWS`. Search for it, read it, extend it. A wrapper around an existing method, a near-copy of an existing function, or a branch for a state the code cannot reach are the three things reviewers reject most.
 
 Keep simple logic inline, even in a large PR. **Extract a small helper only when at least four distinct production callers need the same rule, or when isolating a complex decision makes the caller substantially easier to follow.** Count callers across the whole change. Repeated calls from one function, tests and hypothetical reuse do not count. Keep existing contracts and shared billing or tenant rules in their canonical place.
@@ -69,7 +71,7 @@ Shared workflows live in [Flexprice Harness](https://github.com/flexprice/harnes
 | `ent/schema/` | Data model | See `ent/schema/AGENTS.md` |
 | `migrations/versioned/` | dbmate SQL, Postgres and ClickHouse | New file sorts last; `make migrate-check` passes |
 | `docs/FLOWS/`, `docs/design/` | How a flow works end to end; dated design docs | Update the flow doc when the flow changes |
-| `docs/map/` | What a change to a subscription, line item, price or invoice reaches | Read `docs/map/README.md` before changing one; fix the card when it is wrong |
+| `docs/map/` | What a change to a billing object reaches | Fix the card in the same PR when it is wrong |
 
 There is no internal/service package any more; business logic lives in `internal/ee/service/`.
 

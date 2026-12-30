@@ -3,8 +3,8 @@ nodes:
 - file: internal/domain/invoice/AGENTS.md
   owns:
   - internal/domain/invoice/**
-  synced_sha: e51f3457ab1252f2b38b55d0c145c71212b7bc1e
-  synced_at: '2026-12-30T10:36:45.398746+00:00'
+  synced_sha: 38f08718295fbf87ca580b5bfb2d7745be5a0acc
+  synced_at: '2026-12-30T12:46:29.061605+00:00'
 - file: internal/api/v1/AGENTS.md
   owns:
   - internal/api/v1/**

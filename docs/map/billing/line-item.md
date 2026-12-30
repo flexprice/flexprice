@@ -42,8 +42,6 @@ Last checked against `e76989e96` on 2026-12-30. Struct: `internal/domain/subscri
 
 ## Who writes it
 
-Searching for `SubscriptionLineItemRepo` misses the last row.
-
 | Writer | What |
 |---|---|
 | `internal/ee/service/subscription_line_item.go:AddSubscriptionLineItem` and `internal/ee/service/subscription_line_item.go:UpdateSubscriptionLineItem` | The line item API |
@@ -52,3 +50,11 @@ Searching for `SubscriptionLineItemRepo` misses the last row.
 | `internal/ee/service/plan.go:SyncPlanPricesV2` and `internal/ee/service/addon.go:createAddonSyncLineItems` | New lines after a plan or add-on price is published |
 | `internal/ee/service/subscription.go:cancelAllLineItemsForSubscription` | Cancellation |
 | `internal/repository/ent/plan_price_sync_v2.go:TerminatePlanPricesLineItemsV2` and `internal/repository/ent/addon_price_sync.go:TerminateEndedAddonLineItems` | **Raw SQL** that ends lines when their price ends |
+| `internal/repository/ent/markup_line_end.go:endLinesOnMarkedUpCopies` | Ends lines on a marked-up copy when the price it was made from ends. Both syncs above call it |
+| `internal/repository/ent/plan_price_sync.go:TerminateExpiredPlanPricesLineItems` | **Raw SQL**, left over with the old plan price sync |
+
+A starting point for finding the others. Its last pattern finds SQL where `UPDATE` is on a line of its own:
+
+```bash
+git grep -niE '(\.|subscription)lineitemrepo\.(create|update|delete|bulk)|\.subscriptionlineitem\.(create|update|delete)[a-z]*\(|update +subscription_line_items( |$)|^[[:space:]]*update$' -- 'internal/**/*.go' 'scripts/**/*.go' ':!*_test.go' ':!internal/testutil'
+```
