@@ -18,10 +18,10 @@
 Controlled by **`FLEXPRICE_DEPLOYMENT_MODE`** registrations in `cmd/server/main.go`:
 
 - **`EventConsumptionService.RegisterHandler|Lazy|Replay`** attach subscribers with distinct **consumer groups** from config (`EventProcessing*` sections vs lazy/replay).
-- Routing via **`internal/pubsub/router.Router`** with global middleware ordering:
-  1. **Poison/DLQ** (Kafka-backed if `kafka.topic_dlq`, else ephemeral gochannel).
-  2. Recover panics → correlation IDs → Retry (max retries & backoff coded in router).
-  3. Per-handler **`middleware.NewThrottle`** for primary handler(s) guards overload.
+- Routing via **`internal/pubsub/router.Router`**, whose middleware runs in this order:
+  1. Recover panics → correlation IDs, for every handler.
+  2. Per handler: dead-letter topic → Retry (limits coded in the router).
+  3. Per handler, innermost: **`middleware.NewThrottle`** limits how fast messages are processed.
 4. Consumers transform incoming messages and persist through **`events.Repository`** ClickHouse-backed implementation (`internal/ee/service/event_consumption.go`).
 5. The `events_post_processing` topics still in the config are left over. Nothing consumes them.
 
@@ -33,6 +33,13 @@ Registered alongside ingestion in **`registerRouterHandlers`** when `includeProc
 - `raw_event_consumption`
 - `meter_usage_tracking`
 - `usage_benchmark`
+
+### Workflows started after a meter usage insert
+
+`internal/ee/service/meter_usage_tracking_post_insert.go` can start two Temporal workflows once the rows are written. An error in either is logged and does not retry the message.
+
+- **Customer onboarding**, when the event names a customer that does not exist and the tenant has an onboarding workflow configured. The consumer waits for it to finish.
+- **Usage alerts**, when `usage_alerts.enabled` is on. It is off by default. Runs are debounced per customer.
 
 ## Modules touched
 
@@ -60,14 +67,14 @@ Whole pipeline asynchronous beyond initial HTTP acknowledgement semantics (consu
 | Stage | Symptoms | Mitigations |
 | ----- | --------- | ----------- |
 | Publish | API error / backlog | Inspect producer config |
-| Consume | Repeated retries → DLQ | Router logs + Sentry captures in handler wrappers |
-| Throttle shedding | Temporary drops | Tune `cfg.EventProcessing.RateLimit` |
+| Consume | Repeated retries → DLQ | Router logs and the error recorded on the trace |
+| Throttle too low | Consumer lag grows; nothing is dropped | Tune `cfg.EventProcessing.RateLimit` |
 | Schema incompatibility | poison messages | Version events + migrations |
 
 ## Retry behavior
 
 - Watermill Retry middleware exponential backoff capped (`internal/pubsub/router/router.go`).
-- DLQ ingestion when kafka DLQ publisher configured — otherwise ephemeral memory queue (risk of silent loss under process crash unless acknowledged).
+- After the retries, the message goes to the handler's dead-letter topic. Without one it is redelivered until it succeeds. See [retry-handling.md](retry-handling.md).
 
 ## State transitions
 

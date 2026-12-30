@@ -32,7 +32,7 @@ A charge is billed as one line item per price version and charge period, or per 
 - A stored PDF keeps the rows it was rendered with.
 - The subscription's `line_item_grouping` is separate: it decides how many lines are stored for a charge shorter than the billing period, not what is displayed.
 
-Temporal integration points noted in hotspots: **`internal/api/v1/invoice`** directly references global Temporal service at certain operations.
+**`internal/api/v1/invoice.go`** starts some workflows itself, through the global Temporal service.
 
 ## Modules touched
 
