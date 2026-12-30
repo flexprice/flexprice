@@ -63,7 +63,7 @@ func (f *recoveryFixture) mailboxes(repo connection.Repository) service.MailboxS
 	params := f.engine
 	params.ConnectionRepo = repo
 
-	return service.NewMailboxService(params, f.client, f.engine.EncryptionService)
+	return service.NewMailboxService(params)
 }
 
 func newRecoveryFixture(t *testing.T) *recoveryFixture {

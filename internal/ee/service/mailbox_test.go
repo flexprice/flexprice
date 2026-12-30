@@ -33,7 +33,8 @@ func senderTestMailboxes(t *testing.T, repo connection.Repository, webhookSecret
 		Logger:         logger.NewNoopLogger(),
 		Config:         cfg,
 		ConnectionRepo: repo,
-	}, client, nil), cfg
+		NylasClient:    client,
+	}), cfg
 }
 
 func connectedTestMailbox(ctx context.Context, t *testing.T, repo connection.Repository, id, owner string) {
@@ -127,7 +128,7 @@ func TestDefaultNylasSender_StaysOnTheSharedSenderUnlessRepliesAreReceived(t *te
 				Logger:         logger.NewNoopLogger(),
 				Config:         cfg,
 				ConnectionRepo: repo,
-			}, nil, nil)
+			})
 		},
 		"local email provider": func() MailboxService {
 			s, cfg := senderTestMailboxes(t, repo, "whsec")
@@ -179,11 +180,12 @@ func TestMarkGrantDisconnected_TriesEveryMailboxOfTheGrant(t *testing.T) {
 	}
 
 	svc := NewMailboxService(ServiceParams{
-		Logger:         log,
-		Config:         &config.Configuration{},
-		ConnectionRepo: &failsFirstGrantLock{Repository: conns},
-		DB:             testutil.NewMockPostgresClient(log),
-	}, nil, enc)
+		Logger:            log,
+		Config:            &config.Configuration{},
+		ConnectionRepo:    &failsFirstGrantLock{Repository: conns},
+		DB:                testutil.NewMockPostgresClient(log),
+		EncryptionService: enc,
+	})
 
 	require.Error(t, svc.MarkGrantDisconnected(context.Background(), "grant-expired", time.Now()))
 
@@ -217,11 +219,12 @@ func TestMarkGrantDisconnected_LeavesAMailboxBeingRemoved(t *testing.T) {
 	}
 
 	svc := NewMailboxService(ServiceParams{
-		Logger:         log,
-		Config:         &config.Configuration{},
-		ConnectionRepo: conns,
-		DB:             testutil.NewMockPostgresClient(log),
-	}, nil, enc)
+		Logger:            log,
+		Config:            &config.Configuration{},
+		ConnectionRepo:    conns,
+		DB:                testutil.NewMockPostgresClient(log),
+		EncryptionService: enc,
+	})
 
 	require.NoError(t, svc.MarkGrantDisconnected(context.Background(), "grant-expired", time.Now()))
 
@@ -261,11 +264,12 @@ func TestMarkGrantDisconnected_KeepsAMailboxAuthorizedAfterTheExpiry(t *testing.
 			}))
 
 			svc := NewMailboxService(ServiceParams{
-				Logger:         log,
-				Config:         &config.Configuration{},
-				ConnectionRepo: conns,
-				DB:             testutil.NewMockPostgresClient(log),
-			}, nil, enc)
+				Logger:            log,
+				Config:            &config.Configuration{},
+				ConnectionRepo:    conns,
+				DB:                testutil.NewMockPostgresClient(log),
+				EncryptionService: enc,
+			})
 			require.NoError(t, svc.MarkGrantDisconnected(context.Background(), "grant-expired", tc.expiredAt))
 
 			c, err := conns.Get(ctx, "conn_a")
@@ -309,11 +313,12 @@ func TestMarkGrantDisconnected_ReadsTheLockedRowPastAStaleCopy(t *testing.T) {
 	reads := &staleConnectionReads{InMemoryConnectionStore: conns, stale: map[string]*connection.Connection{live.ID: &stale}}
 
 	svc := NewMailboxService(ServiceParams{
-		Logger:         log,
-		Config:         &config.Configuration{},
-		ConnectionRepo: reads,
-		DB:             testutil.NewMockPostgresClient(log),
-	}, nil, enc)
+		Logger:            log,
+		Config:            &config.Configuration{},
+		ConnectionRepo:    reads,
+		DB:                testutil.NewMockPostgresClient(log),
+		EncryptionService: enc,
+	})
 	require.NoError(t, svc.MarkGrantDisconnected(context.Background(), "grant-expired", time.Now()))
 
 	c, err := conns.Get(ctx, live.ID)

@@ -1003,7 +1003,7 @@ func (s *connectionService) deleteMailbox(ctx context.Context, id string) error 
 			Mark(ierr.ErrPermissionDenied)
 	}
 
-	return s.Mailboxes.Delete(ctx, id)
+	return NewMailboxService(s.ServiceParams).Delete(ctx, id)
 }
 
 func (s *connectionService) UpdateConnection(ctx context.Context, id string, req dto.UpdateConnectionRequest) (*dto.ConnectionResponse, error) {
