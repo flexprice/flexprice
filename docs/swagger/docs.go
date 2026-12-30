@@ -13944,7 +13944,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when showing ARR or MRR movement across periods (month, week, or day): opening, new, expansion, contraction, churn, closing, unit counts, and NDR, with optional paged per-customer or per-customer-product items.",
+                "description": "Use when showing ARR or MRR movement across periods (month, week, or day): opening, new, expansion, contraction, churn, closing, unit counts, and NDR, with optional paged rows (each customer or product with its ARR in every period).",
                 "consumes": [
                     "application/json"
                 ],
@@ -24998,38 +24998,6 @@ const docTemplate = `{
                 }
             }
         },
-        "ArrWaterfallItem": {
-            "type": "object",
-            "properties": {
-                "change": {
-                    "type": "string"
-                },
-                "closing": {
-                    "type": "string"
-                },
-                "customer_id": {
-                    "type": "string"
-                },
-                "customer_name": {
-                    "type": "string"
-                },
-                "movement": {
-                    "$ref": "#/definitions/types.ARRWaterfallMovement"
-                },
-                "opening": {
-                    "type": "string"
-                },
-                "period_start": {
-                    "type": "string"
-                },
-                "product_id": {
-                    "type": "string"
-                },
-                "product_name": {
-                    "type": "string"
-                }
-            }
-        },
         "ArrWaterfallMovements": {
             "type": "object",
             "properties": {
@@ -25066,10 +25034,12 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "period_end": {
-                    "type": "string"
+                    "type": "string",
+                    "format": "date"
                 },
                 "period_start": {
-                    "type": "string"
+                    "type": "string",
+                    "format": "date"
                 }
             }
         },
@@ -25101,7 +25071,8 @@ const docTemplate = `{
                 "granularity": {
                     "$ref": "#/definitions/types.ARRWaterfallGranularity"
                 },
-                "include_items": {
+                "include_rows": {
+                    "description": "one row per customer or product with its ARR in every period",
                     "type": "boolean"
                 },
                 "limit": {
@@ -25149,14 +25120,14 @@ const docTemplate = `{
                 "currency": {
                     "type": "string"
                 },
-                "items": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/ArrWaterfallItem"
-                    }
-                },
                 "pagination": {
                     "$ref": "#/definitions/types.PaginationResponse"
+                },
+                "rows": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ArrWaterfallRow"
+                    }
                 },
                 "status": {
                     "$ref": "#/definitions/types.ARRWaterfallStatus"
@@ -25166,6 +25137,48 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/ArrWaterfallPeriodTotal"
                     }
+                }
+            }
+        },
+        "ArrWaterfallRow": {
+            "type": "object",
+            "properties": {
+                "customer_id": {
+                    "type": "string"
+                },
+                "customer_name": {
+                    "type": "string"
+                },
+                "periods": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ArrWaterfallRowPeriod"
+                    }
+                },
+                "product_id": {
+                    "description": "empty for ARR without a product",
+                    "type": "string"
+                },
+                "product_name": {
+                    "type": "string"
+                }
+            }
+        },
+        "ArrWaterfallRowPeriod": {
+            "type": "object",
+            "properties": {
+                "change": {
+                    "type": "string"
+                },
+                "closing": {
+                    "type": "string"
+                },
+                "movements": {
+                    "$ref": "#/definitions/ArrWaterfallMovements"
+                },
+                "period_start": {
+                    "type": "string",
+                    "format": "date"
                 }
             }
         },
@@ -44763,8 +44776,8 @@ const docTemplate = `{
             "type": "object",
             "enum": [
                 604800000000000,
-                3600000000000,
-                7200000000000
+                7200000000000,
+                3600000000000
             ],
             "properties": {
                 "unit": {
@@ -44776,8 +44789,8 @@ const docTemplate = `{
             },
             "x-enum-varnames": [
                 "CollectionsPaidWindow",
-                "EntitlementGrantMinDuration",
-                "ExportWorkflowTimeout"
+                "ExportWorkflowTimeout",
+                "EntitlementGrantMinDuration"
             ]
         },
         "types.DurationUnit": {

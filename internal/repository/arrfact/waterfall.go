@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
@@ -96,6 +95,46 @@ LEFT JOIN (
 ) a ON a.period_start = p.period_start
 ORDER BY p.period_start`
 
+// %[1]s is the row's column, customer_id or product_id.
+const waterfallRankedSQL = `,
+ranked AS (
+	SELECT %[1]s AS row_id, sum(arr - prev_arr) AS ending, count(*) OVER () AS total
+	FROM levels
+	GROUP BY 1
+	HAVING bool_or(arr <> 0 AND next_bucket IS DISTINCT FROM bucket)%[2]s
+)`
+
+const waterfallRowsSQL = `,
+page AS (
+	SELECT * FROM ranked ORDER BY ending DESC, row_id COLLATE "C" LIMIT %[2]d OFFSET %[3]d
+)
+SELECT r.row_id, r.total, p.period_start, coalesce(c.closing, 0),
+	coalesce(m.change, 0), coalesce(m.new, 0), coalesce(m.expansion, 0), coalesce(m.contraction, 0), coalesce(m.churn, 0)
+FROM page r
+CROSS JOIN periods p
+LEFT JOIN (
+	SELECT l.row_id, p.period_start, sum(l.arr) AS closing
+	FROM (
+		SELECT %[1]s AS row_id, d, sum(arr - prev_arr) AS arr
+		FROM levels
+		WHERE %[1]s IN (SELECT row_id FROM page)
+		GROUP BY 1, 2
+	) l
+	JOIN periods p ON l.d <= p.period_end
+	GROUP BY 1, 2
+) c ON c.row_id = r.row_id AND c.period_start = p.period_start
+LEFT JOIN (
+	SELECT %[1]s AS row_id, period_start, sum(change) AS change,
+		sum(change) FILTER (WHERE movement = 'new') AS new,
+		sum(change) FILTER (WHERE movement = 'expansion') AS expansion,
+		sum(change) FILTER (WHERE movement = 'contraction') AS contraction,
+		sum(change) FILTER (WHERE movement = 'churn') AS churn
+	FROM classified
+	WHERE %[1]s IN (SELECT row_id FROM page)
+	GROUP BY 1, 2
+) m ON m.row_id = r.row_id AND m.period_start = p.period_start
+ORDER BY r.ending DESC, r.row_id COLLATE "C", p.period_start`
+
 func (r *repository) QueryWaterfall(ctx context.Context, q *analytics.ARRWaterfallQuery) (*analytics.ARRWaterfallResult, error) {
 	tenantID := types.GetTenantID(ctx)
 	environmentID := types.GetEnvironmentID(ctx)
@@ -151,7 +190,7 @@ func (r *repository) queryWaterfall(ctx context.Context, q *analytics.ARRWaterfa
 	result := &analytics.ARRWaterfallResult{
 		Currencies: []string{},
 		Totals:     []analytics.ARRWaterfallPeriodTotal{},
-		Items:      []analytics.ARRWaterfallItem{},
+		Rows:       []analytics.ARRWaterfallRow{},
 	}
 
 	currencies, err := listCurrencies(ctx, db, tenantID, environmentID, rangeEnd)
@@ -232,54 +271,63 @@ func (r *repository) queryWaterfall(ctx context.Context, q *analytics.ARRWaterfa
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	if !q.IncludeItems {
+	if !q.IncludeRows {
 		return result, nil
 	}
 
-	return result, queryItems(ctx, db, q, cte, args, result)
+	return result, queryRows(ctx, db, q, cte, args, result)
 }
 
-func queryItems(ctx context.Context, db *ent.Client, q *analytics.ARRWaterfallQuery, cte string, args []any, result *analytics.ARRWaterfallResult) error {
-	where := "movement <> ''"
+func queryRows(ctx context.Context, db *ent.Client, q *analytics.ARRWaterfallQuery, cte string, args []any, result *analytics.ARRWaterfallResult) error {
+	column := "customer_id"
+	if q.ClassifyBy == types.ARRWaterfallClassifyByProduct {
+		column = "product_id"
+	}
+	having := ""
 	if q.Movement != "" {
 		args = append(args, string(q.Movement))
-		where = "movement = $" + strconv.Itoa(len(args))
+		having = fmt.Sprintf(" AND %[1]s IN (SELECT %[1]s FROM classified WHERE movement = $%[2]d)", column, len(args))
 	}
-	rows, err := db.QueryContext(ctx, cte+fmt.Sprintf(`
-SELECT period_start, customer_id, product_id, opening, closing, change, movement, count(*) OVER ()
-FROM classified
-WHERE %s
-ORDER BY abs(change) DESC, period_start DESC, customer_id COLLATE "C", product_id COLLATE "C"
-LIMIT %d OFFSET %d`, where, max(q.Limit, 0), max(q.Offset, 0)), args...)
+	cte += fmt.Sprintf(waterfallRankedSQL, column, having)
+	rows, err := db.QueryContext(ctx, cte+fmt.Sprintf(waterfallRowsSQL, column, max(q.Limit, 0), max(q.Offset, 0)), args...)
 	if err != nil {
 		return err
 	}
+	defer rows.Close()
+	lastID := ""
 	for rows.Next() {
-		var item analytics.ARRWaterfallItem
-		if err := rows.Scan(&item.PeriodStart, &item.CustomerID, &item.ProductID, &item.Opening, &item.Closing, &item.Change, &item.Movement, &result.TotalItems); err != nil {
-			rows.Close()
+		var id string
+		var p analytics.ARRWaterfallRowPeriod
+		if err := rows.Scan(&id, &result.TotalRows, &p.PeriodStart, &p.Closing, &p.Change,
+			&p.Movements.New, &p.Movements.Expansion, &p.Movements.Contraction, &p.Movements.Churn); err != nil {
 			return err
 		}
-		result.Items = append(result.Items, item)
+		p.Movements = filterMovements(p.Movements, q.Movement)
+		if len(result.Rows) == 0 || id != lastID {
+			row := analytics.ARRWaterfallRow{CustomerID: id}
+			if column == "product_id" {
+				row = analytics.ARRWaterfallRow{ProductID: id}
+			}
+			result.Rows = append(result.Rows, row)
+			lastID = id
+		}
+		last := &result.Rows[len(result.Rows)-1]
+		last.Periods = append(last.Periods, p)
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+	if err := rows.Err(); err != nil || len(result.Rows) > 0 || q.Offset <= 0 {
 		return err
 	}
-	if len(result.Items) == 0 && (q.Offset > 0 || q.Limit <= 0) {
-		rows, err := db.QueryContext(ctx, cte+" SELECT count(*) FROM classified WHERE "+where, args...)
-		if err != nil {
+	count, err := db.QueryContext(ctx, cte+" SELECT count(*) FROM ranked", args...)
+	if err != nil {
+		return err
+	}
+	defer count.Close()
+	if count.Next() {
+		if err := count.Scan(&result.TotalRows); err != nil {
 			return err
 		}
-		defer rows.Close()
-		if rows.Next() {
-			if err := rows.Scan(&result.TotalItems); err != nil {
-				return err
-			}
-		}
-		return rows.Err()
 	}
-	return nil
+	return count.Err()
 }
 
 func listCurrencies(ctx context.Context, db *ent.Client, tenantID, environmentID string, rangeEnd time.Time) ([]string, error) {
