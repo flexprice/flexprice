@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
-# Every path an AGENTS.md or a skill's SKILL.md names must exist, so the map
-# agents navigate by cannot drift from the tree. Covered forms: backticked repo
-# paths, brace groups such as `internal/ee/service/{admin,revenue}/`, bare
-# filenames (resolved against the document's directory, then anywhere in the
-# tree), and relative Markdown links (resolved against the document's directory
-# only). A skill is also picked by its frontmatter, so that must name the skill
-# after its directory and carry a description.
+# Every path an AGENTS.md, a docs/map card or a skill's SKILL.md names must
+# exist, so the map agents navigate by cannot drift from the tree. Covered
+# forms: backticked repo paths, brace groups such as
+# `internal/ee/service/{admin,revenue}/`, bare filenames (resolved against the
+# document's directory, then anywhere in the tree), `<path>.go:Symbol` (the file
+# must declare the symbol), and relative Markdown links (resolved against the
+# document's directory only). A skill is also picked by its frontmatter, so that
+# must name the skill after its directory and carry a description.
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
 
 agent_docs() {
-  git ls-files '*AGENTS.md' 'AGENTS.md' '.agents/skills/*/SKILL.md'
+  git ls-files '*AGENTS.md' 'AGENTS.md' 'docs/map/*.md' '.agents/skills/*/SKILL.md'
 }
 
 # Every tracked top-level directory, so a reference under any of them is
@@ -73,6 +74,34 @@ missing_paths() {
         resolves "$kind" "$doc_dir" "$expanded" || echo "$doc: \`$path\` does not exist"
       done
     done
+  done < <(agent_docs)
+}
+
+# declares is true when a Go file declares the name at top level: a function, a
+# method, or a type, var or const, alone or inside a parenthesised block.
+declares() {
+  local file=$1 symbol=$2
+  grep -qE "^func (\([^)]*\) )?$symbol[[(]|^(type|var|const) $symbol([^A-Za-z0-9_]|\$)" "$file" && return 0
+  awk -v symbol="$symbol" '
+    /^(type|var|const) \($/ { block = 1; next }
+    /^\)/ { block = 0 }
+    block && $0 ~ ("^\t" symbol "([^A-Za-z0-9_]|$)") { found = 1 }
+    END { exit !found }' "$file"
+}
+
+missing_symbols() {
+  local doc file symbol
+  while IFS= read -r doc; do
+    { grep -oE '`[A-Za-z0-9_./-]+\.go:[A-Za-z0-9_]+`' "$doc" || true; } | tr -d '`' | sort -u |
+      while IFS=: read -r file symbol; do
+        if [ ! -f "$file" ]; then
+          echo "$doc: \`$file:$symbol\` names a file that does not exist"
+        elif [[ $symbol =~ ^[0-9]+$ ]]; then
+          echo "$doc: \`$file:$symbol\` cites a line number; name the symbol instead"
+        elif ! declares "$file" "$symbol"; then
+          echo "$doc: \`$file\` does not declare \`$symbol\`"
+        fi
+      done
   done < <(agent_docs)
 }
 
@@ -140,10 +169,10 @@ bad_skill_frontmatter() {
   done < <(git ls-files '.agents/skills/*/SKILL.md')
 }
 
-missing="$(missing_paths; bad_skill_frontmatter)"
+missing="$(missing_paths; missing_symbols; bad_skill_frontmatter)"
 if [ -n "$missing" ]; then
   echo "$missing"
   echo "Fix the path or the document; agents follow these literally."
   exit 1
 fi
-echo "agent docs name real paths"
+echo "agent docs name real paths and symbols"

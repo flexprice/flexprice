@@ -936,7 +936,7 @@ fmt-changed:
 test-changed:
 	@scripts/bash/test_changed.sh $(LINT_BASE)
 
-## check-agent-docs: every path an AGENTS.md or SKILL.md names must exist; skill frontmatter is well-formed
+## check-agent-docs: every path and path.go:Symbol an AGENTS.md, docs/map card or SKILL.md names must exist; skill frontmatter is well-formed
 check-agent-docs:
 	@scripts/bash/check_agent_docs.sh
 
