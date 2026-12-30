@@ -31,7 +31,10 @@ func (r *run) register(ctx workflow.Context) error {
 		func(ctx workflow.Context, u models.RecordPromiseUpdate) (models.RecordPromiseResult, error) {
 			decision := playbook.RecordPromise(r.in.Config, r.st, u.PromiseInput, workflow.Now(ctx))
 			r.poke()
-			return models.RecordPromiseResult{Decision: decision, State: r.view(ctx)}, nil
+			return models.RecordPromiseResult{
+				Decision: decision,
+				State:    r.view(ctx),
+			}, nil
 		},
 		workflow.UpdateHandlerOptions{Validator: validatePromise},
 	); err != nil {
@@ -136,7 +139,12 @@ func (r *run) applyReply(ctx workflow.Context, u models.ReplyDecisionUpdate) {
 	r.st.Resume(playbook.PauseReplyReview)
 	switch u.Intent {
 	case models.ReplyIntentPromiseToPay:
-		playbook.RecordPromise(r.in.Config, r.st, playbook.PromiseInput{PromisedDate: *u.PromisedDate, Amount: u.Amount, Source: "reply:" + u.SuggestionID, Approved: true}, now)
+		playbook.RecordPromise(r.in.Config, r.st, playbook.PromiseInput{
+			PromisedDate: *u.PromisedDate,
+			Amount:       u.Amount,
+			Source:       "reply:" + u.SuggestionID,
+			Approved:     true,
+		}, now)
 	case models.ReplyIntentPromiseToReply:
 		// A promise to reply holds the steps due before the reply date; it is not a payment promise.
 		until := *u.ReplyBy

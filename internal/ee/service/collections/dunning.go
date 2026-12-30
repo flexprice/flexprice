@@ -62,7 +62,10 @@ type dunningService struct {
 }
 
 func NewDunningService(params service.ServiceParams) DunningService {
-	return &dunningService{ServiceParams: params, reminders: &reminderService{ServiceParams: params}}
+	return &dunningService{
+		ServiceParams: params,
+		reminders:     &reminderService{ServiceParams: params},
+	}
 }
 
 func (s *dunningService) LoadInvoice(ctx context.Context, invoiceID string) (*models.DunningInvoice, error) {
@@ -96,7 +99,10 @@ func (s *dunningService) writeStep(ctx context.Context, in models.DunningStepInp
 	row, c := rows[0], customers[rows[0].CustomerID]
 	key := in.IdempotencyKey()
 	if cur := row.Reminder; cur != nil && cur.Metadata[reminderMetaIdempotencyKey] == key {
-		return &models.DunningStepResult{ReminderID: cur.ID, Staged: cur.ReminderStatus != types.ReminderStatusApproved}, nil
+		return &models.DunningStepResult{
+			ReminderID: cur.ID,
+			Staged:     cur.ReminderStatus != types.ReminderStatusApproved,
+		}, nil
 	}
 
 	missed := lo.Ternary(in.PromiseMissed, in.PromisedDate, nil)
@@ -124,7 +130,10 @@ func (s *dunningService) writeStep(ctx context.Context, in models.DunningStepInp
 	if err != nil {
 		return nil, err
 	}
-	return &models.DunningStepResult{ReminderID: next.ID, Staged: !send}, nil
+	return &models.DunningStepResult{
+		ReminderID: next.ID,
+		Staged:     !send,
+	}, nil
 }
 
 func (s *dunningService) stepReminder(ctx context.Context, row collectionsdomain.InvoiceWithReminder, in models.DunningStepInput, mail reminderMail, key string, send bool, reason string, now time.Time) *collectionsdomain.InvoiceReminder {
@@ -174,18 +183,16 @@ func withPromiseMissedLine(body string, promised time.Time) string {
 	return greeting + "\n\n" + line + "\n\n" + rest
 }
 
-// MarkPromiseMissed records nothing outside the run yet: promises live in the run state and its workflow_runs
-// output until the promises table lands with the Dunning replies work.
-// TODO(dunning-replies): set promises.state = 'broken' for the promise's row once the promises table is on develop.
+// MarkPromiseMissed records nothing outside the run: promises live in the run state and its workflow_runs output
+// until the promises table lands with the Dunning replies work.
 func (s *dunningService) MarkPromiseMissed(ctx context.Context, in models.DunningPromiseInput) error {
 	s.Logger.Info(ctx, "dunning promise missed", "invoice_id", in.InvoiceID, "promised_date", in.Promise.PromisedDate, "source", in.Promise.Source)
 	return nil
 }
 
-// PauseServices runs once a person approves a Playbook's pause services step.
-// TODO(dunning): suspend the customer's service here. The existing subscription pause stops billing and cancels the
-// subscription after its grace period, which is not what non-payment should do, so nothing is paused yet; the
-// approval is recorded on the run.
+// PauseServices runs once a person approves a Playbook's pause services step. It only records the approval on the
+// run: the existing subscription pause stops billing and cancels the subscription after its grace period, which is
+// not what non-payment should do.
 func (s *dunningService) PauseServices(ctx context.Context, in models.DunningStepInput) error {
 	s.Logger.Info(ctx, "dunning pause services approved but not executed: no service-pause primitive", "invoice_id", in.InvoiceID, "step_id", in.Step.StepID)
 	return nil
@@ -207,7 +214,11 @@ func dunningRunOutput(in models.DunningProjectionInput) types.WorkflowRunOutput 
 	for _, step := range in.Steps {
 		output[step.StepID] = types.WorkflowStepResult{
 			Status: types.WorkflowStepStatusSucceeded,
-			Output: map[string]interface{}{"status": step.Status, "at": step.At, "reminder_id": step.ReminderID},
+			Output: map[string]interface{}{
+				"status":      step.Status,
+				"at":          step.At,
+				"reminder_id": step.ReminderID,
+			},
 		}
 	}
 
@@ -227,6 +238,9 @@ func dunningRunOutput(in models.DunningProjectionInput) types.WorkflowRunOutput 
 	if p := in.State.ActivePromise(); p != nil {
 		summary["active_hold_until"] = p.HoldEnd
 	}
-	output[dunningRunOutputKey] = types.WorkflowStepResult{Status: types.WorkflowStepStatusSucceeded, Output: summary}
+	output[dunningRunOutputKey] = types.WorkflowStepResult{
+		Status: types.WorkflowStepStatusSucceeded,
+		Output: summary,
+	}
 	return output
 }

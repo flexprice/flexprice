@@ -3,16 +3,12 @@ package playbook
 import (
 	"strings"
 
+	"github.com/samber/lo"
+
 	"github.com/flexprice/flexprice/internal/ee/service/workflows/actions"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/samber/lo"
 )
-
-// CatalogAction is the workflow catalog action the step runs, or "" for an unknown step action.
-func (s Step) CatalogAction() string {
-	return actions.DunningActionByStepAction[s.Action]
-}
 
 // catalogInput is the step as its catalog action's input, or nil for an unknown step action.
 func (s Step) catalogInput() actions.Input {

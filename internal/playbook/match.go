@@ -8,9 +8,10 @@ import (
 
 	"github.com/expr-lang/expr"
 	"github.com/expr-lang/expr/vm"
+	"github.com/shopspring/decimal"
+
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/shopspring/decimal"
 )
 
 // Candidate is an enabled Playbook's current version, in match order.
@@ -47,8 +48,16 @@ func NewSubject(amountDue decimal.Decimal, currency, paymentMethodType string, t
 		metadata = map[string]string{}
 	}
 	return Subject{
-		Invoice:  InvoiceFacts{AmountDue: amountDue.String(), Currency: strings.ToLower(currency), PaymentMethodType: paymentMethodType},
-		Customer: CustomerFacts{Tags: tags, Metadata: metadata, BillingEntityID: billingEntityID},
+		Invoice: InvoiceFacts{
+			AmountDue:         amountDue.String(),
+			Currency:          strings.ToLower(currency),
+			PaymentMethodType: paymentMethodType,
+		},
+		Customer: CustomerFacts{
+			Tags:            tags,
+			Metadata:        metadata,
+			BillingEntityID: billingEntityID,
+		},
 	}
 }
 

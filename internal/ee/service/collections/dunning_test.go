@@ -21,9 +21,19 @@ import (
 
 func dunningStep(stepID string, tone types.ReminderTone) models.DunningStepInput {
 	return models.DunningStepInput{
-		DunningScope:      models.DunningScope{TenantID: "tenant_a", EnvironmentID: "env_a", InvoiceID: "a1", WorkflowRunID: "wfr_1"},
+		DunningScope: models.DunningScope{
+			TenantID:      "tenant_a",
+			EnvironmentID: "env_a",
+			InvoiceID:     "a1",
+			WorkflowRunID: "wfr_1",
+		},
 		PlaybookVersionID: "wfdv_1",
-		Step:              playbook.Step{StepID: stepID, Name: stepID, Action: types.PlaybookStepActionSendEmail, Tone: tone},
+		Step: playbook.Step{
+			StepID: stepID,
+			Name:   stepID,
+			Action: types.PlaybookStepActionSendEmail,
+			Tone:   tone,
+		},
 	}
 }
 
@@ -31,7 +41,7 @@ func (f *playbookFixture) dunning() DunningService {
 	return NewDunningService(f.params())
 }
 
-func (f *playbookFixture) reminder(t *testing.T, ctx context.Context) *collectionsdomain.InvoiceReminder {
+func (f *playbookFixture) reminder(ctx context.Context, t *testing.T) *collectionsdomain.InvoiceReminder {
 	t.Helper()
 	all := f.reminders.All(ctx)
 	require.Len(t, all, 1, "an invoice has one reminder")
@@ -44,7 +54,7 @@ func emailKeys(logs []*emaillog.EmailLog) []string {
 
 func dunningFixture(t *testing.T) (*playbookFixture, context.Context) {
 	ctx := reminderCtxFor("tenant_a", "env_a")
-	f := newPlaybookFixture(t, ctx)
+	f := newPlaybookFixture(ctx, t)
 	f.customer(t, ctx, "cust_1", "Acme", "ap@acme.test")
 	f.customer(t, ctx, "cust_noemail", "No Mail", "")
 	f.overdue(t, ctx, "a1", "cust_1", 11000, 5)
@@ -62,7 +72,7 @@ func TestDunning_QueueStepSendsOnceWithThePlaybookKey(t *testing.T) {
 
 	assert.Equal(t, first, again, "a retried activity finds its own step")
 	assert.False(t, first.Staged)
-	rem := f.reminder(t, ctx)
+	rem := f.reminder(ctx, t)
 	assert.Equal(t, types.ReminderStatusApproved, rem.ReminderStatus)
 	assert.Equal(t, types.ReminderToneFirm, rem.Tone)
 	assert.Equal(t, "pb:wfdv_1:a1:s2", rem.Metadata[reminderMetaIdempotencyKey])
@@ -89,7 +99,7 @@ func TestDunning_StageStepAfterASentStepAndApproveFromTheRemindersPage(t *testin
 	require.NoError(t, err)
 	assert.True(t, staged.Staged)
 
-	rem := f.reminder(t, ctx)
+	rem := f.reminder(ctx, t)
 	assert.Equal(t, types.ReminderStatusPending, rem.ReminderStatus)
 	assert.Equal(t, types.ReminderToneFinal, rem.Tone)
 	assert.Contains(t, rem.Body, "Hi Acme,\n\nYou let us know payment would arrive by Dec 27, and we have not received it yet.")
@@ -99,7 +109,7 @@ func TestDunning_StageStepAfterASentStepAndApproveFromTheRemindersPage(t *testin
 	require.NoError(t, err)
 	assert.Equal(t, types.ReminderToneFinal, approved.Tone, "approving keeps the step's text")
 	assert.ElementsMatch(t, []string{"pb:wfdv_1:a1:s1", "pb:wfdv_1:a1:s3"}, emailKeys(f.emails(t, ctx, "a1")))
-	assert.Equal(t, "s3", f.reminder(t, ctx).Metadata[reminderMetaPlaybookStepID], "approval keeps the Playbook metadata")
+	assert.Equal(t, "s3", f.reminder(ctx, t).Metadata[reminderMetaPlaybookStepID], "approval keeps the Playbook metadata")
 
 	_, err = f.reminderFixture.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusPending, ""))
 	require.NoError(t, err)
@@ -150,14 +160,30 @@ func TestDunning_LoadInvoice(t *testing.T) {
 func TestDunning_ProjectRunWritesProgressThenCompletes(t *testing.T) {
 	f, ctx := dunningFixture(t)
 	require.NoError(t, f.runs.Create(ctx, &workflow.WorkflowRun{
-		ID: "wfr_1", WorkflowDefinitionID: "wfd_1", WorkflowDefinitionVersionID: "wfdv_1", IdempotencyKey: "dunning:a1",
-		RunStatus: types.WorkflowRunStatusRunning, EnvironmentID: "env_a", BaseModel: types.GetDefaultBaseModel(ctx),
+		ID:                          "wfr_1",
+		WorkflowDefinitionID:        "wfd_1",
+		WorkflowDefinitionVersionID: "wfdv_1",
+		IdempotencyKey:              "dunning:a1",
+		RunStatus:                   types.WorkflowRunStatusRunning,
+		EnvironmentID:               "env_a",
+		BaseModel:                   types.GetDefaultBaseModel(ctx),
 	}))
 	st := playbook.NewState(time.Now(), "")
 	sent := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
 	in := models.DunningProjectionInput{
-		DunningScope: models.DunningScope{InvoiceID: "a1", WorkflowRunID: "wfr_1"}, PlaybookID: "wfd_1", PlaybookVersionID: "wfdv_1",
-		State: *st, Steps: []models.DunningStepRecord{{StepID: "s1", Status: models.DunningStepSent, At: sent, ReminderID: "rem_1"}},
+		DunningScope: models.DunningScope{
+			InvoiceID:     "a1",
+			WorkflowRunID: "wfr_1",
+		},
+		PlaybookID:        "wfd_1",
+		PlaybookVersionID: "wfdv_1",
+		State:             *st,
+		Steps: []models.DunningStepRecord{{
+			StepID:     "s1",
+			Status:     models.DunningStepSent,
+			At:         sent,
+			ReminderID: "rem_1",
+		}},
 	}
 	svc := f.dunning()
 
@@ -169,7 +195,10 @@ func TestDunning_ProjectRunWritesProgressThenCompletes(t *testing.T) {
 
 	st.Finish(playbook.OutcomePaid)
 	in.State, in.Final = *st, true
-	in.Invoice = &models.DunningInvoice{AmountPaid: decimal.NewFromInt(11000), Currency: "usd"}
+	in.Invoice = &models.DunningInvoice{
+		AmountPaid: decimal.NewFromInt(11000),
+		Currency:   "usd",
+	}
 	require.NoError(t, svc.ProjectRun(ctx, in))
 	run, err = f.runs.Get(ctx, "wfr_1")
 	require.NoError(t, err)

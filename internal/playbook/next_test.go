@@ -5,10 +5,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 func utc(month time.Month, day, hour int) time.Time {
@@ -52,7 +53,13 @@ type line struct {
 
 func lines(entries []TimelineEntry) []line {
 	return lo.Map(entries, func(e TimelineEntry, _ int) line {
-		return line{At: e.At, Title: e.Title, Badge: e.Badge, Ask: e.NeedsApproval, Moved: e.MovedFrom}
+		return line{
+			At:    e.At,
+			Title: e.Title,
+			Badge: e.Badge,
+			Ask:   e.NeedsApproval,
+			Moved: e.MovedFrom,
+		}
 	})
 }
 
@@ -61,23 +68,54 @@ var overdueAt = time.Date(2026, time.December, 1, 0, 15, 0, 0, time.UTC)
 // The ERD dry run up to Dec 28: reminders on Dec 4 and Dec 11, promise 1 of 2 on Dec 15 holds the Dec 21 final notice
 // until Dec 28, where it goes with the promise-missed wording.
 var dryRunToDec28 = []line{
-	{At: overdueAt, Title: "Invoice overdue"},
-	{At: utc(time.December, 4, 9), Title: "Friendly reminder", Ask: true},
-	{At: utc(time.December, 11, 9), Title: "Firm reminder"},
-	{At: utc(time.December, 15, 10), Title: "Promise to pay"},
-	{At: utc(time.December, 28, 9), Title: "Promise missed", Badge: "Promise missed"},
-	{At: utc(time.December, 28, 9), Title: "Final notice", Badge: "Promise missed", Ask: true, Moved: lo.ToPtr(utc(time.December, 21, 9))},
+	{
+		At:    overdueAt,
+		Title: "Invoice overdue",
+	},
+	{
+		At:    utc(time.December, 4, 9),
+		Title: "Friendly reminder",
+		Ask:   true,
+	},
+	{
+		At:    utc(time.December, 11, 9),
+		Title: "Firm reminder",
+	},
+	{
+		At:    utc(time.December, 15, 10),
+		Title: "Promise to pay",
+	},
+	{
+		At:    utc(time.December, 28, 9),
+		Title: "Promise missed",
+		Badge: "Promise missed",
+	},
+	{
+		At:    utc(time.December, 28, 9),
+		Title: "Final notice",
+		Badge: "Promise missed",
+		Ask:   true,
+		Moved: lo.ToPtr(utc(time.December, 21, 9)),
+	},
 }
 
 func TestDryRunCaseA(t *testing.T) {
 	cfg := highValue(t, nil)
 	st := NewState(overdueAt, "")
-	script := []ScriptEvent{{At: utc(time.December, 15, 10), Kind: EventPromise, PromisedDate: utc(time.December, 27, 0)}}
+	script := []ScriptEvent{{
+		At:           utc(time.December, 15, 10),
+		Kind:         EventPromise,
+		PromisedDate: utc(time.December, 27, 0),
+	}}
 
 	got := Simulate(cfg, st, script, utc(time.February, 28, 0))
 
 	want := append(append([]line{}, dryRunToDec28...),
-		line{At: utc(time.January, 17, 9), Title: "Pause services", Ask: true})
+		line{
+			At:    utc(time.January, 17, 9),
+			Title: "Pause services",
+			Ask:   true,
+		})
 	assert.Equal(t, want, lines(got))
 	assert.Equal(t, PromiseMissed, st.Promises[0].Status)
 	assert.Equal(t, 1, st.PromisesUsed())
@@ -88,18 +126,46 @@ func TestDryRunCaseB(t *testing.T) {
 	cfg := highValue(t, nil)
 	st := NewState(overdueAt, "")
 	script := []ScriptEvent{
-		{At: utc(time.December, 15, 10), Kind: EventPromise, PromisedDate: utc(time.December, 27, 0)},
-		{At: utc(time.January, 2, 10), Kind: EventPromise, PromisedDate: utc(time.January, 10, 0)},
-		{At: utc(time.January, 12, 10), Kind: EventPromise, PromisedDate: utc(time.January, 20, 0)},
+		{
+			At:           utc(time.December, 15, 10),
+			Kind:         EventPromise,
+			PromisedDate: utc(time.December, 27, 0),
+		},
+		{
+			At:           utc(time.January, 2, 10),
+			Kind:         EventPromise,
+			PromisedDate: utc(time.January, 10, 0),
+		},
+		{
+			At:           utc(time.January, 12, 10),
+			Kind:         EventPromise,
+			PromisedDate: utc(time.January, 20, 0),
+		},
 	}
 
 	got := Simulate(cfg, st, script, utc(time.February, 28, 0))
 
 	want := append(append([]line{}, dryRunToDec28...),
-		line{At: utc(time.January, 2, 10), Title: "Promise to pay"},
-		line{At: utc(time.January, 11, 9), Title: "Promise missed", Badge: "Promise missed"},
-		line{At: utc(time.January, 12, 10), Title: "Promise sent to review", Badge: "Review", Ask: true},
-		line{At: utc(time.January, 17, 9), Title: "Pause services", Ask: true},
+		line{
+			At:    utc(time.January, 2, 10),
+			Title: "Promise to pay",
+		},
+		line{
+			At:    utc(time.January, 11, 9),
+			Title: "Promise missed",
+			Badge: "Promise missed",
+		},
+		line{
+			At:    utc(time.January, 12, 10),
+			Title: "Promise sent to review",
+			Badge: "Review",
+			Ask:   true,
+		},
+		line{
+			At:    utc(time.January, 17, 9),
+			Title: "Pause services",
+			Ask:   true,
+		},
 	)
 	assert.Equal(t, want, lines(got), "the missed second promise leaves pause services on Jan 17; the third holds nothing")
 	assert.Equal(t, []PromiseStatus{PromiseMissed, PromiseMissed, PromiseReview}, lo.Map(st.Promises, func(p Promise, _ int) PromiseStatus { return p.Status }))
@@ -140,7 +206,10 @@ func TestPromiseLimitIsConfig(t *testing.T) {
 			now := utc(time.December, 5, 10)
 			got := make([]PromiseDecision, 0, len(tt.want))
 			for range tt.want {
-				d := RecordPromise(cfg, st, PromiseInput{PromisedDate: now.AddDate(0, 0, 5), Approved: true}, now)
+				d := RecordPromise(cfg, st, PromiseInput{
+					PromisedDate: now.AddDate(0, 0, 5),
+					Approved:     true,
+				}, now)
 				got = append(got, d)
 				EndHold(cfg, st, now.AddDate(0, 0, 7))
 				now = now.AddDate(0, 0, 8)

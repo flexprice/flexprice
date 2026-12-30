@@ -91,7 +91,10 @@ func (s *invoiceService) markEnvironmentOverdue(ctx context.Context, dueAfter, n
 }
 
 func (s *invoiceService) publishInvoiceOverdue(ctx context.Context, inv *invoice.Invoice, now time.Time) error {
-	payload, err := json.Marshal(webhookDto.InternalInvoiceEvent{InvoiceID: inv.ID, TenantID: inv.TenantID})
+	payload, err := json.Marshal(webhookDto.InternalInvoiceEvent{
+		InvoiceID: inv.ID,
+		TenantID:  inv.TenantID,
+	})
 	if err != nil {
 		return ierr.WithError(err).
 			WithHint("Failed to build the invoice overdue event").

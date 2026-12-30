@@ -64,11 +64,20 @@ const (
 // ScenarioScript is the events of a Preview scenario; keeps_promising promises after every email until past the limit.
 func ScenarioScript(cfg Config, s Scenario) []ScriptEvent {
 	promise := func(after int) ScriptEvent {
-		return ScriptEvent{AfterSends: after, Days: 2, Kind: EventPromise, PromiseDays: 7}
+		return ScriptEvent{
+			AfterSends:  after,
+			Days:        2,
+			Kind:        EventPromise,
+			PromiseDays: 7,
+		}
 	}
 	switch s {
 	case ScenarioPromiseKept:
-		return []ScriptEvent{promise(1), {AfterSends: 1, Days: 9, Kind: EventPaid}}
+		return []ScriptEvent{promise(1), {
+			AfterSends: 1,
+			Days:       9,
+			Kind:       EventPaid,
+		}}
 	case ScenarioPromiseMissed:
 		return []ScriptEvent{promise(1)}
 	case ScenarioKeepsPromising:
@@ -78,7 +87,11 @@ func ScenarioScript(cfg Config, s Scenario) []ScriptEvent {
 		}
 		return out
 	case ScenarioDispute:
-		return []ScriptEvent{{AfterSends: 1, Days: 2, Kind: EventDispute}}
+		return []ScriptEvent{{
+			AfterSends: 1,
+			Days:       2,
+			Kind:       EventDispute,
+		}}
 	}
 	return nil
 }
@@ -86,8 +99,17 @@ func ScenarioScript(cfg Config, s Scenario) []ScriptEvent {
 // Simulate runs NextAction forward from st, applying script events in time order and approving every
 // staged step when it is due. It writes nothing and stops at until, when the run ends, or when it waits on a person.
 func Simulate(cfg Config, st *State, script []ScriptEvent, until time.Time) []TimelineEntry {
-	sim := &simulation{cfg: cfg, st: st, pending: append([]ScriptEvent(nil), script...)}
-	sim.add(TimelineEntry{At: st.OverdueAt, Kind: EntryKindEvent, Title: "Invoice overdue", Detail: "The Playbook starts for this invoice."})
+	sim := &simulation{
+		cfg:     cfg,
+		st:      st,
+		pending: append([]ScriptEvent(nil), script...),
+	}
+	sim.add(TimelineEntry{
+		At:     st.OverdueAt,
+		Kind:   EntryKindEvent,
+		Title:  "Invoice overdue",
+		Detail: "The Playbook starts for this invoice.",
+	})
 
 	now := st.OverdueAt
 	for i := 0; i < maxSimSteps; i++ {
@@ -153,22 +175,41 @@ func (s *simulation) apply(i int, now time.Time) {
 		if date.IsZero() {
 			date = now.AddDate(0, 0, e.PromiseDays)
 		}
-		decision := RecordPromise(s.cfg, s.st, PromiseInput{PromisedDate: date, Source: "simulation", Approved: true}, now)
+		decision := RecordPromise(s.cfg, s.st, PromiseInput{
+			PromisedDate: date,
+			Source:       "simulation",
+			Approved:     true,
+		}, now)
 		s.add(promiseEntry(s.cfg, s.st, decision, date, now))
 	case EventPaid:
 		kept := s.st.ActivePromise() != nil
 		s.st.Finish(OutcomePaid)
-		entry := TimelineEntry{At: now, Kind: EntryKindEvent, Title: "Paid", Detail: "The invoice is paid and the run ends."}
+		entry := TimelineEntry{
+			At:     now,
+			Kind:   EntryKindEvent,
+			Title:  "Paid",
+			Detail: "The invoice is paid and the run ends.",
+		}
 		if kept {
 			entry.Badge = "Promise kept"
 		}
 		s.add(entry)
 	case EventDispute:
 		s.st.Pause(PauseDispute)
-		s.add(TimelineEntry{At: now, Kind: EntryKindEvent, Title: "Dispute opened", Detail: "Reminders pause until the dispute is resolved."})
+		s.add(TimelineEntry{
+			At:     now,
+			Kind:   EntryKindEvent,
+			Title:  "Dispute opened",
+			Detail: "Reminders pause until the dispute is resolved.",
+		})
 	case EventRelease:
 		s.st.Resume(PauseDispute)
-		s.add(TimelineEntry{At: now, Kind: EntryKindEvent, Title: "Dispute resolved", Detail: "The sequence resumes from where it paused."})
+		s.add(TimelineEntry{
+			At:     now,
+			Kind:   EntryKindEvent,
+			Title:  "Dispute resolved",
+			Detail: "The sequence resumes from where it paused.",
+		})
 	}
 }
 
@@ -176,27 +217,53 @@ func promiseEntry(cfg Config, st *State, d PromiseDecision, date, now time.Time)
 	day := date.Format("Jan 2")
 	switch d {
 	case PromiseDecisionReview:
-		return TimelineEntry{At: now, Kind: EntryKindEvent, Title: "Promise sent to review",
+		return TimelineEntry{
+			At:            now,
+			Kind:          EntryKindEvent,
+			Title:         "Promise sent to review",
 			Detail:        fmt.Sprintf("Promise to pay by %s is past the limit of %d; it holds nothing and the sequence continues.", day, cfg.PromiseConfig.MaxPromises),
-			NeedsApproval: true, Badge: "Review"}
+			NeedsApproval: true,
+			Badge:         "Review",
+		}
 	case PromiseDecisionNeedsApproval:
-		return TimelineEntry{At: now, Kind: EntryKindEvent, Title: "Promise awaiting approval", Detail: fmt.Sprintf("Promise to pay by %s needs approval.", day), NeedsApproval: true}
+		return TimelineEntry{
+			At:            now,
+			Kind:          EntryKindEvent,
+			Title:         "Promise awaiting approval",
+			Detail:        fmt.Sprintf("Promise to pay by %s needs approval.", day),
+			NeedsApproval: true,
+		}
 	}
 	p := st.ActivePromise()
-	return TimelineEntry{At: now, Kind: EntryKindEvent, Title: "Promise to pay",
-		Detail: fmt.Sprintf("Promise %d of %d: pay by %s. Reminders hold until %s.", st.PromisesUsed(), cfg.PromiseConfig.MaxPromises, day, p.HoldEnd.Format("Jan 2"))}
+	return TimelineEntry{
+		At:     now,
+		Kind:   EntryKindEvent,
+		Title:  "Promise to pay",
+		Detail: fmt.Sprintf("Promise %d of %d: pay by %s. Reminders hold until %s.", st.PromisesUsed(), cfg.PromiseConfig.MaxPromises, day, p.HoldEnd.Format("Jan 2")),
+	}
 }
 
 func (s *simulation) act(a Action, now time.Time) {
 	switch a.Kind {
 	case ActionHoldEnd:
 		if EndHold(s.cfg, s.st, now) {
-			s.add(TimelineEntry{At: now, Kind: EntryKindEvent, StepID: a.StepID, Title: "Promise missed", Detail: "The promised date and grace days passed unpaid.", Badge: "Promise missed"})
+			s.add(TimelineEntry{
+				At:     now,
+				Kind:   EntryKindEvent,
+				StepID: a.StepID,
+				Title:  "Promise missed",
+				Detail: "The promised date and grace days passed unpaid.",
+				Badge:  "Promise missed",
+			})
 		}
 	case ActionStop:
 		s.st.Finish(StopOutcome(s.cfg))
-		s.add(TimelineEntry{At: now, Kind: EntryKindEvent, Title: "Sequence stopped",
-			Detail: fmt.Sprintf("The invoice is %d days overdue; the Playbook stops (%s).", s.cfg.Stop.AfterDaysOverdue, s.cfg.Stop.Then)})
+		s.add(TimelineEntry{
+			At:     now,
+			Kind:   EntryKindEvent,
+			Title:  "Sequence stopped",
+			Detail: fmt.Sprintf("The invoice is %d days overdue; the Playbook stops (%s).", s.cfg.Stop.AfterDaysOverdue, s.cfg.Stop.Then),
+		})
 	case ActionStep:
 		step := s.cfg.Steps[a.StepIndex]
 		entry := stepEntry(step, a, now)
@@ -213,7 +280,14 @@ func (s *simulation) act(a Action, now time.Time) {
 }
 
 func stepEntry(step Step, a Action, now time.Time) TimelineEntry {
-	e := TimelineEntry{At: now, Kind: EntryKindEmail, StepID: step.StepID, Title: step.Name, MovedFrom: a.MovedFrom, NeedsApproval: a.NeedsApproval}
+	e := TimelineEntry{
+		At:            now,
+		Kind:          EntryKindEmail,
+		StepID:        step.StepID,
+		Title:         step.Name,
+		MovedFrom:     a.MovedFrom,
+		NeedsApproval: a.NeedsApproval,
+	}
 	switch {
 	case step.Action == types.PlaybookStepActionPauseServices:
 		e.Kind, e.Detail = EntryKindEvent, "Pause services is staged for approval."

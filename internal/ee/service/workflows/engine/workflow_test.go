@@ -159,7 +159,11 @@ func TestCatalogDunningSchemas(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"paused"}, pause.OutputKeys())
 
-	in := &actions.SendDunningEmailInput{Tone: "loud", ThreadMode: "same_thread", ApprovalMode: "ask"}
+	in := &actions.SendDunningEmailInput{
+		Tone:         "loud",
+		ThreadMode:   "same_thread",
+		ApprovalMode: "ask",
+	}
 	assert.Equal(t, []string{"tone"}, fieldErrorPaths(t, in.Validate()))
 }
 

@@ -65,9 +65,16 @@ func (s *playbookService) PreviewPlaybook(ctx context.Context, req dto.PreviewPl
 		if err != nil {
 			return nil, err
 		}
-		timelines = append(timelines, dto.PreviewTimeline{Scenario: sc, Entries: entries})
+		timelines = append(timelines, dto.PreviewTimeline{
+			Scenario: sc,
+			Entries:  entries,
+		})
 	}
-	return &dto.PreviewPlaybookResponse{MatchedInvoices: matched, SampleInvoice: sample.response(), Timelines: timelines}, nil
+	return &dto.PreviewPlaybookResponse{
+		MatchedInvoices: matched,
+		SampleInvoice:   sample.response(),
+		Timelines:       timelines,
+	}, nil
 }
 
 // previewSample is the invoice and customer the preview writes its emails for.
@@ -80,8 +87,16 @@ type previewSample struct {
 func builtInPreviewSample() previewSample {
 	amount := decimal.NewFromInt(12500)
 	return previewSample{
-		row:      collectionsdomain.InvoiceWithReminder{InvoiceNumber: "INV-0042", Currency: "usd", AmountTotal: amount, AmountRemaining: amount},
-		customer: &customer.Customer{Name: "Acme Analytics", Email: "billing@acme.example"},
+		row: collectionsdomain.InvoiceWithReminder{
+			InvoiceNumber:   "INV-0042",
+			Currency:        "usd",
+			AmountTotal:     amount,
+			AmountRemaining: amount,
+		},
+		customer: &customer.Customer{
+			Name:  "Acme Analytics",
+			Email: "billing@acme.example",
+		},
 	}
 }
 
@@ -130,7 +145,12 @@ func (s *playbookService) newPreviewMailer(ctx context.Context, sample previewSa
 	}
 
 	reminders := &reminderService{ServiceParams: s.ServiceParams}
-	return &previewMailer{reminders: reminders, tenant: reminders.tenantName(ctx), sample: sample, attachments: attachments}, nil
+	return &previewMailer{
+		reminders:   reminders,
+		tenant:      reminders.tenantName(ctx),
+		sample:      sample,
+		attachments: attachments,
+	}, nil
 }
 
 // entries adds to each email entry the email its step would send on the entry's date.
@@ -149,13 +169,19 @@ func (m *previewMailer) entries(cfg playbook.Config, simulated []playbook.Timeli
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, dto.PreviewEntry{TimelineEntry: entry, Email: email})
+		out = append(out, dto.PreviewEntry{
+			TimelineEntry: entry,
+			Email:         email,
+		})
 	}
 	return out, nil
 }
 
 func (m *previewMailer) email(step playbook.Step, entry playbook.TimelineEntry) (*dto.PreviewEmail, error) {
-	rc := reminderCtx{now: entry.At, tenant: m.tenant}
+	rc := reminderCtx{
+		now:    entry.At,
+		tenant: m.tenant,
+	}
 	mail, err := m.reminders.renderStep(m.sample.row, m.sample.customer, rc, step.Tone, entry.MissedPromiseDate)
 	if err != nil {
 		return nil, err
@@ -186,7 +212,10 @@ func (s *playbookService) previewCandidates(ctx context.Context, editing string,
 	}
 
 	draftID := lo.Ternary(editing != "", editing, previewDraftID)
-	draft := playbook.Candidate{PlaybookID: draftID, Config: cfg}
+	draft := playbook.Candidate{
+		PlaybookID: draftID,
+		Config:     cfg,
+	}
 	if editing != "" && !lo.ContainsBy(stored, func(p storedPlaybook) bool { return p.def.ID == editing }) {
 		return nil, "", playbookNotFound(editing)
 	}
@@ -202,7 +231,12 @@ func (s *playbookService) previewCandidates(ctx context.Context, editing string,
 			out, placed = append(out, draft), true
 		}
 		if p.def.Enabled {
-			out = append(out, playbook.Candidate{PlaybookID: p.def.ID, VersionID: p.version.ID, IsDefault: p.def.IsDefault, Config: p.config})
+			out = append(out, playbook.Candidate{
+				PlaybookID: p.def.ID,
+				VersionID:  p.version.ID,
+				IsDefault:  p.def.IsDefault,
+				Config:     p.config,
+			})
 		}
 	}
 	if !placed {

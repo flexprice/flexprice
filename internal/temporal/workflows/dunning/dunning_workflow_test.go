@@ -107,7 +107,12 @@ func newEnv(t *testing.T) (*testsuite.TestWorkflowEnvironment, *fakeActivities) 
 
 func input(cfg playbook.Config) models.DunningWorkflowInput {
 	return models.DunningWorkflowInput{
-		DunningScope:      models.DunningScope{TenantID: "tenant_1", EnvironmentID: "env_1", InvoiceID: "inv_1", WorkflowRunID: "wfr_1"},
+		DunningScope: models.DunningScope{
+			TenantID:      "tenant_1",
+			EnvironmentID: "env_1",
+			InvoiceID:     "inv_1",
+			WorkflowRunID: "wfr_1",
+		},
 		PlaybookID:        "wfd_high",
 		PlaybookVersionID: "wfdv_high_1",
 		Config:            cfg,
@@ -138,7 +143,11 @@ func update(t *testing.T, env *testsuite.TestWorkflowEnvironment, name string, a
 }
 
 func approve(t *testing.T, env *testsuite.TestWorkflowEnvironment, stepID string) {
-	update(t, env, models.DunningUpdateStepDecision, models.StepDecisionUpdate{ReminderID: "rem_" + stepID, StepID: stepID, Action: models.StepDecisionApprove}, false)
+	update(t, env, models.DunningUpdateStepDecision, models.StepDecisionUpdate{
+		ReminderID: "rem_" + stepID,
+		StepID:     stepID,
+		Action:     models.StepDecisionApprove,
+	}, false)
 }
 
 // The ERD dry run, Case A, as a live run: ask steps are staged and approved from the Reminders page, the auto step is
@@ -148,7 +157,10 @@ func TestDunningWorkflow_DryRunCaseA(t *testing.T) {
 	env, f := newEnv(t)
 	after(env, at(time.December, 4, 10), func() { approve(t, env, "s1") })
 	after(env, at(time.December, 15, 10), func() {
-		update(t, env, models.DunningUpdateRecordPromise, models.RecordPromiseUpdate{PromiseInput: playbook.PromiseInput{PromisedDate: at(time.December, 27, 0), Source: "operator"}}, false)
+		update(t, env, models.DunningUpdateRecordPromise, models.RecordPromiseUpdate{PromiseInput: playbook.PromiseInput{
+			PromisedDate: at(time.December, 27, 0),
+			Source:       "operator",
+		}}, false)
 	})
 	after(env, at(time.December, 21, 12), func() {
 		v, err := env.QueryWorkflow(models.DunningQueryState)
@@ -161,7 +173,10 @@ func TestDunningWorkflow_DryRunCaseA(t *testing.T) {
 	})
 	after(env, at(time.December, 28, 10), func() { approve(t, env, "s3") })
 	after(env, at(time.January, 17, 11), func() {
-		update(t, env, models.DunningUpdateStepDecision, models.StepDecisionUpdate{StepID: "s4", Action: models.StepDecisionApprove}, false)
+		update(t, env, models.DunningUpdateStepDecision, models.StepDecisionUpdate{
+			StepID: "s4",
+			Action: models.StepDecisionApprove,
+		}, false)
 	})
 
 	env.ExecuteWorkflow(DunningWorkflow, input(highValue(t)))
@@ -210,12 +225,24 @@ func TestDunningWorkflow_VoidEndsTheRun(t *testing.T) {
 func TestDunningWorkflow_RejectsDecisionsForOtherSteps(t *testing.T) {
 	env, f := newEnv(t)
 	after(env, at(time.December, 2, 10), func() {
-		update(t, env, models.DunningUpdateStepDecision, models.StepDecisionUpdate{ReminderID: "rem_s1", Action: models.StepDecisionApprove}, true)
+		update(t, env, models.DunningUpdateStepDecision, models.StepDecisionUpdate{
+			ReminderID: "rem_s1",
+			Action:     models.StepDecisionApprove,
+		}, true)
 	})
 	after(env, at(time.December, 4, 10), func() {
-		update(t, env, models.DunningUpdateStepDecision, models.StepDecisionUpdate{ReminderID: "rem_other", Action: models.StepDecisionApprove}, true)
-		update(t, env, models.DunningUpdateStepDecision, models.StepDecisionUpdate{ReminderID: "rem_s1", Action: "maybe"}, true)
-		update(t, env, models.DunningUpdateStepDecision, models.StepDecisionUpdate{ReminderID: "rem_s1", Action: models.StepDecisionSkip}, false)
+		update(t, env, models.DunningUpdateStepDecision, models.StepDecisionUpdate{
+			ReminderID: "rem_other",
+			Action:     models.StepDecisionApprove,
+		}, true)
+		update(t, env, models.DunningUpdateStepDecision, models.StepDecisionUpdate{
+			ReminderID: "rem_s1",
+			Action:     "maybe",
+		}, true)
+		update(t, env, models.DunningUpdateStepDecision, models.StepDecisionUpdate{
+			ReminderID: "rem_s1",
+			Action:     models.StepDecisionSkip,
+		}, false)
 	})
 	after(env, at(time.December, 5, 10), func() { f.paid = true; env.SignalWorkflow(models.DunningSignalPaymentReceived, nil) })
 
@@ -228,7 +255,10 @@ func TestDunningWorkflow_RejectsDecisionsForOtherSteps(t *testing.T) {
 func TestDunningWorkflow_DisputePausesUntilReleased(t *testing.T) {
 	env, f := newEnv(t)
 	after(env, at(time.December, 2, 10), func() {
-		update(t, env, models.DunningUpdateReplyDecision, models.ReplyDecisionUpdate{SuggestionID: "sug_1", Intent: models.ReplyIntentDispute}, false)
+		update(t, env, models.DunningUpdateReplyDecision, models.ReplyDecisionUpdate{
+			SuggestionID: "sug_1",
+			Intent:       models.ReplyIntentDispute,
+		}, false)
 	})
 	after(env, at(time.December, 20, 10), func() { env.SignalWorkflow(models.DunningSignalCaseReleased, models.CaseReleasedSignal{}) })
 	after(env, at(time.December, 20, 11), func() { approve(t, env, "s1") })
@@ -248,7 +278,11 @@ func TestDunningWorkflow_ResumesFromContinuedState(t *testing.T) {
 	sent := at(time.December, 28, 9)
 	st.LastSendAt, st.LastTouchAt = &sent, &sent
 	in.State = st
-	in.Steps = []models.DunningStepRecord{{StepID: "s3", Status: models.DunningStepApproved, At: sent}}
+	in.Steps = []models.DunningStepRecord{{
+		StepID: "s3",
+		Status: models.DunningStepApproved,
+		At:     sent,
+	}}
 	after(env, at(time.January, 18, 10), func() { f.paid = true; env.SignalWorkflow(models.DunningSignalPaymentReceived, nil) })
 
 	env.ExecuteWorkflow(DunningWorkflow, in)
@@ -257,5 +291,9 @@ func TestDunningWorkflow_ResumesFromContinuedState(t *testing.T) {
 	assert.Empty(t, f.calls)
 	assert.Equal(t, playbook.OutcomePaid, f.last.State.Outcome)
 	require.Len(t, f.last.Steps, 2, "the continued run keeps its step history")
-	assert.Equal(t, models.DunningStepRecord{StepID: "s4", Status: models.DunningStepStaged, At: at(time.January, 17, 9)}, f.last.Steps[1])
+	assert.Equal(t, models.DunningStepRecord{
+		StepID: "s4",
+		Status: models.DunningStepStaged,
+		At:     at(time.January, 17, 9),
+	}, f.last.Steps[1])
 }

@@ -3,8 +3,9 @@ package playbook
 import (
 	"time"
 
-	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"
+
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 // ActionKind is what a run does next.
@@ -48,9 +49,17 @@ func NextAction(cfg Config, st *State, now time.Time) Action {
 	case st.Done:
 		return Action{Kind: ActionDone}
 	case st.Pending != nil:
-		return Action{Kind: ActionWait, StepIndex: st.Pending.StepIndex, StepID: st.Pending.StepID}
+		return Action{
+			Kind:      ActionWait,
+			StepIndex: st.Pending.StepIndex,
+			StepID:    st.Pending.StepID,
+		}
 	case st.Paused():
-		return Action{Kind: ActionWait, StepIndex: st.NextStep, Reason: st.Pauses[0]}
+		return Action{
+			Kind:      ActionWait,
+			StepIndex: st.NextStep,
+			Reason:    st.Pauses[0],
+		}
 	case st.NextStep >= len(cfg.Steps):
 		return Action{Kind: ActionDone}
 	}
@@ -65,7 +74,12 @@ func NextAction(cfg Config, st *State, now time.Time) Action {
 
 	if p := st.ActivePromise(); p != nil && p.HoldEnd != nil {
 		at := laterOf(w.snap(*p.HoldEnd), now)
-		return Action{Kind: ActionHoldEnd, At: &at, StepIndex: st.NextStep, StepID: step.StepID}
+		return Action{
+			Kind:      ActionHoldEnd,
+			At:        &at,
+			StepIndex: st.NextStep,
+			StepID:    step.StepID,
+		}
 	}
 
 	due := own
@@ -76,7 +90,12 @@ func NextAction(cfg Config, st *State, now time.Time) Action {
 	}
 	if stop, ok := stopAt(cfg, st); ok && !due.Before(stop) {
 		at := laterOf(stop, now)
-		return Action{Kind: ActionStop, At: &at, StepIndex: st.NextStep, StepID: step.StepID}
+		return Action{
+			Kind:      ActionStop,
+			At:        &at,
+			StepIndex: st.NextStep,
+			StepID:    step.StepID,
+		}
 	}
 
 	at := w.snap(laterOf(due, now))
@@ -84,7 +103,13 @@ func NextAction(cfg Config, st *State, now time.Time) Action {
 		at = w.snap(w.nextDayStart(at))
 	}
 
-	a := Action{Kind: ActionStep, At: &at, StepIndex: st.NextStep, StepID: step.StepID, PromiseMissed: st.MissedWording}
+	a := Action{
+		Kind:          ActionStep,
+		At:            &at,
+		StepIndex:     st.NextStep,
+		StepID:        step.StepID,
+		PromiseMissed: st.MissedWording,
+	}
 	if !w.sameDay(at, own) {
 		a.MovedFrom = &own
 	}
@@ -142,7 +167,12 @@ const (
 // RecordPromise applies the promise limit: under promise_config.max_promises a promise holds the sequence until
 // its date plus grace days; past it, the promise goes to review and holds nothing.
 func RecordPromise(cfg Config, st *State, in PromiseInput, now time.Time) PromiseDecision {
-	p := Promise{PromisedDate: in.PromisedDate, Amount: in.Amount, Source: in.Source, RecordedAt: now}
+	p := Promise{
+		PromisedDate: in.PromisedDate,
+		Amount:       in.Amount,
+		Source:       in.Source,
+		RecordedAt:   now,
+	}
 	used := st.PromisesUsed()
 	if used >= cfg.PromiseConfig.MaxPromises {
 		p.Status = PromiseReview
@@ -208,7 +238,12 @@ func newWindow(cfg Config, st *State) window {
 	if err != nil || end <= start {
 		end = 24 * time.Hour
 	}
-	return window{loc: types.LoadTimezone(tz), start: start, end: end, businessDays: cfg.Sending.BusinessDaysOnly}
+	return window{
+		loc:          types.LoadTimezone(tz),
+		start:        start,
+		end:          end,
+		businessDays: cfg.Sending.BusinessDaysOnly,
+	}
 }
 
 func (w window) dayStart(t time.Time) time.Time {

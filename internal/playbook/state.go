@@ -88,7 +88,11 @@ type State struct {
 
 // NewState starts a run at the invoice's overdue time.
 func NewState(overdueAt time.Time, customerTimezone string) *State {
-	return &State{OverdueAt: overdueAt, CustomerTimezone: customerTimezone, Promises: []Promise{}}
+	return &State{
+		OverdueAt:        overdueAt,
+		CustomerTimezone: customerTimezone,
+		Promises:         []Promise{},
+	}
 }
 
 // PromisesUsed is how many promises count towards the limit.
@@ -160,7 +164,13 @@ func (s *State) Finish(o Outcome) {
 
 // StageStep records that a due step was staged for approval.
 func (s *State) StageStep(a Action, at time.Time, reminderID string) {
-	s.Pending = &PendingStep{StepIndex: a.StepIndex, StepID: a.StepID, StagedAt: at, ReminderID: reminderID, PromiseMissed: a.PromiseMissed}
+	s.Pending = &PendingStep{
+		StepIndex:     a.StepIndex,
+		StepID:        a.StepID,
+		StagedAt:      at,
+		ReminderID:    reminderID,
+		PromiseMissed: a.PromiseMissed,
+	}
 }
 
 // CompleteStep moves past the current step; sent steps restart the wait and count as the day's touch.

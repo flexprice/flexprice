@@ -149,7 +149,11 @@ func (s *playbookService) CreatePlaybook(ctx context.Context, req dto.CreatePlay
 		return nil, err
 	}
 
-	return storedPlaybook{def: def, version: version, config: cfg}.response(), nil
+	return storedPlaybook{
+		def:     def,
+		version: version,
+		config:  cfg,
+	}.response(), nil
 }
 
 func (s *playbookService) UpdatePlaybook(ctx context.Context, id string, req dto.UpdatePlaybookRequest) (*dto.PlaybookResponse, error) {
@@ -212,7 +216,11 @@ func (s *playbookService) UpdatePlaybook(ctx context.Context, id string, req dto
 		return nil, err
 	}
 
-	return s.response(ctx, storedPlaybook{def: &def, version: version, config: cfg})
+	return s.response(ctx, storedPlaybook{
+		def:     &def,
+		version: version,
+		config:  cfg,
+	})
 }
 
 func (s *playbookService) DeletePlaybook(ctx context.Context, id string) error {
@@ -286,7 +294,13 @@ func (s *playbookService) ActivePlaybooks(ctx context.Context) ([]playbook.Candi
 	}
 	enabled := lo.Filter(all, func(p storedPlaybook, _ int) bool { return p.def.Enabled })
 	return lo.Map(enabled, func(p storedPlaybook, _ int) playbook.Candidate {
-		return playbook.Candidate{PlaybookID: p.def.ID, VersionID: p.version.ID, Name: p.def.Name, IsDefault: p.def.IsDefault, Config: p.config}
+		return playbook.Candidate{
+			PlaybookID: p.def.ID,
+			VersionID:  p.version.ID,
+			Name:       p.def.Name,
+			IsDefault:  p.def.IsDefault,
+			Config:     p.config,
+		}
 	}), nil
 }
 
@@ -412,7 +426,11 @@ func toStoredPlaybook(f *workflow.WorkflowDefinition, v *workflow.WorkflowDefini
 			WithHintf("Playbook %s has a stored config that no longer validates.", f.ID).
 			Mark(ierr.ErrSystem)
 	}
-	return storedPlaybook{def: f, version: v, config: cfg}, nil
+	return storedPlaybook{
+		def:     f,
+		version: v,
+		config:  cfg,
+	}, nil
 }
 
 // parsePlaybookConfig validates a config and returns it with its normalized JSON for storage.

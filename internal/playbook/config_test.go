@@ -4,11 +4,12 @@ import (
 	"encoding/json"
 	"testing"
 
-	ierr "github.com/flexprice/flexprice/internal/errors"
-	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 const minimalSteps = `"steps":[{"name":"Friendly","wait_days":3,"action":"send_email","tone":"friendly"}]`
@@ -130,10 +131,4 @@ func TestCatchAllConfigIsValid(t *testing.T) {
 	require.NoError(t, cfg.Validate())
 	assert.Empty(t, cfg.Conditions)
 	assert.Len(t, cfg.Steps, 3)
-}
-
-func TestStep_CatalogAction(t *testing.T) {
-	assert.Equal(t, "send_dunning_email", Step{Action: types.PlaybookStepActionSendEmail}.CatalogAction())
-	assert.Equal(t, "pause_services", Step{Action: types.PlaybookStepActionPauseServices}.CatalogAction())
-	assert.Empty(t, Step{Action: "call"}.CatalogAction())
 }

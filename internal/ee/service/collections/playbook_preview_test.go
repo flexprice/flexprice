@@ -29,19 +29,22 @@ func matchedIDs(resp *dto.PreviewPlaybookResponse) []string {
 }
 
 // storeSizes counts what a preview must not write.
-func (f *playbookFixture) storeSizes(t *testing.T, ctx context.Context) []int {
+func (f *playbookFixture) storeSizes(ctx context.Context, t *testing.T) []int {
 	t.Helper()
 	defs, err := f.defs.Count(ctx, types.NewWorkflowDefinitionFilter())
 	require.NoError(t, err)
-	return []int{defs, f.runCount(t, ctx), len(f.reminders.All(ctx)), len(f.emails(t, ctx, "a1"))}
+	return []int{defs, f.runCount(ctx, t), len(f.reminders.All(ctx)), len(f.emails(t, ctx, "a1"))}
 }
 
 func TestPlaybookPreview_MatchesWithTheDraftInItsPlace(t *testing.T) {
 	f, ctx := dunningFixture(t)
 	f.overdue(t, ctx, "small", "cust_1", 50, 3)
-	high, err := f.svc.CreatePlaybook(ctx, dto.CreatePlaybookRequest{Name: "High value", Config: json.RawMessage(highValueConfig)})
+	high, err := f.svc.CreatePlaybook(ctx, dto.CreatePlaybookRequest{
+		Name:   "High value",
+		Config: json.RawMessage(highValueConfig),
+	})
 	require.NoError(t, err)
-	before := f.storeSizes(t, ctx)
+	before := f.storeSizes(ctx, t)
 
 	tests := []struct {
 		name       string
@@ -56,16 +59,28 @@ func TestPlaybookPreview_MatchesWithTheDraftInItsPlace(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			resp, err := f.svc.PreviewPlaybook(ctx, dto.PreviewPlaybookRequest{Config: json.RawMessage(tt.config), PlaybookID: tt.playbookID})
+			resp, err := f.svc.PreviewPlaybook(ctx, dto.PreviewPlaybookRequest{
+				Config:     json.RawMessage(tt.config),
+				PlaybookID: tt.playbookID,
+			})
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, matchedIDs(resp))
 		})
 	}
 
-	resp, err := f.svc.PreviewPlaybook(ctx, dto.PreviewPlaybookRequest{Config: json.RawMessage(highValueConfig), PlaybookID: high.ID})
+	resp, err := f.svc.PreviewPlaybook(ctx, dto.PreviewPlaybookRequest{
+		Config:     json.RawMessage(highValueConfig),
+		PlaybookID: high.ID,
+	})
 	require.NoError(t, err)
-	assert.Equal(t, dto.PreviewMatchedInvoice{InvoiceID: "a1", InvoiceNumber: "INV-a1", CustomerName: "Acme", AmountDue: decimal.NewFromInt(11000), Currency: "usd"}, resp.MatchedInvoices[0])
-	assert.Equal(t, before, f.storeSizes(t, ctx), "a preview writes nothing")
+	assert.Equal(t, dto.PreviewMatchedInvoice{
+		InvoiceID:     "a1",
+		InvoiceNumber: "INV-a1",
+		CustomerName:  "Acme",
+		AmountDue:     decimal.NewFromInt(11000),
+		Currency:      "usd",
+	}, resp.MatchedInvoices[0])
+	assert.Equal(t, before, f.storeSizes(ctx, t), "a preview writes nothing")
 }
 
 func TestPlaybookPreview_TimelinesPerScenario(t *testing.T) {
@@ -75,7 +90,10 @@ func TestPlaybookPreview_TimelinesPerScenario(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, playbook.Scenarios, lo.Map(all.Timelines, func(tl dto.PreviewTimeline, _ int) playbook.Scenario { return tl.Scenario }))
 
-	one, err := f.svc.PreviewPlaybook(ctx, dto.PreviewPlaybookRequest{Config: json.RawMessage(matchAllConfig), Scenario: "none"})
+	one, err := f.svc.PreviewPlaybook(ctx, dto.PreviewPlaybookRequest{
+		Config:   json.RawMessage(matchAllConfig),
+		Scenario: "none",
+	})
 	require.NoError(t, err)
 	require.Len(t, one.Timelines, 1)
 	entries := one.Timelines[0].Entries
@@ -90,14 +108,26 @@ func TestPlaybookPreview_TimelinesPerScenario(t *testing.T) {
 
 func TestPlaybookPreview_EmailsForTheSampleInvoice(t *testing.T) {
 	f, ctx := dunningFixture(t)
-	f.withEmail(t, ctx, emailSetup{provider: true, enabled: true, attachPDF: true})
+	f.withEmail(t, ctx, emailSetup{
+		provider:  true,
+		enabled:   true,
+		attachPDF: true,
+	})
 	start := types.UTCDay(clock.Now())
 
-	resp, err := f.svc.PreviewPlaybook(ctx, dto.PreviewPlaybookRequest{Config: json.RawMessage(matchAllConfig), Scenario: "none"})
+	resp, err := f.svc.PreviewPlaybook(ctx, dto.PreviewPlaybookRequest{
+		Config:   json.RawMessage(matchAllConfig),
+		Scenario: "none",
+	})
 	require.NoError(t, err)
 	assert.Equal(t, dto.PreviewSampleInvoice{
-		InvoiceID: "a1", InvoiceNumber: "INV-a1", CustomerName: "Acme", CustomerEmail: "ap@acme.test",
-		AmountDue: decimal.NewFromInt(11000), Currency: "usd", DueDate: start,
+		InvoiceID:     "a1",
+		InvoiceNumber: "INV-a1",
+		CustomerName:  "Acme",
+		CustomerEmail: "ap@acme.test",
+		AmountDue:     decimal.NewFromInt(11000),
+		Currency:      "usd",
+		DueDate:       start,
 	}, resp.SampleInvoice, "the first matched invoice, played as falling due today")
 
 	entries := resp.Timelines[0].Entries
@@ -106,11 +136,20 @@ func TestPlaybookPreview_EmailsForTheSampleInvoice(t *testing.T) {
 	require.NotNil(t, friendly.Email)
 	require.NotNil(t, final.Email)
 
-	subject, body, err := renderReminder(types.ReminderToneFriendly, "Acme", "Flex", reminderInvoice{number: "INV-a1", currency: "usd", remaining: decimal.NewFromInt(11000), due: start}, friendly.At)
+	subject, body, err := renderReminder(types.ReminderToneFriendly, "Acme", "Flex", reminderInvoice{
+		number:    "INV-a1",
+		currency:  "usd",
+		remaining: decimal.NewFromInt(11000),
+		due:       start,
+	}, friendly.At)
 	require.NoError(t, err)
 	assert.Equal(t, dto.PreviewEmail{
-		ToName: "Acme", ToEmail: "ap@acme.test", Subject: subject, Body: body,
-		Attachments: []string{"INV-a1.pdf"}, Delivery: types.PlaybookApprovalModeAsk,
+		ToName:      "Acme",
+		ToEmail:     "ap@acme.test",
+		Subject:     subject,
+		Body:        body,
+		Attachments: []string{"INV-a1.pdf"},
+		Delivery:    types.PlaybookApprovalModeAsk,
 	}, *friendly.Email, "the live step's text, on the step's own date")
 	assert.Contains(t, final.Email.Body, fmt.Sprintf("%d days overdue", types.CalendarDaysBetween(start, final.At)))
 	assert.True(t, strings.HasPrefix(final.Email.Subject, "Final notice:"), "each step writes in its own tone")
@@ -118,10 +157,17 @@ func TestPlaybookPreview_EmailsForTheSampleInvoice(t *testing.T) {
 
 func TestPlaybookPreview_BuiltInSampleWhenNothingMatches(t *testing.T) {
 	f, ctx := dunningFixture(t)
-	f.withEmail(t, ctx, emailSetup{provider: true, enabled: true, attachPDF: false})
+	f.withEmail(t, ctx, emailSetup{
+		provider:  true,
+		enabled:   true,
+		attachPDF: false,
+	})
 	euro := `{"conditions":[{"field":"invoice.currency","op":"eq","value":"eur"}],"steps":[{"name":"Friendly","wait_days":3,"action":"send_email","tone":"friendly","approval_mode":"auto"}]}`
 
-	resp, err := f.svc.PreviewPlaybook(ctx, dto.PreviewPlaybookRequest{Config: json.RawMessage(euro), Scenario: "none"})
+	resp, err := f.svc.PreviewPlaybook(ctx, dto.PreviewPlaybookRequest{
+		Config:   json.RawMessage(euro),
+		Scenario: "none",
+	})
 	require.NoError(t, err)
 	assert.Empty(t, resp.MatchedInvoices)
 	assert.Empty(t, resp.SampleInvoice.InvoiceID, "the built-in sample is no real invoice")
@@ -139,7 +185,10 @@ func TestPlaybookPreview_BuiltInSampleWhenNothingMatches(t *testing.T) {
 func TestPlaybookPreview_StepAfterAMissedPromiseCitesIt(t *testing.T) {
 	f, ctx := dunningFixture(t)
 
-	resp, err := f.svc.PreviewPlaybook(ctx, dto.PreviewPlaybookRequest{Config: json.RawMessage(matchAllConfig), Scenario: "promise_missed"})
+	resp, err := f.svc.PreviewPlaybook(ctx, dto.PreviewPlaybookRequest{
+		Config:   json.RawMessage(matchAllConfig),
+		Scenario: "promise_missed",
+	})
 	require.NoError(t, err)
 	entries := resp.Timelines[0].Entries
 
@@ -159,9 +208,15 @@ func TestPlaybookPreview_Rejects(t *testing.T) {
 	f, ctx := dunningFixture(t)
 	_, err := f.svc.PreviewPlaybook(ctx, dto.PreviewPlaybookRequest{Config: json.RawMessage(`{"steps":[]}`)})
 	requireKind(t, err, ierr.ErrValidation)
-	_, err = f.svc.PreviewPlaybook(ctx, dto.PreviewPlaybookRequest{Config: json.RawMessage(matchAllConfig), Scenario: "angry"})
+	_, err = f.svc.PreviewPlaybook(ctx, dto.PreviewPlaybookRequest{
+		Config:   json.RawMessage(matchAllConfig),
+		Scenario: "angry",
+	})
 	requireKind(t, err, ierr.ErrValidation)
-	_, err = f.svc.PreviewPlaybook(ctx, dto.PreviewPlaybookRequest{Config: json.RawMessage(matchAllConfig), PlaybookID: "wfd_missing"})
+	_, err = f.svc.PreviewPlaybook(ctx, dto.PreviewPlaybookRequest{
+		Config:     json.RawMessage(matchAllConfig),
+		PlaybookID: "wfd_missing",
+	})
 	requireKind(t, err, ierr.ErrNotFound)
 	f.setCollections(t, ctx, false)
 	_, err = f.svc.PreviewPlaybook(ctx, dto.PreviewPlaybookRequest{Config: json.RawMessage(matchAllConfig)})
@@ -169,15 +224,25 @@ func TestPlaybookPreview_Rejects(t *testing.T) {
 }
 
 // finishedRun stores a completed Dunning run for the Playbook, as its final projection would after a JSON round trip.
-func (f *playbookFixture) finishedRun(t *testing.T, ctx context.Context, playbookID string, outcome playbook.Outcome, paid int64, sentAt *time.Time, completedAt time.Time) {
+func (f *playbookFixture) finishedRun(ctx context.Context, t *testing.T, playbookID string, outcome playbook.Outcome, paid int64, sentAt *time.Time, completedAt time.Time) {
 	t.Helper()
 	in := models.DunningProjectionInput{
 		PlaybookID: playbookID,
-		State:      playbook.State{Outcome: outcome, Promises: []playbook.Promise{}},
-		Invoice:    &models.DunningInvoice{AmountPaid: decimal.NewFromInt(paid), Currency: "usd"},
+		State: playbook.State{
+			Outcome:  outcome,
+			Promises: []playbook.Promise{},
+		},
+		Invoice: &models.DunningInvoice{
+			AmountPaid: decimal.NewFromInt(paid),
+			Currency:   "usd",
+		},
 	}
 	if sentAt != nil {
-		in.Steps = []models.DunningStepRecord{{StepID: "s1", Status: models.DunningStepSent, At: *sentAt}}
+		in.Steps = []models.DunningStepRecord{{
+			StepID: "s1",
+			Status: models.DunningStepSent,
+			At:     *sentAt,
+		}}
 	}
 	raw, err := json.Marshal(dunningRunOutput(in))
 	require.NoError(t, err)
@@ -185,8 +250,11 @@ func (f *playbookFixture) finishedRun(t *testing.T, ctx context.Context, playboo
 	require.NoError(t, json.Unmarshal(raw, &output))
 
 	run := &workflow.WorkflowRun{
-		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_WORKFLOW_RUN), WorkflowDefinitionID: playbookID,
-		IdempotencyKey: types.GenerateUUID(), RunStatus: types.WorkflowRunStatusRunning, BaseModel: types.GetDefaultBaseModel(ctx),
+		ID:                   types.GenerateUUIDWithPrefix(types.UUID_PREFIX_WORKFLOW_RUN),
+		WorkflowDefinitionID: playbookID,
+		IdempotencyKey:       types.GenerateUUID(),
+		RunStatus:            types.WorkflowRunStatusRunning,
+		BaseModel:            types.GetDefaultBaseModel(ctx),
 	}
 	require.NoError(t, f.runs.Create(ctx, run))
 	_, err = f.runs.MarkCompleted(ctx, run.ID, output, completedAt)
@@ -195,20 +263,27 @@ func (f *playbookFixture) finishedRun(t *testing.T, ctx context.Context, playboo
 
 func TestPlaybookStats_InProgressAndRecovered(t *testing.T) {
 	f, ctx := dunningFixture(t)
-	high, err := f.svc.CreatePlaybook(ctx, dto.CreatePlaybookRequest{Name: "High value", Config: json.RawMessage(highValueConfig)})
+	high, err := f.svc.CreatePlaybook(ctx, dto.CreatePlaybookRequest{
+		Name:   "High value",
+		Config: json.RawMessage(highValueConfig),
+	})
 	require.NoError(t, err)
 	now := clock.Now()
 	daysAgo := func(d int) time.Time { return now.AddDate(0, 0, -d) }
 
 	require.NoError(t, f.runs.Create(ctx, &workflow.WorkflowRun{
-		ID: "wfr_running", WorkflowDefinitionID: high.ID, IdempotencyKey: "k", RunStatus: types.WorkflowRunStatusRunning, BaseModel: types.GetDefaultBaseModel(ctx),
+		ID:                   "wfr_running",
+		WorkflowDefinitionID: high.ID,
+		IdempotencyKey:       "k",
+		RunStatus:            types.WorkflowRunStatusRunning,
+		BaseModel:            types.GetDefaultBaseModel(ctx),
 	}))
-	f.finishedRun(t, ctx, high.ID, playbook.OutcomePaid, 1000, lo.ToPtr(daysAgo(10)), daysAgo(2))
-	f.finishedRun(t, ctx, high.ID, playbook.OutcomePaid, 250, lo.ToPtr(daysAgo(20)), daysAgo(5))
-	f.finishedRun(t, ctx, high.ID, playbook.OutcomePaid, 7, nil, daysAgo(2))                    // sent nothing
-	f.finishedRun(t, ctx, high.ID, playbook.OutcomePaid, 9, lo.ToPtr(daysAgo(70)), daysAgo(40)) // paid too long ago
-	f.finishedRun(t, ctx, high.ID, playbook.OutcomePaid, 11, lo.ToPtr(daysAgo(45)), daysAgo(3)) // step long before the payment
-	f.finishedRun(t, ctx, high.ID, playbook.OutcomeVoided, 13, lo.ToPtr(daysAgo(4)), daysAgo(3))
+	f.finishedRun(ctx, t, high.ID, playbook.OutcomePaid, 1000, lo.ToPtr(daysAgo(10)), daysAgo(2))
+	f.finishedRun(ctx, t, high.ID, playbook.OutcomePaid, 250, lo.ToPtr(daysAgo(20)), daysAgo(5))
+	f.finishedRun(ctx, t, high.ID, playbook.OutcomePaid, 7, nil, daysAgo(2))                    // sent nothing
+	f.finishedRun(ctx, t, high.ID, playbook.OutcomePaid, 9, lo.ToPtr(daysAgo(70)), daysAgo(40)) // paid too long ago
+	f.finishedRun(ctx, t, high.ID, playbook.OutcomePaid, 11, lo.ToPtr(daysAgo(45)), daysAgo(3)) // step long before the payment
+	f.finishedRun(ctx, t, high.ID, playbook.OutcomeVoided, 13, lo.ToPtr(daysAgo(4)), daysAgo(3))
 
 	got, err := f.svc.GetPlaybook(ctx, high.ID)
 	require.NoError(t, err)

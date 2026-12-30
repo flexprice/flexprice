@@ -7,10 +7,11 @@ import (
 	"strings"
 	"time"
 
-	ierr "github.com/flexprice/flexprice/internal/errors"
-	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
+
+	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 var stringType = reflect.TypeOf("")
@@ -110,7 +111,8 @@ func validateCondition(c Condition, path string, add func(string, string)) {
 		return
 	}
 	if !lo.Contains(ops, c.Op) {
-		add(path+".op", fmt.Sprintf("must be one of %s for %s.", joinOps(ops), c.Field))
+		opNames := lo.Map(ops, func(o types.PlaybookConditionOp, _ int) string { return string(o) })
+		add(path+".op", fmt.Sprintf("must be one of %s for %s.", strings.Join(opNames, ", "), c.Field))
 	}
 	if strings.TrimSpace(string(c.Value)) == "" {
 		add(path+".value", "is required.")
@@ -219,8 +221,4 @@ func parseClock(s string) (time.Duration, error) {
 
 func isCurrency(s string) bool {
 	return len(s) == 3 && strings.Trim(strings.ToLower(s), "abcdefghijklmnopqrstuvwxyz") == ""
-}
-
-func joinOps(ops []types.PlaybookConditionOp) string {
-	return strings.Join(lo.Map(ops, func(o types.PlaybookConditionOp, _ int) string { return string(o) }), ", ")
 }

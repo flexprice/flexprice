@@ -41,7 +41,10 @@ func (s *playbookService) withStats(ctx context.Context, items []*dto.PlaybookRe
 		return err
 	}
 	for _, p := range items {
-		p.Stats = dto.PlaybookStats{InProgress: inProgress[p.ID], Recovered30d: recovered[p.ID]}
+		p.Stats = dto.PlaybookStats{
+			InProgress:   inProgress[p.ID],
+			Recovered30d: recovered[p.ID],
+		}
 		if p.Stats.Recovered30d == nil {
 			p.Stats.Recovered30d = []dto.PlaybookRecoveredAmount{}
 		}
@@ -78,7 +81,10 @@ func (s *playbookService) recovered(ctx context.Context, ids []string, now time.
 	for id, byCurrency := range sums {
 		amounts := make([]dto.PlaybookRecoveredAmount, 0, len(byCurrency))
 		for currency, amount := range byCurrency {
-			amounts = append(amounts, dto.PlaybookRecoveredAmount{Currency: currency, Amount: amount})
+			amounts = append(amounts, dto.PlaybookRecoveredAmount{
+				Currency: currency,
+				Amount:   amount,
+			})
 		}
 		sort.Slice(amounts, func(i, j int) bool { return amounts[i].Currency < amounts[j].Currency })
 		out[id] = amounts
@@ -93,10 +99,18 @@ func recoveredByRun(run *workflow.WorkflowRun) (string, decimal.Decimal, bool) {
 	if run.CompletedAt == nil || summary["outcome"] != string(playbook.OutcomePaid) {
 		return "", decimal.Zero, false
 	}
-	currency, _ := summary["currency"].(string)
-	paid, _ := summary["amount_paid"].(string)
+	currency, ok := summary["currency"].(string)
+	if !ok || currency == "" {
+		return "", decimal.Zero, false
+	}
+
+	paid, ok := summary["amount_paid"].(string)
+	if !ok {
+		return "", decimal.Zero, false
+	}
+
 	amount, err := decimal.NewFromString(paid)
-	if err != nil || currency == "" || !amount.IsPositive() {
+	if err != nil || !amount.IsPositive() {
 		return "", decimal.Zero, false
 	}
 
@@ -105,8 +119,8 @@ func recoveredByRun(run *workflow.WorkflowRun) (string, decimal.Decimal, bool) {
 		if stepID == dunningRunOutputKey {
 			continue
 		}
-		status, _ := step.Output["status"].(string)
-		if status != string(models.DunningStepSent) && status != string(models.DunningStepApproved) {
+		status, ok := step.Output["status"].(string)
+		if !ok || (status != string(models.DunningStepSent) && status != string(models.DunningStepApproved)) {
 			continue
 		}
 		if at, ok := stepTime(step.Output["at"]); ok && !at.Before(since) {

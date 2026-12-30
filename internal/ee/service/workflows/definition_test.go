@@ -10,9 +10,15 @@ import (
 )
 
 func TestRequireAutomation_HidesPlaybooks(t *testing.T) {
-	require.NoError(t, requireAutomation(&workflow.WorkflowDefinition{ID: "wf_1", WorkflowUseCase: types.WorkflowUseCaseAutomation}, "wf_1"))
+	require.NoError(t, requireAutomation(&workflow.WorkflowDefinition{
+		ID:              "wf_1",
+		WorkflowUseCase: types.WorkflowUseCaseAutomation,
+	}, "wf_1"))
 
-	err := requireAutomation(&workflow.WorkflowDefinition{ID: "wf_2", WorkflowUseCase: types.WorkflowUseCaseDunningPlaybook}, "wf_2")
+	err := requireAutomation(&workflow.WorkflowDefinition{
+		ID:              "wf_2",
+		WorkflowUseCase: types.WorkflowUseCaseDunningPlaybook,
+	}, "wf_2")
 	require.Error(t, err)
 	require.True(t, ierr.IsNotFound(err))
 }

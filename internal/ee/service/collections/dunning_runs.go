@@ -215,7 +215,10 @@ func (s *dunningService) RecordPromise(ctx context.Context, invoiceID string, re
 	if err := s.update(ctx, invoiceID, models.DunningUpdateRecordPromise, models.RecordPromiseUpdate{PromiseInput: req.ToPromiseInput()}, &out); err != nil {
 		return nil, err
 	}
-	return &dto.RecordPromiseResponse{Decision: out.Decision, Dunning: invoiceDunningResponse(out.State)}, nil
+	return &dto.RecordPromiseResponse{
+		Decision: out.Decision,
+		Dunning:  invoiceDunningResponse(out.State),
+	}, nil
 }
 
 func (s *dunningService) GetInvoiceDunning(ctx context.Context, invoiceID string) (*dto.InvoiceDunningResponse, error) {

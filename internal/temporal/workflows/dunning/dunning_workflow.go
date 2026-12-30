@@ -89,9 +89,17 @@ func newRun(ctx workflow.Context, in models.DunningWorkflowInput) *run {
 	if st == nil {
 		st = playbook.NewState(in.OverdueAt, in.CustomerTimezone)
 	}
-	r := &run{in: in, st: st, steps: in.Steps, wake: workflow.NewBufferedChannel(ctx, 1)}
+	r := &run{
+		in:    in,
+		st:    st,
+		steps: in.Steps,
+		wake:  workflow.NewBufferedChannel(ctx, 1),
+	}
 	for _, name := range signalNames {
-		r.signals = append(r.signals, signalChannel{name: name, ch: workflow.GetSignalChannel(ctx, name)})
+		r.signals = append(r.signals, signalChannel{
+			name: name,
+			ch:   workflow.GetSignalChannel(ctx, name),
+		})
 	}
 	return r
 }
@@ -146,7 +154,10 @@ func (r *run) act(ctx workflow.Context, next playbook.Action) error {
 		if missed == nil || !playbook.EndHold(r.in.Config, r.st, now) {
 			return nil
 		}
-		in := models.DunningPromiseInput{DunningScope: r.in.DunningScope, Promise: *missed}
+		in := models.DunningPromiseInput{
+			DunningScope: r.in.DunningScope,
+			Promise:      *missed,
+		}
 		return workflow.ExecuteActivity(r.activityCtx(ctx), models.ActivityDunningMarkPromiseMissed, in).Get(ctx, nil)
 	case playbook.ActionStop:
 		r.st.Finish(playbook.StopOutcome(r.in.Config))
@@ -234,7 +245,12 @@ func (r *run) stillOwed(ctx workflow.Context) (bool, error) {
 }
 
 func (r *run) record(stepID, status string, at time.Time, reminderID string) {
-	r.steps = append(r.steps, models.DunningStepRecord{StepID: stepID, Status: status, At: at, ReminderID: reminderID})
+	r.steps = append(r.steps, models.DunningStepRecord{
+		StepID:     stepID,
+		Status:     status,
+		At:         at,
+		ReminderID: reminderID,
+	})
 }
 
 func (r *run) activityCtx(ctx workflow.Context) workflow.Context {

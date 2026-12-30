@@ -50,7 +50,10 @@ func (v *ConditionValue) UnmarshalJSON(b []byte) error {
 	}
 	var n json.Number
 	if err := json.Unmarshal(b, &n); err != nil {
-		return &json.UnmarshalTypeError{Value: string(b), Type: stringType}
+		return &json.UnmarshalTypeError{
+			Value: string(b),
+			Type:  stringType,
+		}
 	}
 	*v = ConditionValue(n.String())
 	return nil
@@ -76,7 +79,7 @@ func (r *ReplyIntents) UnmarshalJSON(b []byte) error {
 		}
 		target, ok := targets[k]
 		if !ok {
-			return fmt.Errorf("json: unknown field %q", "reply_config.intents."+k)
+			return ierr.FieldErrors{ierr.NewFieldError("config.reply_config.intents."+k, "is not a field of a Playbook config.")}
 		}
 		*target = v
 	}
@@ -168,8 +171,12 @@ func DefaultConfig() Config {
 		},
 		Sending: Sending{
 			BusinessDaysOnly: true,
-			Window:           SendWindow{Start: "09:00", End: "17:00", Timezone: types.PlaybookSendWindowCustomerTimezone},
-			OneTouchPerDay:   true,
+			Window: SendWindow{
+				Start:    "09:00",
+				End:      "17:00",
+				Timezone: types.PlaybookSendWindowCustomerTimezone,
+			},
+			OneTouchPerDay: true,
 		},
 		Stop: Stop{Then: types.PlaybookStopActionHandOffToOwner},
 	}
@@ -257,6 +264,11 @@ func (c *Config) fillDefaults() {
 }
 
 func decodeFieldError(err error) ierr.FieldError {
+	var fieldErrs ierr.FieldErrors
+	if ierr.As(err, &fieldErrs) && len(fieldErrs) > 0 {
+		return fieldErrs[0]
+	}
+
 	var typeErr *json.UnmarshalTypeError
 	if ierr.As(err, &typeErr) && typeErr.Field != "" {
 		return ierr.NewFieldError("config."+typeErr.Field, fmt.Sprintf("must be %s.", jsonKind(typeErr.Type.Kind().String())))

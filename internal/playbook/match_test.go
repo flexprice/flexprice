@@ -53,9 +53,19 @@ func TestMatches(t *testing.T) {
 
 func TestMatchPlaybookFirstMatchWins(t *testing.T) {
 	candidates := []Candidate{
-		{PlaybookID: "high", Config: Config{Conditions: conditions(t, `[{"field":"invoice.amount_due","op":"gt","value":"10000","currency":"usd"}]`)}},
-		{PlaybookID: "enterprise", Config: Config{Conditions: conditions(t, `[{"field":"customer.metadata.segment","op":"eq","value":"enterprise"}]`)}},
-		{PlaybookID: "catch_all", IsDefault: true, Config: CatchAllConfig()},
+		{
+			PlaybookID: "high",
+			Config:     Config{Conditions: conditions(t, `[{"field":"invoice.amount_due","op":"gt","value":"10000","currency":"usd"}]`)},
+		},
+		{
+			PlaybookID: "enterprise",
+			Config:     Config{Conditions: conditions(t, `[{"field":"customer.metadata.segment","op":"eq","value":"enterprise"}]`)},
+		},
+		{
+			PlaybookID: "catch_all",
+			IsDefault:  true,
+			Config:     CatchAllConfig(),
+		},
 	}
 	tests := []struct {
 		amount string

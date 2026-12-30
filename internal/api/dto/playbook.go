@@ -249,7 +249,12 @@ func (r *RecordPromiseRequest) ToPromiseInput() playbook.PromiseInput {
 	if source == "" {
 		source = "operator"
 	}
-	return playbook.PromiseInput{PromisedDate: r.PromisedDate, Amount: r.Amount, Source: source, Approved: r.Approved}
+	return playbook.PromiseInput{
+		PromisedDate: r.PromisedDate,
+		Amount:       r.Amount,
+		Source:       source,
+		Approved:     r.Approved,
+	}
 }
 
 // RecordPromiseResponse is what the run did with the promise and the run after it.

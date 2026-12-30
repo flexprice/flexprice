@@ -4,19 +4,15 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/shopspring/decimal"
+
 	"github.com/flexprice/flexprice/internal/playbook"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/shopspring/decimal"
 )
 
 // DunningWorkflowID is the one Temporal workflow ID an invoice's Dunning run can have.
 func DunningWorkflowID(environmentID, invoiceID string) string {
 	return fmt.Sprintf("dunning:%s:%s", environmentID, invoiceID)
-}
-
-// DunningIdempotencyKey is the key of one Playbook step's email for one invoice.
-func DunningIdempotencyKey(versionID, invoiceID, stepID string) string {
-	return fmt.Sprintf("pb:%s:%s:%s", versionID, invoiceID, stepID)
 }
 
 // DunningScope is the tenant, environment and invoice every Dunning activity acts in.
@@ -171,9 +167,9 @@ type DunningStepInput struct {
 	ApprovalMode      types.PlaybookApprovalMode `json:"approval_mode"`
 }
 
-// IdempotencyKey is the step's email key.
+// IdempotencyKey is the key of the step's email for this invoice and Playbook version.
 func (in DunningStepInput) IdempotencyKey() string {
-	return DunningIdempotencyKey(in.PlaybookVersionID, in.InvoiceID, in.Step.StepID)
+	return fmt.Sprintf("pb:%s:%s:%s", in.PlaybookVersionID, in.InvoiceID, in.Step.StepID)
 }
 
 type DunningStepResult struct {

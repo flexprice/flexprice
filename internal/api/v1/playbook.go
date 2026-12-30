@@ -19,7 +19,11 @@ type PlaybookHandler struct {
 }
 
 func NewPlaybookHandler(playbooks collections.PlaybookService, dunning collections.DunningService, log *logger.Logger) *PlaybookHandler {
-	return &PlaybookHandler{playbooks: playbooks, dunning: dunning, log: log}
+	return &PlaybookHandler{
+		playbooks: playbooks,
+		dunning:   dunning,
+		log:       log,
+	}
 }
 
 // ListPlaybooks godoc

@@ -416,7 +416,10 @@ func (s *InMemoryInvoiceStore) ListEnvironmentsWithNewlyOverdueInvoices(ctx cont
 
 	var envs []types.TenantEnvironment
 	for _, inv := range items {
-		env := types.TenantEnvironment{TenantID: inv.TenantID, EnvironmentID: inv.EnvironmentID}
+		env := types.TenantEnvironment{
+			TenantID:      inv.TenantID,
+			EnvironmentID: inv.EnvironmentID,
+		}
 		if !lo.Contains(envs, env) {
 			envs = append(envs, env)
 		}

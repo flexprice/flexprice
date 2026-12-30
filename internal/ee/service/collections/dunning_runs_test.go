@@ -79,7 +79,10 @@ func (f *fakeDunningTemporal) UpdateWorkflow(_ context.Context, workflowID, name
 		f.decisions = append(f.decisions, arg.(models.StepDecisionUpdate))
 	case models.DunningUpdateRecordPromise:
 		f.promises = append(f.promises, arg.(models.RecordPromiseUpdate))
-		*(out.(*models.RecordPromiseResult)) = models.RecordPromiseResult{Decision: playbook.PromiseDecisionAccepted, State: f.view}
+		*(out.(*models.RecordPromiseResult)) = models.RecordPromiseResult{
+			Decision: playbook.PromiseDecisionAccepted,
+			State:    f.view,
+		}
 	}
 	return nil
 }
@@ -94,7 +97,7 @@ func withFakeDunningTemporal(t *testing.T) *fakeDunningTemporal {
 }
 
 // markOverdue sets the invoice's overdue_at, as the overdue detector does.
-func (f *playbookFixture) markOverdue(t *testing.T, ctx context.Context, id string) time.Time {
+func (f *playbookFixture) markOverdue(ctx context.Context, t *testing.T, id string) time.Time {
 	t.Helper()
 	inv, err := f.invoices.Get(ctx, id)
 	require.NoError(t, err)
@@ -104,7 +107,7 @@ func (f *playbookFixture) markOverdue(t *testing.T, ctx context.Context, id stri
 	return at
 }
 
-func (f *playbookFixture) runCount(t *testing.T, ctx context.Context) int {
+func (f *playbookFixture) runCount(ctx context.Context, t *testing.T) int {
 	t.Helper()
 	n, err := f.runs.Count(ctx, types.NewWorkflowRunFilter())
 	require.NoError(t, err)
@@ -121,9 +124,12 @@ func TestDunningRuns_StartRunMatchesTheFirstPlaybookOnce(t *testing.T) {
 	require.NoError(t, f.customers.Update(ctx, cust))
 	f.overdue(t, ctx, "big", "cust_kl", 11000, 3)
 	f.overdue(t, ctx, "small", "cust_1", 50, 3)
-	overdueAt := f.markOverdue(t, ctx, "big")
-	f.markOverdue(t, ctx, "small")
-	high, err := f.svc.CreatePlaybook(ctx, dto.CreatePlaybookRequest{Name: "High value", Config: json.RawMessage(highValueConfig)})
+	overdueAt := f.markOverdue(ctx, t, "big")
+	f.markOverdue(ctx, t, "small")
+	high, err := f.svc.CreatePlaybook(ctx, dto.CreatePlaybookRequest{
+		Name:   "High value",
+		Config: json.RawMessage(highValueConfig),
+	})
 	require.NoError(t, err)
 
 	svc := f.dunning()
@@ -151,7 +157,7 @@ func TestDunningRuns_StartRunMatchesTheFirstPlaybookOnce(t *testing.T) {
 	assert.Equal(t, bigID, run.TemporalWorkflowID)
 	assert.Nil(t, run.TemporalRunID, "the run's Temporal run changes on continue-as-new, so none is pinned")
 	assert.Equal(t, "dunning:big", run.IdempotencyKey)
-	assert.Equal(t, 2, f.runCount(t, ctx), "one row per invoice")
+	assert.Equal(t, 2, f.runCount(ctx, t), "one row per invoice")
 }
 
 func TestDunningRuns_StartRunSkips(t *testing.T) {
@@ -160,12 +166,12 @@ func TestDunningRuns_StartRunSkips(t *testing.T) {
 		setup func(t *testing.T, f *playbookFixture, ctx context.Context)
 	}{
 		{"collections off", func(t *testing.T, f *playbookFixture, ctx context.Context) {
-			f.markOverdue(t, ctx, "a1")
+			f.markOverdue(ctx, t, "a1")
 			f.setCollections(t, ctx, false)
 		}},
 		{"not marked overdue", func(t *testing.T, f *playbookFixture, ctx context.Context) {}},
 		{"paid", func(t *testing.T, f *playbookFixture, ctx context.Context) {
-			f.markOverdue(t, ctx, "a1")
+			f.markOverdue(ctx, t, "a1")
 			f.pay(t, ctx, "a1")
 		}},
 	}
@@ -177,7 +183,7 @@ func TestDunningRuns_StartRunSkips(t *testing.T) {
 
 			require.NoError(t, f.dunning().StartRun(ctx, "a1"))
 			assert.Empty(t, fake.started)
-			assert.Zero(t, f.runCount(t, ctx))
+			assert.Zero(t, f.runCount(ctx, t))
 		})
 	}
 }
@@ -186,7 +192,7 @@ func TestDunningRuns_EventsReachTheRun(t *testing.T) {
 	f, ctx := dunningFixture(t)
 	fake := withFakeDunningTemporal(t)
 	svc := f.dunning().(*dunningService)
-	f.markOverdue(t, ctx, "a1")
+	f.markOverdue(ctx, t, "a1")
 	f.overdue(t, ctx, "a2", "cust_1", 500, 3)
 
 	for _, ev := range []struct{ name, invoiceID string }{
@@ -212,15 +218,21 @@ func TestDunningRuns_RemindersDecisionsReachTheRun(t *testing.T) {
 
 	_, err := svc.StageStep(ctx, dunningStep("s1", types.ReminderToneFriendly))
 	require.NoError(t, err)
-	reminderID := f.reminder(t, ctx).ID
+	reminderID := f.reminder(ctx, t).ID
 	_, err = f.reminderFixture.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusHeld, "Waiting on the account owner"))
 	require.NoError(t, err)
 	_, err = f.reminderFixture.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
 	require.NoError(t, err)
 
 	assert.Equal(t, []models.StepDecisionUpdate{
-		{ReminderID: reminderID, Action: models.StepDecisionHold},
-		{ReminderID: reminderID, Action: models.StepDecisionApprove},
+		{
+			ReminderID: reminderID,
+			Action:     models.StepDecisionHold,
+		},
+		{
+			ReminderID: reminderID,
+			Action:     models.StepDecisionApprove,
+		},
 	}, fake.decisions)
 
 	// A run that rejects the decision does not undo the Reminders change.
@@ -231,9 +243,15 @@ func TestDunningRuns_RemindersDecisionsReachTheRun(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, fake.decisions, 2, "reopening is not a run decision")
 
-	_, err = svc.DecideStep(ctx, "a1", models.StepDecisionUpdate{ReminderID: reminderID, Action: models.StepDecisionSkip})
+	_, err = svc.DecideStep(ctx, "a1", models.StepDecisionUpdate{
+		ReminderID: reminderID,
+		Action:     models.StepDecisionSkip,
+	})
 	requireKind(t, err, ierr.ErrValidation)
-	_, err = svc.DecideStep(ctx, "nope", models.StepDecisionUpdate{ReminderID: reminderID, Action: models.StepDecisionSkip})
+	_, err = svc.DecideStep(ctx, "nope", models.StepDecisionUpdate{
+		ReminderID: reminderID,
+		Action:     models.StepDecisionSkip,
+	})
 	requireKind(t, err, ierr.ErrNotFound)
 }
 
@@ -249,9 +267,17 @@ func TestDunningRuns_PlainRemindersDoNotTouchRuns(t *testing.T) {
 
 func invoiceEventMessage(t *testing.T, name, invoiceID string) *message.Message {
 	t.Helper()
-	payload, err := json.Marshal(map[string]string{"invoice_id": invoiceID, "tenant_id": "tenant_a"})
+	payload, err := json.Marshal(map[string]string{
+		"invoice_id": invoiceID,
+		"tenant_id":  "tenant_a",
+	})
 	require.NoError(t, err)
-	raw, err := json.Marshal(types.WebhookEvent{EventName: name, TenantID: "tenant_a", EnvironmentID: "env_a", Payload: payload})
+	raw, err := json.Marshal(types.WebhookEvent{
+		EventName:     name,
+		TenantID:      "tenant_a",
+		EnvironmentID: "env_a",
+		Payload:       payload,
+	})
 	require.NoError(t, err)
 	return message.NewMessage("m-"+invoiceID, raw)
 }
@@ -262,9 +288,21 @@ func TestDunningRuns_InvoiceDunningAndPromises(t *testing.T) {
 	svc := f.dunning()
 	hold := time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC)
 	fake.view = models.DunningStateView{
-		InvoiceID: "a1", PlaybookID: "wfd_1", PlaybookVersionID: "wfdv_1", ActiveHoldUntil: &hold, PromisesUsed: 1, MaxPromises: 2,
-		Next:  playbook.Action{Kind: playbook.ActionHoldEnd, At: &hold},
-		State: playbook.State{Promises: []playbook.Promise{{PromisedDate: hold.AddDate(0, 0, -1), Status: playbook.PromiseActive, HoldEnd: &hold}}},
+		InvoiceID:         "a1",
+		PlaybookID:        "wfd_1",
+		PlaybookVersionID: "wfdv_1",
+		ActiveHoldUntil:   &hold,
+		PromisesUsed:      1,
+		MaxPromises:       2,
+		Next: playbook.Action{
+			Kind: playbook.ActionHoldEnd,
+			At:   &hold,
+		},
+		State: playbook.State{Promises: []playbook.Promise{{
+			PromisedDate: hold.AddDate(0, 0, -1),
+			Status:       playbook.PromiseActive,
+			HoldEnd:      &hold,
+		}}},
 	}
 
 	_, err := svc.GetInvoiceDunning(ctx, "a1")
@@ -281,10 +319,17 @@ func TestDunningRuns_InvoiceDunningAndPromises(t *testing.T) {
 	assert.Equal(t, []playbook.PauseReason{}, got.Pauses)
 
 	promised := time.Date(2027, 1, 10, 0, 0, 0, 0, time.UTC)
-	res, err := svc.RecordPromise(ctx, "a1", &dto.RecordPromiseRequest{PromisedDate: promised, Approved: true})
+	res, err := svc.RecordPromise(ctx, "a1", &dto.RecordPromiseRequest{
+		PromisedDate: promised,
+		Approved:     true,
+	})
 	require.NoError(t, err)
 	assert.Equal(t, playbook.PromiseDecisionAccepted, res.Decision)
-	assert.Equal(t, []models.RecordPromiseUpdate{{PromiseInput: playbook.PromiseInput{PromisedDate: promised, Source: "operator", Approved: true}}}, fake.promises)
+	assert.Equal(t, []models.RecordPromiseUpdate{{PromiseInput: playbook.PromiseInput{
+		PromisedDate: promised,
+		Source:       "operator",
+		Approved:     true,
+	}}}, fake.promises)
 
 	_, err = svc.RecordPromise(ctx, "a1", &dto.RecordPromiseRequest{})
 	requireKind(t, err, ierr.ErrValidation)

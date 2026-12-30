@@ -11,18 +11,6 @@ const (
 	ActionPauseServices    = "pause_services"
 )
 
-// DunningActionByStepAction maps a Playbook step's stored action to its catalog action.
-var DunningActionByStepAction = map[types.PlaybookStepAction]string{
-	types.PlaybookStepActionSendEmail:     ActionSendDunningEmail,
-	types.PlaybookStepActionPauseServices: ActionPauseServices,
-}
-
-// StepActionByDunningAction maps a dunning catalog action back to the step action a Playbook config stores.
-var StepActionByDunningAction = map[string]types.PlaybookStepAction{
-	ActionSendDunningEmail: types.PlaybookStepActionSendEmail,
-	ActionPauseServices:    types.PlaybookStepActionPauseServices,
-}
-
 func dunningActions() []*Action {
 	return []*Action{
 		{

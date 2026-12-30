@@ -25,7 +25,7 @@ type playbookFixture struct {
 	svc      PlaybookService
 }
 
-func newPlaybookFixture(t *testing.T, ctx context.Context) *playbookFixture {
+func newPlaybookFixture(ctx context.Context, t *testing.T) *playbookFixture {
 	t.Helper()
 	f := &playbookFixture{
 		reminderFixture: newReminderFixture(t, ctx),
@@ -53,7 +53,7 @@ func playbookNames(list *dto.ListPlaybooksResponse) []string {
 
 func TestPlaybooks_ListSeedsTheCatchAllOnce(t *testing.T) {
 	ctx := reminderCtxFor("tenant_a", "env_a")
-	f := newPlaybookFixture(t, ctx)
+	f := newPlaybookFixture(ctx, t)
 
 	first, err := f.svc.ListPlaybooks(ctx, nil)
 	require.NoError(t, err)
@@ -81,11 +81,17 @@ func TestPlaybooks_ListSeedsTheCatchAllOnce(t *testing.T) {
 
 func TestPlaybooks_CreateGoesAboveTheCatchAll(t *testing.T) {
 	ctx := reminderCtxFor("tenant_a", "env_a")
-	f := newPlaybookFixture(t, ctx)
+	f := newPlaybookFixture(ctx, t)
 
-	a, err := f.svc.CreatePlaybook(ctx, dto.CreatePlaybookRequest{Name: "High value", Config: json.RawMessage(highValueConfig)})
+	a, err := f.svc.CreatePlaybook(ctx, dto.CreatePlaybookRequest{
+		Name:   "High value",
+		Config: json.RawMessage(highValueConfig),
+	})
 	require.NoError(t, err)
-	_, err = f.svc.CreatePlaybook(ctx, dto.CreatePlaybookRequest{Name: "Enterprise", Config: json.RawMessage(highValueConfig)})
+	_, err = f.svc.CreatePlaybook(ctx, dto.CreatePlaybookRequest{
+		Name:   "Enterprise",
+		Config: json.RawMessage(highValueConfig),
+	})
 	require.NoError(t, err)
 
 	assert.Equal(t, 3, a.Config.PromiseConfig.MaxPromises)
@@ -98,8 +104,11 @@ func TestPlaybooks_CreateGoesAboveTheCatchAll(t *testing.T) {
 
 func TestPlaybooks_UpdateVersionsOnlyConfigChanges(t *testing.T) {
 	ctx := reminderCtxFor("tenant_a", "env_a")
-	f := newPlaybookFixture(t, ctx)
-	created, err := f.svc.CreatePlaybook(ctx, dto.CreatePlaybookRequest{Name: "High value", Config: json.RawMessage(highValueConfig)})
+	f := newPlaybookFixture(ctx, t)
+	created, err := f.svc.CreatePlaybook(ctx, dto.CreatePlaybookRequest{
+		Name:   "High value",
+		Config: json.RawMessage(highValueConfig),
+	})
 	require.NoError(t, err)
 
 	off, err := f.svc.UpdatePlaybook(ctx, created.ID, dto.UpdatePlaybookRequest{Enabled: lo.ToPtr(false)})
@@ -125,7 +134,7 @@ func TestPlaybooks_UpdateVersionsOnlyConfigChanges(t *testing.T) {
 
 func TestPlaybooks_CatchAllIsLocked(t *testing.T) {
 	ctx := reminderCtxFor("tenant_a", "env_a")
-	f := newPlaybookFixture(t, ctx)
+	f := newPlaybookFixture(ctx, t)
 	list, err := f.svc.ListPlaybooks(ctx, nil)
 	require.NoError(t, err)
 	id := list.Items[0].ID
@@ -143,10 +152,13 @@ func TestPlaybooks_CatchAllIsLocked(t *testing.T) {
 
 func TestPlaybooks_DeleteAndReorder(t *testing.T) {
 	ctx := reminderCtxFor("tenant_a", "env_a")
-	f := newPlaybookFixture(t, ctx)
+	f := newPlaybookFixture(ctx, t)
 	ids := make([]string, 0, 3)
 	for _, name := range []string{"A", "B", "C"} {
-		p, err := f.svc.CreatePlaybook(ctx, dto.CreatePlaybookRequest{Name: name, Config: json.RawMessage(highValueConfig)})
+		p, err := f.svc.CreatePlaybook(ctx, dto.CreatePlaybookRequest{
+			Name:   name,
+			Config: json.RawMessage(highValueConfig),
+		})
 		require.NoError(t, err)
 		ids = append(ids, p.ID)
 	}
@@ -187,12 +199,15 @@ func TestPlaybooks_DeleteAndReorder(t *testing.T) {
 
 func TestPlaybooks_ForbiddenWhileCollectionsOff(t *testing.T) {
 	ctx := reminderCtxFor("tenant_a", "env_a")
-	f := newPlaybookFixture(t, ctx)
+	f := newPlaybookFixture(ctx, t)
 	f.setCollections(t, ctx, false)
 
 	_, err := f.svc.ListPlaybooks(ctx, nil)
 	requireKind(t, err, ierr.ErrPermissionDenied)
-	_, err = f.svc.CreatePlaybook(ctx, dto.CreatePlaybookRequest{Name: "x", Config: json.RawMessage(highValueConfig)})
+	_, err = f.svc.CreatePlaybook(ctx, dto.CreatePlaybookRequest{
+		Name:   "x",
+		Config: json.RawMessage(highValueConfig),
+	})
 	requireKind(t, err, ierr.ErrPermissionDenied)
 	defs, err := f.defs.List(ctx, types.NewWorkflowDefinitionFilter())
 	require.NoError(t, err)
@@ -201,10 +216,17 @@ func TestPlaybooks_ForbiddenWhileCollectionsOff(t *testing.T) {
 
 func TestPlaybooks_ActivePlaybooksInMatchOrder(t *testing.T) {
 	ctx := reminderCtxFor("tenant_a", "env_a")
-	f := newPlaybookFixture(t, ctx)
-	off, err := f.svc.CreatePlaybook(ctx, dto.CreatePlaybookRequest{Name: "Off", Enabled: lo.ToPtr(false), Config: json.RawMessage(highValueConfig)})
+	f := newPlaybookFixture(ctx, t)
+	off, err := f.svc.CreatePlaybook(ctx, dto.CreatePlaybookRequest{
+		Name:    "Off",
+		Enabled: lo.ToPtr(false),
+		Config:  json.RawMessage(highValueConfig),
+	})
 	require.NoError(t, err)
-	on, err := f.svc.CreatePlaybook(ctx, dto.CreatePlaybookRequest{Name: "On", Config: json.RawMessage(highValueConfig)})
+	on, err := f.svc.CreatePlaybook(ctx, dto.CreatePlaybookRequest{
+		Name:   "On",
+		Config: json.RawMessage(highValueConfig),
+	})
 	require.NoError(t, err)
 
 	active, err := f.svc.ActivePlaybooks(ctx)

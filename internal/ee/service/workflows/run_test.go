@@ -20,17 +20,29 @@ func TestRunService_DoesNotServeDunningRuns(t *testing.T) {
 	runs := testutil.NewInMemoryWorkflowRunStore()
 
 	def := &workflow.WorkflowDefinition{
-		ID: "wfd_pb", LookupKey: "playbook_wfd_pb", Name: "Playbook", CurrentVersionID: "wfdv_pb",
-		WorkflowUseCase: types.WorkflowUseCaseDunningPlaybook, Enabled: true,
-		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+		ID:               "wfd_pb",
+		LookupKey:        "playbook_wfd_pb",
+		Name:             "Playbook",
+		CurrentVersionID: "wfdv_pb",
+		WorkflowUseCase:  types.WorkflowUseCaseDunningPlaybook,
+		Enabled:          true,
+		EnvironmentID:    types.GetEnvironmentID(ctx),
+		BaseModel:        types.GetDefaultBaseModel(ctx),
 	}
 	require.NoError(t, defs.Create(ctx, def))
 	done := time.Now()
 	require.NoError(t, runs.Create(ctx, &workflow.WorkflowRun{
-		ID: "wfr_pb", WorkflowDefinitionID: def.ID, WorkflowDefinitionVersionID: "wfdv_pb", IdempotencyKey: "dunning:inv_1",
-		Input: map[string]any{"invoice_id": "inv_1"}, RunStatus: types.WorkflowRunStatusCompleted, Output: types.WorkflowRunOutput{},
-		TemporalWorkflowID: "dunning-inv_1", CompletedAt: &done,
-		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+		ID:                          "wfr_pb",
+		WorkflowDefinitionID:        def.ID,
+		WorkflowDefinitionVersionID: "wfdv_pb",
+		IdempotencyKey:              "dunning:inv_1",
+		Input:                       map[string]any{"invoice_id": "inv_1"},
+		RunStatus:                   types.WorkflowRunStatusCompleted,
+		Output:                      types.WorkflowRunOutput{},
+		TemporalWorkflowID:          "dunning-inv_1",
+		CompletedAt:                 &done,
+		EnvironmentID:               types.GetEnvironmentID(ctx),
+		BaseModel:                   types.GetDefaultBaseModel(ctx),
 	}))
 
 	cfg := &config.Configuration{}
