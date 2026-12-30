@@ -727,7 +727,7 @@ func TestGrantHoldersAreFoundAcrossTenantsAndLockedWhileHeld(t *testing.T) {
 	var status string
 
 	require.NoError(t, f.raw.QueryRow(`SELECT COALESCE(metadata->>$1, '') FROM connections WHERE id = $2`, types.MailboxMetaSenderStatus, f.connID).Scan(&status))
-	require.Equal(t, string(types.MailboxStatusReauthRequired), status, "persisted on the mailbox row")
+	require.Equal(t, string(types.MailboxStatusReauthRequired), status, "persisted on the mailbox")
 }
 
 // Removing a mailbox archives it only while the grant it read is still the stored one, so the grant it revokes is the

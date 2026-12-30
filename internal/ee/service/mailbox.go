@@ -31,7 +31,7 @@ type MailboxService interface {
 	// CompleteOAuth connects the mailbox of a sign-in the calling user started in this environment.
 	CompleteOAuth(ctx context.Context, req *dto.CompleteMailboxOAuthRequest) (*dto.CompleteMailboxOAuthResponse, error)
 
-	// holdsGrant locks the mailbox, and its row when forUpdate, until the transaction ends, and returns it while it is
+	// holdsGrant locks the mailbox, for a change when forUpdate, until the transaction ends, and returns it while it is
 	// still published with the grant whose hash is grantHash; nil when it is not, or is missing.
 	holdsGrant(ctx context.Context, id, grantHash string, forUpdate bool) (*connection.Connection, error)
 

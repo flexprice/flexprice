@@ -166,7 +166,7 @@ func TestAwaitingReplySince_CountsCustomerRepliesRecordedAfterSince(t *testing.T
 	require.False(t, got, "another tenant reads none of it")
 }
 
-// Each row gets the count and latest sent time of its own invoice's customer replies across its live threads.
+// Each invoice gets the count and latest sent time of its customer replies across its live threads.
 func TestAttachReplies_CountsEachInvoicesCustomerReplies(t *testing.T) {
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_a"), "env_a")
 	f := newRepliesFixture(t)

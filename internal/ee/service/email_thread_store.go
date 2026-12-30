@@ -15,9 +15,9 @@ import (
 // emailMetaReconcileFailedAt is written when reconciling a marked thread fails, which requeues the email.
 const emailMetaReconcileFailedAt = "nylas_reconcile_failed_at"
 
-// lockInvoiceConversation takes the invoice's conversation advisory lock first, before any thread or message row, for
+// lockInvoiceConversation takes the invoice's conversation advisory lock first, before any thread or message, for
 // every writer to the invoice's threads (a reminder send, a recorded reply, a merchant's answer), so a reply cannot be
-// recorded mid-send and the row locks never cross.
+// recorded mid-send and the locks on threads and messages never cross.
 func (s *emailThreadService) lockInvoiceConversation(ctx context.Context, invoiceID string) error {
 	key := "collections_conversation:" + types.GetTenantID(ctx) + ":" + types.GetEnvironmentID(ctx) + ":" + invoiceID
 	if err := s.DB.LockWithWait(ctx, postgres.LockRequest{Key: key}); err != nil {
@@ -36,7 +36,7 @@ func (s *emailThreadService) lockThreadInvoice(ctx context.Context, threadID str
 	return s.lockInvoiceConversation(ctx, invoiceID)
 }
 
-// recordInvoiceThread locks the invoice row, so a settlement either waits and closes this thread or commits first
+// recordInvoiceThread locks the invoice, so a settlement either waits and closes this thread or commits first
 // and the thread starts closed.
 func (s *emailThreadService) recordInvoiceThread(ctx context.Context, t *emailthread.EmailThread) (string, error) {
 	inv, err := s.InvoiceRepo.GetForUpdate(ctx, t.EntityID)

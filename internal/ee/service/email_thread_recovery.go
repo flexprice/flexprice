@@ -84,7 +84,8 @@ func (s *emailThreadService) ReconcileMailboxThread(ctx context.Context, logID s
 		return err
 	}
 
-	cursor, recorded := lo.FromPtr(e.PendingProviderThreadCursor), 0
+	cursor := lo.FromPtr(e.PendingProviderThreadCursor)
+	recorded := 0
 	for range mailboxReconcilePages {
 		page, err := client.ListThreadMessagesPage(ctx, grantID, providerThreadID, cursor)
 		if err != nil {
@@ -94,7 +95,8 @@ func (s *emailThreadService) ReconcileMailboxThread(ctx context.Context, logID s
 		for i := range page.Messages {
 			msg := page.Messages[i]
 
-			msg.GrantID, msg.ThreadID = grantID, providerThreadID
+			msg.GrantID = grantID
+			msg.ThreadID = providerThreadID
 			if err := s.recordNylasMessage(ctx, &msg, false, false); err != nil {
 				return err
 			}
@@ -211,7 +213,8 @@ func (s *emailThreadService) clearReconcileMark(ctx context.Context, logID, prov
 		}
 
 		next := *cur
-		next.PendingProviderThreadID, next.PendingProviderThreadCursor = nil, nil
+		next.PendingProviderThreadID = nil
+		next.PendingProviderThreadCursor = nil
 		next.Metadata = lo.Assign(types.Metadata{}, cur.Metadata)
 		delete(next.Metadata, emailMetaReconcileFailedAt)
 

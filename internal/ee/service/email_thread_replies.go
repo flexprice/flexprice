@@ -16,7 +16,7 @@ import (
 // A customer reply excludes inbound messages claiming the thread's mailbox as sender: an unconfirmed copy of the
 // mailbox's own message is stored inbound.
 
-func (s *emailThreadService) listInvoiceThreadRows(ctx context.Context, invoiceIDs []string) ([]*emailthread.EmailThread, error) {
+func (s *emailThreadService) listThreadsOfInvoices(ctx context.Context, invoiceIDs []string) ([]*emailthread.EmailThread, error) {
 	if len(invoiceIDs) == 0 {
 		return []*emailthread.EmailThread{}, nil
 	}
@@ -71,7 +71,9 @@ func (s *emailThreadService) listCustomerReplies(ctx context.Context, threads []
 	}
 
 	filter := threadLogFilter(lo.Map(threads, func(t *emailthread.EmailThread, _ int) string { return t.ID })...)
-	filter.AllDirections, filter.AnyStatus, filter.Direction = false, false, types.EmailDirectionInbound
+	filter.AllDirections = false
+	filter.AnyStatus = false
+	filter.Direction = types.EmailDirectionInbound
 
 	logs, err := s.EmailLogRepo.List(ctx, filter)
 	if err != nil {
@@ -103,7 +105,7 @@ func (s *emailThreadService) AwaitingReplySince(ctx context.Context, invoiceID s
 
 	ctx = types.WithForceWriter(ctx)
 
-	threads, err := s.listInvoiceThreadRows(ctx, []string{invoiceID})
+	threads, err := s.listThreadsOfInvoices(ctx, []string{invoiceID})
 	if err != nil {
 		return false, err
 	}
@@ -124,7 +126,7 @@ func (s *emailThreadService) AwaitingReplySince(ctx context.Context, invoiceID s
 func (s *emailThreadService) AttachReplies(ctx context.Context, invoices []collectionsdomain.InvoiceWithReminder) error {
 	invoiceIDs := lo.Map(invoices, func(r collectionsdomain.InvoiceWithReminder, _ int) string { return r.InvoiceID })
 
-	threads, err := s.listInvoiceThreadRows(ctx, invoiceIDs)
+	threads, err := s.listThreadsOfInvoices(ctx, invoiceIDs)
 	if err != nil {
 		return err
 	}

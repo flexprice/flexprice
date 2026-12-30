@@ -226,7 +226,7 @@ func TestConversationRemovedMailboxCopiesAreNotCustomerReplies(t *testing.T) {
 	_, _, err = f.p.recordThreadMessage(f.ctx, copyRow)
 	require.NoError(t, err)
 
-	threads, err := f.p.listInvoiceThreadRows(f.ctx, []string{"inv_thread"})
+	threads, err := f.p.listThreadsOfInvoices(f.ctx, []string{"inv_thread"})
 	require.NoError(t, err)
 	replies, err := f.p.listCustomerReplies(f.ctx, threads)
 	require.NoError(t, err)
