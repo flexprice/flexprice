@@ -1055,7 +1055,7 @@ func provideDunningEventsPubSub(
 
 	pubSub, err := kafkaPubsub.NewPubSubFromConfig(cfg, logger, cfg.DunningEvents.ConsumerGroup, kafkaPubsub.StartAtNewest())
 	if err != nil {
-		logger.Error(context.Background(), "failed to create dunning events pubsub", "error", err)
+		logger.Fatal(context.Background(), "failed to create pubsub for dunning events", "error", err)
 		return types.DunningEventsPubSub{}
 	}
 	return types.DunningEventsPubSub{PubSub: pubSub}

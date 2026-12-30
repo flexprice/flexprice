@@ -86,7 +86,7 @@ var dryRunToDec28 = []line{
 		Title: "Promise to pay",
 	},
 	{
-		At:    utc(time.December, 28, 9),
+		At:    utc(time.December, 28, 0),
 		Title: "Promise missed",
 		Badge: "Promise missed",
 	},
@@ -151,7 +151,7 @@ func TestDryRunCaseB(t *testing.T) {
 			Title: "Promise to pay",
 		},
 		line{
-			At:    utc(time.January, 11, 9),
+			At:    utc(time.January, 11, 0),
 			Title: "Promise missed",
 			Badge: "Promise missed",
 		},
@@ -245,7 +245,7 @@ func TestHoldNeverAddsAnEmail(t *testing.T) {
 
 	a := NextAction(cfg, st, utc(time.December, 5, 10))
 	assert.Equal(t, ActionHoldEnd, a.Kind)
-	assert.Equal(t, utc(time.December, 10, 9), *a.At)
+	assert.Equal(t, utc(time.December, 10, 0), *a.At)
 
 	require.True(t, EndHold(cfg, st, *a.At))
 	next := NextAction(cfg, st, *a.At)
@@ -281,22 +281,29 @@ func TestOneTouchPerDay(t *testing.T) {
 
 func TestSendWindow(t *testing.T) {
 	tests := []struct {
-		name      string
-		overdueAt time.Time
-		tz        string
-		business  bool
-		want      time.Time
+		name       string
+		overdueAt  time.Time
+		tz         string
+		business   bool
+		start, end string
+		want       time.Time
 	}{
-		{"before the window waits for 09:00", time.Date(2026, 12, 1, 6, 0, 0, 0, time.UTC), "UTC", false, utc(time.December, 4, 9)},
-		{"inside the window keeps its time", time.Date(2026, 12, 1, 11, 30, 0, 0, time.UTC), "UTC", false, time.Date(2026, 12, 4, 11, 30, 0, 0, time.UTC)},
-		{"after the window moves to the next day", time.Date(2026, 12, 1, 18, 0, 0, 0, time.UTC), "UTC", false, utc(time.December, 5, 9)},
-		{"a Saturday moves to Monday on business days", time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC), "UTC", true, utc(time.December, 7, 9)},
-		{"the customer's time zone", time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), "Asia/Kolkata", false, time.Date(2026, 12, 4, 3, 30, 0, 0, time.UTC)},
+		{"before the window waits for 09:00", time.Date(2026, 12, 1, 6, 0, 0, 0, time.UTC), "UTC", false, "09:00", "17:00", utc(time.December, 4, 9)},
+		{"inside the window keeps its time", time.Date(2026, 12, 1, 11, 30, 0, 0, time.UTC), "UTC", false, "09:00", "17:00", time.Date(2026, 12, 4, 11, 30, 0, 0, time.UTC)},
+		{"after the window moves to the next day", time.Date(2026, 12, 1, 18, 0, 0, 0, time.UTC), "UTC", false, "09:00", "17:00", utc(time.December, 5, 9)},
+		{"a Saturday moves to Monday on business days", time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC), "UTC", true, "09:00", "17:00", utc(time.December, 7, 9)},
+		{"the customer's time zone", time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), "Asia/Kolkata", false, "09:00", "17:00", time.Date(2026, 12, 4, 3, 30, 0, 0, time.UTC)},
+		// 02:30 does not exist on 14 March 2027 in New York; the window opens at 03:30 EDT, not 01:30 EST.
+		{"a window start the clock skips opens after the gap", time.Date(2027, 3, 11, 5, 0, 0, 0, time.UTC), "America/New_York", false, "02:30", "04:00", time.Date(2027, 3, 14, 7, 30, 0, 0, time.UTC)},
+		// Midnight does not exist on 5 September 2027 in Santiago; the next day still starts on 5 September.
+		{"a skipped midnight still moves to the next day", time.Date(2027, 9, 1, 22, 0, 0, 0, time.UTC), "America/Santiago", false, "09:00", "17:00", time.Date(2027, 9, 5, 12, 0, 0, 0, time.UTC)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := highValue(t, func(c *Config) {
 				c.Sending.BusinessDaysOnly = tt.business
+				c.Sending.Window.Start = tt.start
+				c.Sending.Window.End = tt.end
 				c.Sending.Window.Timezone = types.PlaybookSendWindowCustomerTimezone
 			})
 			a := NextAction(cfg, NewState(tt.overdueAt, tt.tz), tt.overdueAt)
@@ -318,12 +325,40 @@ func TestPausesAndStop(t *testing.T) {
 
 	st.StageStep(NextAction(cfg, st, utc(time.December, 4, 9)), utc(time.December, 4, 9), "rem_1")
 	assert.Equal(t, ActionWait, NextAction(cfg, st, utc(time.December, 5, 9)).Kind, "a staged step waits for its decision")
+	RecordPromise(cfg, st, PromiseInput{PromisedDate: utc(time.December, 8, 0), Approved: true}, utc(time.December, 5, 9))
+	expiry := NextAction(cfg, st, utc(time.December, 5, 9))
+	assert.Equal(t, ActionHoldEnd, expiry.Kind, "a promise made while a step waits still expires")
+	assert.Equal(t, utc(time.December, 9, 0), *expiry.At)
+	require.True(t, EndHold(cfg, st, *expiry.At))
+	assert.Equal(t, ActionWait, NextAction(cfg, st, *expiry.At).Kind, "the staged step still waits for its decision")
 
 	stopCfg := highValue(t, func(c *Config) { c.Stop.AfterDaysOverdue = 2 })
 	stop := NextAction(stopCfg, NewState(overdueAt, ""), overdueAt)
 	assert.Equal(t, ActionStop, stop.Kind)
 	assert.Equal(t, overdueAt.AddDate(0, 0, 2), *stop.At)
 	assert.Equal(t, OutcomeHandedOff, StopOutcome(stopCfg))
+
+	// Overdue Friday 10:00, first step after a day, stop after two, business days only: Saturday's step would go on
+	// Monday, after Sunday's stop, so the run stops instead.
+	friday := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+	weekendCfg := highValue(t, func(c *Config) {
+		c.Steps[0].WaitDays = 1
+		c.Stop.AfterDaysOverdue = 2
+		c.Sending.BusinessDaysOnly = true
+	})
+	weekendStop := NextAction(weekendCfg, NewState(friday, ""), friday)
+	assert.Equal(t, ActionStop, weekendStop.Kind)
+	assert.Equal(t, friday.AddDate(0, 0, 2), *weekendStop.At)
+
+	// The catch-all's last reminder goes around day 20; the run still waits for its day-45 hand-off.
+	catchAll := CatchAllConfig()
+	afterLast := NewState(overdueAt, "")
+	for range catchAll.Steps {
+		afterLast.CompleteStep(utc(time.December, 20, 9), true)
+	}
+	handOff := NextAction(catchAll, afterLast, utc(time.December, 20, 9))
+	assert.Equal(t, ActionStop, handOff.Kind)
+	assert.Equal(t, overdueAt.AddDate(0, 0, 45), *handOff.At)
 }
 
 func TestScenarios(t *testing.T) {

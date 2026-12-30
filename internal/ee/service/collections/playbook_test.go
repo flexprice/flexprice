@@ -47,6 +47,9 @@ const highValueConfig = `{"conditions":[{"field":"invoice.amount_due","op":"gt",
 	"steps":[{"name":"Friendly","wait_days":3,"action":"send_email","tone":"friendly"},{"name":"Pause","wait_days":20,"action":"pause_services"}],
 	"promise_config":{"max_promises":3}}`
 
+// catchAllStepsOnly is a catch-all edit that leaves out the stop, so its runs would never hand off.
+const catchAllStepsOnly = `{"steps":[{"name":"Friendly","wait_days":3,"action":"send_email","tone":"friendly"}]}`
+
 func playbookNames(list *dto.ListPlaybooksResponse) []string {
 	return lo.Map(list.Items, func(p *dto.PlaybookResponse, _ int) string { return p.Name })
 }
@@ -144,6 +147,10 @@ func TestPlaybooks_CatchAllIsLocked(t *testing.T) {
 	requireKind(t, err, ierr.ErrInvalidOperation)
 	_, err = f.svc.UpdatePlaybook(ctx, id, dto.UpdatePlaybookRequest{Config: json.RawMessage(highValueConfig)})
 	requireKind(t, err, ierr.ErrValidation)
+	_, err = f.svc.UpdatePlaybook(ctx, id, dto.UpdatePlaybookRequest{Config: json.RawMessage(catchAllStepsOnly)})
+	requireKind(t, err, ierr.ErrValidation)
+	_, err = f.svc.UpdatePlaybook(ctx, id, dto.UpdatePlaybookRequest{Config: json.RawMessage(catchAllStepsOnly[:len(catchAllStepsOnly)-1] + `,"stop":{"after_days_overdue":60,"then":"hand_off_to_owner"}}`)})
+	require.NoError(t, err, "the catch-all's steps and stop age stay editable")
 
 	renamed, err := f.svc.UpdatePlaybook(ctx, id, dto.UpdatePlaybookRequest{Name: lo.ToPtr("Everyone else")})
 	require.NoError(t, err)

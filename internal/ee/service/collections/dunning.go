@@ -117,6 +117,10 @@ func (s *dunningService) writeStep(ctx context.Context, in models.DunningStepInp
 			send, reason = false, "The Playbook could not send this step on its own: "+ierr.DisplayMessage(err)
 		}
 	}
+	// A person's hold outlasts the Playbook: the step is staged on the held reminder and waits for its release.
+	if cur := row.Reminder; cur != nil && cur.ReminderStatus == types.ReminderStatusHeld {
+		send, reason = false, cur.StatusReason
+	}
 
 	next := s.stepReminder(ctx, row, in, mail, key, send, reason, rc.now)
 	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
@@ -151,8 +155,11 @@ func (s *dunningService) stepReminder(ctx context.Context, row collectionsdomain
 		reminderMetaPlaybookStepID:    in.Step.StepID,
 	}
 	status, approvedAt := types.ReminderStatusPending, (*time.Time)(nil)
-	if send {
+	switch {
+	case send:
 		status, approvedAt = types.ReminderStatusApproved, lo.ToPtr(now)
+	case seed.ReminderStatus == types.ReminderStatusHeld:
+		status = types.ReminderStatusHeld
 	}
 	return collectionsdomain.NewInvoiceReminderBuilder(seed).
 		WithMetadata(metadata).

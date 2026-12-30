@@ -45,9 +45,26 @@ func (a Action) Due(now time.Time) bool {
 
 // NextAction computes what a run does next from its state; it is pure and shared by live runs and Preview.
 func NextAction(cfg Config, st *State, now time.Time) Action {
-	switch {
-	case st.Done:
+	if st.Done {
 		return Action{Kind: ActionDone}
+	}
+
+	// A promise expires at its hold end even while a step waits for a decision or the run is paused; only the reminder
+	// after it waits for the send window.
+	if p := st.ActivePromise(); p != nil && p.HoldEnd != nil {
+		at := laterOf(*p.HoldEnd, now)
+		a := Action{
+			Kind:      ActionHoldEnd,
+			At:        &at,
+			StepIndex: st.NextStep,
+		}
+		if st.NextStep < len(cfg.Steps) {
+			a.StepID = cfg.Steps[st.NextStep].StepID
+		}
+		return a
+	}
+
+	switch {
 	case st.Pending != nil:
 		return Action{
 			Kind:      ActionWait,
@@ -61,6 +78,15 @@ func NextAction(cfg Config, st *State, now time.Time) Action {
 			Reason:    st.Pauses[0],
 		}
 	case st.NextStep >= len(cfg.Steps):
+		// After the last step a run with a stop age still waits for it, so the hand-off happens.
+		if stop, ok := stopAt(cfg, st); ok {
+			at := laterOf(stop, now)
+			return Action{
+				Kind:      ActionStop,
+				At:        &at,
+				StepIndex: st.NextStep,
+			}
+		}
 		return Action{Kind: ActionDone}
 	}
 
@@ -72,35 +98,26 @@ func NextAction(cfg Config, st *State, now time.Time) Action {
 	}
 	own := base.In(w.loc).AddDate(0, 0, step.WaitDays)
 
-	if p := st.ActivePromise(); p != nil && p.HoldEnd != nil {
-		at := laterOf(w.snap(*p.HoldEnd), now)
-		return Action{
-			Kind:      ActionHoldEnd,
-			At:        &at,
-			StepIndex: st.NextStep,
-			StepID:    step.StepID,
-		}
-	}
-
 	due := own
 	for _, until := range []*time.Time{st.ReplyHoldUntil, st.DelayUntil} {
 		if until != nil && until.After(due) {
 			due = *until
 		}
 	}
-	if stop, ok := stopAt(cfg, st); ok && !due.Before(stop) {
-		at := laterOf(stop, now)
-		return Action{
-			Kind:      ActionStop,
-			At:        &at,
-			StepIndex: st.NextStep,
-			StepID:    step.StepID,
-		}
-	}
-
 	at := w.snap(laterOf(due, now))
 	if cfg.Sending.OneTouchPerDay && st.LastTouchAt != nil && w.sameDay(at, *st.LastTouchAt) {
 		at = w.snap(w.nextDayStart(at))
+	}
+
+	// The stop age is checked against the time the step would really go, after the window and the day's touch.
+	if stop, ok := stopAt(cfg, st); ok && !at.Before(stop) {
+		end := laterOf(stop, now)
+		return Action{
+			Kind:      ActionStop,
+			At:        &end,
+			StepIndex: st.NextStep,
+			StepID:    step.StepID,
+		}
 	}
 
 	a := Action{
@@ -246,39 +263,50 @@ func newWindow(cfg Config, st *State) window {
 	}
 }
 
-func (w window) dayStart(t time.Time) time.Time {
-	l := t.In(w.loc)
-	return time.Date(l.Year(), l.Month(), l.Day(), 0, 0, 0, 0, w.loc)
+func (w window) sameDay(a, b time.Time) bool {
+	ay, am, ad := a.In(w.loc).Date()
+	by, bm, bd := b.In(w.loc).Date()
+	return ay == by && am == bm && ad == bd
+}
+
+// civilDay is t's calendar date in the window's zone, as a UTC midnight, so adding days never lands on the same date.
+func (w window) civilDay(t time.Time, addDays int) time.Time {
+	y, m, d := t.In(w.loc).Date()
+	return time.Date(y, m, d+addDays, 0, 0, 0, 0, time.UTC)
+}
+
+// at is the instant the wall clock reads offset on day. A wall time a clock change skips moves forward by what it lost,
+// because time.Date may resolve it to an instant before the gap.
+func (w window) at(day time.Time, offset time.Duration) time.Time {
+	want := day.Add(offset)
+	t := time.Date(want.Year(), want.Month(), want.Day(), want.Hour(), want.Minute(), 0, 0, w.loc)
+	got := time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), 0, 0, time.UTC)
+	if lost := want.Sub(got); lost > 0 {
+		t = t.Add(lost)
+	}
+	return t
 }
 
 func (w window) nextDayStart(t time.Time) time.Time {
-	l := t.In(w.loc)
-	return time.Date(l.Year(), l.Month(), l.Day()+1, 0, 0, 0, 0, w.loc)
-}
-
-func (w window) sameDay(a, b time.Time) bool {
-	return w.dayStart(a).Equal(w.dayStart(b))
-}
-
-func (w window) at(day time.Time, offset time.Duration) time.Time {
-	return time.Date(day.Year(), day.Month(), day.Day(), int(offset/time.Hour), int(offset%time.Hour/time.Minute), 0, 0, w.loc)
+	return w.at(w.civilDay(t, 1), 0)
 }
 
 // snap returns t if it is inside the send window on an allowed day, else the next window start.
 func (w window) snap(t time.Time) time.Time {
-	cur := t.In(w.loc)
+	t = t.In(w.loc)
 	for i := 0; i < 14; i++ {
-		day := w.dayStart(cur)
+		day := w.civilDay(t, i)
 		weekend := day.Weekday() == time.Saturday || day.Weekday() == time.Sunday
-		if !(w.businessDays && weekend) {
-			if start := w.at(day, w.start); cur.Before(start) {
-				return start
-			}
-			if cur.Before(w.at(day, w.end)) {
-				return cur
-			}
+		if w.businessDays && weekend {
+			continue
 		}
-		cur = w.nextDayStart(cur)
+
+		if start := w.at(day, w.start); t.Before(start) {
+			return start
+		}
+		if t.Before(w.at(day, w.end)) {
+			return t
+		}
 	}
-	return cur
+	return t
 }

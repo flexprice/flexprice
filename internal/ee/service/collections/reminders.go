@@ -603,13 +603,15 @@ func (s *reminderService) view(r collectionsdomain.InvoiceWithReminder, c *custo
 	}
 
 	view.Email = rc.emails[r.InvoiceID]
-	view.ToneReason = toneReason(view, days)
+	byPlaybook := r.Reminder != nil && fromPlaybook(r.Reminder)
+	view.ToneReason = toneReason(view, days, byPlaybook)
 
 	return view, nil
 }
 
-// toneReason says why the reminder shows the tone it does: its age, the person who chose it, or the approval that froze it.
-func toneReason(v dto.InvoiceReminderResponse, days int) string {
+// toneReason says why the reminder shows the tone it does: its age, the person who chose it, the approval that froze
+// it, or the Playbook step that wrote it.
+func toneReason(v dto.InvoiceReminderResponse, days int, byPlaybook bool) string {
 	age := fmt.Sprintf("invoice is %s", overdueLabel(days))
 	if days == 0 {
 		age = "invoice became overdue today"
@@ -621,6 +623,9 @@ func toneReason(v dto.InvoiceReminderResponse, days int) string {
 
 	case v.Edited && v.Tone != v.OriginalTone:
 		return fmt.Sprintf("Tone set to %s by you (%s).", reminderToneLabel(v.Tone), age)
+
+	case byPlaybook:
+		return fmt.Sprintf("Tone set to %s by the Playbook step (%s).", reminderToneLabel(v.Tone), age)
 	}
 
 	return fmt.Sprintf("%s, so a %s tone.", strings.ToUpper(age[:1])+age[1:], reminderToneLabel(reminderToneForDays(days)))
@@ -719,8 +724,10 @@ func (s *reminderService) tellDunningRun(ctx context.Context, invoiceID string, 
 
 	ctx, cancel := context.WithTimeout(ctx, dunningDecisionTimeout)
 	defer cancel()
+	stepID, _ := prev.Metadata[reminderMetaPlaybookStepID].(string)
 	_, err := NewDunningService(s.ServiceParams).DecideStep(ctx, invoiceID, models.StepDecisionUpdate{
 		ReminderID: next.ID,
+		StepID:     stepID,
 		Action:     action,
 	})
 	switch {

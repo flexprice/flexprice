@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.temporal.io/api/serviceerror"
 	"go.temporal.io/sdk/temporal"
+	"golang.org/x/time/rate"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
@@ -202,7 +203,7 @@ func TestDunningRuns_EventsReachTheRun(t *testing.T) {
 		{types.WebhookEventInvoiceUpdatePayment, "a2"},
 		{types.WebhookEventInvoiceUpdateFinalized, "a1"},
 	} {
-		require.NoError(t, svc.processDunningEvent(context.Background(), invoiceEventMessage(t, ev.name, ev.invoiceID)), ev.name)
+		require.NoError(t, svc.processDunningEvent(context.Background(), invoiceEventMessage(t, ev.name, ev.invoiceID), rate.NewLimiter(rate.Inf, 1)), ev.name)
 	}
 
 	id := models.DunningWorkflowID("env_a", "a1")
@@ -227,10 +228,12 @@ func TestDunningRuns_RemindersDecisionsReachTheRun(t *testing.T) {
 	assert.Equal(t, []models.StepDecisionUpdate{
 		{
 			ReminderID: reminderID,
+			StepID:     "s1",
 			Action:     models.StepDecisionHold,
 		},
 		{
 			ReminderID: reminderID,
+			StepID:     "s1",
 			Action:     models.StepDecisionApprove,
 		},
 	}, fake.decisions)

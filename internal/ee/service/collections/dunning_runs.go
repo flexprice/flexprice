@@ -54,7 +54,17 @@ func (s *dunningService) StartRun(ctx context.Context, invoiceID string) error {
 	if err != nil {
 		return err
 	}
-	match, ok, err := playbook.MatchPlaybook(candidates, s.dunningSubject(ctx, inv, c))
+	// A failed subscription read is retried, so a payment-method Playbook is never skipped for the catch-all.
+	paymentMethod := ""
+	if inv.SubscriptionID != nil {
+		sub, err := s.SubRepo.Get(ctx, *inv.SubscriptionID)
+		if err != nil {
+			return err
+		}
+		paymentMethod = string(sub.CollectionMethod)
+	}
+
+	match, ok, err := playbook.MatchPlaybook(candidates, playbookSubject(inv, c, paymentMethod))
 	if err != nil {
 		return err
 	}
@@ -68,20 +78,6 @@ func (s *dunningService) StartRun(ctx context.Context, invoiceID string) error {
 		return err
 	}
 	return s.startDunningWorkflow(ctx, run, match, inv, c)
-}
-
-// dunningSubject is what a Playbook's conditions can read about the invoice and its customer.
-func (s *dunningService) dunningSubject(ctx context.Context, inv *invoice.Invoice, c *customer.Customer) playbook.Subject {
-	paymentMethod := ""
-	if inv.SubscriptionID != nil {
-		sub, err := s.SubRepo.Get(ctx, *inv.SubscriptionID)
-		if err != nil {
-			s.Logger.Info(ctx, "Playbook match without the subscription's collection method", "invoice_id", inv.ID, "error", err)
-		} else {
-			paymentMethod = string(sub.CollectionMethod)
-		}
-	}
-	return playbookSubject(inv, c, paymentMethod)
 }
 
 // playbookSubject is the facts a Playbook matches on; the payment method is the subscription's collection method.

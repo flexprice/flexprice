@@ -186,7 +186,7 @@ func TestDunningWorkflow_DryRunCaseA(t *testing.T) {
 	assert.Equal(t, []string{
 		"Dec 4 09:00 stage s1",
 		"Dec 11 10:00 send s2",
-		"Dec 28 09:00 promise missed",
+		"Dec 28 00:00 promise missed",
 		"Dec 28 09:00 stage s3 (promise missed)",
 		"Jan 17 11:00 pause services s4",
 	}, f.calls)
@@ -238,6 +238,11 @@ func TestDunningWorkflow_RejectsDecisionsForOtherSteps(t *testing.T) {
 		update(t, env, models.DunningUpdateStepDecision, models.StepDecisionUpdate{
 			ReminderID: "rem_s1",
 			Action:     "maybe",
+		}, true)
+		update(t, env, models.DunningUpdateStepDecision, models.StepDecisionUpdate{
+			ReminderID: "rem_s1",
+			StepID:     "s0",
+			Action:     models.StepDecisionHold,
 		}, true)
 		update(t, env, models.DunningUpdateStepDecision, models.StepDecisionUpdate{
 			ReminderID: "rem_s1",

@@ -135,6 +135,22 @@ func TestDunning_AutoStepWithoutARecipientIsStaged(t *testing.T) {
 	assert.Empty(t, f.emails(t, ctx, "a2"))
 }
 
+func TestDunning_AutoStepKeepsAPersonsHold(t *testing.T) {
+	f, ctx := dunningFixture(t)
+	_, err := f.reminderFixture.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusHeld, "Disputed"))
+	require.NoError(t, err)
+
+	res, err := f.dunning().QueueStep(ctx, dunningStep("s2", types.ReminderToneFirm))
+	require.NoError(t, err)
+
+	assert.True(t, res.Staged, "the step waits for the hold to be released")
+	rem := f.reminder(ctx, t)
+	assert.Equal(t, types.ReminderStatusHeld, rem.ReminderStatus)
+	assert.Equal(t, "Disputed", rem.StatusReason)
+	assert.Equal(t, "s2", rem.Metadata[reminderMetaPlaybookStepID], "a release reaches the run")
+	assert.Empty(t, f.emails(t, ctx, "a1"))
+}
+
 func TestDunning_LoadInvoice(t *testing.T) {
 	f, ctx := dunningFixture(t)
 	f.invoice(t, ctx, "void", func(i *invoice.Invoice) { i.InvoiceStatus = types.InvoiceStatusVoided })

@@ -36,7 +36,7 @@ func (r *run) register(ctx workflow.Context) error {
 				State:    r.view(ctx),
 			}, nil
 		},
-		workflow.UpdateHandlerOptions{Validator: validatePromise},
+		workflow.UpdateHandlerOptions{Validator: r.validatePromise},
 	); err != nil {
 		return err
 	}
@@ -79,7 +79,8 @@ func (r *run) validateStepDecision(u models.StepDecisionUpdate) error {
 		return invalid("no step is waiting for a decision")
 	case u.ReminderID != "" && u.ReminderID != p.ReminderID:
 		return invalid("the reminder is not the step waiting for a decision")
-	case u.ReminderID == "" && u.StepID != p.StepID:
+	case (u.ReminderID == "" || u.StepID != "") && u.StepID != p.StepID:
+		// Every step on an invoice reuses one reminder, so the step ID keeps a late decision off the next step.
 		return invalid("the step is not the one waiting for a decision")
 	}
 	return nil
@@ -109,8 +110,11 @@ func (r *run) decideStep(ctx workflow.Context, u models.StepDecisionUpdate) {
 	r.poke()
 }
 
-func validatePromise(u models.RecordPromiseUpdate) error {
-	if u.PromisedDate.IsZero() {
+func (r *run) validatePromise(u models.RecordPromiseUpdate) error {
+	switch {
+	case r.st.Done:
+		return invalid("the Dunning run has ended")
+	case u.PromisedDate.IsZero():
 		return invalid("promised_date is required")
 	}
 	return nil

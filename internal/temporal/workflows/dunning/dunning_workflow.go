@@ -33,6 +33,18 @@ func DunningWorkflow(ctx workflow.Context, in models.DunningWorkflowInput) error
 	r.project(ctx)
 
 	for !r.st.Done {
+		// A payment Signal only asks for the invoice to be read again; it is read before the run waits or acts.
+		if r.recheck {
+			r.recheck = false
+			owed, err := r.stillOwed(ctx)
+			if err != nil {
+				return err
+			}
+			if !owed {
+				break
+			}
+		}
+
 		now := workflow.Now(ctx)
 		next := playbook.NextAction(r.in.Config, r.st, now)
 		if next.Kind == playbook.ActionDone {
@@ -90,10 +102,11 @@ func newRun(ctx workflow.Context, in models.DunningWorkflowInput) *run {
 		st = playbook.NewState(in.OverdueAt, in.CustomerTimezone)
 	}
 	r := &run{
-		in:    in,
-		st:    st,
-		steps: in.Steps,
-		wake:  workflow.NewBufferedChannel(ctx, 1),
+		in:      in,
+		st:      st,
+		steps:   in.Steps,
+		recheck: in.Recheck,
+		wake:    workflow.NewBufferedChannel(ctx, 1),
 	}
 	for _, name := range signalNames {
 		r.signals = append(r.signals, signalChannel{
@@ -130,12 +143,6 @@ func (r *run) wait(ctx workflow.Context, next playbook.Action) error {
 			return err
 		}
 	}
-	if r.recheck && !r.st.Done {
-		r.recheck = false
-		if _, err := r.stillOwed(ctx); err != nil {
-			return err
-		}
-	}
 	return nil
 }
 
@@ -145,7 +152,14 @@ func (r *run) act(ctx workflow.Context, next playbook.Action) error {
 	if err != nil || !owed {
 		return err
 	}
+
+	// A promise, pause or decision taken during the invoice read can change what is due; the loop recomputes it.
 	now := workflow.Now(ctx)
+	again := playbook.NextAction(r.in.Config, r.st, now)
+	if again.Kind != next.Kind || again.StepIndex != next.StepIndex || !again.Due(now) {
+		return nil
+	}
+	next = again
 	r.dirty = true
 
 	switch next.Kind {
@@ -199,8 +213,10 @@ func (r *run) actOnStep(ctx workflow.Context, next playbook.Action, now time.Tim
 		r.record(step.StepID, models.DunningStepStaged, now, res.ReminderID)
 		return nil
 	}
-	r.st.CompleteStep(now, true)
-	r.record(step.StepID, models.DunningStepSent, now, res.ReminderID)
+	// The touch is when the email was queued, so a queue that finishes the next day still counts for that day.
+	queuedAt := workflow.Now(ctx)
+	r.st.CompleteStep(queuedAt, true)
+	r.record(step.StepID, models.DunningStepSent, queuedAt, res.ReminderID)
 	return nil
 }
 
@@ -302,8 +318,10 @@ func (r *run) projection(ctx workflow.Context, final bool) models.DunningProject
 	}
 }
 
-// continueAsNew drains buffered Signals into the state and lets running Updates finish, then restarts with the state.
+// continueAsNew projects the run, lets running Updates finish and drains buffered Signals into the state, then
+// restarts with the state. Nothing yields between the drain and the restart, so no Signal is dropped.
 func (r *run) continueAsNew(ctx workflow.Context) error {
+	r.project(ctx)
 	if err := workflow.Await(ctx, func() bool { return workflow.AllHandlersFinished(ctx) }); err != nil {
 		return err
 	}
@@ -311,8 +329,10 @@ func (r *run) continueAsNew(ctx workflow.Context) error {
 		for r.receiveSignal(ctx, sc.name, sc.ch, true) {
 		}
 	}
-	r.project(ctx)
+
 	next := r.in
-	next.State, next.Steps = r.st, r.steps
+	next.State = r.st
+	next.Steps = r.steps
+	next.Recheck = r.recheck
 	return workflow.NewContinueAsNewError(ctx, DunningWorkflow, next)
 }

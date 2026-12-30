@@ -32,6 +32,8 @@ type DunningWorkflowInput struct {
 	// State and Steps are empty on the first start and carry the run's progress across continue-as-new.
 	State *playbook.State     `json:"state,omitempty"`
 	Steps []DunningStepRecord `json:"steps,omitempty"`
+	// Recheck carries a payment Signal drained before continue-as-new whose invoice read has not run yet.
+	Recheck bool `json:"recheck,omitempty"`
 	// OverdueAt and CustomerTimezone seed the state on the first start.
 	OverdueAt        time.Time `json:"overdue_at"`
 	CustomerTimezone string    `json:"customer_timezone"`

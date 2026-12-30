@@ -449,7 +449,8 @@ func parsePlaybookConfig(raw json.RawMessage) (playbook.Config, json.RawMessage,
 	return cfg, normalized, nil
 }
 
-// checkCatchAllEdit keeps the catch-all matching every invoice: no conditions and always on.
+// checkCatchAllEdit keeps the catch-all matching every invoice and ending its runs: no conditions, a stop age and
+// always on.
 func checkCatchAllEdit(f *workflow.WorkflowDefinition, cfg playbook.Config, enabled *bool) error {
 	if !f.IsDefault {
 		return nil
@@ -457,6 +458,11 @@ func checkCatchAllEdit(f *workflow.WorkflowDefinition, cfg playbook.Config, enab
 	if len(cfg.Conditions) > 0 {
 		return ierr.NewError("catch-all playbook can't have conditions").
 			WithHint("The catch-all Playbook takes every invoice no other Playbook matches, so it can't have conditions.").
+			Mark(ierr.ErrValidation)
+	}
+	if cfg.Stop.AfterDaysOverdue < 1 {
+		return ierr.NewError("catch-all playbook needs a stop age").
+			WithHint("The catch-all Playbook must stop or hand off after a number of days overdue.").
 			Mark(ierr.ErrValidation)
 	}
 	if enabled != nil && !*enabled {

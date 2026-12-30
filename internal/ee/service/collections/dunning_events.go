@@ -3,10 +3,9 @@ package collections
 import (
 	"context"
 	"encoding/json"
-	"time"
 
 	"github.com/ThreeDotsLabs/watermill/message"
-	"github.com/ThreeDotsLabs/watermill/message/router/middleware"
+	"golang.org/x/time/rate"
 
 	"github.com/flexprice/flexprice/internal/config"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -21,14 +20,16 @@ func (s *dunningService) RegisterHandler(router *pubsubRouter.Router, cfg *confi
 		return
 	}
 
-	throttle := middleware.NewThrottle(cfg.DunningEvents.RateLimit, time.Second)
+	// The limit counts only Dunning events, so other traffic on the webhook topic cannot delay them.
+	limiter := rate.NewLimiter(rate.Limit(cfg.DunningEvents.RateLimit), 1)
 	router.AddNoPublishHandler(
 		"dunning_events_handler",
 		cfg.Webhook.Topic,
 		cfg.Kafka.TopicDLQ,
 		s.DunningEventsPubSub.PubSub,
-		s.processDunningEvent,
-		throttle.Middleware,
+		func(ctx context.Context, msg *message.Message) error {
+			return s.processDunningEvent(ctx, msg, limiter)
+		},
 	)
 
 	s.Logger.Info(context.Background(), "registered dunning events handler",
@@ -40,7 +41,7 @@ func (s *dunningService) RegisterHandler(router *pubsubRouter.Router, cfg *confi
 
 // processDunningEvent starts a run for an overdue invoice and tells a running one about a payment or a void; other
 // events are acked and ignored.
-func (s *dunningService) processDunningEvent(ctx context.Context, msg *message.Message) error {
+func (s *dunningService) processDunningEvent(ctx context.Context, msg *message.Message, limiter *rate.Limiter) error {
 	var event types.WebhookEvent
 	if err := json.Unmarshal(msg.Payload, &event); err != nil {
 		s.Logger.Error(ctx, "failed to unmarshal dunning event, dropping message", "error", err, "message_uuid", msg.UUID)
@@ -53,6 +54,10 @@ func (s *dunningService) processDunningEvent(ctx context.Context, msg *message.M
 	}[event.EventName]
 	if !ok {
 		return nil
+	}
+
+	if err := limiter.Wait(ctx); err != nil {
+		return err
 	}
 
 	var payload webhookDto.InternalInvoiceEvent
