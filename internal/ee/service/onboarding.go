@@ -412,7 +412,7 @@ func onboardingCandidates(info types.MeterInfo) (map[string][]any, bool) {
 	field := info.Aggregation.Field
 	if field != "" && len(candidates[field]) == 0 {
 		switch info.Aggregation.Type {
-		case types.AggregationSum, types.AggregationCountUnique, types.AggregationAvg:
+		case types.AggregationSum, types.AggregationCountUnique, types.AggregationAvg, types.AggregationMax:
 			for n := 1; n <= 100; n++ {
 				if !lo.Contains(excluded[field], strconv.Itoa(n)) {
 					candidates[field] = append(candidates[field], n)
