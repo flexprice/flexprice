@@ -11,6 +11,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
@@ -21,6 +22,8 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/tenant"
 	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/nylas"
 	"github.com/flexprice/flexprice/internal/security"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -70,7 +73,27 @@ func (f *reminderFixture) customerReplied(ctx context.Context, t *testing.T, inv
 		ID: threadID, EntityType: types.SystemEntityTypeInvoice, EntityID: invoiceID, Provider: types.EmailProviderNylas,
 		ProviderThreadID: "pthread-" + threadID, AwaitingReply: true, ReplyCount: 1, LastReplyAt: &at, BaseModel: types.GetDefaultBaseModel(ctx),
 	}))
-	reply := customerMessage(ctx, threadID, invoiceID, "msg-"+threadID, at)
+	reply := &emaillog.EmailLog{
+		ID:                types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_LOG),
+		EnvironmentID:     types.GetEnvironmentID(ctx),
+		EntityType:        types.SystemEntityTypeInvoice,
+		EntityID:          invoiceID,
+		CustomerID:        "cust_1",
+		TemplateKey:       types.EmailTemplateCustomerReply,
+		Trigger:           types.EmailTriggerInbound,
+		Direction:         types.EmailDirectionInbound,
+		FromAddress:       "ap@acme.test",
+		ReplyTo:           "ap@acme.test",
+		ToAddresses:       []string{"ar@flex.test"},
+		Subject:           "Re: Invoice",
+		Provider:          types.EmailProviderNylas,
+		ProviderMessageID: lo.ToPtr("msg-" + threadID),
+		DeliveryStatus:    types.EmailDeliveryStatusReceived,
+		SentAt:            &at,
+		EmailThreadID:     &threadID,
+		Metadata:          types.Metadata{},
+		BaseModel:         types.GetDefaultBaseModel(ctx),
+	}
 	reply.CreatedAt, reply.UpdatedAt = at, at
 	require.NoError(t, f.logs.Create(ctx, reply))
 }
@@ -629,8 +652,9 @@ func stampedMailboxReminder(ctx context.Context, t *testing.T, f *reminderFixtur
 	}))
 	t.Cleanup(srv.Close)
 
-	params := wire(f.params(f.reminders), testNylasClient(t, srv.URL))
-	params.Config.Email.Nylas.WebhookSecret = "secret"
+	params := f.params(f.reminders)
+	params.Config.Email.Nylas = config.NylasEmailConfig{APIKey: "key", BaseURL: srv.URL, WebhookSecret: "secret"}
+	params.NylasClient = nylas.NewClient(params.Config, logger.NewNoopLogger())
 	enc := params.EncryptionService
 
 	encGrant, err := enc.Encrypt("grant")

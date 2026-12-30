@@ -6601,7 +6601,7 @@ func (s *invoiceService) shouldAllowToPayInvoice(ctx context.Context, inv *dto.I
 // commits. A failure is logged and never rolls back the settlement: the payment is already recorded, and a thread
 // left open on a paid invoice sends nothing, since reminders stop once the invoice is no longer owed.
 func closeSettledInvoiceThreads(ctx context.Context, p ServiceParams, inv *invoice.Invoice) {
-	if p.Collections == nil {
+	if !invoiceSettled(inv) {
 		return
 	}
 
@@ -6609,7 +6609,7 @@ func closeSettledInvoiceThreads(ctx context.Context, p ServiceParams, inv *invoi
 	runCtx := types.WithoutDBTransaction(ctx)
 	run := func() {
 		err := p.DB.WithTx(runCtx, func(txCtx context.Context) error {
-			return p.Collections.CloseSettledInvoiceThreads(txCtx, &settled)
+			return NewEmailThreadService(p).CloseEntityThreads(txCtx, types.SystemEntityTypeInvoice, settled.ID)
 		})
 		if err != nil {
 			p.Logger.Error(runCtx, "could not close a settled invoice's dunning threads", "error", err, "invoice_id", settled.ID)

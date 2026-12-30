@@ -1110,15 +1110,11 @@ func serviceParamsProviders() fx.Option {
 }
 
 // enrichServiceParams returns the ServiceParams the rest of the app consumes: the base params plus
-// the revenue-facts service the invoice hooks call, the self-billing hook and the collections hooks.
+// the revenue-facts service the invoice hooks call and the self-billing hook.
 func enrichServiceParams(base service.ServiceParams, revenueFacts interfaces.RevenueService, selfBilling selfbilling.Service, rbacService *rbac.RBACService) service.ServiceParams {
 	base.RevenueFacts = revenueFacts
 	base.SelfBilling = selfBilling
 	base.RBAC = rbacService
-	// Last, so the collections hooks run with every other dependency in place. The hooks never queue reminder emails,
-	// so the engine services they are given here need not carry the hooks themselves.
-	base.Collections = collections.NewHooks(base)
-
 	return base
 }
 

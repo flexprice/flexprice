@@ -183,7 +183,7 @@ func (f *reminderFixture) params(repo collectionsdomain.InvoiceReminderRepositor
 		panic(err)
 	}
 
-	return wire(service.ServiceParams{
+	return service.ServiceParams{
 		EncryptionService: enc,
 		Logger:            log, DB: testutil.NewMockPostgresClient(log), CustomerRepo: f.customers, TenantRepo: f.tenants, InvoiceRepo: f.invoices,
 		InvoiceReminderRepo: repo, CollectionsRepo: f.board, SettingsRepo: f.settings, EmailLogRepo: &countingEmailLogs{Repository: f.logs, calls: &f.lists}, EmailThreadRepo: f.threads, EmailProvider: f.sent,
@@ -195,7 +195,7 @@ func (f *reminderFixture) params(repo collectionsdomain.InvoiceReminderRepositor
 			Email:         config.EmailConfig{Enabled: f.emailOn, Provider: string(types.EmailProviderLocal), SenderLocalPart: "billing", SenderDomain: "mail.test"},
 			HostedInvoice: config.HostedInvoiceConfig{BaseURL: f.hostedURL},
 		},
-	}, nil)
+	}
 }
 
 func (f *reminderFixture) customer(t *testing.T, ctx context.Context, id, name, email string) {

@@ -1,4 +1,4 @@
-package collections
+package service
 
 import (
 	"context"
@@ -8,7 +8,6 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
-	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -17,7 +16,7 @@ import (
 )
 
 type repliesFixture struct {
-	p       *conversationService
+	p       *emailThreadService
 	threads *testutil.InMemoryEmailThreadStore
 	logs    *testutil.InMemoryEmailLogStore
 	conns   *testutil.InMemoryConnectionStore
@@ -32,7 +31,7 @@ func newRepliesFixture(t *testing.T) *repliesFixture {
 		threads: testutil.NewInMemoryEmailThreadStore(nil), logs: testutil.NewInMemoryEmailLogStore(),
 		conns: testutil.NewInMemoryConnectionStore(), base: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC),
 	}
-	f.p = &conversationService{service.ServiceParams{Logger: log, DB: testutil.NewMockPostgresClient(log), EmailThreadRepo: f.threads, EmailLogRepo: f.logs, ConnectionRepo: f.conns}}
+	f.p = &emailThreadService{ServiceParams{Logger: log, DB: testutil.NewMockPostgresClient(log), EmailThreadRepo: f.threads, EmailLogRepo: f.logs, ConnectionRepo: f.conns}}
 
 	return f
 }
@@ -83,7 +82,7 @@ func outboundLog(m *emaillog.EmailLog) {
 // Any live thread still awaiting an answer decides the reply state, when a customer reply after since is in it; an
 // answered thread and an archived one are not read.
 func TestAwaitingReplySince_AnyAwaitingThreadDecides(t *testing.T) {
-	ctx := reminderCtxFor("tenant_a", "env_a")
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_a"), "env_a")
 	f := newRepliesFixture(t)
 	reply := func(threadID, invoiceID string) {
 		f.message(ctx, t, threadID, invoiceID, "ap@acme.test", f.at(5), f.at(5))
@@ -127,7 +126,7 @@ func TestAwaitingReplySince_AnyAwaitingThreadDecides(t *testing.T) {
 	archive("t6_gone")
 
 	for invoiceID, want := range map[string]bool{"inv1": true, "inv2": true, "inv3": true, "inv4": true, "inv5": false, "inv6": false} {
-		got, err := f.p.awaitingReplySince(ctx, invoiceID, since)
+		got, err := f.p.AwaitingReplySince(ctx, invoiceID, since)
 		require.NoError(t, err)
 		require.Equal(t, want, got, invoiceID)
 	}
@@ -136,7 +135,7 @@ func TestAwaitingReplySince_AnyAwaitingThreadDecides(t *testing.T) {
 // Only a customer reply recorded after since counts: by when Flexprice recorded it, not its sender's timestamp. A copy
 // claiming the mailbox as sender, an archived message and an outbound one are not customer replies.
 func TestAwaitingReplySince_CountsCustomerRepliesRecordedAfterSince(t *testing.T) {
-	ctx := reminderCtxFor("tenant_a", "env_a")
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_a"), "env_a")
 	f := newRepliesFixture(t)
 	f.mailbox(ctx, t, "conn_1", "ar@flex.test")
 	f.thread(ctx, t, "t1", "inv1", "conn_1", true)
@@ -144,7 +143,7 @@ func TestAwaitingReplySince_CountsCustomerRepliesRecordedAfterSince(t *testing.T
 	check := func(want bool, label string) {
 		t.Helper()
 
-		got, err := f.p.awaitingReplySince(ctx, "inv1", since)
+		got, err := f.p.AwaitingReplySince(ctx, "inv1", since)
 		require.NoError(t, err)
 		require.Equal(t, want, got, label)
 	}
@@ -160,8 +159,8 @@ func TestAwaitingReplySince_CountsCustomerRepliesRecordedAfterSince(t *testing.T
 	f.message(ctx, t, "t1", "inv1", "ap@acme.test", f.at(2), f.at(11))
 	check(true, "written before since but recorded after it")
 
-	other := reminderCtxFor("tenant_b", "env_a")
-	got, err := f.p.awaitingReplySince(other, "inv1", since)
+	other := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_b"), "env_a")
+	got, err := f.p.AwaitingReplySince(other, "inv1", since)
 	require.NoError(t, err)
 	require.False(t, got, "another tenant reads none of it")
 }

@@ -1,4 +1,4 @@
-package collections
+package service
 
 import (
 	"testing"

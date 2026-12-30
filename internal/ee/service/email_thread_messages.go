@@ -1,4 +1,4 @@
-package collections
+package service
 
 import (
 	"context"
@@ -8,7 +8,6 @@ import (
 
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
-	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/nylas"
 	"github.com/flexprice/flexprice/internal/types"
@@ -16,7 +15,7 @@ import (
 )
 
 // recordNylasMessage ignores updates other than a message reaching the Sent folder (read state, labels).
-func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Message, truncated, updated bool) error {
+func (s *emailThreadService) recordNylasMessage(ctx context.Context, msg *nylas.Message, truncated, updated bool) error {
 	if msg.ID == "" || msg.GrantID == "" || msg.ThreadID == "" {
 		return nil
 	}
@@ -38,7 +37,7 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 
 	ctx = types.SetEnvironmentID(types.SetTenantID(ctx, match.TenantID), match.EnvironmentID)
 
-	client, err := service.NewMailboxService(s.ServiceParams).Client()
+	client, err := NewMailboxService(s.ServiceParams).Client()
 	if err != nil {
 		return err
 	}
@@ -96,12 +95,12 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 }
 
 // storeNylasMessage skips a grant the mailbox no longer holds; its shared lock keeps it from changing until stored.
-func (s *reminderService) storeNylasMessage(ctx context.Context, messageLog *emaillog.EmailLog, grantID, mailbox string) (bool, error) {
+func (s *emailThreadService) storeNylasMessage(ctx context.Context, messageLog *emaillog.EmailLog, grantID, mailbox string) (bool, error) {
 	recorded := false
 	threadID, providerMessageID := lo.FromPtr(messageLog.EmailThreadID), lo.FromPtr(messageLog.ProviderMessageID)
 	outbound := messageLog.Direction == types.EmailDirectionOutbound
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		live, err := service.NewMailboxService(s.ServiceParams).HoldsGrant(txCtx, lo.FromPtr(messageLog.ConnectionID), s.EncryptionService.Hash(grantID), false)
+		live, err := NewMailboxService(s.ServiceParams).HoldsGrant(txCtx, lo.FromPtr(messageLog.ConnectionID), s.EncryptionService.Hash(grantID), false)
 		if err != nil {
 			return err
 		}
@@ -149,8 +148,8 @@ func (s *reminderService) storeNylasMessage(ctx context.Context, messageLog *ema
 	return recorded, err
 }
 
-func (s *reminderService) applyMessageReplyState(ctx context.Context, messageLog *emaillog.EmailLog, id, mailbox string) error {
-	return s.recomputeReplyState(ctx, lo.FromPtr(messageLog.EmailThreadID), mailbox)
+func (s *emailThreadService) applyMessageReplyState(ctx context.Context, messageLog *emaillog.EmailLog, id, mailbox string) error {
+	return s.RecomputeReplyState(ctx, lo.FromPtr(messageLog.EmailThreadID), mailbox)
 }
 
 func newMessageLog(match *grantThreadMatch, customerID string, msg *nylas.Message) *emaillog.EmailLog {
@@ -214,7 +213,7 @@ var errThreadNotHeld = errors.New("nylas message thread is not held by its grant
 // grantThreadRetryWait covers a reconnect that was installing the grant as the message arrived.
 var grantThreadRetryWait = 2 * time.Second
 
-func (s *reminderService) findGrantThread(ctx context.Context, grantID, providerThreadID string) (*grantThreadMatch, error) {
+func (s *emailThreadService) findGrantThread(ctx context.Context, grantID, providerThreadID string) (*grantThreadMatch, error) {
 	match, err := s.findNylasThread(ctx, grantID, providerThreadID)
 	if !errors.Is(err, errThreadNotHeld) {
 		return match, err
@@ -233,7 +232,7 @@ func (s *reminderService) findGrantThread(ctx context.Context, grantID, provider
 }
 
 // findNylasThread checks every thread recorded for the provider thread id, which is unique only within one mailbox.
-func (s *reminderService) findNylasThread(ctx context.Context, grantID, providerThreadID string) (*grantThreadMatch, error) {
+func (s *emailThreadService) findNylasThread(ctx context.Context, grantID, providerThreadID string) (*grantThreadMatch, error) {
 	threads, err := s.EmailThreadRepo.List(types.WithForceWriter(ctx), &types.EmailThreadFilter{
 		QueryFilter:       types.NewNoLimitQueryFilter(),
 		AcrossTenants:     true,
