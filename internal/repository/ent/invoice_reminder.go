@@ -512,7 +512,11 @@ func (r *collectionsRepository) board(ctx context.Context, db queryer, q collect
 		col := collections.NewBoardColumnBuilder(nil).WithSummary(summaries[column])
 
 		if limit > 0 {
-			filter := collections.InvoiceFilter{Column: column, Statuses: types.ColumnStatuses(column), AwaitingReply: types.ColumnAwaitingReply(column)}
+			filter := collections.InvoiceFilter{
+				Column:        column,
+				Statuses:      types.ColumnStatuses(column),
+				AwaitingReply: types.ColumnAwaitingReply(column),
+			}
 			rows, hasMore, err := listInvoices(ctx, db, q, filter, 0, limit)
 			if err != nil {
 				return nil, err

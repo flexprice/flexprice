@@ -26,7 +26,9 @@ func (s *reminderService) ListThreads(ctx context.Context, invoiceID string) (*d
 	resp := &dto.EmailThreadsResponse{Threads: make([]*dto.EmailThreadResponse, 0, len(threads))}
 	for _, t := range threads {
 		thread := &dto.EmailThreadResponse{
-			ID: t.thread.ID, Provider: string(t.thread.Provider), Status: string(t.thread.ThreadStatus),
+			ID:       t.thread.ID,
+			Provider: string(t.thread.Provider),
+			Status:   string(t.thread.ThreadStatus),
 			Subject:  lo.FromPtr(t.thread.Subject),
 			Messages: make([]*dto.EmailMessageResponse, 0, len(t.messages)),
 		}
@@ -35,8 +37,15 @@ func (s *reminderService) ListThreads(ctx context.Context, invoiceID string) (*d
 		for _, m := range t.messages {
 			thread.LastMessageAt = m.SentAt
 			thread.Messages = append(thread.Messages, &dto.EmailMessageResponse{
-				ID: m.ID, Direction: string(m.Direction), FromAddress: types.BareAddress(m.FromAddress), FromName: lo.FromPtr(m.FromName),
-				ToAddresses: m.ToAddresses, Subject: m.Subject, BodyText: lo.FromPtr(m.BodyText), SentAt: m.SentAt, Attachments: m.Attachments,
+				ID:          m.ID,
+				Direction:   string(m.Direction),
+				FromAddress: types.BareAddress(m.FromAddress),
+				FromName:    lo.FromPtr(m.FromName),
+				ToAddresses: m.ToAddresses,
+				Subject:     m.Subject,
+				BodyText:    lo.FromPtr(m.BodyText),
+				SentAt:      m.SentAt,
+				Attachments: m.Attachments,
 			})
 		}
 

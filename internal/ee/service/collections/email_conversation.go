@@ -200,7 +200,9 @@ func (p *conversationService) recomputeReplyState(ctx context.Context, threadID,
 
 func (p *conversationService) listInvoiceThreads(ctx context.Context, invoiceID string) ([]*threadWithMessages, error) {
 	threads, err := p.EmailThreadRepo.List(ctx, &types.EmailThreadFilter{
-		QueryFilter: types.NewNoLimitQueryFilter(), EntityType: types.SystemEntityTypeInvoice, EntityIDs: []string{invoiceID},
+		QueryFilter: types.NewNoLimitQueryFilter(),
+		EntityType:  types.SystemEntityTypeInvoice,
+		EntityIDs:   []string{invoiceID},
 	})
 	if err != nil || len(threads) == 0 {
 		return []*threadWithMessages{}, err

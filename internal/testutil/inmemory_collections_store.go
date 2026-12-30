@@ -271,7 +271,11 @@ func (s *InMemoryCollectionsStore) Board(ctx context.Context, q collections.Quer
 		types.CollectionsColumnNotDue, types.CollectionsColumnOverdue, types.CollectionsColumnChasing,
 		types.CollectionsColumnReplied, types.CollectionsColumnHeld, types.CollectionsColumnPaidThisWeek,
 	} {
-		rows, err := s.rows(ctx, q, collections.InvoiceFilter{Column: column, Statuses: types.ColumnStatuses(column), AwaitingReply: types.ColumnAwaitingReply(column)})
+		rows, err := s.rows(ctx, q, collections.InvoiceFilter{
+			Column:        column,
+			Statuses:      types.ColumnStatuses(column),
+			AwaitingReply: types.ColumnAwaitingReply(column),
+		})
 		if err != nil {
 			return nil, err
 		}
