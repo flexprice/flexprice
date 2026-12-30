@@ -91,7 +91,10 @@ DRAFT → FINALIZED                    one-way
 DRAFT / SKIPPED / FINALIZED → VOIDED one-way; value the customer already paid is refunded
 ```
 
-A paid invoice is `FINALIZED` with `payment_status` `SUCCEEDED` or `OVERPAID`. Refunds and credit notes change `payment_status` and the refunded amount, never `invoice_status`.
+A paid invoice is `FINALIZED` with `payment_status` `SUCCEEDED` or `OVERPAID`. Credit notes never change `invoice_status`:
+
+- A **refund** credit note raises the refunded amount and sets `payment_status` to `PARTIALLY_REFUNDED` or `REFUNDED`.
+- An **adjustment** credit note lowers the amount due and the amount remaining. It sets `payment_status` to `SUCCEEDED` only when nothing is left to pay, and leaves the refunded amount alone.
 
 ## Related flows
 

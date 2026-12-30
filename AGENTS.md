@@ -45,7 +45,7 @@ Shared workflows live in [Flexprice Harness](https://github.com/flexprice/harnes
 2. **A query without both tenant filters.** It is a data leak, not a bug. Every repository method takes them from ctx through `types.GetTenantID` and `types.GetEnvironmentID`; new queries copy that pattern.
 3. **A provider call outside its billing entity.** Before any `IntegrationFactory.Get*`, `connectionRepo.GetByProvider` or provider client, put the owning entity in ctx with `BillingEntityService.ScopeTo*`. Never fall back to the default entity or the first connection.
 4. **A count-only bulk write on a tracked entity.** `Update()…Save()` and `Delete()…Exec()` hide their rows from the activity log. Use `SaveReturning` / `ExecReturning`. Lint CL004.
-5. **Hand-editing generated code.** `ent/` (except `ent/schema`), `api/{go,python,typescript}` and `docs/swagger` are outputs; edit the schema or the handler annotations and run the `make` target. `make generate-migration` is a legacy target; migrations follow `ent/schema/AGENTS.md`.
+5. **Hand-editing generated code.** `ent/` (except `ent/schema` and `ent/template`), `api/{go,python,typescript}` and `docs/swagger` are outputs; edit the schema or the handler annotations and run the `make` target. `make generate-migration` is a legacy target; migrations follow `ent/schema/AGENTS.md`.
 6. **`time.Now()` in business code.** Use `clock.Now()`. Lint LL010.
 7. **Running repo-wide checks in a loop.** `make test` runs thousands of tests. While iterating, run the suite beside your change (`go test ./internal/ee/service -run TestWalletServiceSuite`), then the checks under [Verifying](#verifying) before you push. CI runs the full suite.
 
@@ -69,7 +69,6 @@ Shared workflows live in [Flexprice Harness](https://github.com/flexprice/harnes
 | `ent/schema/` | Data model | See `ent/schema/AGENTS.md` |
 | `migrations/versioned/` | dbmate SQL, Postgres and ClickHouse | New file sorts last; `make migrate-check` passes |
 | `docs/FLOWS/`, `docs/design/` | How a flow works end to end; dated design docs | Update the flow doc when the flow changes |
-| `docs/prds/` | Historical, except the files its `README.md` lists | Never evidence of how the code behaves today |
 
 There is no internal/service package any more; business logic lives in `internal/ee/service/`.
 
@@ -170,6 +169,7 @@ Severity as reviewers use it: `critical` is data loss, a cross-tenant leak, wron
 - Most changes need no documentation; agents and people can read the code.
 - `docs/FLOWS/` explains how a flow works across layers. Update it when the flow changes; do not append a second account.
 - `docs/design/` holds dated design docs. Decisions and their reasons go there, not in code comments.
+- `docs/prds/` is historical, except the files its `README.md` lists. Never use it as evidence of how the code behaves today.
 - An `AGENTS.md` carries constraints, invariants and traps for its directory, with a one-line `CLAUDE.md` beside it containing `@AGENTS.md`. Never a feature list, a file catalog or a command dump. Every repository path it names in backticks (one that starts with a tracked top-level directory, such as `internal/` or `docs/`) or a relative link must exist (`make check-agent-docs`); a bare filename may live anywhere in the tree. For any tracked file matching the glob `.agents/skills/*/SKILL.md`, the check also verifies that the frontmatter names the skill after its directory and describes when to use it.
 - Do not commit plans, research notes or agent scratch files. The merged PR is the record.
 

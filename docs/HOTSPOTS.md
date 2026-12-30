@@ -66,7 +66,7 @@ Legend: **Impact radius** estimates blast radius across teams/features.
 
 ---
 
-## 7. Generated Ent layer (`ent/**`, except `ent/schema`)
+## 7. Generated Ent layer (`ent/**`, except `ent/schema` and `ent/template`)
 
 | Attribute | Evidence |
 | --------- | ------- |

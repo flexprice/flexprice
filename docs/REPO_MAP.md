@@ -114,7 +114,7 @@ flowchart TB
 | Shared types | `internal/types/` | Context keys, headers, enums, deployment constants |
 | Test utilities | `internal/testutil/` | DB setup, fixtures, in-memory stores |
 | Ent schema | `ent/schema/` | Source of truth for PostgreSQL entities (run `make generate-ent`) |
-| SQL migrations | `migrations/versioned/` | dbmate SQL for Postgres and ClickHouse; see `ent/schema/AGENTS.md`. `migrations/postgres/` and `migrations/clickhouse/` are the older lineage |
+| SQL migrations | `migrations/versioned/` | dbmate SQL for Postgres and ClickHouse; see `ent/schema/AGENTS.md`. ClickHouse changes also go in `migrations/clickhouse/`. `migrations/postgres/` is the older lineage |
 | SDKs | `api/go`, `api/python`, `api/typescript`, `api/mcp` | Generated from OpenAPI; custom overlay in `api/custom/` |
 | Ops / local | `docker-compose*.yml`, `Makefile` | Compose stacks, codegen, test shortcuts |
 
@@ -130,7 +130,7 @@ flowchart TB
 ### ClickHouse (metering / analytics)
 
 - Consumption services write/query via `repository/clickhouse/` (events, processed events, meter usage, raw events, benchmarks).
-- Migrations under `migrations/versioned/clickhouse/`.
+- Migrations are kept in three matching sets: `migrations/clickhouse/`, which `cmd/migrate` applies by default (local backend and Helm job included), `migrations/versioned/clickhouse/`, and its `replicated/` folder for replicated clusters.
 
 ### Kafka topics (from `internal/config/config.yaml`)
 
@@ -172,7 +172,7 @@ Exact binding is **per config section** (event processing vs webhook vs integrat
 
 ### Generated code
 
-- **Do not hand-edit** `ent/` (except `ent/schema`), `api/{go,python,typescript}` or `docs/swagger`. Edit the schema, the handler annotations or `api/custom/`, then regenerate. `internal/repository/ent/` is not generated.
+- **Do not hand-edit** `ent/` (except `ent/schema` and `ent/template`), `api/{go,python,typescript}` or `docs/swagger`. Edit the schema, the Ent template, the handler annotations or `api/custom/`, then regenerate. `internal/repository/ent/` is not generated.
 
 ---
 
