@@ -47,7 +47,17 @@ Auth for `/v1/*` locally: `-H "x-api-key: sk_local_flexprice_test_key" -H "x-env
 
 ## Deployment modes
 
-`FLEXPRICE_DEPLOYMENT_MODE`: `local` (everything in one process), `api`, `consumer`, `temporal_worker`, `admin` (admin portal API only; `/v1` needs `FLEXPRICE_ADMIN_SECRET`; `make run-local-admin`). Docker Compose runs `flexprice-api`, `flexprice-consumer` and `flexprice-worker` separately.
+`FLEXPRICE_DEPLOYMENT_MODE` decides what a process runs:
+
+| Mode | HTTP API | Kafka handlers | Temporal worker |
+|---|---|---|---|
+| `local` (default) | Yes | Yes | Yes |
+| `api` | Yes | No | No |
+| `consumer` | No | Yes | No |
+| `temporal_worker` | No | No | Yes |
+| `admin` (`make run-local-admin`) | Admin portal only; `/v1` needs `FLEXPRICE_ADMIN_SECRET` | No | No |
+
+Only `local` and `consumer` register Kafka handlers. `api` and `temporal_worker` start the message router with none, so an event that an API request or a Temporal activity publishes waits for a `consumer` process. Docker Compose runs `flexprice-api`, `flexprice-consumer` and `flexprice-worker` separately.
 
 ## Configuration
 
@@ -107,7 +117,7 @@ The daemon uses `fuse-overlayfs` with the containerd snapshotter off (`/etc/dock
 
 ## Knowledge graph
 
-When `graphify-out/graph.json` exists, `graphify query "<question>"`, `graphify path "<A>" "<B>"` and `graphify explain "<concept>"` answer codebase questions faster than browsing; `graphify update .` refreshes it after structural changes. Orientation docs: [REPO_MAP.md](../REPO_MAP.md), [ARCHITECTURE.md](../ARCHITECTURE.md), [FLOWS/](../FLOWS/).
+When `graphify-out/graph.json` exists, `graphify query "<question>"`, `graphify path "<A>" "<B>"` and `graphify explain "<concept>"` answer codebase questions faster than browsing; `graphify update .` refreshes it after structural changes. Without it, start from [AGENTS.md](../../AGENTS.md), [ARCHITECTURE.md](../ARCHITECTURE.md) and [FLOWS](../FLOWS/README.md).
 
 ## Agent workflows
 
