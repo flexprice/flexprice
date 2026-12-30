@@ -130,7 +130,7 @@ flowchart TB
 ### ClickHouse (metering / analytics)
 
 - Consumption services write/query via `repository/clickhouse/` (events, processed events, meter usage, raw events, benchmarks).
-- Migrations are kept in three matching sets: `migrations/clickhouse/`, which `cmd/migrate` applies unless it is given a file, `migrations/versioned/clickhouse/`, and its `replicated/` folder for replicated clusters.
+- Migrations are kept in three matching sets: `migrations/clickhouse/`, the default for `cmd/migrate clickhouse`, `migrations/versioned/clickhouse/`, and its `replicated/` folder for replicated clusters.
 
 ### Kafka topics (from `internal/config/config.yaml`)
 
