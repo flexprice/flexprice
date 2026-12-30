@@ -120,11 +120,21 @@ type ServiceDependencies = interfaces.ServiceDependencies
 
 // handleCustomerCreated handles customer.created webhook
 func (h *Handler) handleCustomerCreated(ctx context.Context, event *stripeapi.Event, environmentID string, services *ServiceDependencies) error {
-	// Check sync config first
+	conn, err := h.getConnection(ctx)
+	if err != nil {
+		return err
+	}
+	if !conn.IsCustomerInboundEnabled() {
+		h.logger.Info(ctx, "customer inbound sync disabled, skipping event",
+			"event_id", event.ID,
+			"event_type", event.Type,
+			"connection_id", conn.ID)
+		return nil
+	}
 
 	// Parse webhook to get customer data
 	var stripeCustomer stripeapi.Customer
-	err := json.Unmarshal(event.Data.Raw, &stripeCustomer)
+	err = json.Unmarshal(event.Data.Raw, &stripeCustomer)
 	if err != nil {
 		h.logger.Error(ctx, "failed to parse customer from webhook, skipping event", "error", err, "event_id", event.ID)
 		return nil
