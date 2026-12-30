@@ -35,7 +35,7 @@ curl http://localhost:8080/health   # {"status":"ok"}
 
 Auth for `/v1/*` locally: `-H "x-api-key: sk_local_flexprice_test_key" -H "x-environment-id: 00000000-0000-0000-0000-000000000000"`.
 
-`make up` / `make down` start and stop everything through Compose, and `make restart-flexprice` restarts only the Flexprice services. Avoid `make dev-setup` while a `.env` with remote credentials exists: it runs `migrate-ent`, which reads `.env`, as part of the local setup.
+`make up` / `make down` start and stop everything through Compose, and `make restart-flexprice` restarts only the Flexprice services. `make dev-setup`, `make setup-local` and `make clean-start` build the whole stack in containers and migrate only the local database. `make clean-start` deletes the Compose volumes first, so it starts from an empty Postgres volume; see the caveat below.
 
 ### Caveats
 
