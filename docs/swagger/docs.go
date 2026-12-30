@@ -25034,10 +25034,12 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "period_end": {
-                    "type": "string"
+                    "type": "string",
+                    "format": "date"
                 },
                 "period_start": {
-                    "type": "string"
+                    "type": "string",
+                    "format": "date"
                 }
             }
         },
@@ -25175,7 +25177,8 @@ const docTemplate = `{
                     "$ref": "#/definitions/ArrWaterfallMovements"
                 },
                 "period_start": {
-                    "type": "string"
+                    "type": "string",
+                    "format": "date"
                 }
             }
         },
@@ -44772,9 +44775,9 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                3600000000000,
+                604800000000000,
                 7200000000000,
-                604800000000000
+                3600000000000
             ],
             "properties": {
                 "unit": {
@@ -44785,9 +44788,9 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "EntitlementGrantMinDuration",
+                "CollectionsPaidWindow",
                 "ExportWorkflowTimeout",
-                "CollectionsPaidWindow"
+                "EntitlementGrantMinDuration"
             ]
         },
         "types.DurationUnit": {

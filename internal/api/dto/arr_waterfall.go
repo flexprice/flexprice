@@ -39,8 +39,8 @@ type ArrWaterfallResponse struct {
 
 // ArrWaterfallPeriodTotal holds opening, movements, closing, unit counts, and NDR for one period.
 type ArrWaterfallPeriodTotal struct {
-	PeriodStart string                     `json:"period_start"`
-	PeriodEnd   string                     `json:"period_end"`
+	PeriodStart string                     `json:"period_start" format:"date"`
+	PeriodEnd   string                     `json:"period_end" format:"date"`
 	Opening     decimal.Decimal            `json:"opening" swaggertype:"string"`
 	Movements   ArrWaterfallMovements      `json:"movements"`
 	Closing     decimal.Decimal            `json:"closing" swaggertype:"string"`
@@ -75,7 +75,7 @@ type ArrWaterfallRow struct {
 
 // ArrWaterfallRowPeriod holds a row's ARR at the end of one period and what changed during it.
 type ArrWaterfallRowPeriod struct {
-	PeriodStart string                `json:"period_start"`
+	PeriodStart string                `json:"period_start" format:"date"`
 	Closing     decimal.Decimal       `json:"closing" swaggertype:"string"`
 	Change      decimal.Decimal       `json:"change" swaggertype:"string"`
 	Movements   ArrWaterfallMovements `json:"movements"`

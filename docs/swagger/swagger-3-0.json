@@ -27625,11 +27625,11 @@
           },
           "period_end": {
             "type": "string",
-            "format": "date-time"
+            "format": "date"
           },
           "period_start": {
             "type": "string",
-            "format": "date-time"
+            "format": "date"
           }
         }
       },
@@ -27768,7 +27768,7 @@
           },
           "period_start": {
             "type": "string",
-            "format": "date-time"
+            "format": "date"
           }
         }
       },
@@ -46452,14 +46452,14 @@
           }
         },
         "enum": [
-          "3600000000000",
+          "604800000000000",
           "7200000000000",
-          "604800000000000"
+          "3600000000000"
         ],
         "x-enum-varnames": [
-          "EntitlementGrantMinDuration",
+          "CollectionsPaidWindow",
           "ExportWorkflowTimeout",
-          "CollectionsPaidWindow"
+          "EntitlementGrantMinDuration"
         ],
         "x-speakeasy-name-override": "Duration"
       },
