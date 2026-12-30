@@ -167,22 +167,22 @@ func (r *staleConnectionReads) Get(ctx context.Context, id string) (*connection.
 }
 
 func TestNylasGrant_ReadsTheReconnectedMailboxPastAStaleCopy(t *testing.T) {
-	s, repo := emailSenderStoreTestService(t)
+	s, repo := mailboxStoreTestService(t)
 	ctx := testutil.SetupContext()
 	conn := storedMailbox(ctx, t, s, repo, "ar@flex.test", "grant-new", nil)
 	expired := *conn
 	expired.Metadata = lo.Assign(map[string]interface{}{}, conn.Metadata, map[string]interface{}{types.MailboxMetaSenderStatus: string(types.MailboxStatusReauthRequired)})
-	s.mailboxes.connections = &staleConnectionReads{InMemoryConnectionStore: repo, stale: map[string]*connection.Connection{conn.ID: &expired}}
+	s.connections = &staleConnectionReads{InMemoryConnectionStore: repo, stale: map[string]*connection.Connection{conn.ID: &expired}}
 
-	_, grantID, err := s.mailboxes.Grant(ctx, conn.ID)
+	_, grantID, err := s.Grant(ctx, conn.ID)
 	require.NoError(t, err, "the primary shows the mailbox connected again")
 	require.Equal(t, "grant-new", grantID)
 
 	// Expired on the primary while the stale copy still shows it connected: reported lost.
 	connected := *conn
-	s.mailboxes.connections = &staleConnectionReads{InMemoryConnectionStore: repo, stale: map[string]*connection.Connection{conn.ID: &connected}}
+	s.connections = &staleConnectionReads{InMemoryConnectionStore: repo, stale: map[string]*connection.Connection{conn.ID: &connected}}
 	require.NoError(t, repo.Update(ctx, &expired))
-	_, _, err = s.mailboxes.Grant(ctx, conn.ID)
+	_, _, err = s.Grant(ctx, conn.ID)
 	require.True(t, ierr.IsInvalidOperation(err), "got %v", err)
 }
 

@@ -5,6 +5,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/connection"
@@ -29,6 +30,12 @@ var MailboxRepliesRouted = false
 
 // MailboxService owns the connected Nylas mailboxes: their grants, locks and status, and removing them.
 type MailboxService interface {
+	// StartOAuth returns the provider sign-in URL that connects a mailbox.
+	StartOAuth(ctx context.Context, req *dto.StartMailboxOAuthRequest) (*dto.StartMailboxOAuthResponse, error)
+
+	// CompleteOAuth connects the mailbox of a sign-in the calling user started in this environment.
+	CompleteOAuth(ctx context.Context, req *dto.CompleteMailboxOAuthRequest) (*dto.CompleteMailboxOAuthResponse, error)
+
 	// Client is the deployment's Nylas client, or an invalid-operation error when Nylas is not configured.
 	Client() (nylas.Client, error)
 
@@ -51,15 +58,20 @@ type MailboxService interface {
 
 	// Delete removes a mailbox and revokes its grant at Nylas unless another mailbox holds it.
 	Delete(ctx context.Context, id string) error
+
+	// SetConnectionService gives CompleteOAuth the service that creates a new mailbox's connection. It is set once at
+	// startup, because ConnectionService is built from the ServiceParams that hold this service.
+	SetConnectionService(connections ConnectionService)
 }
 
 type mailboxService struct {
-	client      nylas.Client
-	connections connection.Repository
-	db          postgres.IClient
-	encryption  security.EncryptionService
-	config      *config.Configuration
-	logger      *logger.Logger
+	client            nylas.Client
+	connections       connection.Repository
+	connectionService ConnectionService
+	db                postgres.IClient
+	encryption        security.EncryptionService
+	config            *config.Configuration
+	logger            *logger.Logger
 }
 
 // NewMailboxService takes a nil client when Nylas is not configured.
@@ -72,6 +84,10 @@ func NewMailboxService(
 	log *logger.Logger,
 ) MailboxService {
 	return &mailboxService{client: client, connections: connections, db: db, encryption: encryption, config: cfg, logger: log}
+}
+
+func (s *mailboxService) SetConnectionService(connections ConnectionService) {
+	s.connectionService = connections
 }
 
 func usable(conn *connection.Connection) bool {
@@ -280,7 +296,7 @@ func (s *mailboxService) Delete(ctx context.Context, id string) error {
 	}
 
 	if conn.ProviderType != types.SecretProviderNylas {
-		return ierr.NewError("email sender not found").WithHint("Email sender was not found").Mark(ierr.ErrNotFound)
+		return ierr.NewError("mailbox not found").WithHint("Mailbox was not found").Mark(ierr.ErrNotFound)
 	}
 
 	// The grant is read from the row, even while the mailbox awaits reauthorization, so removing it revokes the grant.
@@ -357,7 +373,7 @@ func (s *mailboxService) storedGrantID(conn *connection.Connection) (string, err
 }
 
 func mailboxErrMailboxChanged() error {
-	return ierr.NewError("email sender changed").
+	return ierr.NewError("mailbox changed").
 		WithHint("The mailbox was reconnected while it was being removed; try removing it again").
 		Mark(ierr.ErrVersionConflict)
 }

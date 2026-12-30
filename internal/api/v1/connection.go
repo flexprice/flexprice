@@ -14,20 +14,20 @@ import (
 
 type ConnectionHandler struct {
 	service service.ConnectionService
-	// emailSenders connects mailboxes, each a Nylas connection, through their provider's sign-in.
-	emailSenders service.EmailSenderService
-	log          *logger.Logger
+	// mailboxes connects mailboxes, each a Nylas connection, through their provider's sign-in.
+	mailboxes service.MailboxService
+	log       *logger.Logger
 }
 
 func NewConnectionHandler(
 	service service.ConnectionService,
-	emailSenders service.EmailSenderService,
+	mailboxes service.MailboxService,
 	log *logger.Logger,
 ) *ConnectionHandler {
 	return &ConnectionHandler{
-		service:      service,
-		emailSenders: emailSenders,
-		log:          log,
+		service:   service,
+		mailboxes: mailboxes,
+		log:       log,
 	}
 }
 
@@ -41,7 +41,7 @@ func (h *ConnectionHandler) CreateConnection(c *gin.Context) {
 	}
 
 	if req.ProviderType == types.SecretProviderNylas {
-		// A mailbox is connected through its provider's authorization, which proves the address; see /connections/email-sender/oauth/start.
+		// A mailbox is connected through its provider's authorization, which proves the address; see /connections/mailbox/oauth/start.
 		c.Error(ierr.NewError("mailbox connections cannot be created directly").
 			WithHint("Connect a mailbox from Integrations > Email").
 			Mark(ierr.ErrValidation))
@@ -145,27 +145,27 @@ func (h *ConnectionHandler) QueryConnections(c *gin.Context) {
 	c.JSON(http.StatusOK, resp)
 }
 
-// StartEmailSenderOAuth godoc
+// StartMailboxOAuth godoc
 // @Summary Start a Nylas mailbox connection
-// @ID startEmailSenderOAuth
+// @ID startMailboxOAuth
 // @Tags Connections
 // @Accept json
 // @Produce json
 // @Security ApiKeyAuth
 // @x-scope "write"
-// @Param request body dto.StartEmailSenderOAuthRequest true "Mailbox provider"
-// @Success 200 {object} dto.StartEmailSenderOAuthResponse
+// @Param request body dto.StartMailboxOAuthRequest true "Mailbox provider"
+// @Success 200 {object} dto.StartMailboxOAuthResponse
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
-// @Router /connections/email-sender/oauth/start [post]
-func (h *ConnectionHandler) StartEmailSenderOAuth(c *gin.Context) {
-	var req dto.StartEmailSenderOAuthRequest
+// @Router /connections/mailbox/oauth/start [post]
+func (h *ConnectionHandler) StartMailboxOAuth(c *gin.Context) {
+	var req dto.StartMailboxOAuthRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.Error(ierr.WithError(err).WithHint("Invalid request").Mark(ierr.ErrValidation))
 		return
 	}
 
-	resp, err := h.emailSenders.StartEmailSenderOAuth(c.Request.Context(), &req)
+	resp, err := h.mailboxes.StartOAuth(c.Request.Context(), &req)
 	if err != nil {
 		c.Error(err)
 		return
@@ -174,27 +174,27 @@ func (h *ConnectionHandler) StartEmailSenderOAuth(c *gin.Context) {
 	c.JSON(http.StatusOK, resp)
 }
 
-// CompleteEmailSenderOAuth connects the mailbox of an authorization this user started.
+// CompleteMailboxOAuth connects the mailbox of an authorization this user started.
 // @Summary Complete a Nylas mailbox connection
-// @ID completeEmailSenderOAuth
+// @ID completeMailboxOAuth
 // @Tags Connections
 // @Accept json
 // @Produce json
 // @Security ApiKeyAuth
 // @x-scope "write"
-// @Param request body dto.CompleteEmailSenderOAuthRequest true "Code and state returned by Nylas"
-// @Success 200 {object} dto.CompleteEmailSenderOAuthResponse
+// @Param request body dto.CompleteMailboxOAuthRequest true "Code and state returned by Nylas"
+// @Success 200 {object} dto.CompleteMailboxOAuthResponse
 // @Failure 400 {object} ierr.ErrorResponse "Invalid or expired authorization"
 // @Failure 403 {object} ierr.ErrorResponse "Authorization started by another session"
-// @Router /connections/email-sender/oauth/complete [post]
-func (h *ConnectionHandler) CompleteEmailSenderOAuth(c *gin.Context) {
-	var req dto.CompleteEmailSenderOAuthRequest
+// @Router /connections/mailbox/oauth/complete [post]
+func (h *ConnectionHandler) CompleteMailboxOAuth(c *gin.Context) {
+	var req dto.CompleteMailboxOAuthRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.Error(ierr.WithError(err).WithHint("Send the code and state returned by the mailbox provider").Mark(ierr.ErrValidation))
 		return
 	}
 
-	resp, err := h.emailSenders.CompleteEmailSenderOAuth(c.Request.Context(), &req)
+	resp, err := h.mailboxes.CompleteOAuth(c.Request.Context(), &req)
 	if err != nil {
 		c.Error(err)
 		return
