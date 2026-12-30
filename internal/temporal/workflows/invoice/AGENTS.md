@@ -9,7 +9,7 @@ owns:
 > Long-running, retryable invoice processing. Idempotency is the north star here.
 
 ## Purpose
-Wraps invoice operations that must be durable, retryable, and observable: compute, finalize, replace a voided invoice, attempt payment. Temporal guarantees at-least-once execution; workflows must therefore be idempotent.
+Wraps invoice operations that must be durable, retryable, and observable: compute, finalize, void and replace, attempt payment. Temporal guarantees at-least-once execution; workflows must therefore be idempotent.
 
 ## Key files
 | File | Role |
@@ -18,7 +18,7 @@ Wraps invoice operations that must be durable, retryable, and observable: comput
 | `draft_and_compute_subscription_invoice_workflow.go` | Create draft + compute in one durable operation |
 | `finalize_draft_invoice_workflow.go` | Finalize an already computed draft, then attempt payment |
 | `process_invoice_workflow.go` | Compute, finalize, attempt payment; stops after compute when the invoice is `SKIPPED` |
-| `recalculate_invoice_workflow.go` | Create the replacement for an already voided subscription invoice |
+| `recalculate_invoice_workflow.go` | Void a subscription invoice, unless it is already voided, then create its replacement |
 | `schedule_draft_finalization_workflow.go` | Scheduled batch: finalize all ready draft invoices |
 
 ## Patterns to follow
