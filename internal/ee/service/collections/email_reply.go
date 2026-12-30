@@ -77,24 +77,41 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 	}
 
 	log := &emaillog.EmailLog{
-		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_LOG), EnvironmentID: types.GetEnvironmentID(ctx),
-		EntityType: types.SystemEntityTypeInvoice, EntityID: invoiceID, CustomerID: inv.CustomerID,
-		TemplateKey: types.EmailTemplateDunningReply, Trigger: types.EmailTriggerManual,
-		FromAddress: utils.MapString(conn.Metadata, "email_address"), ReplyTo: utils.MapString(conn.Metadata, "email_address"),
-		ToAddresses: []string{thread.recipient}, Subject: thread.subject, Provider: types.EmailProviderNylas,
-		DeliveryStatus: types.EmailDeliveryStatusQueued, IdempotencyKey: &idempotencyKey, Metadata: types.Metadata{},
-		Direction: types.EmailDirectionOutbound, EmailThreadID: &threadID, ConnectionID: &conn.ID,
-		FromName: lo.EmptyableToPtr(utils.MapString(conn.Metadata, "display_name")), BodyText: &bodyText,
-		AnsweredEmailLogID: lo.EmptyableToPtr(thread.answeredID), BaseModel: types.GetDefaultBaseModel(ctx),
+		ID:                 types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_LOG),
+		EnvironmentID:      types.GetEnvironmentID(ctx),
+		EntityType:         types.SystemEntityTypeInvoice,
+		EntityID:           invoiceID,
+		CustomerID:         inv.CustomerID,
+		TemplateKey:        types.EmailTemplateDunningReply,
+		Trigger:            types.EmailTriggerManual,
+		FromAddress:        utils.MapString(conn.Metadata, "email_address"),
+		ReplyTo:            utils.MapString(conn.Metadata, "email_address"),
+		ToAddresses:        []string{thread.recipient},
+		Subject:            thread.subject,
+		Provider:           types.EmailProviderNylas,
+		DeliveryStatus:     types.EmailDeliveryStatusQueued,
+		IdempotencyKey:     &idempotencyKey,
+		Metadata:           types.Metadata{},
+		Direction:          types.EmailDirectionOutbound,
+		EmailThreadID:      &threadID,
+		ConnectionID:       &conn.ID,
+		FromName:           lo.EmptyableToPtr(utils.MapString(conn.Metadata, "display_name")),
+		BodyText:           &bodyText,
+		AnsweredEmailLogID: lo.EmptyableToPtr(thread.answeredID),
+		BaseModel:          types.GetDefaultBaseModel(ctx),
 	}
 	if replayed, err := s.reserveThreadReply(ctx, invoiceID, log); replayed != nil || err != nil {
 		return replayed, err
 	}
 
 	result, reached, sendErr := s.sendThreadReply(ctx, client, conn.ID, grantID, emailtypes.OutboundEmail{
-		IdempotencyKey: idempotencyKey, From: log.FromAddress, ReplyTo: log.ReplyTo,
-		To: []string{thread.recipient}, Subject: thread.subject, Text: bodyText,
-		Headers: map[string]string{consoleReplyHeader: log.ID},
+		IdempotencyKey: idempotencyKey,
+		From:           log.FromAddress,
+		ReplyTo:        log.ReplyTo,
+		To:             []string{thread.recipient},
+		Subject:        thread.subject,
+		Text:           bodyText,
+		Headers:        map[string]string{consoleReplyHeader: log.ID},
 	}, thread.replyToMessageID)
 	if sendErr != nil {
 		s.abandonThreadReply(ctx, log, threadID, reached, sendErr)
@@ -165,8 +182,14 @@ func (s *reminderService) replyMailbox(ctx context.Context, connectionID string)
 
 func replyResponse(log *emaillog.EmailLog) *dto.EmailMessageResponse {
 	return &dto.EmailMessageResponse{
-		ID: log.ID, Direction: string(types.EmailDirectionOutbound), FromAddress: log.FromAddress, FromName: lo.FromPtr(log.FromName),
-		ToAddresses: log.ToAddresses, Subject: log.Subject, BodyText: lo.FromPtr(log.BodyText), SentAt: log.SentAt,
+		ID:          log.ID,
+		Direction:   string(types.EmailDirectionOutbound),
+		FromAddress: log.FromAddress,
+		FromName:    lo.FromPtr(log.FromName),
+		ToAddresses: log.ToAddresses,
+		Subject:     log.Subject,
+		BodyText:    lo.FromPtr(log.BodyText),
+		SentAt:      log.SentAt,
 	}
 }
 

@@ -39,11 +39,6 @@ func isMessage(e *emaillog.EmailLog) bool {
 	return e.Status == types.StatusPublished && e.SentAt != nil
 }
 
-// fromMailbox is an inbound copy claiming the mailbox as sender; only the provider's Sent folder makes it the merchant's.
-func fromMailbox(e *emaillog.EmailLog, mailbox string) bool {
-	return e.Direction == types.EmailDirectionInbound && strings.EqualFold(e.FromAddress, mailbox)
-}
-
 func fromTheCustomer(e *emaillog.EmailLog, mailbox string) bool {
 	return isMessage(e) && e.Direction == types.EmailDirectionInbound && !strings.EqualFold(e.FromAddress, mailbox)
 }
@@ -313,7 +308,11 @@ func (p *conversationService) replyTarget(ctx context.Context, invoiceID, thread
 		return nil, nil, err
 	}
 
-	latest := latestWritten(logs, func(e *emaillog.EmailLog) bool { return isMessage(e) && !fromMailbox(e, mailbox) })
+	// An inbound copy claiming the mailbox as sender is skipped: only the provider's Sent folder makes it the merchant's.
+	latest := latestWritten(logs, func(e *emaillog.EmailLog) bool {
+		claimsMailbox := e.Direction == types.EmailDirectionInbound && strings.EqualFold(e.FromAddress, mailbox)
+		return isMessage(e) && !claimsMailbox
+	})
 	if computeReplyState(logs, mailbox).awaiting {
 		latest = latestWritten(logs, func(e *emaillog.EmailLog) bool { return fromTheCustomer(e, mailbox) })
 	}

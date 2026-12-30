@@ -279,9 +279,14 @@ func (s *reminderService) settleStalledConsoleReplies(ctx context.Context) {
 // stalledConsoleReplies reads across tenants; each follow-up runs scoped to the reply's tenant and environment.
 func (s *reminderService) stalledConsoleReplies(ctx context.Context) ([]*emaillog.EmailLog, error) {
 	return s.EmailLogRepo.List(types.WithForceWriter(ctx), &types.EmailLogFilter{
-		QueryFilter:     &types.QueryFilter{Limit: lo.ToPtr(mailboxReconcileBatch), Sort: lo.ToPtr("created_at"), Order: lo.ToPtr(types.OrderAsc)},
-		TimeRangeFilter: &types.TimeRangeFilter{EndTime: lo.ToPtr(clock.Now().Add(-consoleReplyWindow))},
-		AcrossTenants:   true, AllDirections: true,
+		QueryFilter: &types.QueryFilter{
+			Limit: lo.ToPtr(mailboxReconcileBatch),
+			Sort:  lo.ToPtr("created_at"),
+			Order: lo.ToPtr(types.OrderAsc),
+		},
+		TimeRangeFilter:  &types.TimeRangeFilter{EndTime: lo.ToPtr(clock.Now().Add(-consoleReplyWindow))},
+		AcrossTenants:    true,
+		AllDirections:    true,
 		TemplateKeys:     []types.EmailTemplateKey{types.EmailTemplateDunningReply},
 		DeliveryStatuses: []types.EmailDeliveryStatus{types.EmailDeliveryStatusQueued},
 	})
