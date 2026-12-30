@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -80,7 +79,7 @@ func NewClient(cfg *config.Configuration, log *logger.Logger) Client {
 // checkRedirect holds every redirect to validateBaseURL, so a downgrade to plain HTTP cannot carry the credentials.
 func checkRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= 10 {
-		return errors.New("nylas request stopped after 10 redirects")
+		return ierr.NewError("nylas request stopped after 10 redirects").Mark(ierr.ErrHTTPClient)
 	}
 
 	return validateBaseURL(req.URL.String())
@@ -90,7 +89,7 @@ func checkRedirect(req *http.Request, via []*http.Request) error {
 func validateBaseURL(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
-		return fmt.Errorf("nylas base URL %q is not a valid URL", raw)
+		return ierr.NewErrorf("nylas base URL %q is not a valid URL", raw).Mark(ierr.ErrValidation)
 	}
 
 	if u.Scheme == "https" {
@@ -108,7 +107,7 @@ func validateBaseURL(raw string) error {
 		}
 	}
 
-	return fmt.Errorf("nylas base URL must use https")
+	return ierr.NewError("nylas base URL must use https").Mark(ierr.ErrValidation)
 }
 
 func (c *client) do(ctx context.Context, method, path string, body any, headers map[string]string, out any) error {

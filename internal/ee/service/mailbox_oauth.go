@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"net/url"
 	"strings"
 	"time"
@@ -87,12 +86,12 @@ func (s *mailboxService) readOAuthState(token string) (mailboxOAuthState, error)
 
 	// Without a secret any caller could sign a state with the empty key; refuse rather than verify against it.
 	if s.config.Email.Nylas.ClientSecret == "" {
-		return state, fmt.Errorf("mailbox authorization is not configured")
+		return state, ierr.NewError("mailbox authorization is not configured").Mark(ierr.ErrValidation)
 	}
 
 	parts := strings.Split(token, ".")
 	if len(parts) != 2 {
-		return state, fmt.Errorf("invalid state")
+		return state, ierr.NewError("invalid state").Mark(ierr.ErrValidation)
 	}
 
 	mac := hmac.New(sha256.New, []byte(s.config.Email.Nylas.ClientSecret))
@@ -100,21 +99,21 @@ func (s *mailboxService) readOAuthState(token string) (mailboxOAuthState, error)
 
 	signature, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil || !hmac.Equal(signature, mac.Sum(nil)) {
-		return state, fmt.Errorf("invalid state signature")
+		return state, ierr.NewError("invalid state signature").Mark(ierr.ErrValidation)
 	}
 
 	data, err := base64.RawURLEncoding.DecodeString(parts[0])
 	if err != nil || json.Unmarshal(data, &state) != nil {
-		return state, fmt.Errorf("invalid state payload")
+		return state, ierr.NewError("invalid state payload").Mark(ierr.ErrValidation)
 	}
 
 	issuedAt := time.Unix(state.IssuedAt, 0)
 	if state.TenantID == "" || state.EnvironmentID == "" || clock.Now().Sub(issuedAt) > 10*time.Minute || issuedAt.Sub(clock.Now()) > time.Minute {
-		return state, fmt.Errorf("expired state")
+		return state, ierr.NewError("expired state").Mark(ierr.ErrValidation)
 	}
 
 	if state.Provider.Validate() != nil {
-		return state, fmt.Errorf("invalid state provider")
+		return state, ierr.NewError("invalid state provider").Mark(ierr.ErrValidation)
 	}
 
 	return state, nil

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/clock"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 )
 
@@ -61,7 +62,7 @@ func statusError(resp *http.Response) error {
 
 	err := ierr.NewErrorf("nylas returned HTTP %d: %s", resp.StatusCode, payload.Error.Message)
 	if resp.StatusCode == http.StatusTooManyRequests {
-		rl := &rateLimitedError{retryAfter: parseRetryAfter(resp.Header.Get("Retry-After"), time.Now())}
+		rl := &rateLimitedError{retryAfter: parseRetryAfter(resp.Header.Get("Retry-After"), clock.Now())}
 		err = ierr.WithError(rl).WithMessagef("nylas returned HTTP 429: %s", payload.Error.Message)
 	}
 
