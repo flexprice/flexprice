@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/clock"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 )
 
@@ -66,7 +67,7 @@ func (c *client) sentFolderIDs(ctx context.Context, grantID string) ([]string, e
 	cached, ok := sentFolderCache[grantID]
 	sentFolderMu.Unlock()
 
-	if ok && time.Since(cached.fetchedAt) < sentFolderTTL {
+	if ok && clock.Now().Sub(cached.fetchedAt) < sentFolderTTL {
 		return cached.ids, nil
 	}
 
@@ -84,7 +85,7 @@ func (c *client) sentFolderIDs(ctx context.Context, grantID string) ([]string, e
 	}
 
 	sentFolderMu.Lock()
-	sentFolderCache[grantID] = sentFolders{ids: ids, fetchedAt: time.Now()}
+	sentFolderCache[grantID] = sentFolders{ids: ids, fetchedAt: clock.Now()}
 	sentFolderMu.Unlock()
 
 	return ids, nil

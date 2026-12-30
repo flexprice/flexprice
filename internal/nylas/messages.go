@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"mime"
 	"net/http"
 	"net/mail"
@@ -72,7 +71,9 @@ func newSendRequest(msg emailtypes.OutboundEmail, replyToMessageID string) (send
 		}
 
 		req.Attachments = append(req.Attachments, sendAttachment{
-			Filename: a.Filename, ContentType: contentType, Content: base64.StdEncoding.EncodeToString(a.Content),
+			Filename:    a.Filename,
+			ContentType: contentType,
+			Content:     base64.StdEncoding.EncodeToString(a.Content),
 		})
 	}
 
@@ -81,7 +82,7 @@ func newSendRequest(msg emailtypes.OutboundEmail, replyToMessageID string) (send
 
 func (c *client) Send(ctx context.Context, grantID string, msg emailtypes.OutboundEmail, replyToMessageID string) (emailtypes.SendResult, error) {
 	if grantID == "" {
-		return emailtypes.SendResult{}, fmt.Errorf("nylas grant id is required")
+		return emailtypes.SendResult{}, ierr.NewError("nylas grant id is required").Mark(ierr.ErrValidation)
 	}
 
 	req, err := newSendRequest(msg, replyToMessageID)
@@ -107,7 +108,7 @@ func (c *client) Send(ctx context.Context, grantID string, msg emailtypes.Outbou
 	}
 
 	if out.Data.ID == "" || out.Data.ThreadID == "" {
-		return emailtypes.SendResult{}, fmt.Errorf("nylas send response omitted message or thread id")
+		return emailtypes.SendResult{}, ierr.NewError("nylas send response omitted message or thread id").Mark(ierr.ErrHTTPClient)
 	}
 
 	return emailtypes.SendResult{ProviderMessageID: out.Data.ID, ProviderThreadID: out.Data.ThreadID}, nil

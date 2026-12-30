@@ -247,8 +247,15 @@ func (s *reminderService) clearReconcileMark(ctx context.Context, logID, provide
 // markedMailboxEmails reads across tenants; each follow-up runs scoped to the email's tenant and environment.
 func (s *reminderService) markedMailboxEmails(ctx context.Context, limit int) ([]*emaillog.EmailLog, error) {
 	return s.EmailLogRepo.List(types.WithForceWriter(ctx), &types.EmailLogFilter{
-		QueryFilter:   &types.QueryFilter{Limit: lo.ToPtr(limit), Sort: lo.ToPtr("updated_at"), Order: lo.ToPtr(types.OrderAsc)},
-		AcrossTenants: true, AllDirections: true, Provider: types.EmailProviderNylas, HasPendingProviderThread: true,
+		QueryFilter: &types.QueryFilter{
+			Limit: lo.ToPtr(limit),
+			Sort:  lo.ToPtr("updated_at"),
+			Order: lo.ToPtr(types.OrderAsc),
+		},
+		AcrossTenants:            true,
+		AllDirections:            true,
+		Provider:                 types.EmailProviderNylas,
+		HasPendingProviderThread: true,
 	})
 }
 
