@@ -910,9 +910,9 @@ func TestDeleteConnection_RemovesAMailboxAndRevokesItsGrant(t *testing.T) {
 	client := testNylasClient(t, srv.URL)
 
 	repo, db := testutil.NewInMemoryConnectionStore(), testutil.NewMockPostgresClient(log)
-	svc := NewConnectionService(ServiceParams{
-		Logger: log, Config: cfg, ConnectionRepo: repo, DB: db, Mailboxes: NewMailboxService(client, repo, db, enc, cfg, log),
-	}, enc)
+	params := ServiceParams{Logger: log, Config: cfg, ConnectionRepo: repo, DB: db}
+	params.Mailboxes = NewMailboxService(params, client, enc)
+	svc := NewConnectionService(params, enc)
 
 	ctx := context.WithValue(testutil.SetupContext(), types.CtxRoles, []string{types.RoleSuperAdmin.String()})
 	encrypted, err := enc.Encrypt("grant-1")

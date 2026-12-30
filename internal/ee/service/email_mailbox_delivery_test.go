@@ -125,7 +125,10 @@ func newMailboxFixture(t *testing.T) (*mailboxFixture, context.Context) {
 
 // useNylas points the fixture's mailboxes at client.
 func (f *mailboxFixture) useNylas(client nylas.Client) {
-	f.svc.Mailboxes = NewMailboxService(client, f.conns, f.svc.DB, f.svc.EncryptionService, f.svc.Config, f.svc.Logger)
+	params := f.svc.ServiceParams
+	params.ConnectionRepo = f.conns
+
+	f.svc.Mailboxes = NewMailboxService(params, client, f.svc.EncryptionService)
 }
 
 // connect stores the mailbox as connected with the grant, as the locked send reads it.
