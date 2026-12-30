@@ -89,7 +89,7 @@ declares() {
     }
     comment { if (/\*\//) comment = 0; next }
     /^[ \t]*\/\*/ { if (!/\*\//) comment = 1; next }
-    /^(type|var|const) \($/ { block = 1; next }
+    /^(type|var|const) \(/ { block = 1; next }
     /^\)/ { block = 0 }
     block && /^\t[A-Za-z_]/ { names(substr($0, 2)) }
     sub(/^func (\([^)]*\) )?/, "") || sub(/^(type|var|const) /, "") { names($0) }
