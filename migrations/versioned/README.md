@@ -206,7 +206,7 @@ a failed connection still exits 0 and hashes the empty string —
 | Gate | Runs in | Catches |
 |---|---|---|
 | ent codegen current | CI | a schema edit without `make generate-ent` — first, because a stale `ent/` makes every later gate read the wrong schema and pass |
-| `migrate-check-sync` | both | a schema change that shipped without a migration |
+| `migrate-check-sync` | both | a missing migration or DDL that Ent repeatedly proposes |
 | `migrate-check-checksum` | both | edits to a shipped migration, and migrations missing from `.hashes` |
 | `migrate-check-order` | both | parallel branches merging out of timestamp order |
 | replay from zero | CI | the set does not apply to an empty database |
@@ -220,12 +220,11 @@ means recording it deliberately:
 git add migrations/.hashes
 ```
 
-The sync check builds two throwaway databases the way a fresh install is built —
-baseline, then migrations — and applies Ent to one of them, then compares schema
-fingerprints. It compares **end states,
-not proposed statements**, because Ent emits permanent noise for any index predicate
-whose spelling differs from Postgres' canonical form. "Is the diff empty?" can never
-be a pass/fail test; "do the two schemas match?" can.
+The sync check applies the committed migrations to two throwaway databases and
+runs Ent on one of them. Different schema fingerprints mean a migration is
+missing. If the fingerprints match, the check runs Ent again in dry-run mode
+on the database Ent just updated. Any remaining SQL fails the check because
+it would block migration generation.
 
 It builds throwaway databases on your local Postgres — the one
 `docker compose up -d postgres` provides on `:5432`. Point it elsewhere with
@@ -252,59 +251,24 @@ Nothing here detects them yet. The mechanism to build is a one-directional
 comparison the other way — objects the database has that Ent does not declare —
 run as a report against real deployments, not as a PR gate.
 
-## Index predicates — enforced by CI, not by memory
+## Partial index predicates
 
-Ent compares index predicates as strings. `checkout_status IN ('a','b')` is stored by
-Postgres as `= ANY (...)`, the comparison never converges, and Ent proposes rebuilding
-the index on every run forever. Six of the eight statements pending against production
-on 2026-08-19 were exactly this and nothing else.
+Ent compares index predicates as strings. PostgreSQL can store an `IN (...)`
+condition as `= ANY (...)` with explicit casts. When the Ent annotation differs
+from that stored form, Ent proposes dropping and recreating the same index on
+every run. Both databases have identical fingerprints, but the second Ent pass
+in `make migrate-check-sync` catches the repeated SQL.
 
-**Under versioned migrations this stops mattering for correctness.** AutoMigrate no
-longer runs against a real database, so a phantom cannot cause DDL anywhere. And the
-sync check compares end states rather than proposed statements, so both spellings
-deparse to the same stored form and cancel out — verified: reverting `usagerecord.go`
-to the naive spelling leaves `make migrate-check-sync` green.
+If CI reports a recurring index change, run `make migrate-generate name=check_predicates`
+against a scratch PostgreSQL instance matching CI (major version 16). The generator
+applies its proposed changes to a scratch database, then asks Ent for another diff.
+If changes recur, it refuses to write a draft and prints the stored predicates.
+Copy each expression into the corresponding `entsql.IndexWhere` or
+`entsql.IndexAnnotation.Where` in `ent/schema/`, preserving other index options.
+Run `make generate-ent` and `make migrate-check-sync` again.
 
-What it still costs is a noisy draft, and that is not harmless. `make
-migrate-generate` runs with `--allow-index-changes` so it can draft a genuine
-predicate change — measured: a real change drafts exactly the `DROP` + `CREATE` pair
-you want. But a non-canonical spelling drafts the **same two statements** for an
-index that needs nothing.
-
-The reviewer cannot tell those apart by looking. Miss it, and you ship a migration
-that drops and rebuilds an index for no reason — on `events` or `feature_usage` that
-is an incident, not a nit.
-
-You do not have to remember this — `make migrate-generate` enforces it, using a
-rule that needs no knowledge of what "canonical" means:
-
-> once the migrations satisfy Ent, Ent must have nothing left to propose.
-
-So it builds a database from the migrations, asks Ent what it would still change,
-and fails on anything it names — because by definition that change is a no-op Ent
-will keep proposing forever. The failure prints the exact string to paste:
-
-```text
-phantom check: FAIL — Ent proposes changes the migrations already satisfy.
-  DROP INDEX "usagerecord_tenant_id_environm_38da5f..."
-  CREATE UNIQUE INDEX "usagerecord_..." WHERE status = 'published';
-
-Cause: an entsql.IndexWhere predicate is written in a form Postgres does not
-store. Replace it with what Postgres actually stores:
-
-  usagerecord_tenant_id_environm_38da5f...
-    entsql.IndexWhere("((status)::text = 'published'::text)")
-```
-
-It applies that test to its own draft and **refuses to write the file** when it
-finds residue. A draft containing no-op DDL is a trap: the
-`DROP`+`CREATE` pair is indistinguishable from a real predicate change once it is
-sitting in a migration. Fixing the annotation is two lines and the exact string is
-printed, so blocking is cheaper than a draft nobody can safely review.
-
-This only makes sense once the migrations already satisfy Ent: if a real migration
-is missing, the residue is that missing change rather than a phantom. In practice
-that holds, because you run the generator precisely to write the missing one.
+A spelling correction alone needs no SQL migration. Rebuilding an equivalent
+index can lock a busy table.
 
 ## Open decision — ClickHouse `ON CLUSTER`
 

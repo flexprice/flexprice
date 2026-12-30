@@ -2,12 +2,16 @@ package webhook
 
 import (
 	"context"
-	"github.com/flexprice/flexprice/internal/metrics/metricstest"
-	stripeapi "github.com/stripe/stripe-go/v82"
+	"encoding/json"
 	"testing"
 
+	"github.com/flexprice/flexprice/internal/metrics/metricstest"
+	stripeapi "github.com/stripe/stripe-go/v82"
+
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/domain/connection"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/integration/stripe"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
@@ -177,4 +181,59 @@ func TestHandleWebhookEvent_UnhandledTypeCountedAsOther(t *testing.T) {
 	require.NoError(t, h.HandleWebhookEvent(types.SetEnvironmentID(types.SetTenantID(context.Background(), "ten_gw_stripe"), "env_gw"), &stripeapi.Event{Type: "attacker.chosen"}, "env_gw", nil))
 
 	assert.Equal(t, int64(1), r.Sum("gateway.webhooks", map[string]string{"tenant_id": "ten_gw_stripe", "provider": "stripe", "event_type": "other", "outcome": "ignored"}))
+}
+
+type customerSyncConnectionRepo struct {
+	connection.Repository
+	config *types.EntitySyncConfig
+}
+
+func (r customerSyncConnectionRepo) GetByProvider(_ context.Context, provider types.SecretProvider) (*connection.Connection, error) {
+	return &connection.Connection{ID: "conn_001", ProviderType: provider, SyncConfig: &types.SyncConfig{Customer: r.config}}, nil
+}
+
+type fakeCustomerServiceForStripe struct {
+	interfaces.CustomerService
+	created []string
+}
+
+func (s *fakeCustomerServiceForStripe) CreateCustomer(_ context.Context, req dto.CreateCustomerRequest) (*dto.CustomerResponse, error) {
+	s.created = append(s.created, req.ExternalID)
+	return dto.EmptyCustomerResponse(), nil
+}
+
+func (s *fakeCustomerServiceForStripe) GetCustomerByLookupKey(_ context.Context, key string) (*dto.CustomerResponse, error) {
+	return nil, ierr.NewError("customer not found").Mark(ierr.ErrNotFound)
+}
+
+func TestHandleCustomerCreated_FollowsCustomerInbound(t *testing.T) {
+	tests := []struct {
+		name        string
+		config      *types.EntitySyncConfig
+		wantCreated []string
+	}{
+		{name: "inbound on imports", config: &types.EntitySyncConfig{Inbound: true}, wantCreated: []string{"cus_001"}},
+		{name: "inbound off skips", config: &types.EntitySyncConfig{Outbound: true}},
+		{name: "customer sync never configured skips"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := customerSyncConnectionRepo{config: tt.config}
+			log := logger.NewNoopLogger()
+			customers := &fakeCustomerServiceForStripe{}
+			h := &Handler{
+				connectionRepo: repo,
+				customerSvc:    stripe.NewCustomerService(stripe.NewClient(repo, nil, log), nil, nil, nil, log),
+				logger:         log,
+			}
+
+			err := h.HandleWebhookEvent(context.Background(), &stripeapi.Event{
+				Type: "customer.created",
+				Data: &stripeapi.EventData{Raw: json.RawMessage(`{"id":"cus_001","email":"billing@acme.test"}`)},
+			}, "env_001", &ServiceDependencies{CustomerService: customers})
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantCreated, customers.created)
+		})
+	}
 }
