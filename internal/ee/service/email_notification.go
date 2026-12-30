@@ -54,7 +54,7 @@ type EmailNotificationService interface {
 
 	// QueueReminderEmail queues the email of an approved payment reminder with its text frozen at approval.
 	// It fails when emails are off for the deployment or environment, or the tenant has no reply-to email.
-	QueueReminderEmail(ctx context.Context, reminder ReminderEmail) (*emaillog.EmailLog, error)
+	QueueReminderEmail(ctx context.Context, reminder emaillog.ReminderEmail) (*emaillog.EmailLog, error)
 
 	// CancelReminderEmail withdraws the email of a reminder approval being undone. An email that already went
 	// out cannot be withdrawn and returns a version conflict.
@@ -191,7 +191,7 @@ func (s *emailNotificationService) SendAutoInvoiceEmail(ctx context.Context, inv
 	if !s.Config.Email.IsProviderConfigured() {
 		return nil
 	}
-	cfg, err := GetSetting[settings.EmailNotificationConfig](NewSettingsService(s.ServiceParams).(*settingsService), ctx, types.SettingKeyEmailNotificationConfig)
+	cfg, err := GetSetting[settings.EmailNotificationConfig](ctx, NewSettingsService(s.ServiceParams).(*settingsService), types.SettingKeyEmailNotificationConfig)
 	if err != nil {
 		return err
 	}
@@ -283,7 +283,7 @@ func (s *emailNotificationService) queue(ctx context.Context, out outgoingEmail)
 			WithHint("Emails to customers are not enabled in this deployment").
 			Mark(ierr.ErrInvalidOperation)
 	}
-	cfg, err := GetSetting[settings.EmailNotificationConfig](NewSettingsService(s.ServiceParams).(*settingsService), ctx, types.SettingKeyEmailNotificationConfig)
+	cfg, err := GetSetting[settings.EmailNotificationConfig](ctx, NewSettingsService(s.ServiceParams).(*settingsService), types.SettingKeyEmailNotificationConfig)
 	if err != nil {
 		return nil, err
 	}

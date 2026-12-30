@@ -231,7 +231,7 @@ func (s *customerPortalService) loadPortalPlanChange(ctx context.Context, subscr
 		return nil, err
 	}
 
-	cfg, err := GetSetting[domainSettings.CustomerPortalConfig](&settingsService{ServiceParams: s.ServiceParams}, ctx, types.SettingKeyCustomerPortalConfig)
+	cfg, err := GetSetting[domainSettings.CustomerPortalConfig](ctx, &settingsService{ServiceParams: s.ServiceParams}, types.SettingKeyCustomerPortalConfig)
 	if err != nil {
 		return nil, err
 	}

@@ -2553,8 +2553,8 @@ func (s *billingService) CreateInvoiceRequestForCharges(
 	// Get invoice config for tenant
 	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
 	invoiceConfig, err := GetSetting[types.InvoiceConfig](
-		settingsSvc,
 		ctx,
+		settingsSvc,
 		types.SettingKeyInvoiceConfig,
 	)
 	if err != nil {

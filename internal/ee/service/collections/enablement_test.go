@@ -1,7 +1,9 @@
-package service
+package collections
 
 import (
 	"testing"
+
+	"github.com/flexprice/flexprice/internal/ee/service"
 
 	"github.com/cockroachdb/errors"
 	"github.com/stretchr/testify/require"
@@ -23,7 +25,7 @@ func TestCollectionsConfig_DefaultsToOff(t *testing.T) {
 	ctx := reminderCtxFor("tenant_a", "env_a")
 	f := newReminderFixture(t, ctx)
 	f.settings.Clear()
-	got, err := GetSetting[settings.CollectionsConfig](NewSettingsService(f.params(f.reminders)).(*settingsService), ctx, types.SettingKeyCollectionsConfig)
+	got, err := service.GetSetting[settings.CollectionsConfig](ctx, service.NewSettingsService(f.params(f.reminders)), types.SettingKeyCollectionsConfig)
 	require.NoError(t, err)
 	require.False(t, got.Enabled)
 }
@@ -31,7 +33,7 @@ func TestCollectionsConfig_DefaultsToOff(t *testing.T) {
 func TestCollectionsConfig_IsKeptInStepWithEmails(t *testing.T) {
 	ctx := reminderCtxFor("tenant_a", "env_a")
 	f := newReminderFixture(t, ctx)
-	svc := NewSettingsService(f.params(f.reminders))
+	svc := service.NewSettingsService(f.params(f.reminders))
 	value := func(enabled bool) *dto.UpdateSettingRequest {
 		return &dto.UpdateSettingRequest{Value: map[string]interface{}{"enabled": enabled}}
 	}
@@ -71,7 +73,8 @@ func TestCollections_EveryRouteIsForbiddenWhileDisabled(t *testing.T) {
 	f := newReminderFixture(t, ctx)
 	f.customer(t, ctx, "cust_1", "Acme", "ap@acme.test")
 	f.overdue(t, ctx, "a1", "cust_1", 100, 5)
-	board := NewCollectionsService(f.params(f.reminders))
+	sp := f.params(f.reminders)
+	board := NewCollectionsService(sp)
 
 	calls := map[string]func() error{
 		"board":  func() error { _, err := board.GetBoard(ctx, &dto.CollectionsBoardRequest{}); return err },

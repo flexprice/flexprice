@@ -150,7 +150,7 @@ func (s *billingEntityService) createDefault(ctx context.Context) (*billingentit
 	}
 
 	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-	invoiceConfig, err := GetSetting[types.InvoiceConfig](settingsSvc, ctx, types.SettingKeyInvoiceConfig)
+	invoiceConfig, err := GetSetting[types.InvoiceConfig](ctx, settingsSvc, types.SettingKeyInvoiceConfig)
 	if err != nil {
 		return nil, err
 	}

@@ -58,8 +58,8 @@ func (s *environmentService) CreateEnvironment(ctx context.Context, req dto.Crea
 	if envType == types.EnvironmentProduction || envType == types.EnvironmentDevelopment {
 		// Get tenant config with defaults (tenant-level, no environment_id)
 		tenantConfig, err := GetSetting[settings.TenantConfig](
-			s.settingsService.(*settingsService),
 			ctx,
+			s.settingsService.(*settingsService),
 			types.SettingKeyTenantConfig,
 		)
 		if err != nil {

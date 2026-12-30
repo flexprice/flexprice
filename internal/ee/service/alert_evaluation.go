@@ -143,7 +143,7 @@ func (s *alertService) logSubscriptionSpendAlert(
 // then delegates each wallet to walletService.EvaluateAlertsForWallet.
 func (s *alertService) EvaluateWalletAlertsForCustomer(ctx context.Context, cust *customer.Customer, autoTopupIdempotencySeed string) error {
 	settingsSvc := &settingsService{ServiceParams: s.ServiceParams}
-	tenantCfg, err := GetSetting[types.AlertSettings](settingsSvc, ctx, types.SettingKeyWalletBalanceAlertConfig)
+	tenantCfg, err := GetSetting[types.AlertSettings](ctx, settingsSvc, types.SettingKeyWalletBalanceAlertConfig)
 	if err != nil {
 		s.Logger.Debug(ctx, "wallet alerts: config unavailable, treating as disabled",
 			"customer_id", cust.ID, "error", err,

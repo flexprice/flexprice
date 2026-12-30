@@ -242,7 +242,7 @@ func (s *walletService) CreateWallet(ctx context.Context, req *dto.CreateWalletR
 	w := req.ToWallet(ctx)
 
 	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-	ccCfg, err := GetSetting[types.CustomCurrencyConfig](settingsSvc, ctx, types.SettingKeyCustomCurrencyConfig)
+	ccCfg, err := GetSetting[types.CustomCurrencyConfig](ctx, settingsSvc, types.SettingKeyCustomCurrencyConfig)
 	if err != nil {
 		return nil, err
 	}
@@ -693,7 +693,7 @@ func (s *walletService) TopUpWallet(ctx context.Context, walletID string, req *d
 
 	if req.TransactionReason == types.TransactionReasonFreeCredit {
 		settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-		topupCfg, err := GetSetting[settings.WalletTopupConfig](settingsSvc, ctx, types.SettingKeyWalletTopupConfig)
+		topupCfg, err := GetSetting[settings.WalletTopupConfig](ctx, settingsSvc, types.SettingKeyWalletTopupConfig)
 		if err != nil {
 			return nil, err
 		}
@@ -719,7 +719,7 @@ func (s *walletService) TopUpWallet(ctx context.Context, walletID string, req *d
 		(req.TransactionReason == types.TransactionReasonPurchasedCreditDirect ||
 			req.TransactionReason == types.TransactionReasonPurchasedCreditInvoiced) {
 		settingsSvc := &settingsService{ServiceParams: s.ServiceParams}
-		bonusCfg, err := GetSetting[settings.BonusCreditsTopupConfig](settingsSvc, ctx, types.SettingKeyBonusCreditsTopupConfig)
+		bonusCfg, err := GetSetting[settings.BonusCreditsTopupConfig](ctx, settingsSvc, types.SettingKeyBonusCreditsTopupConfig)
 		if err != nil {
 			return nil, err
 		}
@@ -995,8 +995,8 @@ func (s *walletService) handlePurchasedCreditInvoicedTransaction(ctx context.Con
 
 	// Get invoice config setting to check auto_complete flag
 	invoiceConfig, err := GetSetting[types.InvoiceConfig](
-		settingsService,
 		ctx,
+		settingsService,
 		types.SettingKeyInvoiceConfig,
 	)
 	if err != nil {
@@ -1751,7 +1751,7 @@ func (s *walletService) logCreditBalanceAlert(ctx context.Context, w *wallet.Wal
 	} else {
 		// Fall back to tenant-level settings (GetSetting handles defaults automatically)
 		settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-		walletAlertSettings, err := GetSetting[types.AlertSettings](settingsSvc, ctx, types.SettingKeyWalletBalanceAlertConfig)
+		walletAlertSettings, err := GetSetting[types.AlertSettings](ctx, settingsSvc, types.SettingKeyWalletBalanceAlertConfig)
 		if err != nil {
 			s.Logger.Error(ctx, "failed to get wallet alert config from tenant settings",
 				"error", err,
@@ -3360,7 +3360,7 @@ func (s *walletService) pendingCharges(ctx context.Context, w *wallet.Wallet, us
 
 	pending := usageNetOfDraftCredits(usage, resp.CurrentPeriodCreditsApplied)
 	wbCfg, err := GetSetting[settings.WalletBalanceConfig](
-		NewSettingsService(s.ServiceParams).(*settingsService), ctx, types.SettingKeyWalletBalanceConfig)
+		ctx, NewSettingsService(s.ServiceParams).(*settingsService), types.SettingKeyWalletBalanceConfig)
 	if err != nil {
 		return decimal.Zero, nil, err
 	}
@@ -3795,7 +3795,7 @@ func (s *walletService) resolveWalletAlertSettings(ctx context.Context, w *walle
 	if w.AlertSettings != nil {
 		return w.AlertSettings, nil
 	}
-	walletAlertSettings, err := GetSetting[types.AlertSettings](settingsSvc, ctx, types.SettingKeyWalletBalanceAlertConfig)
+	walletAlertSettings, err := GetSetting[types.AlertSettings](ctx, settingsSvc, types.SettingKeyWalletBalanceAlertConfig)
 	if err != nil {
 		return nil, err
 	}
@@ -3938,7 +3938,7 @@ func alertsOnLowBalance(settings *types.AlertSettings) bool {
 
 func (s *walletService) BalanceAlertStatus(ctx context.Context, w *wallet.Wallet, creditBalance, balance decimal.Decimal) (*types.AlertState, error) {
 	settingsSvc := &settingsService{ServiceParams: s.ServiceParams}
-	tenantConfig, err := GetSetting[types.AlertSettings](settingsSvc, ctx, types.SettingKeyWalletBalanceAlertConfig)
+	tenantConfig, err := GetSetting[types.AlertSettings](ctx, settingsSvc, types.SettingKeyWalletBalanceAlertConfig)
 	if err != nil {
 		return nil, err
 	}

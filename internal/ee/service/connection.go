@@ -42,13 +42,10 @@ type connectionService struct {
 }
 
 // NewConnectionService creates a new connection service
-func NewConnectionService(
-	params ServiceParams,
-	encryptionService security.EncryptionService,
-) ConnectionService {
+func NewConnectionService(params ServiceParams) ConnectionService {
 	return &connectionService{
 		ServiceParams:     params,
-		encryptionService: encryptionService,
+		encryptionService: params.EncryptionService,
 	}
 }
 
@@ -1003,7 +1000,7 @@ func (s *connectionService) deleteMailbox(ctx context.Context, id string) error 
 			Mark(ierr.ErrPermissionDenied)
 	}
 
-	return NewEmailSenderService(s.ServiceParams).DeleteEmailSender(ctx, id)
+	return NewMailboxService(s.ServiceParams).Delete(ctx, id)
 }
 
 func (s *connectionService) UpdateConnection(ctx context.Context, id string, req dto.UpdateConnectionRequest) (*dto.ConnectionResponse, error) {

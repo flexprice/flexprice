@@ -4182,7 +4182,7 @@ func (s *WalletServiceSuite) seedBonusConfig(cfg settings.BonusCreditsTopupConfi
 
 func (s *WalletServiceSuite) seedAutoComplete(enabled bool) {
 	svc := &settingsService{ServiceParams: s.service.(*walletService).ServiceParams}
-	invCfg, err := GetSetting[types.InvoiceConfig](svc, s.GetContext(), types.SettingKeyInvoiceConfig)
+	invCfg, err := GetSetting[types.InvoiceConfig](s.GetContext(), svc, types.SettingKeyInvoiceConfig)
 	s.NoError(err)
 	invCfg.AutoCompletePurchasedCreditTransaction = enabled
 	s.NoError(UpdateSetting(svc, s.GetContext(), types.SettingKeyInvoiceConfig, invCfg))

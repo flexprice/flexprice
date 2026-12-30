@@ -46,7 +46,7 @@ func (s *couponService) CreateCoupon(ctx context.Context, req dto.CreateCouponRe
 	// so one in an unsupported currency would silently never apply.
 	if c.Currency != "" {
 		settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-		ccCfg, err := GetSetting[types.CustomCurrencyConfig](settingsSvc, ctx, types.SettingKeyCustomCurrencyConfig)
+		ccCfg, err := GetSetting[types.CustomCurrencyConfig](ctx, settingsSvc, types.SettingKeyCustomCurrencyConfig)
 		if err != nil {
 			return nil, err
 		}

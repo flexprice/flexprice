@@ -235,7 +235,7 @@ func (s *authService) refusePasswordLoginUnderSSO(ctx context.Context, user *use
 	tenantCtx := types.SetTenantID(ctx, user.TenantID)
 
 	cfg, err := GetSetting[settings.SAMLConfig](
-		NewSettingsService(s.ServiceParams).(*settingsService), tenantCtx, types.SettingKeySAMLConfig)
+		tenantCtx, NewSettingsService(s.ServiceParams).(*settingsService), types.SettingKeySAMLConfig)
 	if err != nil {
 		// Info rather than Error: the login proceeds, so this records a decision
 		// the code recovered from rather than a failure. It is still worth
