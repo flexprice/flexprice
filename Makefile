@@ -318,7 +318,7 @@ generate-migration:
 	@echo "SQL migration file generated in migrations/ent/"
 
 # Initialize databases and required topics
-init-db: up migrate-postgres migrate-clickhouse generate-ent migrate-ent seed-db
+init-db: up migrate-postgres migrate-clickhouse generate-ent migrate-local seed-db
 	@echo "Database initialization complete"
 
 # One-off: seed Svix event-types on a new/self-hosted env.
@@ -444,7 +444,7 @@ clean-docker:
 # Full local setup
 .PHONY: setup-local
 setup-local: up init-db init-kafka
-	@echo "Local setup complete. You can now run 'make run-server-local' to start the server"
+	@echo "Local setup complete. The API is running at http://localhost:8080"
 
 # Clean everything and start fresh
 .PHONY: clean-start
@@ -488,7 +488,7 @@ dev-setup:
 	@echo "Step 2: Building FlexPrice application image..."
 	@make build-image
 	@echo "Step 3: Running database migrations and initializing Kafka..."
-	@make migrate-postgres migrate-clickhouse migrate-ent seed-db init-kafka
+	@make migrate-postgres migrate-clickhouse migrate-local seed-db init-kafka
 	@echo "Step 4: Starting FlexPrice services..."
 	@make start-flexprice
 	@echo ""
