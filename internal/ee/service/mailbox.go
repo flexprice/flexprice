@@ -46,7 +46,7 @@ func NewMailboxService(params ServiceParams) MailboxService {
 	return &mailboxService{
 		client:            params.NylasClient,
 		connections:       params.ConnectionRepo,
-		connectionService: NewConnectionService(params, params.EncryptionService),
+		connectionService: NewConnectionService(params),
 		db:                params.DB,
 		encryption:        params.EncryptionService,
 		config:            params.Config,
