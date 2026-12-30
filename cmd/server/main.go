@@ -348,7 +348,6 @@ func main() {
 			service.NewInvoiceService,
 			service.NewFeatureService,
 			service.NewActivityService,
-			collections.NewServiceParams,
 			collections.NewCollectionsService,
 			collections.NewReminderService,
 			service.NewARRService,
@@ -369,6 +368,7 @@ func main() {
 			service.NewRefundService,
 			service.NewConnectionService,
 			service.NewMailboxService,
+			service.NewEmailThreadService,
 			service.NewMarketplaceService,
 			service.NewUsageRecordService,
 			service.NewEntityIntegrationMappingService,
@@ -479,6 +479,7 @@ func provideHandlers(
 	collectionsService collections.CollectionsService,
 	reminderService collections.ReminderService,
 	mailboxService service.MailboxService,
+	emailThreadService service.EmailThreadService,
 	entitlementService service.EntitlementService,
 	paymentService service.PaymentService,
 	paymentProcessorService service.PaymentProcessorService,
@@ -592,7 +593,7 @@ func provideHandlers(
 		UsageRecord:              v1.NewUsageRecordHandler(usageRecordService, logger),
 		Integration:              v1.NewIntegrationHandler(integrationSyncService, entityIntegrationMappingService, connectionService, logger),
 		Paddle:                   v1.NewPaddleHandler(integrationFactory, logger),
-		Webhook:                  v1.NewWebhookHandler(cfg, svixClient, logger, integrationFactory, customerService, paymentService, invoiceService, planService, subscriptionService, entityIntegrationMappingService, checkoutSessionService, refundService, db, webhookService, billingEntityService, emailNotificationService, serviceParams.WebhookPublisher, reminderService),
+		Webhook:                  v1.NewWebhookHandler(cfg, svixClient, logger, integrationFactory, customerService, paymentService, invoiceService, planService, subscriptionService, entityIntegrationMappingService, checkoutSessionService, refundService, db, webhookService, billingEntityService, emailNotificationService, serviceParams.WebhookPublisher, emailThreadService),
 		Coupon:                   v1.NewCouponHandler(couponService, couponAssociationService, logger),
 		Addon:                    v1.NewAddonHandler(addonService, entitlementService, temporalService, logger),
 		Product:                  v1.NewProductHandler(productService, logger),
@@ -1111,15 +1112,11 @@ func serviceParamsProviders() fx.Option {
 }
 
 // enrichServiceParams returns the ServiceParams the rest of the app consumes: the base params plus
-// the revenue-facts service the invoice hooks call, the self-billing hook and the collections hooks.
+// the revenue-facts service the invoice hooks call and the self-billing hook.
 func enrichServiceParams(base service.ServiceParams, revenueFacts interfaces.RevenueService, selfBilling selfbilling.Service, rbacService *rbac.RBACService) service.ServiceParams {
 	base.RevenueFacts = revenueFacts
 	base.SelfBilling = selfBilling
 	base.RBAC = rbacService
-	// Last, so the collections hooks run with every other dependency in place. The hooks never queue reminder emails,
-	// so the engine services they are given here need not carry the hooks themselves.
-	base.Collections = collections.NewHooks(collections.NewServiceParams(base, service.NewSettingsService(base), service.NewEmailNotificationService(base)))
-
 	return base
 }
 

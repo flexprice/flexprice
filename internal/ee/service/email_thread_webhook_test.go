@@ -1,6 +1,7 @@
-package collections
+package service
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -9,7 +10,6 @@ import (
 
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/connection"
-	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/security"
@@ -34,7 +34,7 @@ func TestHandleNylasWebhook_AGrantNotificationAsksForTheMailboxToBeReconnected(t
 	require.NoError(t, err)
 
 	conns := testutil.NewInMemoryConnectionStore()
-	ctx := reminderCtxFor("tenant_a", "env_a")
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_a"), "env_a")
 	require.NoError(t, conns.Create(ctx, &connection.Connection{
 		ID: "conn_1", ProviderType: types.SecretProviderNylas, EnvironmentID: "env_a",
 		Metadata:  map[string]interface{}{"grant_hash": enc.Hash("grant-1"), types.MailboxMetaSenderStatus: string(types.MailboxStatusConnected)},
@@ -42,15 +42,12 @@ func TestHandleNylasWebhook_AGrantNotificationAsksForTheMailboxToBeReconnected(t
 	}))
 
 	db := testutil.NewMockPostgresClient(log)
-	svc := newReminderService(ServiceParams{
-		Logger: log, Config: cfg, DB: db, EncryptionService: enc, ConnectionRepo: conns,
-		Mailboxes: service.NewMailboxService(service.ServiceParams{
-			Logger:            log,
-			Config:            cfg,
-			ConnectionRepo:    conns,
-			DB:                db,
-			EncryptionService: enc,
-		}),
+	svc := NewEmailThreadService(ServiceParams{
+		Logger:            log,
+		Config:            cfg,
+		DB:                db,
+		EncryptionService: enc,
+		ConnectionRepo:    conns,
 	})
 	status := func() string {
 		c, err := conns.Get(ctx, "conn_1")

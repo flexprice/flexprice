@@ -72,7 +72,7 @@ func TestCollections_EveryRouteIsForbiddenWhileDisabled(t *testing.T) {
 	f.customer(t, ctx, "cust_1", "Acme", "ap@acme.test")
 	f.overdue(t, ctx, "a1", "cust_1", 100, 5)
 	sp := f.params(f.reminders)
-	board := NewCollectionsService(NewServiceParams(sp, service.NewSettingsService(sp), service.NewEmailNotificationService(sp)))
+	board := NewCollectionsService(sp)
 
 	calls := map[string]func() error{
 		"board":  func() error { _, err := board.GetBoard(ctx, &dto.CollectionsBoardRequest{}); return err },
@@ -107,11 +107,11 @@ func TestCollections_EveryRouteIsForbiddenWhileDisabled(t *testing.T) {
 
 	onByDefault := f.params(f.reminders)
 	onByDefault.Config.FeatureConfigs = config.FeatureConfigs{types.FeatureFlagDunning: {Enabled: true}}
-	_, err := NewCollectionsService(NewServiceParams(onByDefault, service.NewSettingsService(onByDefault), service.NewEmailNotificationService(onByDefault))).GetBoard(ctx, &dto.CollectionsBoardRequest{})
+	_, err := NewCollectionsService(onByDefault).GetBoard(ctx, &dto.CollectionsBoardRequest{})
 	require.False(t, ierr.IsPermissionDenied(err), "with no setting, a global dunning default turns Collections on")
 
 	f.setCollections(t, ctx, false)
-	_, err = NewCollectionsService(NewServiceParams(onByDefault, service.NewSettingsService(onByDefault), service.NewEmailNotificationService(onByDefault))).GetBoard(ctx, &dto.CollectionsBoardRequest{})
+	_, err = NewCollectionsService(onByDefault).GetBoard(ctx, &dto.CollectionsBoardRequest{})
 	require.True(t, ierr.IsPermissionDenied(err), "an explicit enabled false wins over the global default")
 
 	f.setCollections(t, ctx, true)

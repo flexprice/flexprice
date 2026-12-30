@@ -1,4 +1,4 @@
-package collections
+package service
 
 import (
 	"context"
@@ -16,7 +16,7 @@ import (
 )
 
 // recordNylasMessage ignores updates other than a message reaching the Sent folder (read state, labels).
-func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Message, truncated, updated bool) error {
+func (s *emailThreadService) recordNylasMessage(ctx context.Context, msg *nylas.Message, truncated, updated bool) error {
 	if msg.ID == "" || msg.GrantID == "" || msg.ThreadID == "" {
 		return nil
 	}
@@ -38,7 +38,7 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 
 	ctx = types.SetEnvironmentID(types.SetTenantID(ctx, match.TenantID), match.EnvironmentID)
 
-	client, err := s.Mailboxes.Client()
+	client, err := NewMailboxService(s.ServiceParams).Client()
 	if err != nil {
 		return err
 	}
@@ -87,7 +87,7 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 // applySentFolder makes messageLog the merchant's when msg is filed in Sent. Anyone can forge From and the merchant may
 // send as an alias, so only the Sent folder makes a message the merchant's; a copy claiming the mailbox outside Sent is
 // stored inbound and leaves the reply state alone.
-func (s *reminderService) applySentFolder(ctx context.Context, client nylas.Client, grantID string, match *grantThreadMatch, msg *nylas.Message, messageLog *emaillog.EmailLog) error {
+func (s *emailThreadService) applySentFolder(ctx context.Context, client nylas.Client, grantID string, match *grantThreadMatch, msg *nylas.Message, messageLog *emaillog.EmailLog) error {
 	sent, err := client.IsSent(ctx, msg)
 	if err != nil {
 		return err
@@ -125,12 +125,12 @@ func (s *reminderService) applySentFolder(ctx context.Context, client nylas.Clie
 }
 
 // storeNylasMessage skips a grant the mailbox no longer holds; its shared lock keeps it from changing until stored.
-func (s *reminderService) storeNylasMessage(ctx context.Context, messageLog *emaillog.EmailLog, grantID, mailbox string) (bool, error) {
+func (s *emailThreadService) storeNylasMessage(ctx context.Context, messageLog *emaillog.EmailLog, grantID, mailbox string) (bool, error) {
 	recorded := false
 	threadID := lo.FromPtr(messageLog.EmailThreadID)
 	outbound := messageLog.Direction == types.EmailDirectionOutbound
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		live, err := s.Mailboxes.HoldsGrant(txCtx, lo.FromPtr(messageLog.ConnectionID), s.EncryptionService.Hash(grantID), false)
+		live, err := NewMailboxService(s.ServiceParams).HoldsGrant(txCtx, lo.FromPtr(messageLog.ConnectionID), s.EncryptionService.Hash(grantID), false)
 		if err != nil {
 			return err
 		}
@@ -178,7 +178,7 @@ func (s *reminderService) storeNylasMessage(ctx context.Context, messageLog *ema
 	return recorded, err
 }
 
-func (s *reminderService) applyMessageReplyState(ctx context.Context, messageLog *emaillog.EmailLog, id, mailbox string) error {
+func (s *emailThreadService) applyMessageReplyState(ctx context.Context, messageLog *emaillog.EmailLog, id, mailbox string) error {
 	threadID := lo.FromPtr(messageLog.EmailThreadID)
 	if messageLog.Direction == types.EmailDirectionOutbound {
 		if err := s.recordConsoleReplyCopies(ctx, threadID, mailbox); err != nil {
@@ -198,7 +198,7 @@ func (s *reminderService) applyMessageReplyState(ctx context.Context, messageLog
 		}
 	}
 
-	return s.recomputeReplyState(ctx, threadID, mailbox)
+	return s.RecomputeReplyState(ctx, threadID, mailbox)
 }
 
 func newMessageLog(match *grantThreadMatch, customerID string, msg *nylas.Message) *emaillog.EmailLog {
@@ -262,7 +262,7 @@ var errThreadNotHeld = errors.New("nylas message thread is not held by its grant
 // grantThreadRetryWait covers a reconnect that was installing the grant as the message arrived.
 var grantThreadRetryWait = 2 * time.Second
 
-func (s *reminderService) findGrantThread(ctx context.Context, grantID, providerThreadID string) (*grantThreadMatch, error) {
+func (s *emailThreadService) findGrantThread(ctx context.Context, grantID, providerThreadID string) (*grantThreadMatch, error) {
 	match, err := s.findNylasThread(ctx, grantID, providerThreadID)
 	if !errors.Is(err, errThreadNotHeld) {
 		return match, err
@@ -281,7 +281,7 @@ func (s *reminderService) findGrantThread(ctx context.Context, grantID, provider
 }
 
 // findNylasThread checks every thread recorded for the provider thread id, which is unique only within one mailbox.
-func (s *reminderService) findNylasThread(ctx context.Context, grantID, providerThreadID string) (*grantThreadMatch, error) {
+func (s *emailThreadService) findNylasThread(ctx context.Context, grantID, providerThreadID string) (*grantThreadMatch, error) {
 	threads, err := s.EmailThreadRepo.List(types.WithForceWriter(ctx), &types.EmailThreadFilter{
 		QueryFilter:       types.NewNoLimitQueryFilter(),
 		AcrossTenants:     true,
@@ -317,13 +317,13 @@ const consoleReplyWindow = 10 * time.Minute
 
 // awaitsReplyCopy reports a console reply in the thread that is sending or may have been sent, whose Sent copy is
 // still to be recorded.
-func (p *conversationService) awaitsReplyCopy(ctx context.Context, threadID string) (bool, error) {
+func (s *emailThreadService) awaitsReplyCopy(ctx context.Context, threadID string) (bool, error) {
 	filter := threadLogFilter(threadID)
 	filter.AnyStatus = false
 	filter.TemplateKeys = []types.EmailTemplateKey{types.EmailTemplateDunningReply}
 	filter.DeliveryStatuses = []types.EmailDeliveryStatus{types.EmailDeliveryStatusQueued, types.EmailDeliveryStatusFailed}
 
-	logs, err := p.EmailLogRepo.List(types.WithForceWriter(ctx), filter)
+	logs, err := s.EmailLogRepo.List(types.WithForceWriter(ctx), filter)
 
 	return lo.ContainsBy(logs, func(l *emaillog.EmailLog) bool {
 		return l.DeliveryStatus == types.EmailDeliveryStatusQueued || replyMayHaveSent(l)
@@ -332,8 +332,8 @@ func (p *conversationService) awaitsReplyCopy(ctx context.Context, threadID stri
 
 // consoleAnswerHeld reports a console reply still sending, however long ago it was queued: until the stalled reply
 // sweep takes it over, a mailbox copy may be its copy and so cannot say which message it answered.
-func (p *conversationService) consoleAnswerHeld(ctx context.Context, threadID string) (bool, error) {
-	t, err := p.EmailThreadRepo.Get(ctx, threadID)
+func (s *emailThreadService) consoleAnswerHeld(ctx context.Context, threadID string) (bool, error) {
+	t, err := s.EmailThreadRepo.Get(ctx, threadID)
 	if ierr.IsNotFound(err) || (err == nil && t.EntityType != types.SystemEntityTypeInvoice) {
 		return false, nil
 	}
@@ -348,7 +348,7 @@ func (p *conversationService) consoleAnswerHeld(ctx context.Context, threadID st
 	filter.TemplateKeys = []types.EmailTemplateKey{types.EmailTemplateDunningReply}
 	filter.DeliveryStatuses = []types.EmailDeliveryStatus{types.EmailDeliveryStatusQueued}
 
-	queued, err := p.EmailLogRepo.Count(ctx, filter)
+	queued, err := s.EmailLogRepo.Count(ctx, filter)
 
 	return queued > 0, err
 }
@@ -357,8 +357,8 @@ func (p *conversationService) consoleAnswerHeld(ctx context.Context, threadID st
 // folder, however late the copy arrives, so the reply covers only the message it answered. A copy that may belong to
 // more than one reply is held, answering nothing, and marked ambiguous; once every reply it matched is settled and no
 // reply is sending, it is released. Any other mailbox message is the merchant's own answer.
-func (p *conversationService) recordConsoleReplyCopies(ctx context.Context, threadID, mailbox string) error {
-	logs, err := p.EmailLogRepo.List(ctx, threadLogFilter(threadID))
+func (s *emailThreadService) recordConsoleReplyCopies(ctx context.Context, threadID, mailbox string) error {
+	logs, err := s.EmailLogRepo.List(ctx, threadLogFilter(threadID))
 	if err != nil {
 		return err
 	}
@@ -380,7 +380,7 @@ func (p *conversationService) recordConsoleReplyCopies(ctx context.Context, thre
 
 		providerMessageID := lo.FromPtr(copied.ProviderMessageID)
 
-		if err := p.supersedeMailboxCopy(ctx, threadID, providerMessageID, mailbox); err != nil {
+		if err := s.SupersedeMailboxCopy(ctx, threadID, providerMessageID, mailbox); err != nil {
 			return err
 		}
 
@@ -391,14 +391,14 @@ func (p *conversationService) recordConsoleReplyCopies(ctx context.Context, thre
 			Build()
 		sent.StatusReason = nil
 
-		if err := p.EmailLogRepo.Update(ctx, sent); err != nil {
+		if err := s.EmailLogRepo.Update(ctx, sent); err != nil {
 			return err
 		}
 	}
 
 	for _, m := range logs {
 		if matched := ambiguous[m.ID]; len(matched) > 0 {
-			if err := p.setAnswerHeld(ctx, threadID, m.ID, true, matched); err != nil {
+			if err := s.setAnswerHeld(ctx, threadID, m.ID, true, matched); err != nil {
 				return err
 			}
 		}
@@ -412,13 +412,13 @@ func (p *conversationService) recordConsoleReplyCopies(ctx context.Context, thre
 		return nil
 	}
 
-	sending, err := p.consoleAnswerHeld(ctx, threadID)
+	sending, err := s.consoleAnswerHeld(ctx, threadID)
 	if err != nil || sending {
 		return err
 	}
 
 	for _, id := range resolved {
-		if err := p.setAnswerHeld(ctx, threadID, id, false, nil); err != nil {
+		if err := s.setAnswerHeld(ctx, threadID, id, false, nil); err != nil {
 			return err
 		}
 	}
@@ -522,36 +522,36 @@ func copyOfReply(m, reply *emaillog.EmailLog, mailbox string) bool {
 	return want != "" && strings.Join(strings.Fields(lo.FromPtr(m.BodyText)), " ") == want
 }
 
-func (p *conversationService) settleAnswerHeldForConsoleReply(ctx context.Context, threadID, mailbox string) error {
-	return p.DB.WithTx(ctx, func(txCtx context.Context) error {
-		if err := p.lockThreadInvoice(txCtx, threadID); err != nil {
+func (s *emailThreadService) settleAnswerHeldForConsoleReply(ctx context.Context, threadID, mailbox string) error {
+	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if err := s.lockThreadInvoice(txCtx, threadID); err != nil {
 			return err
 		}
 
-		if err := p.recordConsoleReplyCopies(txCtx, threadID, mailbox); err != nil {
+		if err := s.recordConsoleReplyCopies(txCtx, threadID, mailbox); err != nil {
 			return err
 		}
 
-		held, err := p.consoleAnswerHeld(txCtx, threadID)
+		held, err := s.consoleAnswerHeld(txCtx, threadID)
 		if err != nil {
 			return err
 		}
 
 		if !held {
-			if err := p.releaseAnswersHeldForConsoleReply(txCtx, threadID); err != nil {
+			if err := s.releaseAnswersHeldForConsoleReply(txCtx, threadID); err != nil {
 				return err
 			}
 		}
 
-		return p.recomputeReplyState(txCtx, threadID, mailbox)
+		return s.RecomputeReplyState(txCtx, threadID, mailbox)
 	})
 }
 
 // releaseAnswersHeldForConsoleReply releases every mailbox answer held while a console reply was sending, however long
 // ago each reply was queued, once no reply is sending. A copy that may be one of several replies' stays held: it is
 // released only once every reply it matched is settled.
-func (p *conversationService) releaseAnswersHeldForConsoleReply(ctx context.Context, threadID string) error {
-	logs, err := p.EmailLogRepo.List(ctx, threadLogFilter(threadID))
+func (s *emailThreadService) releaseAnswersHeldForConsoleReply(ctx context.Context, threadID string) error {
+	logs, err := s.EmailLogRepo.List(ctx, threadLogFilter(threadID))
 	if err != nil {
 		return err
 	}
@@ -561,7 +561,7 @@ func (p *conversationService) releaseAnswersHeldForConsoleReply(ctx context.Cont
 			continue
 		}
 
-		if err := p.setAnswerHeld(ctx, threadID, m.ID, false, nil); err != nil {
+		if err := s.setAnswerHeld(ctx, threadID, m.ID, false, nil); err != nil {
 			return err
 		}
 	}

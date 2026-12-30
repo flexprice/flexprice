@@ -1,4 +1,4 @@
-package collections
+package service
 
 import (
 	"context"
@@ -16,12 +16,12 @@ import (
 // A customer reply excludes inbound messages claiming the thread's mailbox as sender: an unconfirmed copy of the
 // mailbox's own message is stored inbound.
 
-func (p *conversationService) listInvoiceThreadRows(ctx context.Context, invoiceIDs []string) ([]*emailthread.EmailThread, error) {
+func (s *emailThreadService) listInvoiceThreadRows(ctx context.Context, invoiceIDs []string) ([]*emailthread.EmailThread, error) {
 	if len(invoiceIDs) == 0 {
 		return []*emailthread.EmailThread{}, nil
 	}
 
-	return p.EmailThreadRepo.List(ctx, &types.EmailThreadFilter{
+	return s.EmailThreadRepo.List(ctx, &types.EmailThreadFilter{
 		QueryFilter: types.NewNoLimitQueryFilter(),
 		EntityType:  types.SystemEntityTypeInvoice,
 		EntityIDs:   invoiceIDs,
@@ -29,7 +29,7 @@ func (p *conversationService) listInvoiceThreadRows(ctx context.Context, invoice
 }
 
 // threadMailboxes includes removed mailboxes: copies of a removed mailbox's own messages are still not the customer's.
-func (p *conversationService) threadMailboxes(ctx context.Context, threads []*emailthread.EmailThread) (map[string]string, error) {
+func (s *emailThreadService) threadMailboxes(ctx context.Context, threads []*emailthread.EmailThread) (map[string]string, error) {
 	connIDs := threadConnectionIDs(threads)
 
 	out := map[string]string{}
@@ -41,7 +41,7 @@ func (p *conversationService) threadMailboxes(ctx context.Context, threads []*em
 	filter.ConnectionIDs = connIDs
 	filter.Filters = []*types.FilterCondition{types.ConnectionStatusIn(types.StatusPublished, types.StatusArchived)}
 
-	conns, err := p.ConnectionRepo.List(ctx, filter)
+	conns, err := s.ConnectionRepo.List(ctx, filter)
 	if err != nil {
 		return nil, err
 	}
@@ -60,12 +60,12 @@ func (p *conversationService) threadMailboxes(ctx context.Context, threads []*em
 	return out, nil
 }
 
-func (p *conversationService) listCustomerReplies(ctx context.Context, threads []*emailthread.EmailThread) ([]*emaillog.EmailLog, error) {
+func (s *emailThreadService) listCustomerReplies(ctx context.Context, threads []*emailthread.EmailThread) ([]*emaillog.EmailLog, error) {
 	if len(threads) == 0 {
 		return []*emaillog.EmailLog{}, nil
 	}
 
-	mailboxes, err := p.threadMailboxes(ctx, threads)
+	mailboxes, err := s.threadMailboxes(ctx, threads)
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +73,7 @@ func (p *conversationService) listCustomerReplies(ctx context.Context, threads [
 	filter := threadLogFilter(lo.Map(threads, func(t *emailthread.EmailThread, _ int) string { return t.ID })...)
 	filter.AllDirections, filter.AnyStatus, filter.Direction = false, false, types.EmailDirectionInbound
 
-	logs, err := p.EmailLogRepo.List(ctx, filter)
+	logs, err := s.EmailLogRepo.List(ctx, filter)
 	if err != nil {
 		return nil, err
 	}
@@ -91,19 +91,19 @@ func (p *conversationService) listCustomerReplies(ctx context.Context, threads [
 	return replies, nil
 }
 
-// awaitingReplySince counts a reply by when Flexprice recorded it, not the sender's timestamp, and only in a thread
+// AwaitingReplySince counts a reply by when Flexprice recorded it, not the sender's timestamp, and only in a thread
 // still awaiting an answer: an answered conversation imported later does not undo an approval. In a transaction it
 // takes the conversation lock first, so a reply being recorded commits before the reads.
-func (p *conversationService) awaitingReplySince(ctx context.Context, invoiceID string, since time.Time) (bool, error) {
-	if p.DB.TxFromContext(ctx) != nil {
-		if err := p.lockInvoiceConversation(ctx, invoiceID); err != nil {
+func (s *emailThreadService) AwaitingReplySince(ctx context.Context, invoiceID string, since time.Time) (bool, error) {
+	if s.DB.TxFromContext(ctx) != nil {
+		if err := s.LockInvoiceConversation(ctx, invoiceID); err != nil {
 			return false, err
 		}
 	}
 
 	ctx = types.WithForceWriter(ctx)
 
-	threads, err := p.listInvoiceThreadRows(ctx, []string{invoiceID})
+	threads, err := s.listInvoiceThreadRows(ctx, []string{invoiceID})
 	if err != nil {
 		return false, err
 	}
@@ -113,7 +113,7 @@ func (p *conversationService) awaitingReplySince(ctx context.Context, invoiceID 
 		return false, nil
 	}
 
-	replies, err := p.listCustomerReplies(ctx, unanswered)
+	replies, err := s.listCustomerReplies(ctx, unanswered)
 	if err != nil {
 		return false, err
 	}
@@ -121,13 +121,13 @@ func (p *conversationService) awaitingReplySince(ctx context.Context, invoiceID 
 	return lo.ContainsBy(replies, func(e *emaillog.EmailLog) bool { return e.CreatedAt.After(since) }), nil
 }
 
-func (p *conversationService) attachReplies(ctx context.Context, rows []collectionsdomain.InvoiceWithReminder) error {
-	threads, err := p.listInvoiceThreadRows(ctx, lo.Map(rows, func(r collectionsdomain.InvoiceWithReminder, _ int) string { return r.InvoiceID }))
+func (s *emailThreadService) AttachReplies(ctx context.Context, rows []collectionsdomain.InvoiceWithReminder) error {
+	threads, err := s.listInvoiceThreadRows(ctx, lo.Map(rows, func(r collectionsdomain.InvoiceWithReminder, _ int) string { return r.InvoiceID }))
 	if err != nil {
 		return err
 	}
 
-	replies, err := p.listCustomerReplies(ctx, threads)
+	replies, err := s.listCustomerReplies(ctx, threads)
 	if err != nil {
 		return err
 	}

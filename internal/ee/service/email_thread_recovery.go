@@ -1,4 +1,4 @@
-package collections
+package service
 
 import (
 	"context"
@@ -14,7 +14,7 @@ import (
 )
 
 // matchUnrecordedSend returns a retryable error while a send may be out unrecorded, so Nylas redelivers.
-func (s *reminderService) matchUnrecordedSend(ctx context.Context, grantID, providerThreadID string) (*grantThreadMatch, error) {
+func (s *emailThreadService) matchUnrecordedSend(ctx context.Context, grantID, providerThreadID string) (*grantThreadMatch, error) {
 	state, err := s.readUnmatchedGrantThread(ctx, s.EncryptionService.Hash(grantID), providerThreadID)
 	if err != nil {
 		return nil, err
@@ -28,7 +28,7 @@ func (s *reminderService) matchUnrecordedSend(ctx context.Context, grantID, prov
 		u := state.marked[0]
 
 		envCtx := types.SetEnvironmentID(types.SetTenantID(ctx, u.TenantID), u.EnvironmentID)
-		if err := s.reconcileMailboxThread(envCtx, u.ID); err != nil {
+		if err := s.ReconcileMailboxThread(envCtx, u.ID); err != nil {
 			return nil, err
 		}
 
@@ -52,8 +52,8 @@ const mailboxReconcileBudget = 3 * time.Minute
 
 const mailboxReconcilePages = 20
 
-// reconcileMailboxThread clears the mark only after the last page, so a failure resumes from the saved cursor.
-func (s *reminderService) reconcileMailboxThread(ctx context.Context, logID string) error {
+// ReconcileMailboxThread clears the mark only after the last page, so a failure resumes from the saved cursor.
+func (s *emailThreadService) ReconcileMailboxThread(ctx context.Context, logID string) error {
 	e, err := s.EmailLogRepo.Get(ctx, logID)
 	if err != nil {
 		return err
@@ -66,12 +66,12 @@ func (s *reminderService) reconcileMailboxThread(ctx context.Context, logID stri
 
 	connID := lo.FromPtr(e.ConnectionID)
 
-	_, grantID, err := s.Mailboxes.Grant(ctx, connID)
+	_, grantID, err := NewMailboxService(s.ServiceParams).Grant(ctx, connID)
 	if err != nil {
 		return err
 	}
 
-	client, err := s.Mailboxes.Client()
+	client, err := NewMailboxService(s.ServiceParams).Client()
 	if err != nil {
 		return err
 	}
@@ -138,7 +138,7 @@ func (s *reminderService) reconcileMailboxThread(ctx context.Context, logID stri
 }
 
 // noteReconcile also moves updated_at, which orders the marked queue.
-func (s *reminderService) noteReconcile(ctx context.Context, logID, providerThreadID string, note func(next *emaillog.EmailLog)) error {
+func (s *emailThreadService) noteReconcile(ctx context.Context, logID, providerThreadID string, note func(next *emaillog.EmailLog)) error {
 	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		cur, err := s.EmailLogRepo.GetForUpdate(txCtx, logID)
 		if err != nil || lo.FromPtr(cur.PendingProviderThreadID) != providerThreadID {
@@ -153,7 +153,7 @@ func (s *reminderService) noteReconcile(ctx context.Context, logID, providerThre
 	})
 }
 
-func (s *reminderService) recordSentThread(ctx context.Context, logID, grantID string, sent *nylas.Message) error {
+func (s *emailThreadService) recordSentThread(ctx context.Context, logID, grantID string, sent *nylas.Message) error {
 	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		cur, err := s.EmailLogRepo.GetForUpdate(txCtx, logID)
 		if err != nil {
@@ -169,11 +169,11 @@ func (s *reminderService) recordSentThread(ctx context.Context, logID, grantID s
 		}
 
 		sentAt := lo.FromPtr(cur.SentAt)
-		if err := s.lockInvoiceConversation(txCtx, cur.EntityID); err != nil {
+		if err := s.LockInvoiceConversation(txCtx, cur.EntityID); err != nil {
 			return err
 		}
 
-		threadID, err := s.recordInvoiceThread(txCtx, &emailthread.EmailThread{
+		threadID, err := s.RecordInvoiceThread(txCtx, &emailthread.EmailThread{
 			ID:               types.GenerateUUIDWithPrefix(types.UUIDPrefixEmailThread),
 			EntityType:       types.SystemEntityTypeInvoice,
 			EntityID:         cur.EntityID,
@@ -191,7 +191,7 @@ func (s *reminderService) recordSentThread(ctx context.Context, logID, grantID s
 			return nil
 		}
 		// As recordMailboxSend does: a reminder shows the approved text, not its rendered layout.
-		if err := s.supersedeMailboxCopy(txCtx, threadID, lo.FromPtr(cur.ProviderMessageID), types.BareAddress(cur.FromAddress)); err != nil {
+		if err := s.SupersedeMailboxCopy(txCtx, threadID, lo.FromPtr(cur.ProviderMessageID), types.BareAddress(cur.FromAddress)); err != nil {
 			return err
 		}
 
@@ -208,13 +208,13 @@ func (s *reminderService) recordSentThread(ctx context.Context, logID, grantID s
 			return err
 		}
 		// A copy superseded above may have counted as the merchant's answer; the email replacing it never does.
-		return s.recomputeReplyState(txCtx, threadID, types.BareAddress(cur.FromAddress))
+		return s.RecomputeReplyState(txCtx, threadID, types.BareAddress(cur.FromAddress))
 	})
 }
 
 // mailboxStillHolds keeps the mailbox's shared lock for the transaction, so it cannot change before commit.
-func (s *reminderService) mailboxStillHolds(ctx context.Context, connID, grantID string) error {
-	live, err := s.Mailboxes.HoldsGrant(ctx, connID, s.EncryptionService.Hash(grantID), false)
+func (s *emailThreadService) mailboxStillHolds(ctx context.Context, connID, grantID string) error {
+	live, err := NewMailboxService(s.ServiceParams).HoldsGrant(ctx, connID, s.EncryptionService.Hash(grantID), false)
 	if err != nil {
 		return err
 	}
@@ -228,7 +228,7 @@ func (s *reminderService) mailboxStillHolds(ctx context.Context, connID, grantID
 	return nil
 }
 
-func (s *reminderService) clearReconcileMark(ctx context.Context, logID, providerThreadID string) error {
+func (s *emailThreadService) clearReconcileMark(ctx context.Context, logID, providerThreadID string) error {
 	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		cur, err := s.EmailLogRepo.GetForUpdate(txCtx, logID)
 		if err != nil || lo.FromPtr(cur.PendingProviderThreadID) != providerThreadID {
@@ -245,7 +245,7 @@ func (s *reminderService) clearReconcileMark(ctx context.Context, logID, provide
 }
 
 // markedMailboxEmails reads across tenants; each follow-up runs scoped to the email's tenant and environment.
-func (s *reminderService) markedMailboxEmails(ctx context.Context, limit int) ([]*emaillog.EmailLog, error) {
+func (s *emailThreadService) markedMailboxEmails(ctx context.Context, limit int) ([]*emaillog.EmailLog, error) {
 	return s.EmailLogRepo.List(types.WithForceWriter(ctx), &types.EmailLogFilter{
 		QueryFilter: &types.QueryFilter{
 			Limit: lo.ToPtr(limit),
@@ -259,9 +259,9 @@ func (s *reminderService) markedMailboxEmails(ctx context.Context, limit int) ([
 	})
 }
 
-// settleStalledConsoleReplies fails replies stuck past the window as possibly sent and applies any answer held for
+// SettleStalledConsoleReplies fails replies stuck past the window as possibly sent and applies any answer held for
 // them. It reads only the database, so it works without Nylas configured.
-func (s *reminderService) settleStalledConsoleReplies(ctx context.Context) {
+func (s *emailThreadService) SettleStalledConsoleReplies(ctx context.Context) {
 	logs, err := s.stalledConsoleReplies(ctx)
 	if err != nil {
 		s.Logger.Error(ctx, "could not list stalled console replies", "error", err)
@@ -277,7 +277,7 @@ func (s *reminderService) settleStalledConsoleReplies(ctx context.Context) {
 }
 
 // stalledConsoleReplies reads across tenants; each follow-up runs scoped to the reply's tenant and environment.
-func (s *reminderService) stalledConsoleReplies(ctx context.Context) ([]*emaillog.EmailLog, error) {
+func (s *emailThreadService) stalledConsoleReplies(ctx context.Context) ([]*emaillog.EmailLog, error) {
 	return s.EmailLogRepo.List(types.WithForceWriter(ctx), &types.EmailLogFilter{
 		QueryFilter: &types.QueryFilter{
 			Limit: lo.ToPtr(mailboxReconcileBatch),
@@ -293,7 +293,7 @@ func (s *reminderService) stalledConsoleReplies(ctx context.Context) ([]*emaillo
 }
 
 // takeOverStalledReply locks the invoice before the log row, as recording a reply does; both writes commit together.
-func (s *reminderService) takeOverStalledReply(ctx context.Context, logID string) error {
+func (s *emailThreadService) takeOverStalledReply(ctx context.Context, logID string) error {
 	log, err := s.EmailLogRepo.Get(ctx, logID)
 	if err != nil {
 		return err
@@ -322,9 +322,9 @@ func (s *reminderService) takeOverStalledReply(ctx context.Context, logID string
 	})
 }
 
-// reconcileMarkedMailboxEmails gives up on an email still failing a week after it was sent: the mark is cleared and
+// ReconcileMarkedMailboxEmails gives up on an email still failing a week after it was sent: the mark is cleared and
 // the failure logged.
-func (s *reminderService) reconcileMarkedMailboxEmails(ctx context.Context) {
+func (s *emailThreadService) ReconcileMarkedMailboxEmails(ctx context.Context) {
 	if s.Config.Email.Nylas.APIKey == "" {
 		return
 	}
@@ -346,7 +346,7 @@ func (s *reminderService) reconcileMarkedMailboxEmails(ctx context.Context) {
 
 		envCtx := types.SetEnvironmentID(types.SetTenantID(budget, l.TenantID), l.EnvironmentID)
 
-		err := s.reconcileMailboxThread(envCtx, l.ID)
+		err := s.ReconcileMailboxThread(envCtx, l.ID)
 		if err == nil {
 			continue
 		}
@@ -360,7 +360,7 @@ const mailboxReconcileCleanup = 10 * time.Second
 
 // afterFailedReconcile runs past the budget, often why it failed, so the email does not stay first and take every
 // run's budget again.
-func (s *reminderService) afterFailedReconcile(ctx context.Context, logID string) {
+func (s *emailThreadService) afterFailedReconcile(ctx context.Context, logID string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mailboxReconcileCleanup)
 	defer cancel()
 

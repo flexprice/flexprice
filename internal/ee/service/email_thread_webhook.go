@@ -1,4 +1,4 @@
-package collections
+package service
 
 import (
 	"context"
@@ -9,9 +9,7 @@ import (
 	"github.com/flexprice/flexprice/internal/nylas"
 )
 
-// HandleNylasWebhook records a message the mailbox sent or received, or marks the mailboxes of an expired or deleted
-// grant for reconnection.
-func (s *reminderService) HandleNylasWebhook(ctx context.Context, body []byte, header http.Header) error {
+func (s *emailThreadService) HandleNylasWebhook(ctx context.Context, body []byte, header http.Header) error {
 	event, err := nylas.ReadWebhook(body, header, s.Config.Email.Nylas.WebhookSecret)
 	if err != nil {
 		return err
@@ -36,7 +34,7 @@ func (s *reminderService) HandleNylasWebhook(ctx context.Context, body []byte, h
 			expiredAt = time.Unix(grant.Time, 0).UTC()
 		}
 
-		return s.Mailboxes.MarkGrantDisconnected(ctx, grant.Data.Object.GrantID, expiredAt)
+		return NewMailboxService(s.ServiceParams).MarkGrantDisconnected(ctx, grant.Data.Object.GrantID, expiredAt)
 	}
 
 	return nil

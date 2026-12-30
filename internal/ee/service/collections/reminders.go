@@ -3,7 +3,6 @@ package collections
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"strings"
 	"time"
 
@@ -13,6 +12,7 @@ import (
 	collectionsdomain "github.com/flexprice/flexprice/internal/domain/collections"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -23,21 +23,16 @@ type ReminderService interface {
 	Get(ctx context.Context, invoiceID string) (*dto.InvoiceReminderResponse, error)
 	ListThreads(ctx context.Context, invoiceID string) (*dto.EmailThreadsResponse, error)
 	ReplyToThread(ctx context.Context, invoiceID, threadID, idempotencyKey string, req *dto.SendEmailThreadReplyRequest) (*dto.EmailMessageResponse, error)
-	HandleNylasWebhook(ctx context.Context, body []byte, header http.Header) error
 	UpdateReminder(ctx context.Context, invoiceID string, req *dto.UpdateReminderRequest) (*dto.InvoiceReminderResponse, error)
 	BulkUpdateReminders(ctx context.Context, req *dto.BulkUpdateRemindersRequest) (*dto.BulkUpdateRemindersResponse, error)
 }
 
 type reminderService struct {
-	conversationService
+	service.ServiceParams
 }
 
-func newReminderService(p ServiceParams) *reminderService {
-	return &reminderService{conversationService{ServiceParams: p}}
-}
-
-func NewReminderService(params ServiceParams) ReminderService {
-	return newReminderService(params)
+func NewReminderService(params service.ServiceParams) ReminderService {
+	return &reminderService{ServiceParams: params}
 }
 
 var reminderTransitions = map[types.ReminderStatus][]types.ReminderStatus{
@@ -68,7 +63,7 @@ func reminderStatusOf(r collectionsdomain.InvoiceWithReminder) types.ReminderSta
 }
 
 func (s *reminderService) List(ctx context.Context, req *dto.ListRemindersRequest) (*dto.ListRemindersResponse, error) {
-	if err := s.requireCollectionsEnabled(ctx); err != nil {
+	if err := requireCollectionsEnabled(ctx, s.ServiceParams); err != nil {
 		return nil, err
 	}
 
@@ -162,7 +157,7 @@ func (s *reminderService) List(ctx context.Context, req *dto.ListRemindersReques
 }
 
 func (s *reminderService) Get(ctx context.Context, invoiceID string) (*dto.InvoiceReminderResponse, error) {
-	if err := s.requireCollectionsEnabled(ctx); err != nil {
+	if err := requireCollectionsEnabled(ctx, s.ServiceParams); err != nil {
 		return nil, err
 	}
 
@@ -180,7 +175,7 @@ func (s *reminderService) Get(ctx context.Context, invoiceID string) (*dto.Invoi
 		return nil, err
 	}
 
-	extras, err := s.ReminderEmail.ReminderEmailExtras(ctx, invoiceID)
+	extras, err := service.NewEmailNotificationService(s.ServiceParams).ReminderEmailExtras(ctx, invoiceID)
 	if err != nil {
 		return nil, err
 	}
@@ -191,7 +186,7 @@ func (s *reminderService) Get(ctx context.Context, invoiceID string) (*dto.Invoi
 }
 
 func (s *reminderService) UpdateReminder(ctx context.Context, invoiceID string, req *dto.UpdateReminderRequest) (*dto.InvoiceReminderResponse, error) {
-	if err := s.requireCollectionsEnabled(ctx); err != nil {
+	if err := requireCollectionsEnabled(ctx, s.ServiceParams); err != nil {
 		return nil, err
 	}
 
@@ -230,7 +225,7 @@ func (s *reminderService) UpdateReminder(ctx context.Context, invoiceID string, 
 
 // BulkUpdateReminders applies one change to every invoice in one transaction: if any invoice fails, none changes.
 func (s *reminderService) BulkUpdateReminders(ctx context.Context, req *dto.BulkUpdateRemindersRequest) (*dto.BulkUpdateRemindersResponse, error) {
-	if err := s.requireCollectionsEnabled(ctx); err != nil {
+	if err := requireCollectionsEnabled(ctx, s.ServiceParams); err != nil {
 		return nil, err
 	}
 
@@ -310,7 +305,7 @@ func (s *reminderService) load(ctx context.Context, ids []string) ([]collections
 		return nil, nil, rc, err
 	}
 
-	if err := s.attachReplies(ctx, invoices); err != nil {
+	if err := service.NewEmailThreadService(s.ServiceParams).AttachReplies(ctx, invoices); err != nil {
 		return nil, nil, rc, err
 	}
 
@@ -480,7 +475,7 @@ func (s *reminderService) save(ctx context.Context, row collectionsdomain.Invoic
 	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		if prev := row.Reminder; wasApproved && prev.ApprovedAt != nil && !approving {
 			key := emaillog.ReminderEmailKey(row.InvoiceID, prev.ID, *prev.ApprovedAt)
-			if err := s.ReminderEmail.CancelReminderEmail(txCtx, key); err != nil {
+			if err := service.NewEmailNotificationService(s.ServiceParams).CancelReminderEmail(txCtx, key); err != nil {
 				return err
 			}
 		}
@@ -539,7 +534,7 @@ func (s *reminderService) queueEmail(ctx context.Context, row collectionsdomain.
 		return nil
 	}
 
-	_, err := s.ReminderEmail.QueueReminderEmail(ctx, emaillog.ReminderEmail{
+	_, err := service.NewEmailNotificationService(s.ServiceParams).QueueReminderEmail(ctx, emaillog.ReminderEmail{
 		InvoiceID:  row.InvoiceID,
 		CustomerID: row.CustomerID,
 		ReminderID: next.ID,

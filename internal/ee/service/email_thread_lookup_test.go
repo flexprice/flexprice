@@ -1,14 +1,17 @@
-package collections
+package service
 
 import (
 	"context"
 	"testing"
 
+	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
-	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/nylas"
+	"github.com/flexprice/flexprice/internal/security"
+	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
@@ -16,24 +19,36 @@ import (
 
 // threadLookupFixture records a dunning thread with the same provider thread id in two mailboxes, each in its own
 // tenant and holding its own grant.
-func threadLookupFixture(t *testing.T) (*reminderService, map[string]string) {
+func threadLookupFixture(t *testing.T) (*emailThreadService, map[string]string) {
 	t.Helper()
-	f := newReminderFixture(t, reminderCtxFor("tenant_a", "env_a"))
-	sp := f.params(nil)
-	svc := newReminderService(NewServiceParams(sp, service.NewSettingsService(sp), service.NewEmailNotificationService(sp)))
+	log := logger.NewNoopLogger()
+	enc, err := security.NewEncryptionService(&config.Configuration{Secrets: config.SecretsConfig{EncryptionKey: "lookup-test-key"}}, log)
+	require.NoError(t, err)
+
+	logs := testutil.NewInMemoryEmailLogStore()
+	conns := testutil.NewInMemoryConnectionStore()
+	threads := testutil.NewInMemoryEmailThreadStore(logs)
+	svc := &emailThreadService{ServiceParams{
+		Logger:            log,
+		DB:                testutil.NewMockPostgresClient(log),
+		EncryptionService: enc,
+		ConnectionRepo:    conns,
+		EmailLogRepo:      logs,
+		EmailThreadRepo:   threads,
+	}}
 	threadOf := map[string]string{}
 
 	for _, m := range []struct{ tenant, env, conn, grant, thread string }{
 		{"tenant_a", "env_a", "conn_a", "grant-a", "thread_a"},
 		{"tenant_b", "env_b", "conn_b", "grant-b", "thread_b"},
 	} {
-		ctx := reminderCtxFor(m.tenant, m.env)
-		require.NoError(t, f.conns.Create(ctx, &connection.Connection{
+		ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), m.tenant), m.env)
+		require.NoError(t, conns.Create(ctx, &connection.Connection{
 			ID: m.conn, Name: m.conn, ProviderType: types.SecretProviderNylas, EnvironmentID: m.env,
 			Metadata:  map[string]interface{}{"grant_hash": svc.EncryptionService.Hash(m.grant), "email_address": m.conn + "@mail.test"},
 			BaseModel: types.GetDefaultBaseModel(ctx),
 		}))
-		require.NoError(t, f.threads.Create(ctx, &emailthread.EmailThread{
+		require.NoError(t, threads.Create(ctx, &emailthread.EmailThread{
 			ID: m.thread, EnvironmentID: m.env, EntityType: types.SystemEntityTypeInvoice, EntityID: "inv_" + m.tenant,
 			ConnectionID: lo.ToPtr(m.conn), Provider: types.EmailProviderNylas, ProviderThreadID: "shared-provider-thread",
 			ThreadStatus: types.EmailThreadStatusOpen, BaseModel: types.GetDefaultBaseModel(ctx),
@@ -105,7 +120,7 @@ func TestRecordNylasMessage_IgnoresAThreadNotHeldByItsGrantAfterOneRetry(t *test
 func TestFindGrantThread_FindsTheThreadOnItsRetry(t *testing.T) {
 	noGrantThreadWait(t)
 	svc, threadOf := threadLookupFixture(t)
-	ctx := reminderCtxFor("tenant_a", "env_a")
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_a"), "env_a")
 	conns := &listCounting{Repository: svc.ConnectionRepo}
 	conns.beforeList = func(n int) {
 		if n != 2 {

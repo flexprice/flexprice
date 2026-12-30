@@ -53,10 +53,10 @@ const (
 // turn. An email that cannot be sent now stays queued for the next run.
 func (s *emailNotificationService) DispatchEmails(ctx context.Context) (*EmailDispatchResult, error) {
 	res := &EmailDispatchResult{}
-	// Mailbox threads not read yet and console replies that stopped mid-send; none for most runs.
-	if s.Collections != nil {
-		s.Collections.SweepMailboxReplies(ctx)
-	}
+	// Mailbox threads not read yet and console replies left unsettled; none for most runs.
+	threads := NewEmailThreadService(s.ServiceParams)
+	threads.ReconcileMarkedMailboxEmails(ctx)
+	threads.SettleStalledConsoleReplies(ctx)
 
 	if !s.Config.Email.IsProviderConfigured() {
 		return res, nil

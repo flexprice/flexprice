@@ -1,4 +1,4 @@
-package collections
+package service
 
 import (
 	"context"
@@ -20,11 +20,7 @@ import (
 	"github.com/samber/lo"
 )
 
-func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID, idempotencyKey string, req *dto.SendEmailThreadReplyRequest) (*dto.EmailMessageResponse, error) {
-	if err := s.requireCollectionsEnabled(ctx); err != nil {
-		return nil, err
-	}
-
+func (s *emailThreadService) ReplyToThread(ctx context.Context, invoiceID, threadID, idempotencyKey string, req *dto.SendEmailThreadReplyRequest) (*dto.EmailMessageResponse, error) {
 	bodyText, idempotencyKey, err := validateThreadReply(threadID, idempotencyKey, req)
 	if err != nil {
 		return nil, err
@@ -34,7 +30,7 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 		return replayed, err
 	}
 	// Checked after the replay, so retrying a reply that already went out still returns it.
-	if err := s.ReminderEmail.RequireCustomerEmailsEnabled(ctx); err != nil {
+	if err := NewEmailNotificationService(s.ServiceParams).RequireCustomerEmailsEnabled(ctx); err != nil {
 		return nil, err
 	}
 	// As for reminders: without the webhook secret the customer's answer to this reply could not be received.
@@ -56,7 +52,7 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 	}
 
 	// The send and everything after it run in the invoice's billing entity scope, as a reminder's do.
-	ctx, err = s.BillingEntities.ScopeToInvoice(ctx, invoiceID)
+	ctx, err = NewBillingEntityService(s.ServiceParams).ScopeToInvoice(ctx, invoiceID)
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +62,7 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 		return nil, err
 	}
 
-	client, err := s.Mailboxes.Client()
+	client, err := NewMailboxService(s.ServiceParams).Client()
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +117,7 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 	return s.recordSentReply(ctx, log, threadID, result.ProviderMessageID)
 }
 
-func (s *reminderService) recordSentReply(ctx context.Context, log *emaillog.EmailLog, threadID, providerMessageID string) (*dto.EmailMessageResponse, error) {
+func (s *emailThreadService) recordSentReply(ctx context.Context, log *emaillog.EmailLog, threadID, providerMessageID string) (*dto.EmailMessageResponse, error) {
 	// Nylas accepted the reply; its record must land even if the request is cancelled.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), replyRecordWait)
 	defer cancel()
@@ -137,7 +133,7 @@ func (s *reminderService) recordSentReply(ctx context.Context, log *emaillog.Ema
 		if err := s.lockThreadInvoice(txCtx, threadID); err != nil {
 			return err
 		}
-		if err := s.supersedeMailboxCopy(txCtx, threadID, providerMessageID, log.FromAddress); err != nil {
+		if err := s.SupersedeMailboxCopy(txCtx, threadID, providerMessageID, log.FromAddress); err != nil {
 			return err
 		}
 
@@ -161,12 +157,12 @@ func (s *reminderService) recordSentReply(ctx context.Context, log *emaillog.Ema
 
 // replyMailbox is the thread's mailbox and its grant, refused unless the mailbox is in the billing entity scope of ctx,
 // the invoice's, where a reminder picks its mailbox.
-func (s *reminderService) replyMailbox(ctx context.Context, connectionID string) (*connection.Connection, string, error) {
+func (s *emailThreadService) replyMailbox(ctx context.Context, connectionID string) (*connection.Connection, string, error) {
 	if connectionID == "" {
 		return nil, "", ierr.NewError("thread mailbox is unavailable").WithHint("Reconnect the mailbox used by this conversation").Mark(ierr.ErrInvalidOperation)
 	}
 
-	conn, grantID, err := s.Mailboxes.Grant(ctx, connectionID)
+	conn, grantID, err := NewMailboxService(s.ServiceParams).Grant(ctx, connectionID)
 	if err != nil {
 		return nil, "", err
 	}
@@ -193,7 +189,7 @@ func replyResponse(log *emaillog.EmailLog) *dto.EmailMessageResponse {
 	}
 }
 
-func (s *reminderService) reserveThreadReply(ctx context.Context, invoiceID string, log *emaillog.EmailLog) (*dto.EmailMessageResponse, error) {
+func (s *emailThreadService) reserveThreadReply(ctx context.Context, invoiceID string, log *emaillog.EmailLog) (*dto.EmailMessageResponse, error) {
 	err := s.EmailLogRepo.Create(ctx, log)
 	if ierr.IsAlreadyExists(err) {
 		return s.replayThreadReply(ctx, invoiceID, *log.IdempotencyKey)
@@ -202,7 +198,7 @@ func (s *reminderService) reserveThreadReply(ctx context.Context, invoiceID stri
 	return nil, err
 }
 
-func (s *reminderService) replayThreadReply(ctx context.Context, invoiceID, key string) (*dto.EmailMessageResponse, error) {
+func (s *emailThreadService) replayThreadReply(ctx context.Context, invoiceID, key string) (*dto.EmailMessageResponse, error) {
 	existing, err := s.EmailLogRepo.GetByIdempotencyKey(types.WithForceWriter(ctx), key)
 	if ierr.IsNotFound(err) {
 		return nil, nil
@@ -242,7 +238,7 @@ type replyThread struct {
 	recipient        string
 }
 
-func (s *reminderService) loadReplyThread(ctx context.Context, invoiceID, threadID string) (*replyThread, error) {
+func (s *emailThreadService) loadReplyThread(ctx context.Context, invoiceID, threadID string) (*replyThread, error) {
 	thread, latest, err := s.replyTarget(ctx, invoiceID, threadID)
 	if err != nil {
 		return nil, err
@@ -305,7 +301,7 @@ func failReplyMaybeSent(log *emaillog.EmailLog, cause string) *emaillog.EmailLog
 
 // abandonThreadReply applies a held mailbox answer in the same transaction; if that fails the log stays queued for
 // the stalled reply sweep. A log the sweep or its copy already settled is left as it is.
-func (s *reminderService) abandonThreadReply(ctx context.Context, log *emaillog.EmailLog, threadID string, reached bool, sendErr error) {
+func (s *emailThreadService) abandonThreadReply(ctx context.Context, log *emaillog.EmailLog, threadID string, reached bool, sendErr error) {
 	// The send often failed because the request was cancelled; these writes must land.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), replyRecordWait)
 	defer cancel()
@@ -345,12 +341,12 @@ func replySendUncertain(err error) bool {
 
 // sendThreadReply holds the mailbox's shared lock so a removal waits for a reply going out. reached reports whether
 // Nylas was called.
-func (s *reminderService) sendThreadReply(ctx context.Context, client nylas.Client, connectionID, grantID string, email emailtypes.OutboundEmail, replyTo string) (result emailtypes.SendResult, reached bool, err error) {
+func (s *emailThreadService) sendThreadReply(ctx context.Context, client nylas.Client, connectionID, grantID string, email emailtypes.OutboundEmail, replyTo string) (result emailtypes.SendResult, reached bool, err error) {
 	var sendErr error
 
 	sent := false
 	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		live, err := s.Mailboxes.HoldsGrant(txCtx, connectionID, s.EncryptionService.Hash(grantID), false)
+		live, err := NewMailboxService(s.ServiceParams).HoldsGrant(txCtx, connectionID, s.EncryptionService.Hash(grantID), false)
 		if err != nil {
 			return err
 		}
