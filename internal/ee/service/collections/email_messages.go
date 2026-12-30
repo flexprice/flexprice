@@ -234,8 +234,10 @@ func (s *reminderService) findGrantThread(ctx context.Context, grantID, provider
 // findNylasThread checks every thread recorded for the provider thread id, which is unique only within one mailbox.
 func (s *reminderService) findNylasThread(ctx context.Context, grantID, providerThreadID string) (*grantThreadMatch, error) {
 	threads, err := s.EmailThreadRepo.List(types.WithForceWriter(ctx), &types.EmailThreadFilter{
-		QueryFilter: types.NewNoLimitQueryFilter(), AcrossTenants: true,
-		Provider: types.EmailProviderNylas, ProviderThreadIDs: []string{providerThreadID},
+		QueryFilter:       types.NewNoLimitQueryFilter(),
+		AcrossTenants:     true,
+		Provider:          types.EmailProviderNylas,
+		ProviderThreadIDs: []string{providerThreadID},
 	})
 	if err != nil || len(threads) == 0 {
 		return nil, err

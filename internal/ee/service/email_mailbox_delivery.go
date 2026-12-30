@@ -46,7 +46,12 @@ func (s *emailNotificationService) deliverFromMailbox(ctx context.Context, e *em
 		return err
 	}
 
-	send := &mailboxSend{conn: conn, email: outboundFor(e, composed), composed: composed, resumed: mayHaveSent}
+	send := &mailboxSend{
+		conn:     conn,
+		email:    outboundFor(e, composed),
+		composed: composed,
+		resumed:  mayHaveSent,
+	}
 
 	var attempt mailboxAttempt
 
@@ -404,10 +409,15 @@ func (s *emailNotificationService) queuedForDispatch(ctx context.Context, limit 
 	now := clock.Now()
 
 	stranded, err := s.EmailLogRepo.List(ctx, &types.EmailLogFilter{
-		QueryFilter:      &types.QueryFilter{Limit: lo.ToPtr(limit), Sort: lo.ToPtr("created_at"), Order: lo.ToPtr(types.OrderAsc)},
-		TimeRangeFilter:  &types.TimeRangeFilter{StartTime: lo.ToPtr(now.Add(-24 * time.Hour))},
-		DeliveryStatuses: []types.EmailDeliveryStatus{types.EmailDeliveryStatusQueued},
-		RetryWaitingAt:   &now, ExcludeConnectionIDs: usable,
+		QueryFilter: &types.QueryFilter{
+			Limit: lo.ToPtr(limit),
+			Sort:  lo.ToPtr("created_at"),
+			Order: lo.ToPtr(types.OrderAsc),
+		},
+		TimeRangeFilter:      &types.TimeRangeFilter{StartTime: lo.ToPtr(now.Add(-24 * time.Hour))},
+		DeliveryStatuses:     []types.EmailDeliveryStatus{types.EmailDeliveryStatusQueued},
+		RetryWaitingAt:       &now,
+		ExcludeConnectionIDs: usable,
 	})
 	if err != nil {
 		return nil, err

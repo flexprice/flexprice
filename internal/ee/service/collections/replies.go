@@ -21,7 +21,9 @@ func (p *conversationService) listInvoiceThreadRows(ctx context.Context, invoice
 	}
 
 	return p.EmailThreadRepo.List(ctx, &types.EmailThreadFilter{
-		QueryFilter: types.NewNoLimitQueryFilter(), EntityType: types.SystemEntityTypeInvoice, EntityIDs: invoiceIDs,
+		QueryFilter: types.NewNoLimitQueryFilter(),
+		EntityType:  types.SystemEntityTypeInvoice,
+		EntityIDs:   invoiceIDs,
 	})
 }
 

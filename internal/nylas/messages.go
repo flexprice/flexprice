@@ -71,7 +71,9 @@ func newSendRequest(msg emailtypes.OutboundEmail, replyToMessageID string) (send
 		}
 
 		req.Attachments = append(req.Attachments, sendAttachment{
-			Filename: a.Filename, ContentType: contentType, Content: base64.StdEncoding.EncodeToString(a.Content),
+			Filename:    a.Filename,
+			ContentType: contentType,
+			Content:     base64.StdEncoding.EncodeToString(a.Content),
 		})
 	}
 

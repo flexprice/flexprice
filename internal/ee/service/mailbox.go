@@ -274,7 +274,9 @@ func (s *mailboxService) primaryConnection(ctx context.Context, connectionID str
 // GrantHolders reads the writer: a mailbox committed moments ago may not have reached a replica yet.
 func (s *mailboxService) GrantHolders(ctx context.Context, grantHash string) (map[string]*connection.Connection, error) {
 	conns, err := s.connections.List(types.WithForceWriter(ctx), &types.ConnectionFilter{
-		ProviderType: types.SecretProviderNylas, GrantHash: grantHash, AcrossTenants: true,
+		ProviderType:  types.SecretProviderNylas,
+		GrantHash:     grantHash,
+		AcrossTenants: true,
 	})
 	if err != nil {
 		return nil, err
