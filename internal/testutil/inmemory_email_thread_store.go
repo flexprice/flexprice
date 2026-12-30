@@ -94,7 +94,8 @@ func (s *InMemoryEmailThreadStore) Update(ctx context.Context, t *emailthread.Em
 	}
 	next := *cur
 	next.Subject, next.ThreadStatus, next.AwaitingReply = t.Subject, t.ThreadStatus, t.AwaitingReply
-	next.ReplyCount, next.LastReplyAt = t.ReplyCount, t.LastReplyAt
+	next.ReplyCount = t.ReplyCount
+	next.LastReplyAt = t.LastReplyAt
 	if t.Status != "" {
 		next.Status = t.Status
 	}

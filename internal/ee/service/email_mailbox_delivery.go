@@ -27,7 +27,7 @@ type mailboxSend struct {
 	resumed bool
 }
 
-// deliverFromMailbox keeps the log row locked from the final status check until the send is recorded, like the
+// deliverFromMailbox keeps the email locked from the final status check until the send is recorded, like the
 // shared-domain path.
 func (s *emailNotificationService) deliverFromMailbox(ctx context.Context, e *emaillog.EmailLog, composed *composedEmail) error {
 	// One read of the mailbox serves both the check and the send, so it cannot pass one and fail the other.
@@ -91,7 +91,7 @@ type mailboxAttempt struct {
 	backingOff bool
 }
 
-// sendFromMailboxLocked saves a failure's marks before releasing the row lock, so a dispatcher holding an older
+// sendFromMailboxLocked saves a failure's marks before releasing the email's lock, so a dispatcher holding an older
 // copy can neither retry early nor reuse a rejected key.
 func (s *emailNotificationService) sendFromMailboxLocked(ctx context.Context, id string, client nylas.Client, grantID string, send *mailboxSend, a *mailboxAttempt) error {
 	cur, err := s.lockForSend(ctx, id, send.resumed, &a.stopped)
@@ -386,7 +386,8 @@ func (s *emailNotificationService) queuedForDispatch(ctx context.Context, limit 
 
 	queued := lo.UniqBy(append(ready, stranded...), func(e *emaillog.EmailLog) string { return e.ID })
 	sort.SliceStable(queued, func(i, j int) bool {
-		mi, mj := queued[i].Trigger == types.EmailTriggerManual, queued[j].Trigger == types.EmailTriggerManual
+		mi := queued[i].Trigger == types.EmailTriggerManual
+		mj := queued[j].Trigger == types.EmailTriggerManual
 		if mi != mj {
 			return mi
 		}

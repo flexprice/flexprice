@@ -11,8 +11,8 @@ import (
 	"github.com/samber/lo"
 )
 
-// A Nylas notification names only the grant, so these reads go across tenants, keep only rows in their mailbox's
-// tenant and environment, and read the writer since a replica may lag.
+// A Nylas notification names only the grant, so these reads go across tenants, keep only threads and emails in their
+// mailbox's tenant and environment, and read the writer since a replica may lag.
 
 type grantThreadMatch struct {
 	ThreadID       string
@@ -126,8 +126,10 @@ func (s *emailThreadService) grantEmails(ctx context.Context, mailboxes grantMai
 		return nil, nil
 	}
 
-	filter.AcrossTenants, filter.AllDirections = true, true
-	filter.ConnectionIDs, filter.Provider = lo.Keys(mailboxes), types.EmailProviderNylas
+	filter.AcrossTenants = true
+	filter.AllDirections = true
+	filter.ConnectionIDs = lo.Keys(mailboxes)
+	filter.Provider = types.EmailProviderNylas
 
 	logs, err := s.EmailLogRepo.List(types.WithForceWriter(ctx), filter)
 	if err != nil {

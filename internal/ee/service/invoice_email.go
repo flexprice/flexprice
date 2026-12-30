@@ -133,7 +133,8 @@ func restoreMailboxPDFLink(e *emaillog.EmailLog, view *render.Invoice, composed 
 	}
 
 	view.PDFURL = pinned
-	composed.metadata[EmailMetaPDF], composed.metadata[EmailMetaPDFLink] = EmailPDFTooLarge, pinned
+	composed.metadata[EmailMetaPDF] = EmailPDFTooLarge
+	composed.metadata[EmailMetaPDFLink] = pinned
 
 	return true
 }

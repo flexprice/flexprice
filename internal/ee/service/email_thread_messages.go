@@ -97,7 +97,8 @@ func (s *emailThreadService) recordNylasMessage(ctx context.Context, msg *nylas.
 // storeNylasMessage skips a grant the mailbox no longer holds; its shared lock keeps it from changing until stored.
 func (s *emailThreadService) storeNylasMessage(ctx context.Context, messageLog *emaillog.EmailLog, grantID, mailbox string) (bool, error) {
 	recorded := false
-	threadID, providerMessageID := lo.FromPtr(messageLog.EmailThreadID), lo.FromPtr(messageLog.ProviderMessageID)
+	threadID := lo.FromPtr(messageLog.EmailThreadID)
+	providerMessageID := lo.FromPtr(messageLog.ProviderMessageID)
 	outbound := messageLog.Direction == types.EmailDirectionOutbound
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		held, err := NewMailboxService(s.ServiceParams).holdsGrant(txCtx, lo.FromPtr(messageLog.ConnectionID), s.EncryptionService.Hash(grantID), false)
@@ -134,7 +135,8 @@ func (s *emailThreadService) storeNylasMessage(ctx context.Context, messageLog *
 			}
 
 			if sentID != "" {
-				id, recorded = sentID, true
+				id = sentID
+				recorded = true
 			}
 		}
 
@@ -149,9 +151,11 @@ func (s *emailThreadService) storeNylasMessage(ctx context.Context, messageLog *
 }
 
 func newMessageLog(match *grantThreadMatch, customerID string, msg *nylas.Message) *emaillog.EmailLog {
-	from, fromName := "", ""
+	from := ""
+	fromName := ""
 	if len(msg.From) > 0 {
-		from, fromName = strings.ToLower(msg.From[0].Email), msg.From[0].Name
+		from = strings.ToLower(msg.From[0].Email)
+		fromName = msg.From[0].Name
 	}
 	replyTo := from
 	if len(msg.ReplyTo) > 0 && strings.TrimSpace(msg.ReplyTo[0].Email) != "" {

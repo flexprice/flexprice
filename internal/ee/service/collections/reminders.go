@@ -614,7 +614,8 @@ func (s *reminderService) view(r collectionsdomain.InvoiceWithReminder, c *custo
 
 	view.Email = rc.emails[r.InvoiceID]
 	view.ToneReason = toneReason(view, days)
-	view.SuggestedTone, view.SuggestedReason = reminderToneForDays(days), ageToneReason(days)
+	view.SuggestedTone = reminderToneForDays(days)
+	view.SuggestedReason = ageToneReason(days)
 
 	return view, nil
 }

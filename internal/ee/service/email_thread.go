@@ -55,10 +55,11 @@ func isMessage(e *emaillog.EmailLog) bool {
 	return e.Status == types.StatusPublished && e.SentAt != nil
 }
 
-// writtenAfter orders messages by send time, then by provider message id, so the order never depends on which row was
-// recorded first.
+// writtenAfter orders messages by send time, then by provider message id, so the order never depends on which message
+// was recorded first.
 func writtenAfter(a, b *emaillog.EmailLog) bool {
-	as, bs := lo.FromPtr(a.SentAt), lo.FromPtr(b.SentAt)
+	as := lo.FromPtr(a.SentAt)
+	bs := lo.FromPtr(b.SentAt)
 	if !as.Equal(bs) {
 		return as.After(bs)
 	}
@@ -112,7 +113,8 @@ func (s *emailThreadService) upsertProviderThread(ctx context.Context, t *emailt
 	at := t.CreatedAt
 	t.BaseModel = types.GetDefaultBaseModel(ctx)
 	if !at.IsZero() {
-		t.CreatedAt, t.UpdatedAt = at, at
+		t.CreatedAt = at
+		t.UpdatedAt = at
 	}
 
 	if err := s.EmailThreadRepo.Create(ctx, t); err != nil {
@@ -123,7 +125,7 @@ func (s *emailThreadService) upsertProviderThread(ctx context.Context, t *emailt
 }
 
 // CloseEntityThreads skips the conversation lock so payment paths never wait on a send; no conversation write reads
-// thread_status, and each row is locked before it is written.
+// thread_status, and each thread is locked before it is written.
 func (s *emailThreadService) CloseEntityThreads(ctx context.Context, entityType types.SystemEntityType, entityID string) error {
 	threads, err := s.EmailThreadRepo.List(ctx, &types.EmailThreadFilter{
 		QueryFilter: types.NewNoLimitQueryFilter(),
@@ -210,12 +212,14 @@ func (s *emailThreadService) recomputeReplyState(ctx context.Context, threadID, 
 		return nil
 	}
 
-	t.AwaitingReply, t.ReplyCount, t.LastReplyAt = state.awaiting, state.replies, state.lastReply
+	t.AwaitingReply = state.awaiting
+	t.ReplyCount = state.replies
+	t.LastReplyAt = state.lastReply
 
 	return s.EmailThreadRepo.Update(ctx, t)
 }
 
-// recordThreadMessage returns the stored row's id and false for a repeat, or "" when the provider message is stored
+// recordThreadMessage returns the stored message's id and false for a repeat, or "" when the provider message is stored
 // outside the thread.
 func (s *emailThreadService) recordThreadMessage(ctx context.Context, e *emaillog.EmailLog) (string, bool, error) {
 	providerMessageID := lo.FromPtr(e.ProviderMessageID)
@@ -231,7 +235,7 @@ func (s *emailThreadService) recordThreadMessage(ctx context.Context, e *emaillo
 		if len(existing) > 0 {
 			return existing[0].ID, false, nil
 		}
-		// Provider message ids are unique across tenants; a count reads no other tenant's row.
+		// Provider message ids are unique across tenants; a count reads no other tenant's email.
 		elsewhere, err := s.EmailLogRepo.Count(ctx, &types.EmailLogFilter{
 			QueryFilter:        types.NewNoLimitQueryFilter(),
 			AllDirections:      true,
@@ -245,27 +249,29 @@ func (s *emailThreadService) recordThreadMessage(ctx context.Context, e *emaillo
 		}
 	}
 
-	row := *e
-	row.BaseModel = types.GetDefaultBaseModel(ctx)
-	row.EnvironmentID = types.GetEnvironmentID(ctx)
-	row.FromAddress, row.ReplyTo = strings.ToLower(e.FromAddress), strings.ToLower(e.ReplyTo)
-	row.ProviderMessageID = lo.EmptyableToPtr(providerMessageID)
-	row.ConnectionID = lo.EmptyableToPtr(lo.FromPtr(e.ConnectionID))
-	row.FromName, row.BodyText = lo.EmptyableToPtr(lo.FromPtr(e.FromName)), lo.EmptyableToPtr(lo.FromPtr(e.BodyText))
+	message := *e
+	message.BaseModel = types.GetDefaultBaseModel(ctx)
+	message.EnvironmentID = types.GetEnvironmentID(ctx)
+	message.FromAddress = strings.ToLower(e.FromAddress)
+	message.ReplyTo = strings.ToLower(e.ReplyTo)
+	message.ProviderMessageID = lo.EmptyableToPtr(providerMessageID)
+	message.ConnectionID = lo.EmptyableToPtr(lo.FromPtr(e.ConnectionID))
+	message.FromName = lo.EmptyableToPtr(lo.FromPtr(e.FromName))
+	message.BodyText = lo.EmptyableToPtr(lo.FromPtr(e.BodyText))
 
-	row.Metadata = types.Metadata{}
+	message.Metadata = types.Metadata{}
 	if len(e.Attachments) == 0 {
-		row.Attachments = nil
+		message.Attachments = nil
 	}
 
-	if err := s.EmailLogRepo.Create(ctx, &row); err != nil {
+	if err := s.EmailLogRepo.Create(ctx, &message); err != nil {
 		return "", false, err
 	}
 
-	return row.ID, true, nil
+	return message.ID, true, nil
 }
 
-// markMessageSent archives the inbound copy and records a new outbound row, since a log's template and trigger
+// markMessageSent archives the inbound copy and records a new outbound message, since a log's template and trigger
 // never change.
 func (s *emailThreadService) markMessageSent(ctx context.Context, threadID, providerMessageID, mailbox string) (string, error) {
 	filter := threadLogFilter(threadID)
@@ -285,7 +291,8 @@ func (s *emailThreadService) markMessageSent(ctx context.Context, threadID, prov
 
 	archived := *copyLog
 
-	archived.Status, archived.ProviderMessageID = types.StatusArchived, nil
+	archived.Status = types.StatusArchived
+	archived.ProviderMessageID = nil
 	if err := s.EmailLogRepo.Update(ctx, &archived); err != nil {
 		return "", err
 	}
@@ -320,7 +327,8 @@ func (s *emailThreadService) supersedeMailboxCopy(ctx context.Context, threadID,
 
 		next := *l
 
-		next.Status, next.ProviderMessageID = types.StatusArchived, nil
+		next.Status = types.StatusArchived
+		next.ProviderMessageID = nil
 		if err := s.EmailLogRepo.Update(ctx, &next); err != nil {
 			return err
 		}

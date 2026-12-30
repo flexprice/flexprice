@@ -266,7 +266,8 @@ func (s *BaseServiceTestSuite) setupStores() {
 	planPriceSyncStore := NewInMemoryPlanPriceSyncStore(priceStore, subStore, lineItemStore)
 	addonAssociationStore := subStore.addonAssociations
 	addonPriceSyncStore := NewInMemoryAddonPriceSyncStore(priceStore, subStore, lineItemStore, addonAssociationStore)
-	couponStore, emailLogStore := NewInMemoryCouponStore(), NewInMemoryEmailLogStore()
+	couponStore := NewInMemoryCouponStore()
+	emailLogStore := NewInMemoryEmailLogStore()
 	tenantStore := NewInMemoryTenantStore()
 	selfBillingStore := NewInMemorySelfBillingStore(tenantStore)
 	paymentStore := NewInMemoryPaymentStore()

@@ -70,7 +70,9 @@ func (s *emailThreadService) listCustomerReplies(ctx context.Context, threads []
 	}
 
 	filter := threadLogFilter(lo.Map(threads, func(t *emailthread.EmailThread, _ int) string { return t.ID })...)
-	filter.AllDirections, filter.AnyStatus, filter.Direction = false, false, types.EmailDirectionInbound
+	filter.AllDirections = false
+	filter.AnyStatus = false
+	filter.Direction = types.EmailDirectionInbound
 
 	logs, err := s.EmailLogRepo.List(ctx, filter)
 	if err != nil {

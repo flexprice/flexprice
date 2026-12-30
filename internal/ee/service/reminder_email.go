@@ -186,7 +186,7 @@ func (s *emailNotificationService) replyStopsReminder(ctx context.Context, e *em
 
 // lockForSend locks a queued email for its send and makes the final checks. It returns nil when the email is no
 // longer queued, or when a check stopped it, which is then set in stopped for the caller to record after the
-// transaction. For a reminder the invoice's case row stays locked too, so a reply cannot be recorded mid-send. A
+// transaction. For a reminder the invoice's conversation stays locked too, so a reply cannot be recorded mid-send. A
 // resumed send skips the reply check, as composeReminderEmail does.
 func (s *emailNotificationService) lockForSend(ctx context.Context, id string, resumed bool, stopped *error) (*emaillog.EmailLog, error) {
 	cur, err := s.EmailLogRepo.GetForUpdate(ctx, id)
