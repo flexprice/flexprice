@@ -19,19 +19,8 @@ func envCtx(tenantID, env string) context.Context {
 	return types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), env)
 }
 
-// routeMailboxReplies turns on mailbox reminders for the test, as the Nylas webhook layer does.
-func routeMailboxReplies(t *testing.T) {
-	t.Helper()
-
-	routed := MailboxRepliesRouted
-	MailboxRepliesRouted = true
-
-	t.Cleanup(func() { MailboxRepliesRouted = routed })
-}
-
 func senderTestMailboxes(t *testing.T, repo connection.Repository, webhookSecret string) (MailboxService, *config.Configuration) {
 	t.Helper()
-	routeMailboxReplies(t)
 
 	cfg := &config.Configuration{}
 	cfg.Email.Provider = string(types.EmailProviderResend)
@@ -132,10 +121,6 @@ func TestDefaultNylasSender_StaysOnTheSharedSenderUnlessRepliesAreReceived(t *te
 			s, _ := senderTestMailboxes(t, repo, "")
 			return s
 		},
-		"replies not routed yet": func() MailboxService {
-			MailboxRepliesRouted = false
-			return s
-		},
 		"no nylas client": func() MailboxService {
 			return NewMailboxService(ServiceParams{
 				Logger:         logger.NewNoopLogger(),
@@ -152,8 +137,6 @@ func TestDefaultNylasSender_StaysOnTheSharedSenderUnlessRepliesAreReceived(t *te
 	}
 	for name, mailboxes := range cases {
 		t.Run(name, func(t *testing.T) {
-			routeMailboxReplies(t)
-
 			got, err := mailboxes().defaultSender(ctx)
 			require.NoError(t, err)
 			require.Nil(t, got, "the reminder stays on the shared sender")

@@ -23,11 +23,6 @@ import (
 // its grant revoked.
 var MailboxLockWait = 10 * time.Second
 
-// MailboxRepliesRouted turns on sending reminders from a connected mailbox. It stays off until the Nylas webhook stores
-// customer replies in their threads: before that a reply to a mailbox reminder is never read, so the next reminder
-// would not hold back for it.
-var MailboxRepliesRouted = false
-
 // MailboxService owns the connected Nylas mailboxes: their grants, locks and status, and removing them.
 type MailboxService interface {
 	// StartOAuth returns the provider sign-in URL that connects a mailbox.
@@ -199,10 +194,10 @@ func (s *mailboxService) patchMetadata(ctx context.Context, conn *connection.Con
 }
 
 // defaultSender picks the oldest sendable mailbox in the billing entity's scope. Reminders stay on the shared sender
-// while replies cannot be received (no webhook secret, or MailboxRepliesRouted off), without a Nylas client, and in
-// local mode, which writes emails to disk instead of sending them.
+// while replies cannot be received (no webhook secret), without a Nylas client, and in local mode, which writes emails
+// to disk instead of sending them.
 func (s *mailboxService) defaultSender(ctx context.Context) (*connection.Connection, error) {
-	if !MailboxRepliesRouted || s.client == nil || s.config.Email.Nylas.WebhookSecret == "" ||
+	if s.client == nil || s.config.Email.Nylas.WebhookSecret == "" ||
 		s.config.Email.Provider == string(types.EmailProviderLocal) {
 		return nil, nil
 	}
