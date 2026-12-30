@@ -12007,7 +12007,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use after changing a plan's prices. Publishes the unpublished price changes as the plan's next version to the chosen audience: new contracts only, or every existing subscription too. Returns 400 when there is nothing to publish and 409 while a publish is already running.",
+                "description": "Use after changing a plan's prices. Publishes the unpublished price changes as the plan's next version to the chosen audience: new contracts only, or every existing subscription too. With nothing unpublished it starts the latest version's run again, to retry a run that failed or did not start. Returns 400 when the plan has never been published and has nothing to publish, and 409 while a publish is already running.",
                 "consumes": [
                     "application/json"
                 ],
@@ -45159,9 +45159,9 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                3600000000000,
                 604800000000000,
-                7200000000000
+                7200000000000,
+                3600000000000
             ],
             "properties": {
                 "unit": {
@@ -45172,9 +45172,9 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "EntitlementGrantMinDuration",
                 "CollectionsPaidWindow",
-                "ExportWorkflowTimeout"
+                "ExportWorkflowTimeout",
+                "EntitlementGrantMinDuration"
             ]
         },
         "types.DurationUnit": {
