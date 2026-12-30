@@ -181,7 +181,7 @@ func (s *reminderService) storeNylasMessage(ctx context.Context, messageLog *ema
 func (s *reminderService) applyMessageReplyState(ctx context.Context, messageLog *emaillog.EmailLog, id, mailbox string) error {
 	threadID := lo.FromPtr(messageLog.EmailThreadID)
 	if messageLog.Direction == types.EmailDirectionOutbound {
-		if _, err := s.recordConsoleReplyCopies(ctx, threadID, mailbox); err != nil {
+		if err := s.recordConsoleReplyCopies(ctx, threadID, mailbox); err != nil {
 			return err
 		}
 
@@ -353,12 +353,12 @@ func (p *conversationService) consoleAnswerHeld(ctx context.Context, threadID st
 
 // recordConsoleReplyCopies records each console reply that may have been sent by its copy in the mailbox's Sent
 // folder, however late the copy arrives, so the reply covers only the message it answered. A copy that may belong to
-// more than one reply is held, answering nothing, and returned; once every reply it matched is settled and no reply is
-// sending, it is released. Any other mailbox message is the merchant's own answer.
-func (p *conversationService) recordConsoleReplyCopies(ctx context.Context, threadID, mailbox string) ([]string, error) {
+// more than one reply is held, answering nothing, and marked ambiguous; once every reply it matched is settled and no
+// reply is sending, it is released. Any other mailbox message is the merchant's own answer.
+func (p *conversationService) recordConsoleReplyCopies(ctx context.Context, threadID, mailbox string) error {
 	logs, err := p.threadLogs(ctx, threadID)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	sort.SliceStable(logs, func(i, j int) bool { return writtenAfter(logs[j], logs[i]) })
@@ -379,7 +379,7 @@ func (p *conversationService) recordConsoleReplyCopies(ctx context.Context, thre
 		providerMessageID := lo.FromPtr(copied.ProviderMessageID)
 
 		if err := p.supersedeMailboxCopy(ctx, threadID, providerMessageID, mailbox); err != nil {
-			return nil, err
+			return err
 		}
 
 		sent := emaillog.NewEmailLogBuilder(r).
@@ -390,18 +390,15 @@ func (p *conversationService) recordConsoleReplyCopies(ctx context.Context, thre
 		sent.StatusReason = nil
 
 		if err := p.EmailLogRepo.Update(ctx, sent); err != nil {
-			return nil, err
+			return err
 		}
 	}
 
-	ambiguousIDs := []string{}
 	for _, m := range logs {
 		if matched := ambiguous[m.ID]; len(matched) > 0 {
 			if err := p.setAnswerHeld(ctx, threadID, m.ID, true, matched); err != nil {
-				return nil, err
+				return err
 			}
-
-			ambiguousIDs = append(ambiguousIDs, m.ID)
 		}
 	}
 
@@ -410,21 +407,21 @@ func (p *conversationService) recordConsoleReplyCopies(ctx context.Context, thre
 		return m.ID, isMessage(m) && m.Metadata[emaillog.MetaAmbiguousReplyCopy] != "" && ambiguous[m.ID] == nil && !lo.Contains(settled, m.ID)
 	})
 	if len(resolved) == 0 {
-		return ambiguousIDs, nil
+		return nil
 	}
 
 	sending, err := p.consoleAnswerHeld(ctx, threadID)
 	if err != nil || sending {
-		return ambiguousIDs, err
+		return err
 	}
 
 	for _, id := range resolved {
 		if err := p.setAnswerHeld(ctx, threadID, id, false, nil); err != nil {
-			return nil, err
+			return err
 		}
 	}
 
-	return ambiguousIDs, nil
+	return nil
 }
 
 // consoleReplyCopies pairs replies with their copies among logs. A copy carrying a reply's header is that reply's. A
@@ -523,14 +520,13 @@ func copyOfReply(m, reply *emaillog.EmailLog, mailbox string) bool {
 	return want != "" && strings.Join(strings.Fields(lo.FromPtr(m.BodyText)), " ") == want
 }
 
-func (p *conversationService) settleAnswerHeldForConsoleReply(ctx context.Context, threadID, mailbox string, queuedAt time.Time) error {
+func (p *conversationService) settleAnswerHeldForConsoleReply(ctx context.Context, threadID, mailbox string) error {
 	return p.DB.WithTx(ctx, func(txCtx context.Context) error {
 		if err := p.lockThreadInvoice(txCtx, threadID); err != nil {
 			return err
 		}
 
-		ambiguous, err := p.recordConsoleReplyCopies(txCtx, threadID, mailbox)
-		if err != nil {
+		if err := p.recordConsoleReplyCopies(txCtx, threadID, mailbox); err != nil {
 			return err
 		}
 
@@ -540,7 +536,7 @@ func (p *conversationService) settleAnswerHeldForConsoleReply(ctx context.Contex
 		}
 
 		if !held {
-			if err := p.releaseAnswerHeldForConsoleReply(txCtx, threadID, mailbox, queuedAt, ambiguous); err != nil {
+			if err := p.releaseAnswersHeldForConsoleReply(txCtx, threadID); err != nil {
 				return err
 			}
 		}
@@ -549,17 +545,24 @@ func (p *conversationService) settleAnswerHeldForConsoleReply(ctx context.Contex
 	})
 }
 
-// releaseAnswerHeldForConsoleReply leaves held a copy that may be one of several replies', and passes over it to the
-// newest message other than such copies.
-func (p *conversationService) releaseAnswerHeldForConsoleReply(ctx context.Context, threadID, mailbox string, queuedAt time.Time, ambiguous []string) error {
-	latest, err := p.latestUnrecordedMessage(ctx, threadID, mailbox, queuedAt, consoleReplyWindow, ambiguous)
+// releaseAnswersHeldForConsoleReply releases every mailbox answer held while a console reply was sending, however long
+// ago each reply was queued, once no reply is sending. A copy that may be one of several replies' stays held: it is
+// released only once every reply it matched is settled.
+func (p *conversationService) releaseAnswersHeldForConsoleReply(ctx context.Context, threadID string) error {
+	logs, err := p.threadLogs(ctx, threadID)
 	if err != nil {
 		return err
 	}
 
-	if latest == nil || latest.direction != types.EmailDirectionOutbound || !latest.afterChain {
-		return nil
+	for _, m := range logs {
+		if !isMessage(m) || m.Metadata[emaillog.MetaHeldForConsoleReply] != "true" || m.Metadata[emaillog.MetaAmbiguousReplyCopy] != "" {
+			continue
+		}
+
+		if err := p.setAnswerHeld(ctx, threadID, m.ID, false, nil); err != nil {
+			return err
+		}
 	}
 
-	return p.setAnswerHeld(ctx, threadID, latest.id, false, nil)
+	return nil
 }

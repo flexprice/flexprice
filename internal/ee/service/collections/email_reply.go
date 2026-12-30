@@ -128,7 +128,7 @@ func (s *reminderService) recordSentReply(ctx context.Context, log *emaillog.Ema
 			return err
 		}
 		// A mailbox answer held while this was sending is the merchant's now that its own copy is superseded.
-		return s.settleAnswerHeldForConsoleReply(txCtx, threadID, log.FromAddress, log.CreatedAt)
+		return s.settleAnswerHeldForConsoleReply(txCtx, threadID, log.FromAddress)
 	})
 	if err != nil {
 		// Logged, not returned, so the cause's hint cannot replace "check the conversation".
@@ -308,7 +308,7 @@ func (s *reminderService) abandonThreadReply(ctx context.Context, log *emaillog.
 			return err
 		}
 
-		return s.settleAnswerHeldForConsoleReply(txCtx, threadID, log.FromAddress, log.CreatedAt)
+		return s.settleAnswerHeldForConsoleReply(txCtx, threadID, log.FromAddress)
 	})
 	if err != nil {
 		s.Logger.Error(ctx, "failed to record a console reply that did not go through", "thread_id", threadID, "email_log_id", log.ID, "uncertain", uncertain, "error", err)

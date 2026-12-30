@@ -26,12 +26,6 @@ type threadWithMessages struct {
 	messages []*emaillog.EmailLog
 }
 
-type latestMessage struct {
-	id         string
-	direction  types.EmailDirection
-	afterChain bool
-}
-
 func threadLogFilter(threadIDs ...string) *types.EmailLogFilter {
 	return &types.EmailLogFilter{
 		QueryFilter: types.NewNoLimitQueryFilter(), AllDirections: true, AnyStatus: true, EmailThreadIDs: threadIDs,
@@ -321,66 +315,6 @@ func (p *conversationService) replyTarget(ctx context.Context, invoiceID, thread
 	}
 
 	return t, latest, nil
-}
-
-func chainReply(l *emaillog.EmailLog) bool {
-	if l.Status != types.StatusPublished || l.TemplateKey != types.EmailTemplateDunningReply {
-		return false
-	}
-
-	switch l.DeliveryStatus {
-	case types.EmailDeliveryStatusQueued, types.EmailDeliveryStatusSent, types.EmailDeliveryStatusFailed:
-		return true
-	}
-
-	return false
-}
-
-// consoleReplyChainStart walks back through console replies each queued within window of the next.
-func consoleReplyChainStart(logs []*emaillog.EmailLog, queuedAt time.Time, window time.Duration) time.Time {
-	replies := lo.Filter(logs, func(l *emaillog.EmailLog, _ int) bool { return chainReply(l) })
-
-	start := queuedAt
-	for {
-		earliest := start
-		for _, l := range replies {
-			if l.CreatedAt.Before(earliest) && !l.CreatedAt.Before(start.Add(-window)) {
-				earliest = l.CreatedAt
-			}
-		}
-
-		if earliest.Equal(start) {
-			return start
-		}
-
-		start = earliest
-	}
-}
-
-// latestUnrecordedMessage is the newest message not sent through Flexprice, other than skipped ones; an inbound copy
-// claiming the mailbox as sender never counts.
-func (p *conversationService) latestUnrecordedMessage(ctx context.Context, threadID, mailbox string, queuedAt time.Time, window time.Duration, skipped []string) (*latestMessage, error) {
-	logs, err := p.threadLogs(ctx, threadID)
-	if err != nil {
-		return nil, err
-	}
-
-	m := latestWritten(logs, func(e *emaillog.EmailLog) bool {
-		return isMessage(e) && (e.Trigger == types.EmailTriggerInbound || e.Trigger == types.EmailTriggerExternal) &&
-			!fromMailbox(e, mailbox) && !lo.Contains(skipped, e.ID)
-	})
-	if m == nil {
-		return nil, nil
-	}
-
-	start := consoleReplyChainStart(logs, queuedAt, window)
-
-	recorded := m.CreatedAt
-	if m.UpdatedAt.After(recorded) {
-		recorded = m.UpdatedAt
-	}
-
-	return &latestMessage{id: m.ID, direction: m.Direction, afterChain: !recorded.Before(start)}, nil
 }
 
 // recordThreadMessage returns the stored row's id and false for a repeat, or "" when the provider message is stored

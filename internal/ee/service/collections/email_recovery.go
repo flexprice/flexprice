@@ -306,7 +306,7 @@ func (s *reminderService) takeOverStalledReply(ctx context.Context, logID string
 			return err
 		}
 
-		return s.settleAnswerHeldForConsoleReply(txCtx, threadID, cur.FromAddress, cur.CreatedAt)
+		return s.settleAnswerHeldForConsoleReply(txCtx, threadID, cur.FromAddress)
 	})
 }
 
