@@ -341,7 +341,7 @@ func (s *invoiceService) CreateEmptyDraftInvoice(ctx context.Context, req dto.Cr
 		// Entities bill in the custom currency, invoices in fiat. Amounts live in
 		// custom_currency; the fiat columns are projected from it.
 		settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-		ccCfg, err := GetSetting[types.CustomCurrencyConfig](settingsSvc, txCtx, types.SettingKeyCustomCurrencyConfig)
+		ccCfg, err := GetSetting[types.CustomCurrencyConfig](txCtx, settingsSvc, types.SettingKeyCustomCurrencyConfig)
 		if err != nil {
 			return err
 		}
@@ -1269,7 +1269,7 @@ func issueSubscriptionInvoice(ctx context.Context, params ServiceParams, inv *in
 		return err
 	}
 	settingsSvc := NewSettingsService(params).(*settingsService)
-	invoiceConfig, err := GetSetting[types.InvoiceConfig](settingsSvc, ctx, types.SettingKeyInvoiceConfig)
+	invoiceConfig, err := GetSetting[types.InvoiceConfig](ctx, settingsSvc, types.SettingKeyInvoiceConfig)
 	if err != nil {
 		return ierr.WithError(err).WithHint("Failed to get invoice configuration").Mark(ierr.ErrValidation)
 	}
@@ -1324,7 +1324,7 @@ func (s *invoiceService) performFinalizeInvoiceActions(ctx context.Context, inv 
 		// Freeze the rate first so every fiat column below uses the sealed rate.
 		if cc := lockedInv.CustomCurrency; cc != nil {
 			settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-			ccCfg, err := GetSetting[types.CustomCurrencyConfig](settingsSvc, txCtx, types.SettingKeyCustomCurrencyConfig)
+			ccCfg, err := GetSetting[types.CustomCurrencyConfig](txCtx, settingsSvc, types.SettingKeyCustomCurrencyConfig)
 			if err != nil {
 				return err
 			}
@@ -1415,7 +1415,7 @@ func (s *invoiceService) performFinalizeInvoiceActions(ctx context.Context, inv 
 		// Assign invoice number if not already assigned (idempotent)
 		if lockedInv.InvoiceNumber == nil || *lockedInv.InvoiceNumber == "" {
 			settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-			invoiceConfig, err := GetSetting[types.InvoiceConfig](settingsSvc, txCtx, types.SettingKeyInvoiceConfig)
+			invoiceConfig, err := GetSetting[types.InvoiceConfig](txCtx, settingsSvc, types.SettingKeyInvoiceConfig)
 			if err != nil {
 				return ierr.WithError(err).WithHint("Failed to get invoice configuration").Mark(ierr.ErrValidation)
 			}
@@ -1499,7 +1499,7 @@ func (s *invoiceService) performFinalizeInvoiceActions(ctx context.Context, inv 
 
 func (s *invoiceService) getInvoiceConfig(ctx context.Context) (types.InvoiceConfig, error) {
 	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-	config, err := GetSetting[types.InvoiceConfig](settingsSvc, ctx, types.SettingKeyInvoiceConfig)
+	config, err := GetSetting[types.InvoiceConfig](ctx, settingsSvc, types.SettingKeyInvoiceConfig)
 	if err != nil {
 		return config, ierr.WithError(err).WithHint("failed to load invoice config").Mark(ierr.ErrDatabase)
 	}
@@ -1915,7 +1915,7 @@ func (s *invoiceService) ProcessDraftInvoice(ctx context.Context, id string, pay
 	// Without auto finalization a subscription invoice stays a draft for the user to finalize.
 	if inv.InvoiceType == types.InvoiceTypeSubscription {
 		settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-		invoiceConfig, err := GetSetting[types.InvoiceConfig](settingsSvc, ctx, types.SettingKeyInvoiceConfig)
+		invoiceConfig, err := GetSetting[types.InvoiceConfig](ctx, settingsSvc, types.SettingKeyInvoiceConfig)
 		if err != nil {
 			return err
 		}
@@ -3908,8 +3908,8 @@ func (s *invoiceService) renderStoredInvoicePDF(ctx context.Context, invoiceID s
 func (s *invoiceService) invoicePDFData(ctx context.Context, invoiceID string) (*pdf.InvoiceData, types.TemplateName, *invoice.Invoice, error) {
 	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
 	pdfConfig, err := GetSetting[settings.InvoicePDFConfig](
-		settingsSvc,
 		ctx,
+		settingsSvc,
 		types.SettingKeyInvoicePDFConfig,
 	)
 	if err != nil {
@@ -5042,7 +5042,7 @@ func (s *invoiceService) RecalculateInvoice(ctx context.Context, id string) (*dt
 // currency with the custom-currency denomination alongside.
 func (s *invoiceService) projectPreviewToFiat(ctx context.Context, inv *invoice.Invoice) error {
 	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-	ccCfg, err := GetSetting[types.CustomCurrencyConfig](settingsSvc, ctx, types.SettingKeyCustomCurrencyConfig)
+	ccCfg, err := GetSetting[types.CustomCurrencyConfig](ctx, settingsSvc, types.SettingKeyCustomCurrencyConfig)
 	if err != nil {
 		return err
 	}

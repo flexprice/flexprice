@@ -93,7 +93,7 @@ func newTaxEngineForProvider(ctx context.Context, params ServiceParams, provider
 func taxConfig(ctx context.Context, params ServiceParams) (types.TaxConfig, error) {
 	settingsSvc := NewSettingsService(params).(*settingsService)
 
-	cfg, err := GetSetting[types.TaxConfig](settingsSvc, ctx, types.SettingKeyTaxConfig)
+	cfg, err := GetSetting[types.TaxConfig](ctx, settingsSvc, types.SettingKeyTaxConfig)
 	if err != nil {
 		return types.TaxConfig{}, ierr.WithError(err).
 			WithHint("Failed to load the tax configuration").

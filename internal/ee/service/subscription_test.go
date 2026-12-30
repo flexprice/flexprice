@@ -12256,7 +12256,7 @@ func (s *SubscriptionServiceSuite) TestEarlyCycleInvoice() {
 				GracePeriodDays:        3,
 				RenewalInvoiceLeadDays: tt.leadDays,
 			}))
-			invoiceConfig, err := GetSetting[types.InvoiceConfig](settingsSvc, ctx, types.SettingKeyInvoiceConfig)
+			invoiceConfig, err := GetSetting[types.InvoiceConfig](ctx, settingsSvc, types.SettingKeyInvoiceConfig)
 			s.Require().NoError(err)
 			invoiceConfig.AutoProcess = !tt.autoProcessOff
 			s.Require().NoError(UpdateSetting(settingsSvc, ctx, types.SettingKeyInvoiceConfig, invoiceConfig))

@@ -104,7 +104,7 @@ func (s *emailNotificationService) DispatchEmails(ctx context.Context) (*EmailDi
 // dispatchOne sends one queued email, skips it once the environment has turned emails off, gives up on
 // it past the send deadline, or leaves it queued.
 func (s *emailNotificationService) dispatchOne(ctx context.Context, e *emaillog.EmailLog) deliveryOutcome {
-	cfg, err := GetSetting[settings.EmailNotificationConfig](NewSettingsService(s.ServiceParams).(*settingsService), ctx, types.SettingKeyEmailNotificationConfig)
+	cfg, err := GetSetting[settings.EmailNotificationConfig](ctx, NewSettingsService(s.ServiceParams).(*settingsService), types.SettingKeyEmailNotificationConfig)
 	if err != nil {
 		s.Logger.Error(ctx, "failed to read email settings", "error", err, "email_log_id", e.ID)
 		return deliveryDeferred

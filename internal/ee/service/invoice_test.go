@@ -3475,7 +3475,7 @@ func (s *InvoiceServiceSuite) TestCreateDraftInvoiceForSubscription_PeriodStartC
 
 func (s *InvoiceServiceSuite) seedInvoiceFinalizationConfig(autoFinalize bool, delaySeconds int) {
 	svc := NewSettingsService(s.service.(*invoiceService).ServiceParams).(*settingsService)
-	cfg, err := GetSetting[types.InvoiceConfig](svc, s.GetContext(), types.SettingKeyInvoiceConfig)
+	cfg, err := GetSetting[types.InvoiceConfig](s.GetContext(), svc, types.SettingKeyInvoiceConfig)
 	s.Require().NoError(err)
 	cfg.AutoFinalize = autoFinalize
 	cfg.FinalizationDelaySeconds = delaySeconds
@@ -3536,7 +3536,7 @@ func (s *InvoiceServiceSuite) TestIsFinalizationDue_AutoFinalizeDefaultsOnWhenKe
 	delete(stored.Value, "auto_process")
 	s.Require().NoError(svc.SettingsRepo.Update(ctx, stored))
 
-	cfg, err := GetSetting[types.InvoiceConfig](svc, ctx, types.SettingKeyInvoiceConfig)
+	cfg, err := GetSetting[types.InvoiceConfig](ctx, svc, types.SettingKeyInvoiceConfig)
 	s.Require().NoError(err)
 	s.True(cfg.AutoFinalize)
 	s.True(cfg.AutoProcess)

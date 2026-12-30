@@ -233,27 +233,9 @@ func resolvedValueMap[T any](key types.SettingKey, fetched map[string]interface{
 	return resolvedSettingMap, nil
 }
 
-// GetSetting retrieves a setting and returns it as a typed struct
-//
-// WHEN TO USE:
-//   - Use this when you need the setting value as a typed struct in your business logic
-//   - Use this in other services (e.g., subscription service needs InvoiceConfig)
-//   - Returns default values if setting doesn't exist
-//   - Use this for type-safe access to setting values
-//
-// WHEN NOT TO USE:
-//   - Don't use for API responses (use GetSettingByKey instead)
-//   - Don't use if you need the Setting object with metadata (ID, timestamps, etc.)
-//   - Don't call repository methods directly - always use service methods
-//
-// Example:
-//
-//	config, err := service.GetSetting[types.InvoiceConfig](ctx, types.SettingKeyInvoiceConfig)
-//	if err != nil {
-//	    return err
-//	}
-//	prefix := config.InvoiceNumberPrefix  // Type-safe access
-func GetSetting[T any](s SettingsService, ctx context.Context, key types.SettingKey) (T, error) { //nolint:revive // the service comes first at every existing caller
+// GetSetting returns a setting as its typed config, or the coded default when it is not stored.
+// Use it in business logic; API responses use GetSettingByKey, which keeps the setting's metadata.
+func GetSetting[T any](ctx context.Context, s SettingsService, key types.SettingKey) (T, error) {
 	var zero T
 
 	setting, err := s.fetchSetting(ctx, key)
@@ -717,7 +699,7 @@ func getSettingByKey[T any](s *settingsService, ctx context.Context, key types.S
 // Internal helper used by UpdateSettingByKey to handle type-specific logic
 func updateSettingByKey[T types.SettingConfig](s *settingsService, ctx context.Context, key types.SettingKey, req *dto.UpdateSettingRequest) (*dto.SettingResponse, error) {
 	// Get current setting as typed struct
-	current, err := GetSetting[T](s, ctx, key)
+	current, err := GetSetting[T](ctx, s, key)
 	if err != nil {
 		return nil, err
 	}
@@ -790,7 +772,7 @@ func (s *settingsService) requireEmailsForCollections(ctx context.Context, req *
 		return nil
 	}
 
-	emails, err := GetSetting[settings.EmailNotificationConfig](s, ctx, types.SettingKeyEmailNotificationConfig)
+	emails, err := GetSetting[settings.EmailNotificationConfig](ctx, s, types.SettingKeyEmailNotificationConfig)
 	if err != nil {
 		return err
 	}
@@ -849,7 +831,7 @@ func (s *settingsService) requirePortalPlansExist(ctx context.Context, req *dto.
 
 // refuseEmailsOffWhileCollectionsOn refuses an email setting change that leaves emails off while Collections is on.
 func (s *settingsService) refuseEmailsOffWhileCollectionsOn(ctx context.Context, req *dto.UpdateSettingRequest) error {
-	emails, err := GetSetting[settings.EmailNotificationConfig](s, ctx, types.SettingKeyEmailNotificationConfig)
+	emails, err := GetSetting[settings.EmailNotificationConfig](ctx, s, types.SettingKeyEmailNotificationConfig)
 	if err != nil {
 		return err
 	}
@@ -904,7 +886,7 @@ func (s *settingsService) guardBillingEntitySetting(ctx context.Context, key typ
 		if !ok {
 			return nil
 		}
-		current, err := GetSetting[types.InvoiceConfig](s, ctx, key)
+		current, err := GetSetting[types.InvoiceConfig](ctx, s, key)
 		if err != nil {
 			return err
 		}
@@ -912,7 +894,7 @@ func (s *settingsService) guardBillingEntitySetting(ctx context.Context, key typ
 			return errSettingOwnedByBillingEntity()
 		}
 	case types.SettingKeyTaxConfig:
-		merged, err := GetSetting[types.TaxConfig](s, ctx, key)
+		merged, err := GetSetting[types.TaxConfig](ctx, s, key)
 		if err != nil {
 			return err
 		}

@@ -80,7 +80,7 @@ func (s *emailNotificationService) composeInvoiceEmail(ctx context.Context, e *e
 // attachInvoiceFile adds the invoice PDF to an email as the environment's settings say. A PDF that cannot be produced
 // is a retryable error, until the email has waited long enough (allowMissing) and goes out without it.
 func (s *emailNotificationService) attachInvoiceFile(ctx context.Context, e *emaillog.EmailLog, invoiceSvc InvoiceService, inv *dto.InvoiceResponse, view *render.Invoice, composed *composedEmail, allowMissing bool) error {
-	cfg, err := GetSetting[settings.EmailNotificationConfig](NewSettingsService(s.ServiceParams).(*settingsService), ctx, types.SettingKeyEmailNotificationConfig)
+	cfg, err := GetSetting[settings.EmailNotificationConfig](ctx, NewSettingsService(s.ServiceParams).(*settingsService), types.SettingKeyEmailNotificationConfig)
 	if err != nil {
 		return err
 	}
