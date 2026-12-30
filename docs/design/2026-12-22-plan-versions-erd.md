@@ -487,7 +487,7 @@ published. Where this section and an earlier one disagree, this section wins.
 | Unpublished state | None (3, 5) | A plan has unpublished changes while its price sequence is above the latest version's `price_sequence` |
 | `plans.version` | Not in the design | New column, default 0. Every plan price write sets it to the latest version + 1 under the plan lock, so it stays there until the next publish |
 | Subscription creation (3.3) | `plan_version` = latest version | `plan_version` = `plans.version`, read under the shared plan lock |
-| Publish API | `POST /plans/{id}/versions` creates and publishes | `POST /plans/{id}/versions/publish` with `{ audience }` inserts version N (latest + 1) with the plan's current sequence, then starts the publish run. `POST /plans/{id}/versions` is removed. 400 when nothing is unpublished |
+| Publish API | `POST /plans/{id}/versions` creates and publishes | `POST /plans/{id}/versions/publish` with `{ audience }` inserts version N (latest + 1) with the plan's current sequence, then starts the publish run. `POST /plans/{id}/versions` is removed. With nothing unpublished it starts the latest version's run again, as the deprecated sync endpoint does, so a failed or rejected run can be retried. 400 only when the plan has no version yet |
 | Publish while the previous one is unfinished | 409 (3.2 step 1) | Unpublished changes publish version N + 1 even if N has not reached every target, because the run catches each subscription up from its own synced sequence. 409 only while a run for the plan is open |
 | Targets (3.4) | `plan_version < N`, both audiences | Both audiences: `plan_version < N`, or `plan_version = N` with `synced_price_sequence < N.price_sequence`. Statuses and subscription types as in the sync: active, trialing, draft and incomplete, inherited excluded |
 | Everyone publish | N's range (3.1) | From each subscription's own `synced_price_sequence` up to `N.price_sequence`, as the sync does. Adds a missing price only if it is active at the publish: no end date, or an end date after now that is not before the subscription's start. Ends the open line items of prices ended in that range. A price that has already ended is never added to a subscription that did not have it |
@@ -519,7 +519,8 @@ published. Where this section and an earlier one disagree, this section wins.
    price's `created_at`, and sets `plans.version` to the latest version + 1.
 2. A new subscription takes `plans.version` and the plan's current prices.
 3. Publish takes the plan lock. If the plan's sequence is above the latest version's, it inserts version
-   N with the audience and the plan's sequence, and sets `plans.version = N`. Otherwise it returns 400.
+   N with the audience and the plan's sequence, and sets `plans.version = N`. Otherwise it returns the
+   latest version, so its run starts again. It returns 400 only when the plan has no version yet.
 4. After commit the handler starts `PlanVersionPublishWorkflow`. A run already open for the plan rejects it
    with 409.
 5. The run pages the latest version's targets. For an Everyone version it adds the missing prices that are
@@ -541,7 +542,9 @@ sequenceDiagram
     alt unpublished changes
         Svc->>DB: insert version N, plans.version = N, commit
         Svc-->>API: version N
-    else
+    else nothing unpublished, a version exists
+        Svc-->>API: latest version, run starts again
+    else no version yet
         Svc-->>T: 400
     end
     API->>W: start PlanVersionPublishWorkflow (409 if a run is open)
@@ -622,7 +625,7 @@ Accepted edges:
 | -- | -- |
 | Plan price write | `plans.version` = latest + 1. A second write before the next publish leaves it there |
 | Publish with unpublished changes | Version N inserted with the plan's sequence and the audience, `plans.version = N` |
-| Publish with nothing unpublished | 400, no version inserted |
+| Publish with nothing unpublished | No version inserted. The latest version's run starts again, 400 only when the plan has no version yet |
 | Publish with unpublished changes while the latest version still has targets | Version N + 1 inserted. Its run brings those subscriptions up from their own synced sequence |
 | New contracts publish | Every target is stamped to N. No line item is added or ended, including on subscriptions created on N |
 | Everyone after a New contracts version | Subscriptions get the Everyone version's changes only |

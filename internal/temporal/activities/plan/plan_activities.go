@@ -124,6 +124,7 @@ func (a *PlanActivities) PublishPlanVersion(ctx context.Context, input SyncPlanP
 	ctx = types.SetTenantID(ctx, input.TenantID)
 	ctx = types.SetEnvironmentID(ctx, input.EnvironmentID)
 	ctx = types.SetUserID(ctx, input.UserID)
+	ctx = types.WithForceWriter(ctx)
 
 	defer heartbeat.Start(ctx, 10*time.Second)()
 

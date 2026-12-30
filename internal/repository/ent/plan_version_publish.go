@@ -198,7 +198,7 @@ func (r *planPriceSyncRepository) TerminatePlanVersionLineItems(
 	markupRows, err := r.endPlanVersionMarkedUpLines(ctx, p)
 	if err != nil {
 		SetSpanError(span, err)
-		return 0, err
+		return int(n) + markupRows, err
 	}
 
 	SetSpanSuccess(span)

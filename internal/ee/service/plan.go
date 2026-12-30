@@ -1175,13 +1175,13 @@ func (s *planService) ApplyPlanVersion(ctx context.Context, planID string) (*dto
 		}
 	}()
 	summary, err = s.publishPlanVersionPages(ctx, plan, version)
-	if err != nil {
-		return nil, err
-	}
 
 	// New line items can carry a meter the usage rollup cannot hold.
 	if summary.LineItemsCreated+summary.LineItemsTerminated > 0 {
 		NewUsageRollupService(s.ServiceParams).ClearEligibility(ctx, UsageRollupPlan, planID)
+	}
+	if err != nil {
+		return nil, err
 	}
 
 	return &dto.SyncPlanPricesResponse{
@@ -1240,7 +1240,7 @@ func (s *planService) createPublishedLineItems(
 		price, okPrice := priceByID[pair.PriceID]
 		sub, okSub := subByID[pair.SubscriptionID]
 		if !okPrice || !okSub {
-			return 0, ierr.NewError("price or subscription not found for plan version").
+			return created, ierr.NewError("price or subscription not found for plan version").
 				WithHint("Price or subscription not found").
 				WithReportableDetails(map[string]interface{}{
 					"price_id":        pair.PriceID,
@@ -1255,7 +1255,7 @@ func (s *planService) createPublishedLineItems(
 		if (commitmentCount > 0 || sub.MarkupPercent != nil) && price.Type == types.PRICE_TYPE_USAGE {
 			lineCreated, err := createPriceSyncLine(ctx, s.ServiceParams, sub, price, lineItem)
 			if err != nil {
-				return 0, err
+				return created, err
 			}
 
 			if lineCreated {
@@ -1269,11 +1269,12 @@ func (s *planService) createPublishedLineItems(
 	// Page size is 4000 subs but each sub can match multiple prices,
 	// so total line items per page can exceed a sensible single-
 	// statement insert size. Chunk the bulk insert.
-	const bulkInsertBatchSize = 1500
+	// CreateBulk saves each 1000 rows on their own, so a batch of 1000 is saved whole or not at all.
+	const bulkInsertBatchSize = 1000
 	for i := 0; i < len(lineItems); i += bulkInsertBatchSize {
 		end := min(i+bulkInsertBatchSize, len(lineItems))
 		if err := s.SubscriptionLineItemRepo.CreateBulk(ctx, lineItems[i:end]); err != nil {
-			return 0, err
+			return created + i, err
 		}
 	}
 
@@ -1318,12 +1319,12 @@ func (s *planService) publishPlanVersionPages(
 
 			// 1. Build & insert any missing line items for this page.
 			created, err = s.createPublishedLineItems(ctx, plan, missingPairs, commitmentCount)
+			summary.LineItemsCreated += created
 			if err != nil {
 				s.Logger.Error(ctx, "failed to create plan line items for plan version",
 					"plan_id", plan.ID, "version", version.Version, "page", pageIteration, "error", err)
 				return summary, err
 			}
-			summary.LineItemsCreated += created
 
 			// 2. End line items whose price ended after each sub's synced_price_sequence;
 			//    reads that value, so it must run before stamping.
@@ -1331,12 +1332,12 @@ func (s *planService) publishPlanVersionPages(
 				Version: version,
 				SubIDs:  subIDsInPage,
 			})
+			summary.LineItemsTerminated += terminated
 			if err != nil {
 				s.Logger.Error(ctx, "failed to terminate plan line items for plan version",
 					"plan_id", plan.ID, "version", version.Version, "page", pageIteration, "error", err)
 				return summary, err
 			}
-			summary.LineItemsTerminated += terminated
 		}
 
 		// 3. Stamp this page's subs with the version. This is the progress

@@ -438,6 +438,10 @@ func (h *PlanHandler) ListPlanVersions(c *gin.Context) {
 		return
 	}
 
+	if filter.GetLimit() == 0 {
+		filter.Limit = lo.ToPtr(types.GetDefaultFilter().Limit)
+	}
+
 	resp, err := h.service.ListPlanVersions(c.Request.Context(), id, &filter)
 	if err != nil {
 		c.Error(err)
@@ -449,7 +453,7 @@ func (h *PlanHandler) ListPlanVersions(c *gin.Context) {
 
 // @Summary Publish plan version
 // @ID publishPlanVersion
-// @Description Use after changing a plan's prices. Publishes the unpublished price changes as the plan's next version to the chosen audience: new contracts only, or every existing subscription too. Returns 400 when there is nothing to publish and 409 while a publish is already running.
+// @Description Use after changing a plan's prices. Publishes the unpublished price changes as the plan's next version to the chosen audience: new contracts only, or every existing subscription too. With nothing unpublished it starts the latest version's run again, to retry a run that failed or did not start. Returns 400 when the plan has never been published and has nothing to publish, and 409 while a publish is already running.
 // @Tags Plans
 // @x-scope "write"
 // @Accept json

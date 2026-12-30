@@ -12,7 +12,6 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/planversion"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
-	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	webhookDto "github.com/flexprice/flexprice/internal/webhook/dto"
@@ -676,16 +675,20 @@ func (s *PlanPriceSyncV2Suite) versionStatus() *dto.PlanVersionStatusResponse {
 	return plans.Items[0].VersionStatus
 }
 
-// Publishing refuses when nothing is unpublished, even while the latest version has not reached
-// every subscription, and otherwise publishes the next version.
-func (s *PlanPriceSyncV2Suite) TestPublishPlanVersion_RefusesThenPublishes() {
+// With nothing unpublished, publishing returns the latest version unchanged so its run can be
+// retried, and otherwise publishes the next version.
+func (s *PlanPriceSyncV2Suite) TestPublishPlanVersion_RetriesLatestThenPublishes() {
 	ctx := s.GetContext()
 	s.seedVersionTwoEndingP2(types.PlanVersionAudienceEveryone)
 	newContracts := dto.PublishPlanVersionRequest{Audience: types.PlanVersionAudienceNewContracts}
 
 	s.Equal(&dto.PlanVersionStatusResponse{Version: 2, LatestVersion: 2, SubscriptionsBehindCount: 4}, s.versionStatus())
-	_, err := s.svc.PublishPlanVersion(ctx, "plan_sync", newContracts)
-	s.True(ierr.IsInvalidOperation(err), "nothing is unpublished, got %v", err)
+	retried, err := s.svc.PublishPlanVersion(ctx, "plan_sync", newContracts)
+	s.Require().NoError(err)
+	s.Equal(2, retried.Version, "nothing is unpublished, so the latest version is returned")
+	s.Equal(types.PlanVersionAudienceEveryone, retried.Audience, "the retried run keeps the latest version's audience")
+	s.Equal(&dto.PlanVersionStatusResponse{Version: 2, LatestVersion: 2, SubscriptionsBehindCount: 4}, s.versionStatus(),
+		"no version is created")
 
 	s.createPrice("p4", types.PRICE_TYPE_USAGE, 6, nil)
 	s.Require().NoError(movePlanToNextVersion(ctx, s.svc.ServiceParams, "plan_sync"))

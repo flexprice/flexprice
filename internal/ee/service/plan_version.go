@@ -14,10 +14,10 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 )
 
-// PublishPlanVersion publishes the plan's unpublished price changes as its next version to the
-// request's audience, or returns ErrInvalidOperation when there are none. The caller starts the run.
-// It holds the plan pricing lock that every plan price write and subscription creation also take, so
-// the version's price_sequence covers exactly the price writes before it.
+// PublishPlanVersion publishes the plan's unpublished price changes as its next version to the request's
+// audience, or with none returns the latest version so the caller starts its run again (ErrInvalidOperation
+// when there is no version yet). It holds the plan pricing lock that every plan price write and subscription
+// creation also take, so the version's price_sequence covers exactly the price writes before it.
 func (s *planService) PublishPlanVersion(ctx context.Context, planID string, req dto.PublishPlanVersionRequest) (*dto.PublishPlanVersionResponse, error) {
 	if err := req.Validate(); err != nil {
 		return nil, err
@@ -53,6 +53,12 @@ func (s *planService) PublishPlanVersion(ctx context.Context, planID string, req
 		priceSequence, err := s.PlanPriceSyncRepo.CurrentPlanSequence(txCtx, planID)
 		if err != nil {
 			return err
+		}
+		// Nothing new: the latest version's run is started again, as the deprecated sync endpoint does,
+		// so a failed or rejected run can be retried.
+		if priceSequence <= publishedSequence && len(latestVersions) > 0 {
+			version = latestVersions[0]
+			return nil
 		}
 		if priceSequence <= publishedSequence {
 			return ierr.NewError("plan has no unpublished price changes").
