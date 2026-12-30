@@ -6,7 +6,7 @@ infrastructure** (rather than spinning up local Docker for Postgres, Kafka,
 ClickHouse, etc.).
 
 This is meant for AI-agent-driven sessions (Claude Code / Cursor) as well as
-humans. It complements [`LOCAL_TESTING.md`](../LOCAL_TESTING.md) (Docker-based
+humans. It complements [`development.md`](operations/development.md) (Docker-based
 local setup) — use this doc when you want to point a locally-built server at
 already-deployed staging resources.
 
