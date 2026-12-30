@@ -331,6 +331,11 @@ func TestPausesAndStop(t *testing.T) {
 	assert.Equal(t, utc(time.December, 9, 0), *expiry.At)
 	require.True(t, EndHold(cfg, st, *expiry.At))
 	assert.Equal(t, ActionWait, NextAction(cfg, st, *expiry.At).Kind, "the staged step still waits for its decision")
+	st.CompleteStep(*expiry.At, false)
+	followUp := NextAction(cfg, st, *expiry.At)
+	assert.Equal(t, "s2", followUp.StepID)
+	assert.True(t, followUp.PromiseMissed, "skipping the draft staged before the promise expired keeps the follow-up")
+	assert.True(t, followUp.NeedsApproval, "the otherwise automatic step takes the missed-promise approval")
 
 	stopCfg := highValue(t, func(c *Config) { c.Stop.AfterDaysOverdue = 2 })
 	stop := NextAction(stopCfg, NewState(overdueAt, ""), overdueAt)

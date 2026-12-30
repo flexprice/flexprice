@@ -175,9 +175,12 @@ func (s *State) StageStep(a Action, at time.Time, reminderID string) {
 
 // CompleteStep moves past the current step; sent steps restart the wait and count as the day's touch.
 func (s *State) CompleteStep(at time.Time, sent bool) {
+	// A step staged before a promise expired was written without the missed-promise wording, so the next step keeps it.
+	if s.Pending == nil || s.Pending.PromiseMissed {
+		s.MissedWording = false
+	}
 	s.NextStep++
 	s.Pending = nil
-	s.MissedWording = false
 	if sent {
 		s.LastSendAt, s.LastTouchAt = &at, &at
 	}
