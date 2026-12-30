@@ -6,10 +6,11 @@ Commands and environment notes for running the backend. The rules for writing co
 
 Go version from `go.mod`. `make test` installs `typst` into `~/.local/bin` through `scripts/install-typst.sh` (needs network). Add `$HOME/.local/bin` to `PATH`.
 
-## Two ways to run
+## Three ways to run
 
-1. **Self-contained local Docker** (default). The committed `.env.local` points every dependency at local containers. No secrets needed.
-2. **Against shared staging infra** ([REMOTE_DEV_INSTANCE_SETUP.md](../REMOTE_DEV_INSTANCE_SETUP.md)). A `./.env` (chmod 600, never committed) holds staging credentials and `make run-server` uses it.
+1. **`make local-backend`** (start here). One command starts the containers, applies the versioned migrations to its own database, `flexprice_local`, creates the topics and runs the API, consumers and Temporal workers in the foreground. In a second terminal, `make local-verify` signs up a new test tenant and checks auth, usage events, wallet, Temporal and billing. Run it before a PR that changes one of those. The [README](../../README.md#run-and-verify-the-local-backend) lists its suites and says how to stop it.
+2. **Local Docker, step by step.** The committed `.env.local` points every dependency at local containers. No secrets needed. Use this when you want the seeded tenant and its API key, or the API and the consumer in separate processes. The steps are [below](#bring-up-the-local-stack).
+3. **Against shared staging infra** ([REMOTE_DEV_INSTANCE_SETUP.md](../REMOTE_DEV_INSTANCE_SETUP.md)). A `./.env` (chmod 600, never committed) holds staging credentials and `make run-server` uses it.
 
 The targets differ in which env file they load, and that decides which database you touch:
 
@@ -33,6 +34,8 @@ make run-local               # API + consumer + workers in one process
 curl http://localhost:8080/health   # {"status":"ok"}
 ```
 
+To run the API and the consumer separately, as production does, replace `make run-local` with `make run-local-api` in one terminal and `make run-local-consumer` in another.
+
 Auth for `/v1/*` locally: `-H "x-api-key: sk_local_flexprice_test_key" -H "x-environment-id: 00000000-0000-0000-0000-000000000000"`.
 
 `make up` / `make down` start and stop everything through Compose, and `make restart-flexprice` restarts only the Flexprice services. `make dev-setup`, `make setup-local` and `make clean-start` build the whole stack in containers and migrate only the local database. `make clean-start` deletes the Compose volumes first, so it starts from an empty Postgres volume; see the caveat below.
@@ -40,10 +43,44 @@ Auth for `/v1/*` locally: `-H "x-api-key: sk_local_flexprice_test_key" -H "x-env
 ### Caveats
 
 - Temporal is off by default locally (`FLEXPRICE_TEMPORAL_ENABLED="false"` in `.env.local`). Turn it on, and start the container, only when testing workflows.
-- `make init-kafka` does not create the webhook topic `flexprice_system_events`; without it the server logs a reconnect loop, and billing events post no journal entries and sync no contracts. Create it once:
-  `docker compose exec -T kafka kafka-topics --bootstrap-server kafka:9092 --create --if-not-exists --topic flexprice_system_events --partitions 1 --replication-factor 1`.
+- `make init-kafka` misses some topics, and Compose turns automatic topic creation off. Without `flexprice_system_events` the server logs a reconnect loop, and billing events post no journal entries and sync no contracts. Without `raw_events`, raw events are never consumed. The rest are dead-letter topics. Create them once; `make local-backend` already does:
+
+  ```bash
+  for topic in flexprice_system_events raw_events event_processing_dlq event_processing_lazy_dlq \
+               meter_usage_tracking_service_dlq meter_usage_tracking_service_lazy_dlq; do
+    docker compose exec -T kafka kafka-topics --bootstrap-server kafka:9092 \
+      --create --if-not-exists --topic "$topic" --partitions 1 --replication-factor 1
+  done
+  ```
+
 - Tests need no infrastructure: `internal/testutil` provides in-memory stores.
 - Fresh Postgres volume trap: Compose mounts `migrations/postgres/` as the container init directory, and `V5__settings_unique_published_only.up.sql` indexes `settings` before Ent has created it, so initialisation fails on an empty volume. Until that file is moved out of the init mount, reuse an existing volume or start the container with that file temporarily removed, then run the sequence above. A volume that predates V5 still has the old `settings_tenant_id_environment_id_status_key` index, which Ent never drops; apply that file by hand after `make migrate-local`.
+
+### Common problems
+
+| Problem | Cause and fix |
+|---|---|
+| `address already in use :8080` | Another server is running. `lsof -i:8080` shows which one; stop it |
+| The consumer logs that a topic does not exist | Create the missing topics with the loop above |
+| `Invalid API key` with the local key | The key comes from `.env.local`, so the server has to be started with a `make run-local*` target. `make run-server` does not load it |
+| The key works but the request is refused over its environment | The `x-environment-id` header is missing, or the database was not seeded. Run `make seed-db`. With `make local-backend`, sign up instead: `flexprice_local` is never seeded |
+| The ClickHouse table `raw_events` is empty | This server only reads that table. Raw events sent to the API go through Kafka and land in `events` |
+
+### Postman
+
+Import `docs/swagger/swagger-3-0.json`. Set the base URL to `http://localhost:8080/v1` and send the two headers above. They work on a seeded database.
+
+### Try the ingestion filter
+
+The `event_ingestion_filter` setting drops raw events (`POST /v1/events/raw/bulk`) from customers that are not on a list. Events sent to `/v1/events` are not affected. Changing any setting needs a super admin, which the local API key is not, so use the token from a [signup](#integration-sanity-suite):
+
+```bash
+curl -s -X PUT localhost:8080/v1/settings/event_ingestion_filter \
+  -H "Authorization: Bearer <token>" -H "X-Environment-ID: <env>" -H 'Content-Type: application/json' \
+  -d '{"value": {"enabled": true, "allowed_external_customer_ids": ["customer-1"]}}'
+```
+
+Turning it on with an empty list is refused, because that would drop everything.
 
 ## Deployment modes
 
@@ -85,6 +122,10 @@ Set `LINT_BASE` to the actual PR target, for example `make check-changed LINT_BA
 | Service logs | `docker compose logs -f flexprice-api` (or `-consumer`, `-worker`) |
 
 Local URLs: API `http://localhost:8080`, Temporal UI `http://localhost:8088`, Kafka UI `http://localhost:8084` (`docker compose --profile dev up -d kafka-ui`), ClickHouse HTTP `http://localhost:8123`. SDK base URLs include `/v1`.
+
+From your machine, PostgreSQL is on `localhost:5432` and ClickHouse on `localhost:9000`, both with user `flexprice` and password `flexprice123`. Kafka is on `localhost:29092`.
+
+To store invoice PDFs in S3, set `s3.enabled: true` and the `s3` values in `internal/config/config.yaml`. The permissions it needs are in [AWS-IAM.md](../../internal/ee/infrastructure/helm/docs/AWS-IAM.md).
 
 Every ClickHouse query is bounded by a hardcoded `max_memory_usage` of 90 GB.
 
