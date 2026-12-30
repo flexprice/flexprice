@@ -21,7 +21,7 @@ There is one Go binary. `FLEXPRICE_DEPLOYMENT_MODE` decides what a process does,
 | --- | --- | --- |
 | Billing state | PostgreSQL through Ent | Invoices, wallets and subscriptions need transactions and row locks |
 | Usage | ClickHouse | High-volume inserts and aggregates over time windows |
-| Messaging | Kafka through Watermill | Usage events and system events. Retries and dead-lettering are set once, in `internal/pubsub/router/router.go` |
+| Messaging | Kafka through Watermill | Usage events and system events. The retry policy is set once, in `internal/pubsub/router/router.go`. Each handler names its own dead-letter topic when it registers |
 | Long-running work | Temporal | Billing runs, provider syncs, exports and schedules survive a restart and retry one step at a time |
 | Wiring | Uber Fx | Every provider is registered in `cmd/server/main.go` |
 | Sign-in | JWT or API key | An API key is looked up in the config first, then in the database |

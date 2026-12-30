@@ -297,5 +297,6 @@ On a cluster, a statement without `ON CLUSTER` reaches one node, while the ledge
 replicates to all of them. The other replicas then report the migration as applied
 without having the table. That is why the replicated form has its own folder.
 
-`make migrate-check-clickhouse-parity` fails when the three folders describe
-different schemas.
+`make migrate-check-clickhouse-parity` fails when the three folders disagree on
+tables, column names, indexes or projections. It does not compare column types,
+engines or `MODIFY` statements, so check those by eye.

@@ -74,7 +74,7 @@ Whole pipeline asynchronous beyond initial HTTP acknowledgement semantics (consu
 ## Retry behavior
 
 - Watermill Retry middleware exponential backoff capped (`internal/pubsub/router/router.go`).
-- After the retries, the message goes to the handler's dead-letter topic. Without one it is redelivered until it succeeds. See [retry-handling.md](retry-handling.md).
+- After the retries, the message goes to the handler's dead-letter topic. Without one it is redelivered until it succeeds. An event held back because its customer's events are being deleted is also redelivered, never dead-lettered. See [retry-handling.md](retry-handling.md).
 
 ## State transitions
 
