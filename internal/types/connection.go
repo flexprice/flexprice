@@ -836,6 +836,15 @@ const MailboxMetaSenderStatus = "sender_status"
 // last authorized its grant.
 const MailboxMetaAuthorizedAt = "authorized_at"
 
+// Nylas connection metadata keys: the mailbox's provider, the address and display name its grant signs in as, and the
+// hash of the grant, by which the mailbox is found without decrypting it.
+const (
+	MailboxMetaProvider     = "provider"
+	MailboxMetaEmailAddress = "email_address"
+	MailboxMetaDisplayName  = "display_name"
+	MailboxMetaGrantHash    = "grant_hash"
+)
+
 // MailboxStatus says whether a Nylas mailbox can send.
 type MailboxStatus string
 

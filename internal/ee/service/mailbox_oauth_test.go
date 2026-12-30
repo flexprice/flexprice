@@ -399,7 +399,7 @@ func TestConnectGrant_AGrantDeletedWhileBeingStoredAsksForReconnection(t *testin
 
 			_, err := s.connectGrant(ctx, "code-1", mailboxOAuthState{Provider: types.MailboxProviderGoogle})
 			require.NoError(t, err)
-			require.NoError(t, s.MarkGrantDisconnected(context.Background(), "grant-1", deletedAt))
+			require.NoError(t, s.markGrantDisconnected(context.Background(), "grant-1", deletedAt))
 
 			conns, err := repo.List(ctx, types.NewNoLimitConnectionFilter())
 			require.NoError(t, err)
@@ -681,7 +681,7 @@ func TestConnectGrant_AGrantNotificationDuringStorageMarksTheStoredMailbox(t *te
 		}
 
 		go func() {
-			notified <- s.MarkGrantDisconnected(context.Background(), "grant-1", deletedAt)
+			notified <- s.markGrantDisconnected(context.Background(), "grant-1", deletedAt)
 		}()
 
 		select {
