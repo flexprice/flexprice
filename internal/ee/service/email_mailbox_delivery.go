@@ -10,7 +10,6 @@ import (
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
-	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	"github.com/flexprice/flexprice/internal/email"
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -215,64 +214,27 @@ func outboundFor(e *emaillog.EmailLog, composed *composedEmail) emailtypes.Outbo
 }
 
 func (s *emailNotificationService) recordMailboxSend(ctx context.Context, cur *emaillog.EmailLog, send *mailboxSend, res emailtypes.SendResult) error {
-	sentAt := clock.Now()
-
 	b := emaillog.NewEmailLogBuilder(cur).
 		WithProviderMessageID(res.ProviderMessageID).
-		WithSentAt(sentAt).
+		WithSentAt(clock.Now()).
 		WithDeliveryStatus(types.EmailDeliveryStatusSent)
 	for k, v := range send.composed.metadata {
 		b = b.WithMetadata(k, v)
 	}
-	threads := NewEmailThreadService(s.ServiceParams)
-	threadID := ""
 
-	if cur.EntityType == types.SystemEntityTypeInvoice {
-		var err error
-		if threadID, err = s.openMailboxThread(ctx, threads, cur, send, res, sentAt); err != nil {
-			return err
-		}
-	}
-	if threadID != "" {
-		// Its copy from the mailbox may have been recorded first, when the send joined a thread already recorded.
-		if err := threads.SupersedeMailboxCopy(ctx, threadID, res.ProviderMessageID, types.BareAddress(cur.FromAddress)); err != nil {
-			return err
-		}
-
-		bodyText := lo.CoalesceOrEmpty(cur.Metadata[emaillog.MetaReminderBody], send.composed.content.Text)
-
-		b = b.WithThreadMessage(threadID, utils.MapString(send.conn.Metadata, "display_name"), bodyText, send.attachmentNames())
-		if send.resumed && res.ProviderThreadID != "" {
-			// Saved with the sent status: replies may already be in the thread, and are read from the mailbox until
-			// that succeeds (ReconcileMailboxThread).
-			b = b.WithPendingProviderThread(res.ProviderThreadID)
-		}
+	if cur.EntityType != types.SystemEntityTypeInvoice {
+		return s.EmailLogRepo.Update(ctx, b.Build())
 	}
 
-	if err := s.EmailLogRepo.Update(ctx, b.Build()); err != nil || threadID == "" {
-		return err
-	}
-	// A copy superseded above may have counted as the merchant's answer; the email replacing it never does.
-	return threads.RecomputeReplyState(ctx, threadID, types.BareAddress(cur.FromAddress))
-}
-
-// openMailboxThread records the thread a mailbox send to an invoice's customer opened or joined, under the invoice's
-// conversation lock.
-func (s *emailNotificationService) openMailboxThread(ctx context.Context, threads EmailThreadService, e *emaillog.EmailLog, send *mailboxSend, res emailtypes.SendResult, sentAt time.Time) (string, error) {
-	if err := threads.LockInvoiceConversation(ctx, e.EntityID); err != nil {
-		return "", err
+	bodyText := lo.CoalesceOrEmpty(cur.Metadata[emaillog.MetaReminderBody], send.composed.content.Text)
+	b = b.WithThreadMessage(utils.MapString(send.conn.Metadata, "display_name"), bodyText, send.attachmentNames())
+	if send.resumed && res.ProviderThreadID != "" {
+		// Saved with the sent status: replies may already be in the thread, and are read from the mailbox until
+		// that succeeds (ReconcileMailboxThread).
+		b = b.WithPendingProviderThread(res.ProviderThreadID)
 	}
 
-	return threads.RecordInvoiceThread(ctx, &emailthread.EmailThread{
-		ID:               types.GenerateUUIDWithPrefix(types.UUIDPrefixEmailThread),
-		EntityType:       types.SystemEntityTypeInvoice,
-		EntityID:         e.EntityID,
-		ConnectionID:     lo.ToPtr(send.conn.ID),
-		Provider:         types.EmailProviderNylas,
-		ProviderThreadID: res.ProviderThreadID,
-		Subject:          lo.ToPtr(e.Subject),
-		BaseModel:        types.BaseModel{CreatedAt: sentAt},
-	})
+	return NewEmailThreadService(s.ServiceParams).RecordMailboxSend(ctx, b.Build(), res.ProviderThreadID)
 }
 
 // recordAfterFailedRecording retries once, then marks the email sent with its provider thread so it is never sent

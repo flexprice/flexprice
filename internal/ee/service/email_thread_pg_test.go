@@ -199,13 +199,13 @@ func TestConversationMerchantFollowUpAloneIsNoExchange(t *testing.T) {
 	noon := time.Now().UTC().Truncate(time.Hour)
 	threadID := f.upsert(f.ctx, t, "inv_thread", "pthread-follow-up", noon)
 	f.record(t, threadID, "msg-follow-up", types.EmailDirectionOutbound, noon.Add(time.Minute))
-	require.NoError(t, f.p.RecomputeReplyState(f.ctx, threadID, "ar@flex.test"))
+	require.NoError(t, f.p.recomputeReplyState(f.ctx, threadID, "ar@flex.test"))
 	awaiting, at := f.replyState(t, threadID)
 	require.False(t, awaiting)
 	require.Nil(t, at, "a follow-up alone is not a customer reply")
 
 	f.record(t, threadID, "msg-customer", types.EmailDirectionInbound, noon.Add(2*time.Minute))
-	require.NoError(t, f.p.RecomputeReplyState(f.ctx, threadID, "ar@flex.test"))
+	require.NoError(t, f.p.recomputeReplyState(f.ctx, threadID, "ar@flex.test"))
 	awaiting, at = f.replyState(t, threadID)
 	require.True(t, awaiting, "the customer's message after the follow-up awaits an answer")
 	require.True(t, lo.FromPtr(at).Equal(noon.Add(2*time.Minute)))
@@ -266,7 +266,7 @@ func TestConversationReplyStateConvergesWhateverTheArrivalOrder(t *testing.T) {
 				_, recorded, err := f.p.recordThreadMessage(f.ctx, rows[key])
 				require.NoError(t, err, name)
 				require.True(t, recorded, name)
-				require.NoError(t, f.p.RecomputeReplyState(f.ctx, threadID, "ar@flex.test"), name)
+				require.NoError(t, f.p.recomputeReplyState(f.ctx, threadID, "ar@flex.test"), name)
 			}
 
 			awaiting, at := f.replyState(t, threadID)
@@ -278,7 +278,7 @@ func TestConversationReplyStateConvergesWhateverTheArrivalOrder(t *testing.T) {
 		threadID := f.upsert(f.ctx, t, "inv_thread", "pthread-order-0", noon)
 		_, err := f.raw.Exec(`UPDATE email_threads SET awaiting_reply = $2 WHERE id = $1`, threadID, answered)
 		require.NoError(t, err)
-		require.True(t, ierr.IsNotFound(f.p.RecomputeReplyState(f.other, threadID, "ar@flex.test")))
+		require.True(t, ierr.IsNotFound(f.p.recomputeReplyState(f.other, threadID, "ar@flex.test")))
 		awaiting, _ := f.replyState(t, threadID)
 		require.Equal(t, answered, awaiting, "another environment cannot change the thread")
 	}
@@ -289,7 +289,7 @@ func TestConversationWritesByIDReportAMissingRow(t *testing.T) {
 	noon := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
 	threadID := f.upsert(f.ctx, t, "inv_thread", "pthread-missing", noon)
 	f.record(t, threadID, "msg-missing", types.EmailDirectionInbound, noon)
-	require.NoError(t, f.p.RecomputeReplyState(f.ctx, threadID, "ar@flex.test"))
+	require.NoError(t, f.p.recomputeReplyState(f.ctx, threadID, "ar@flex.test"))
 
 	readUpdatedAt := func() time.Time {
 		var updatedAt time.Time
@@ -299,11 +299,11 @@ func TestConversationWritesByIDReportAMissingRow(t *testing.T) {
 	}
 	before := readUpdatedAt()
 
-	require.NoError(t, f.p.RecomputeReplyState(f.ctx, threadID, "ar@flex.test"), "an unchanged state is not an error")
+	require.NoError(t, f.p.recomputeReplyState(f.ctx, threadID, "ar@flex.test"), "an unchanged state is not an error")
 	require.True(t, readUpdatedAt().Equal(before), "an unchanged state is not written")
 
 	for name, ctx := range map[string]context.Context{"missing": f.ctx, "other environment": f.other} {
 		id := lo.Ternary(name == "missing", "thread_missing", threadID)
-		require.True(t, ierr.IsNotFound(f.p.RecomputeReplyState(ctx, id, "ar@flex.test")), name)
+		require.True(t, ierr.IsNotFound(f.p.recomputeReplyState(ctx, id, "ar@flex.test")), name)
 	}
 }

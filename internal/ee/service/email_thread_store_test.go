@@ -36,7 +36,7 @@ func TestRecordInvoiceThread_ReusesTheProviderThread(t *testing.T) {
 			p := &emailThreadService{ServiceParams{InvoiceRepo: invoices, EmailThreadRepo: threads}}
 
 			record := func() string {
-				id, err := p.RecordInvoiceThread(ctx, &emailthread.EmailThread{
+				id, err := p.recordInvoiceThread(ctx, &emailthread.EmailThread{
 					ID: types.GenerateUUIDWithPrefix(types.UUIDPrefixEmailThread), EntityType: types.SystemEntityTypeInvoice,
 					EntityID: "inv_1", ConnectionID: lo.ToPtr("conn_1"), Provider: types.EmailProviderNylas, ProviderThreadID: "pthread-1",
 				})

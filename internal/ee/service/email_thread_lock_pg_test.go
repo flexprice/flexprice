@@ -101,7 +101,7 @@ func TestCustomerReplyRecordedAfterTheApprovalStopsTheReminder(t *testing.T) {
 			return err
 		}
 
-		return p.RecomputeReplyState(txCtx, threadID, "ar@flex.test")
+		return p.recomputeReplyState(txCtx, threadID, "ar@flex.test")
 	}))
 
 	var replied bool
@@ -141,7 +141,7 @@ func TestThreadRecordedDuringASettlementWaitsForIt(t *testing.T) {
 
 	record := func(lockTimeout string) error {
 		return db.WithTx(ctx, func(txCtx context.Context) error {
-			if err := p.LockInvoiceConversation(txCtx, invoiceID); err != nil {
+			if err := p.lockInvoiceConversation(txCtx, invoiceID); err != nil {
 				return err
 			}
 			// Set after the conversation lock, which sets its own lock_timeout.
@@ -149,7 +149,7 @@ func TestThreadRecordedDuringASettlementWaitsForIt(t *testing.T) {
 				return err
 			}
 
-			_, err := p.RecordInvoiceThread(txCtx, &emailthread.EmailThread{
+			_, err := p.recordInvoiceThread(txCtx, &emailthread.EmailThread{
 				ID: types.GenerateUUIDWithPrefix(types.UUIDPrefixEmailThread), EntityType: types.SystemEntityTypeInvoice,
 				EntityID: invoiceID, ConnectionID: &connID, Provider: types.EmailProviderNylas, ProviderThreadID: "pthread-" + invoiceID,
 			})
