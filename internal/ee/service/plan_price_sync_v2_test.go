@@ -752,3 +752,38 @@ func (s *PlanPriceSyncV2Suite) TestListPlanVersions_Filters() {
 		})
 	}
 }
+
+// A subscription that kept p2 through a New contracts v2 moves to the price an Everyone v3 replaces
+// p2_1 with, so one line bills the charge.
+func (s *PlanPriceSyncV2Suite) TestApplyPlanVersion_EveryoneEndsTheChargeASkippedVersionReplaced() {
+	ctx := s.GetContext()
+	prices := s.GetStores().PriceRepo
+	s.seedVersionTwoEndingP2(types.PlanVersionAudienceNewContracts)
+	_, err := s.svc.ApplyPlanVersion(ctx, "plan_sync")
+	s.Require().NoError(err)
+
+	p21, err := prices.Get(ctx, "p2_1")
+	s.Require().NoError(err)
+	p21.EndDate = lo.ToPtr(newPriceEnd)
+	p21.Sequence = 6
+	s.Require().NoError(prices.Update(ctx, p21, false))
+	s.createPrice("p2_2", types.PRICE_TYPE_USAGE, 7, nil)
+	p22, err := prices.Get(ctx, "p2_2")
+	s.Require().NoError(err)
+	p22.ParentPriceID = "p2"
+	p22.StartDate = lo.ToPtr(newPriceEnd)
+	p22.CreatedAt = v2PricesAt.Add(2 * time.Hour)
+	s.Require().NoError(prices.Update(ctx, p22, false))
+	s.createVersion(3, types.PlanVersionAudienceEveryone, 7, v2PricesAt.Add(3*time.Hour))
+
+	_, err = s.svc.ApplyPlanVersion(ctx, "plan_sync")
+	s.Require().NoError(err)
+
+	for _, id := range []string{"sub_p1_p2", "sub_draft"} {
+		s.ElementsMatch([]string{"p1", "p2_2"}, s.openPriceIDs(id), id)
+		s.True(s.lineItemEnds(id)["p2"].Equal(newPriceEnd), "%s's p2 line ends where p2_2 starts", id)
+	}
+	s.ElementsMatch([]string{"p1", "p2_2"}, s.openPriceIDs("sub_p1"))
+	s.ElementsMatch([]string{"p1", "override_p2"}, s.openPriceIDs("sub_override"), "the override stays and blocks p2_2")
+	s.requireOnVersion(seededSubIDs, 3, 7)
+}

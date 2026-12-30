@@ -1147,6 +1147,11 @@ func planChangeRequestFromCheckoutParams(params *types.ChangePlanParams) dto.Sub
 
 func (s *subscriptionService) applyChangePlanCheckoutParams(ctx context.Context, params *types.ChangePlanParams) error {
 	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		// Same lock as executePlanChangeAt, so the target version and its prices are read together.
+		if err := s.DB.LockSharedWithWait(txCtx, planPricingLock(txCtx, params.TargetPlanID)); err != nil {
+			return err
+		}
+
 		txCtx = activity.WithAction(txCtx, params.SubscriptionID, activity.SubscriptionPlanChanged)
 		sub, err := s.loadSubscriptionForChange(txCtx, params.SubscriptionID, true)
 		if err != nil {

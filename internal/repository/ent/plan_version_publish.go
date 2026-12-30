@@ -151,7 +151,7 @@ func (r *planPriceSyncRepository) TerminatePlanVersionLineItems(
 		SET end_date   = GREATEST(COALESCE(li.start_date, p.end_date), p.end_date),
 		    updated_at = NOW(),
 		    updated_by = $4
-		FROM subscriptions s, prices p
+		FROM subscriptions s, prices p, prices lp
 		WHERE s.tenant_id        = $1
 		  AND s.environment_id   = $2
 		  AND s.id               = ANY($5)
@@ -169,12 +169,20 @@ func (r *planPriceSyncRepository) TerminatePlanVersionLineItems(
 		  AND li.entity_type     = '%s'
 		  AND li.end_date IS NULL
 		  AND li.subscription_id = s.id
-		  AND li.price_id        = p.id
+		  AND lp.tenant_id       = $1
+		  AND lp.environment_id  = $2
+		  AND lp.id              = li.price_id
+		  AND lp.entity_type     = '%s'
+		  -- The line bills p's charge: p itself, or an older price of it the sub kept through a New contracts
+		  -- version. A newer price of the charge is its replacement and stays open.
+		  AND COALESCE(NULLIF(lp.parent_price_id, ''), lp.id) = COALESCE(NULLIF(p.parent_price_id, ''), p.id)
+		  AND (lp.id = p.id OR lp.sequence <= s.synced_price_sequence)
 	`,
 		string(types.PRICE_ENTITY_TYPE_PLAN),
 		string(types.PRICE_TYPE_USAGE),
 		string(types.StatusPublished),
 		string(types.SubscriptionLineItemEntityTypePlan),
+		string(types.PRICE_ENTITY_TYPE_PLAN),
 	)
 
 	result, qerr := r.client.Writer(ctx).ExecContext(
@@ -242,14 +250,39 @@ func (r *planPriceSyncRepository) endPlanVersionMarkedUpLines(
 			price.SequenceGT(minSequence),
 			price.SequenceLTE(p.Version.PriceSequence),
 		).
-		Select(price.FieldID, price.FieldEndDate, price.FieldSequence).
+		Select(price.FieldID, price.FieldEndDate, price.FieldSequence, price.FieldParentPriceID).
 		All(ctx)
 	if err != nil {
 		return 0, ierr.WithError(err).WithHint("Failed to load ended plan prices").Mark(ierr.ErrDatabase)
 	}
+	if len(prices) == 0 {
+		return 0, nil
+	}
 	ended := make(map[string]endedSourcePrice, len(prices))
+	endedByCharge := make(map[string]endedSourcePrice, len(prices))
 	for _, ep := range prices {
 		ended[ep.ID] = endedSourcePrice{EndDate: *ep.EndDate, Sequence: ep.Sequence}
+		endedByCharge[lo.CoalesceOrEmpty(lo.FromPtr(ep.ParentPriceID), ep.ID)] = ended[ep.ID]
+	}
+
+	// A copy of an older price of the same charge, kept through a New contracts version, ends with the charge.
+	keptPrices, err := reader.Price.Query().
+		Where(
+			price.TenantID(tenantID),
+			price.EnvironmentID(environmentID),
+			price.EntityType(types.PRICE_ENTITY_TYPE_PLAN),
+			price.EntityID(p.Version.PlanID),
+			price.EndDateNotNil(),
+			price.SequenceLTE(minSequence),
+			price.Or(price.IDIn(lo.Keys(endedByCharge)...), price.ParentPriceIDIn(lo.Keys(endedByCharge)...)),
+		).
+		Select(price.FieldID, price.FieldParentPriceID).
+		All(ctx)
+	if err != nil {
+		return 0, ierr.WithError(err).WithHint("Failed to load kept plan prices").Mark(ierr.ErrDatabase)
+	}
+	for _, kp := range keptPrices {
+		ended[kp.ID] = endedByCharge[lo.CoalesceOrEmpty(lo.FromPtr(kp.ParentPriceID), kp.ID)]
 	}
 
 	return endLinesOnMarkedUpCopies(ctx, reader, r.client.Writer(ctx), ended,

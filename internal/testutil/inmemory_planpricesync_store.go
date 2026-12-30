@@ -720,7 +720,9 @@ func (r *InMemoryPlanPriceSyncStore) TerminatePlanVersionLineItems(
 		r.subStore.mu.RUnlock()
 	}
 
-	return r.terminateEndedLineItems(ctx, p.Version.PlanID, p.Version.PriceSequence, syncedSeqs, r.markupCopies(ctx)), nil
+	markupCopies := r.markupCopies(ctx)
+	ended := r.terminateEndedLineItems(ctx, p.Version.PlanID, p.Version.PriceSequence, syncedSeqs, markupCopies)
+	return ended + r.endKeptChargeLines(ctx, p.Version, syncedSeqs, markupCopies), nil
 }
 
 // StampSubsAsPublished moves the given subs of the plan below the version, or on it below its
@@ -814,4 +816,49 @@ func (r *InMemoryPlanPriceSyncStore) ReanchorSubPlanVersion(
 		sub.UpdatedBy = uid
 	}
 	return nil
+}
+
+// endKeptChargeLines mirrors the second match of the TerminatePlanVersionLineItems SQL: an open line on an
+// older price of a charge, kept through a New contracts version, ends with the charge's price the version ended.
+func (r *InMemoryPlanPriceSyncStore) endKeptChargeLines(ctx context.Context, version *planversion.PlanVersion, syncedSeqs map[string]int64, markupCopies map[string]*price.Price) int {
+	if r.lineItemStore == nil {
+		return 0
+	}
+	planPrices := r.planPrices(ctx, version.PlanID)
+	planPriceByID := lo.KeyBy(planPrices, func(p *price.Price) string { return p.ID })
+
+	r.lineItemStore.mu.Lock()
+	defer r.lineItemStore.mu.Unlock()
+
+	updated := 0
+	for _, li := range r.lineItemStore.items {
+		if li == nil || li.Status != types.StatusPublished || li.EntityType != types.SubscriptionLineItemEntityTypePlan || !li.EndDate.IsZero() {
+			continue
+		}
+		syncedSeq, ok := syncedSeqs[li.SubscriptionID]
+		if !ok || !scopedByCtx(ctx, li.TenantID, li.EnvironmentID) {
+			continue
+		}
+		planPriceID := li.PriceID
+		if copied, isCopy := markupCopies[li.PriceID]; isCopy && copied.EntityID == li.SubscriptionID {
+			planPriceID = copied.OverriddenPriceID
+		}
+		kept, ok := planPriceByID[planPriceID]
+		if !ok || kept.EndDate == nil || kept.Sequence > syncedSeq {
+			continue
+		}
+		for _, pp := range planPrices {
+			if pp.EndDate == nil || pp.Sequence <= syncedSeq || pp.Sequence > version.PriceSequence || pp.GetRootPriceID() != kept.GetRootPriceID() {
+				continue
+			}
+			li.EndDate = *pp.EndDate
+			if li.StartDate.After(li.EndDate) {
+				li.EndDate = li.StartDate
+			}
+			li.UpdatedAt = time.Now().UTC()
+			updated++
+			break
+		}
+	}
+	return updated
 }

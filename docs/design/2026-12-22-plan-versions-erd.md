@@ -526,7 +526,8 @@ published. Where this section and an earlier one disagree, this section wins.
    with 409.
 5. The run pages the latest version's targets. For an Everyone version it adds the missing prices that are
    active and have a sequence above the subscription's synced sequence, and ends the open line items of
-   prices ended in the same range. For a New contracts version it does neither. Either way it then stamps
+   prices ended in the same range. That includes a line still on an older price of the same charge, kept
+   through a New contracts version. For a New contracts version it does neither. Either way it then stamps
    `plan_version = N` and `synced_price_sequence = N.price_sequence`.
 
 ```mermaid
@@ -631,6 +632,7 @@ Accepted edges:
 | Publish with unpublished changes while the latest version still has targets | Version N + 1 inserted. Its run brings those subscriptions up from their own synced sequence |
 | New contracts publish | Every target is stamped to N. No line item is added or ended, including on subscriptions created on N |
 | Everyone after a New contracts version | Subscriptions get the Everyone version's changes only |
+| Everyone changes a charge a New contracts version changed | The line kept on the older price ends where the new price starts, so one line bills the charge |
 | Everyone ends a price a subscription never had | No line item is added for it and nothing is ended |
 | Everyone adds a price created with a future end date | Every target gets it with that end date |
 | Paused, then resumed | Not a target while paused. The next Everyone run catches it up from its synced sequence |
