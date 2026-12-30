@@ -20,7 +20,7 @@ type ArrWaterfallRequest struct {
 	CustomerIDs  []string                       `json:"customer_ids,omitempty"`
 	PlanIDs      []string                       `json:"plan_ids,omitempty"`
 	ProductIDs   []string                       `json:"product_ids,omitempty"`
-	IncludeItems bool                           `json:"include_items,omitempty"`
+	IncludeRows  bool                           `json:"include_rows,omitempty"` // one row per customer or product with its ARR in every period
 	Movement     types.ARRWaterfallMovement     `json:"movement,omitempty"`
 	Limit        int                            `json:"limit,omitempty"`
 	Offset       int                            `json:"offset,omitempty"`
@@ -33,7 +33,7 @@ type ArrWaterfallResponse struct {
 	Currency   string                    `json:"currency,omitempty"`
 	Currencies []string                  `json:"currencies"`
 	Totals     []ArrWaterfallPeriodTotal `json:"totals"`
-	Items      []ArrWaterfallItem        `json:"items"`
+	Rows       []ArrWaterfallRow         `json:"rows"`
 	Pagination *types.PaginationResponse `json:"pagination,omitempty"`
 }
 
@@ -64,15 +64,19 @@ type ArrWaterfallCustomerCounts struct {
 	Closing int `json:"closing"`
 }
 
-// ArrWaterfallItem holds one unit's movement in a single reporting period.
-type ArrWaterfallItem struct {
-	PeriodStart  string                     `json:"period_start"`
-	CustomerID   string                     `json:"customer_id"`
-	CustomerName string                     `json:"customer_name,omitempty"`
-	ProductID    string                     `json:"product_id,omitempty"`
-	ProductName  string                     `json:"product_name,omitempty"`
-	Opening      decimal.Decimal            `json:"opening" swaggertype:"string"`
-	Closing      decimal.Decimal            `json:"closing" swaggertype:"string"`
-	Change       decimal.Decimal            `json:"change" swaggertype:"string"`
-	Movement     types.ARRWaterfallMovement `json:"movement"`
+// ArrWaterfallRow holds one customer's or product's ARR in every reporting period, changed or not.
+type ArrWaterfallRow struct {
+	CustomerID   string                  `json:"customer_id,omitempty"`
+	CustomerName string                  `json:"customer_name,omitempty"`
+	ProductID    string                  `json:"product_id,omitempty"` // empty for ARR without a product
+	ProductName  string                  `json:"product_name,omitempty"`
+	Periods      []ArrWaterfallRowPeriod `json:"periods"`
+}
+
+// ArrWaterfallRowPeriod holds a row's ARR at the end of one period and what changed during it.
+type ArrWaterfallRowPeriod struct {
+	PeriodStart string                `json:"period_start"`
+	Closing     decimal.Decimal       `json:"closing" swaggertype:"string"`
+	Change      decimal.Decimal       `json:"change" swaggertype:"string"`
+	Movements   ArrWaterfallMovements `json:"movements"`
 }

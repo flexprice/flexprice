@@ -38,7 +38,7 @@ func (s *InMemoryARRFactStore) QueryWaterfall(_ context.Context, q *analytics.AR
 	return &analytics.ARRWaterfallResult{
 		Currencies: []string{},
 		Totals:     []analytics.ARRWaterfallPeriodTotal{},
-		Items:      []analytics.ARRWaterfallItem{},
+		Rows:       []analytics.ARRWaterfallRow{},
 	}, nil
 }
 

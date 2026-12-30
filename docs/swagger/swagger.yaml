@@ -1619,27 +1619,6 @@ definitions:
       opening:
         type: integer
     type: object
-  ArrWaterfallItem:
-    properties:
-      change:
-        type: string
-      closing:
-        type: string
-      customer_id:
-        type: string
-      customer_name:
-        type: string
-      movement:
-        $ref: '#/definitions/types.ARRWaterfallMovement'
-      opening:
-        type: string
-      period_start:
-        type: string
-      product_id:
-        type: string
-      product_name:
-        type: string
-    type: object
   ArrWaterfallMovements:
     properties:
       churn:
@@ -1687,7 +1666,8 @@ definitions:
         type: string
       granularity:
         $ref: '#/definitions/types.ARRWaterfallGranularity'
-      include_items:
+      include_rows:
+        description: one row per customer or product with its ARR in every period
         type: boolean
       limit:
         type: integer
@@ -1719,18 +1699,45 @@ definitions:
         type: array
       currency:
         type: string
-      items:
-        items:
-          $ref: '#/definitions/ArrWaterfallItem'
-        type: array
       pagination:
         $ref: '#/definitions/types.PaginationResponse'
+      rows:
+        items:
+          $ref: '#/definitions/ArrWaterfallRow'
+        type: array
       status:
         $ref: '#/definitions/types.ARRWaterfallStatus'
       totals:
         items:
           $ref: '#/definitions/ArrWaterfallPeriodTotal'
         type: array
+    type: object
+  ArrWaterfallRow:
+    properties:
+      customer_id:
+        type: string
+      customer_name:
+        type: string
+      periods:
+        items:
+          $ref: '#/definitions/ArrWaterfallRowPeriod'
+        type: array
+      product_id:
+        description: empty for ARR without a product
+        type: string
+      product_name:
+        type: string
+    type: object
+  ArrWaterfallRowPeriod:
+    properties:
+      change:
+        type: string
+      closing:
+        type: string
+      movements:
+        $ref: '#/definitions/ArrWaterfallMovements'
+      period_start:
+        type: string
     type: object
   AttributedToCustomerResult:
     properties:
@@ -15825,9 +15832,9 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 604800000000000
     - 3600000000000
     - 7200000000000
+    - 604800000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -15835,9 +15842,9 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - CollectionsPaidWindow
     - EntitlementGrantMinDuration
     - ExportWorkflowTimeout
+    - CollectionsPaidWindow
   types.DurationUnit:
     enum:
     - second
@@ -31438,7 +31445,8 @@ paths:
       - application/json
       description: 'Use when showing ARR or MRR movement across periods (month, week,
         or day): opening, new, expansion, contraction, churn, closing, unit counts,
-        and NDR, with optional paged per-customer or per-customer-product items.'
+        and NDR, with optional paged rows (each customer or product with its ARR in
+        every period).'
       operationId: getArrWaterfall
       parameters:
       - description: ARR waterfall request
