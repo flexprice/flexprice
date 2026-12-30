@@ -8,11 +8,11 @@ nodes:
 - file: internal/api/v1/AGENTS.md
   owns:
   - internal/api/v1/**
-  synced_sha: 91c2c92c34ace8391bd132b1828459408a8a12c3
-  synced_at: '2026-12-30T11:37:04.338885+00:00'
+  synced_sha: 1b2272d040c292a679c72235aac865a48742ebfe
+  synced_at: '2026-12-30T11:48:08.244136+00:00'
 - file: internal/temporal/workflows/invoice/AGENTS.md
   owns:
   - internal/temporal/workflows/invoice/**
   - internal/temporal/activities/**
-  synced_sha: 91c2c92c34ace8391bd132b1828459408a8a12c3
-  synced_at: '2026-12-30T11:37:04.371488+00:00'
+  synced_sha: 1b2272d040c292a679c72235aac865a48742ebfe
+  synced_at: '2026-12-30T11:48:08.276881+00:00'
