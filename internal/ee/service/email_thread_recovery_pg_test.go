@@ -14,7 +14,6 @@ import (
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
-	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -306,49 +305,28 @@ func TestReplyMatchesAThreadRecordedAfterTheFirstLookup(t *testing.T) {
 	require.Equal(t, f.connID, match.ConnectionID)
 }
 
-// recordedSend is how the email engine records a mailbox send it made: it opens the invoice's thread, replaces the
-// mailbox's copy of the message, marks the log sent in the thread, and recomputes the thread's reply state (the engine's side is TestMailboxSendOpensTheInvoiceThreadAsWritten and its neighbours).
+// recordedSend records a mailbox send as the email engine does (its side is TestMailboxSendOpensTheInvoiceThreadAsWritten
+// and its neighbours).
 func (f *recoveryFixture) recordedSend(ctx context.Context, t *testing.T, logID string, res emailtypes.SendResult, resumed bool, bodyText string, attachments []string) {
 	t.Helper()
 
 	p := f.engine
-	threads := NewEmailThreadService(p)
 	require.NoError(t, p.DB.WithTx(ctx, func(txCtx context.Context) error {
 		cur, err := p.EmailLogRepo.GetForUpdate(txCtx, logID)
 		if err != nil {
 			return err
 		}
 
-		now := time.Now()
-
-		if err := threads.LockInvoiceConversation(txCtx, cur.EntityID); err != nil {
-			return err
-		}
-
-		threadID, err := threads.RecordInvoiceThread(txCtx, &emailthread.EmailThread{
-			ID: types.GenerateUUIDWithPrefix(types.UUIDPrefixEmailThread), EntityType: types.SystemEntityTypeInvoice, EntityID: cur.EntityID,
-			ConnectionID: lo.ToPtr(f.connID), Provider: types.EmailProviderNylas, ProviderThreadID: res.ProviderThreadID,
-			Subject: lo.ToPtr(cur.Subject), BaseModel: types.BaseModel{CreatedAt: now},
-		})
-		if err != nil {
-			return err
-		}
-
-		if err := threads.SupersedeMailboxCopy(txCtx, threadID, res.ProviderMessageID, "ar@flex.test"); err != nil {
-			return err
-		}
-
-		b := emaillog.NewEmailLogBuilder(cur).WithProviderMessageID(res.ProviderMessageID).WithSentAt(now).
-			WithDeliveryStatus(types.EmailDeliveryStatusSent).WithThreadMessage(threadID, "", bodyText, attachments)
+		b := emaillog.NewEmailLogBuilder(cur).
+			WithProviderMessageID(res.ProviderMessageID).
+			WithSentAt(time.Now()).
+			WithDeliveryStatus(types.EmailDeliveryStatusSent).
+			WithThreadMessage("", bodyText, attachments)
 		if resumed {
 			b = b.WithPendingProviderThread(res.ProviderThreadID)
 		}
 
-		if err := p.EmailLogRepo.Update(txCtx, b.Build()); err != nil {
-			return err
-		}
-
-		return threads.RecomputeReplyState(txCtx, threadID, "ar@flex.test")
+		return NewEmailThreadService(p).RecordMailboxSend(txCtx, b.Build(), res.ProviderThreadID)
 	}))
 }
 

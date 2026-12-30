@@ -96,7 +96,7 @@ func (s *emailThreadService) listCustomerReplies(ctx context.Context, threads []
 // takes the conversation lock first, so a reply being recorded commits before the reads.
 func (s *emailThreadService) AwaitingReplySince(ctx context.Context, invoiceID string, since time.Time) (bool, error) {
 	if s.DB.TxFromContext(ctx) != nil {
-		if err := s.LockInvoiceConversation(ctx, invoiceID); err != nil {
+		if err := s.lockInvoiceConversation(ctx, invoiceID); err != nil {
 			return false, err
 		}
 	}

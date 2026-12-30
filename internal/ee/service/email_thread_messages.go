@@ -142,14 +142,10 @@ func (s *emailThreadService) storeNylasMessage(ctx context.Context, messageLog *
 			return nil
 		}
 
-		return s.applyMessageReplyState(txCtx, messageLog, id, mailbox)
+		return s.recomputeReplyState(txCtx, lo.FromPtr(messageLog.EmailThreadID), mailbox)
 	})
 
 	return recorded, err
-}
-
-func (s *emailThreadService) applyMessageReplyState(ctx context.Context, messageLog *emaillog.EmailLog, id, mailbox string) error {
-	return s.RecomputeReplyState(ctx, lo.FromPtr(messageLog.EmailThreadID), mailbox)
 }
 
 func newMessageLog(match *grantThreadMatch, customerID string, msg *nylas.Message) *emaillog.EmailLog {
