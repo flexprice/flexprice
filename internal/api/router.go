@@ -31,7 +31,6 @@ type Handlers struct {
 	PriceUnit                *v1.PriceUnitHandler
 	Customer                 *v1.CustomerHandler
 	Connection               *v1.ConnectionHandler
-	Mailbox                  *v1.MailboxHandler
 	Marketplace              *v1.MarketplaceHandler
 	UsageRecord              *v1.UsageRecordHandler
 	Plan                     *v1.PlanHandler
@@ -800,8 +799,8 @@ func NewRouter(
 			connections.DELETE("/:id", write(types.EntityConnection, types.ActionWrite), handlers.Connection.DeleteConnection)
 			connections.POST("/search", read(types.EntityConnection, types.ActionRead), handlers.Connection.QueryConnections)
 			// A mailbox is connected through its provider's sign-in, not POST "", and only by a super_admin.
-			connections.POST("/mailbox/oauth/start", write(types.EntityConnection, types.ActionWrite, superAdminOnly), handlers.Mailbox.StartOAuth)
-			connections.POST("/mailbox/oauth/complete", write(types.EntityConnection, types.ActionWrite, superAdminOnly), handlers.Mailbox.CompleteOAuth)
+			connections.POST("/mailbox/oauth/start", write(types.EntityConnection, types.ActionWrite, superAdminOnly), handlers.Connection.StartMailboxOAuth)
+			connections.POST("/mailbox/oauth/complete", write(types.EntityConnection, types.ActionWrite, superAdminOnly), handlers.Connection.CompleteMailboxOAuth)
 		}
 
 		marketplace := v1Private.Group("/marketplace")
