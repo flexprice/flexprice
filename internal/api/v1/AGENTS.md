@@ -29,8 +29,8 @@ Gin HTTP handlers: deserialize requests, validate input, call service layer, ser
 ## Common pitfalls
 - `GetPreviewInvoice` is a POST but read-only — must carry `@x-scope "read"` to avoid MCP treating it as a write.
 - One-way actions, such as finalizing or voiding an invoice, must carry `@x-scope "delete"` so MCP clients treat them as destructive.
-- The two recalculate routes do different things. `POST /invoices/:id/recalculate` voids a subscription invoice, unless it is already voided, and creates a replacement in a Temporal workflow. If the replacement fails, the original stays voided. `POST /invoices/:id/recalculate-v2` recomputes a draft in place and finalizes it unless `finalize=false`.
-- `POST /invoices/:id/compute` returns 202 with a workflow id, or 200 with the invoice when `sync=true` or the process has no Temporal service. If Temporal is set up but the workflow cannot start, it returns the error.
+- `/invoices/:id/recalculate-v2` is not a newer `/recalculate`. The first recomputes a draft in place and finalizes it unless `finalize=false`; the second voids a subscription invoice and creates a replacement, so it is destructive.
+- `POST /invoices/:id/compute` has two success shapes, 202 with a workflow id and 200 with the invoice. Keep both.
 - Don't log sensitive fields (PII, amounts) at DEBUG level without redaction.
 
 ## Related layers
