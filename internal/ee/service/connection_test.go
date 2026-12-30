@@ -63,9 +63,10 @@ func newConnectionServiceWithRealFactoryForTest(t *testing.T, cfg *config.Config
 		DB:                 testutil.NewMockPostgresClient(log),
 		TenantRepo:         testutil.NewInMemoryTenantStore(),
 		SettingsRepo:       testutil.NewInMemorySettingsStore(),
+		EncryptionService:  encSvc,
 	}
 
-	return NewConnectionService(params, encSvc), connRepo
+	return NewConnectionService(params), connRepo
 }
 
 // newConnectionServiceForTest builds a connectionService with an in-memory connection
@@ -86,15 +87,16 @@ func newConnectionServiceForTest(t *testing.T) (ConnectionService, *testutil.InM
 	connRepo := testutil.NewInMemoryConnectionStore()
 
 	params := ServiceParams{
-		Logger:         log,
-		Config:         cfg,
-		ConnectionRepo: connRepo,
-		DB:             testutil.NewMockPostgresClient(log),
-		TenantRepo:     testutil.NewInMemoryTenantStore(),
-		SettingsRepo:   testutil.NewInMemorySettingsStore(),
+		Logger:            log,
+		Config:            cfg,
+		ConnectionRepo:    connRepo,
+		DB:                testutil.NewMockPostgresClient(log),
+		TenantRepo:        testutil.NewInMemoryTenantStore(),
+		SettingsRepo:      testutil.NewInMemorySettingsStore(),
+		EncryptionService: encSvc,
 	}
 
-	return NewConnectionService(params, encSvc), connRepo
+	return NewConnectionService(params), connRepo
 }
 
 // TestCreateConnection_SecondPublishedGCSConnection_Succeeds proves GCS connections are
@@ -154,15 +156,16 @@ func newConnectionServiceForTestWithConfig(t *testing.T, cfg *config.Configurati
 	connRepo := testutil.NewInMemoryConnectionStore()
 
 	params := ServiceParams{
-		Logger:         log,
-		Config:         cfg,
-		ConnectionRepo: connRepo,
-		DB:             testutil.NewMockPostgresClient(log),
-		TenantRepo:     testutil.NewInMemoryTenantStore(),
-		SettingsRepo:   testutil.NewInMemorySettingsStore(),
+		Logger:            log,
+		Config:            cfg,
+		ConnectionRepo:    connRepo,
+		DB:                testutil.NewMockPostgresClient(log),
+		TenantRepo:        testutil.NewInMemoryTenantStore(),
+		SettingsRepo:      testutil.NewInMemorySettingsStore(),
+		EncryptionService: encSvc,
 	}
 
-	return NewConnectionService(params, encSvc), connRepo
+	return NewConnectionService(params), connRepo
 }
 
 // TestCreateConnection_FlexpriceManagedS3_Ambient_SucceedsAndPersistsNoCredentials proves
@@ -918,7 +921,7 @@ func TestDeleteConnection_RemovesAMailboxAndRevokesItsGrant(t *testing.T) {
 		NylasClient:       client,
 		EncryptionService: enc,
 	}
-	svc := NewConnectionService(params, enc)
+	svc := NewConnectionService(params)
 
 	ctx := context.WithValue(testutil.SetupContext(), types.CtxRoles, []string{types.RoleSuperAdmin.String()})
 	encrypted, err := enc.Encrypt("grant-1")

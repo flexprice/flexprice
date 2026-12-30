@@ -266,8 +266,10 @@ func TestRedirectToPlainHTTPIsRefused(t *testing.T) {
 	c.httpClient.Transport = srv.Client().Transport
 	err := c.RevokeGrant(context.Background(), "grant-secret-123")
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "must use https", "refused before following, not a failed dial")
+	assert.Contains(t, err.Error(), "in the clear", "refused before following, not a failed dial")
 	assert.NotContains(t, err.Error(), "grant-secret-123")
+	assert.False(t, ierr.IsValidation(err), "a provider redirect is not the caller's error: %v", err)
+	assert.True(t, ierr.IsHTTPClient(err))
 }
 
 func TestSendRejectsAttachmentsOverEncodedLimit(t *testing.T) {
