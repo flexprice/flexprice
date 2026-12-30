@@ -354,7 +354,6 @@ func main() {
 			collections.NewReminderService,
 			service.NewARRService,
 			service.NewAccountingEventsConsumer,
-			service.NewEmailSenderService,
 			service.NewEntitlementService,
 			service.NewEntitlementGrantService,
 			service.NewPaymentService,
@@ -448,6 +447,7 @@ func main() {
 			telemetry.RegisterHooks,
 			activity.Install,
 			initIntegrationFactory,
+			wireMailboxConnectionService,
 			startServer,
 		),
 	)
@@ -479,7 +479,7 @@ func provideHandlers(
 	activityService service.ActivityService,
 	collectionsService collections.CollectionsService,
 	reminderService collections.ReminderService,
-	emailSenderService service.EmailSenderService,
+	mailboxService service.MailboxService,
 	entitlementService service.EntitlementService,
 	paymentService service.PaymentService,
 	paymentProcessorService service.PaymentProcessorService,
@@ -588,7 +588,7 @@ func provideHandlers(
 		RevenueAnalytics:         v1.NewRevenueAnalyticsHandler(revenueAnalyticsService, costsheetUsageTrackingService, cfg, logger),
 		CreditNote:               v1.NewCreditNoteHandler(creditNoteService, logger),
 		Refund:                   v1.NewRefundHandler(refundService, logger),
-		Connection:               v1.NewConnectionHandler(connectionService, emailSenderService, logger),
+		Connection:               v1.NewConnectionHandler(connectionService, mailboxService, logger),
 		Marketplace:              v1.NewMarketplaceHandler(marketplaceService, logger),
 		UsageRecord:              v1.NewUsageRecordHandler(usageRecordService, logger),
 		Integration:              v1.NewIntegrationHandler(integrationSyncService, entityIntegrationMappingService, connectionService, logger),
@@ -687,6 +687,12 @@ func provideRouter(
 
 func initIntegrationFactory(factory *integration.Factory, paymentService interfaces.PaymentService, invoiceService service.InvoiceService) {
 	factory.SetServices(paymentService, invoiceService)
+}
+
+// wireMailboxConnectionService sets the connection service a mailbox's OAuth connect creates its connection with.
+// ConnectionService is built from ServiceParams, which holds MailboxService, so it cannot be a constructor argument.
+func wireMailboxConnectionService(mailboxes service.MailboxService, connections service.ConnectionService) {
+	mailboxes.SetConnectionService(connections)
 }
 
 // provideStorageResolver constructs the platform storage resolver at boot.

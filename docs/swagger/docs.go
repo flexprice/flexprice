@@ -3549,7 +3549,7 @@ const docTemplate = `{
                 "x-scope": "delete"
             }
         },
-        "/connections/email-sender/oauth/complete": {
+        "/connections/mailbox/oauth/complete": {
             "post": {
                 "security": [
                     {
@@ -3566,7 +3566,7 @@ const docTemplate = `{
                     "Connections"
                 ],
                 "summary": "Complete a Nylas mailbox connection",
-                "operationId": "completeEmailSenderOAuth",
+                "operationId": "completeMailboxOAuth",
                 "parameters": [
                     {
                         "description": "Code and state returned by Nylas",
@@ -3574,7 +3574,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/CompleteEmailSenderOAuthRequest"
+                            "$ref": "#/definitions/CompleteMailboxOAuthRequest"
                         }
                     }
                 ],
@@ -3582,7 +3582,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/CompleteEmailSenderOAuthResponse"
+                            "$ref": "#/definitions/CompleteMailboxOAuthResponse"
                         }
                     },
                     "400": {
@@ -3601,7 +3601,7 @@ const docTemplate = `{
                 "x-scope": "write"
             }
         },
-        "/connections/email-sender/oauth/start": {
+        "/connections/mailbox/oauth/start": {
             "post": {
                 "security": [
                     {
@@ -3618,7 +3618,7 @@ const docTemplate = `{
                     "Connections"
                 ],
                 "summary": "Start a Nylas mailbox connection",
-                "operationId": "startEmailSenderOAuth",
+                "operationId": "startMailboxOAuth",
                 "parameters": [
                     {
                         "description": "Mailbox provider",
@@ -3626,7 +3626,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/StartEmailSenderOAuthRequest"
+                            "$ref": "#/definitions/StartMailboxOAuthRequest"
                         }
                     }
                 ],
@@ -3634,7 +3634,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/StartEmailSenderOAuthResponse"
+                            "$ref": "#/definitions/StartMailboxOAuthResponse"
                         }
                     },
                     "400": {
@@ -26533,7 +26533,7 @@ const docTemplate = `{
                 }
             }
         },
-        "CompleteEmailSenderOAuthRequest": {
+        "CompleteMailboxOAuthRequest": {
             "type": "object",
             "required": [
                 "code",
@@ -26550,7 +26550,7 @@ const docTemplate = `{
                 }
             }
         },
-        "CompleteEmailSenderOAuthResponse": {
+        "CompleteMailboxOAuthResponse": {
             "type": "object",
             "properties": {
                 "result": {
@@ -36886,7 +36886,7 @@ const docTemplate = `{
                 }
             }
         },
-        "StartEmailSenderOAuthRequest": {
+        "StartMailboxOAuthRequest": {
             "type": "object",
             "required": [
                 "provider"
@@ -36905,7 +36905,7 @@ const docTemplate = `{
                 }
             }
         },
-        "StartEmailSenderOAuthResponse": {
+        "StartMailboxOAuthResponse": {
             "type": "object",
             "properties": {
                 "authorization_url": {
