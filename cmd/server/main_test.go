@@ -18,9 +18,11 @@ import (
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/nylas"
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/rbac"
 	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
+	"github.com/flexprice/flexprice/internal/security"
 	"github.com/flexprice/flexprice/internal/storage"
 	"github.com/flexprice/flexprice/internal/temporal/client"
 	"github.com/flexprice/flexprice/internal/temporal/models"
@@ -119,6 +121,8 @@ func TestServiceParamsProviders(t *testing.T) {
 			app := fxtest.New(t,
 				fx.Supply(fx.Annotated{Name: "base", Target: base}),
 				fx.Supply(&rbac.RBACService{}),
+				// Nylas is not configured: the mailbox service takes a nil client.
+				fx.Provide(func() (nylas.Client, security.EncryptionService) { return nil, nil }),
 				serviceParamsProviders(),
 				fx.Populate(&params),
 			)
@@ -126,6 +130,7 @@ func TestServiceParamsProviders(t *testing.T) {
 
 			assert.NotNil(t, params.RevenueFacts)
 			assert.NotNil(t, params.SelfBilling, "self-billing is always wired; it is a no-op unless configured")
+			assert.NotNil(t, params.Mailboxes)
 		})
 	}
 }

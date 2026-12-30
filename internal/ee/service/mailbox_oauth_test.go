@@ -196,10 +196,11 @@ func mailboxStoreTestService(t *testing.T) (*mailboxService, *testutil.InMemoryC
 	encSvc, err := security.NewEncryptionService(cfg, log)
 	require.NoError(t, err)
 	repo := testutil.NewInMemoryConnectionStore()
-	mailboxes := NewMailboxService(nil, repo, testutil.NewMockPostgresClient(log), encSvc, cfg, log)
-	mailboxes.SetConnectionService(storesConnections{repo: repo, encryption: encSvc})
+	params := ServiceParams{Logger: log, Config: cfg, ConnectionRepo: repo, DB: testutil.NewMockPostgresClient(log)}
+	mailboxes := NewMailboxService(params, nil, encSvc).(*mailboxService)
+	mailboxes.connectionService = storesConnections{repo: repo, encryption: encSvc}
 
-	return mailboxes.(*mailboxService), repo
+	return mailboxes, repo
 }
 
 // storedMailbox stores a connected mailbox holding grantID in ctx's tenant and environment.

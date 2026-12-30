@@ -309,7 +309,6 @@ func main() {
 			// Customer email provider (resend or log), chosen by email.provider.
 			email.NewProvider,
 			nylas.NewClient,
-			service.NewMailboxService,
 			syncExport.NewExportService,
 			fx.Annotate(service.NewServiceParams, fx.ResultTags(`name:"base"`)),
 			service.NewOAuthService,
@@ -446,7 +445,6 @@ func main() {
 			telemetry.RegisterHooks,
 			activity.Install,
 			initIntegrationFactory,
-			wireMailboxConnectionService,
 			startServer,
 		),
 	)
@@ -686,12 +684,6 @@ func provideRouter(
 
 func initIntegrationFactory(factory *integration.Factory, paymentService interfaces.PaymentService, invoiceService service.InvoiceService) {
 	factory.SetServices(paymentService, invoiceService)
-}
-
-// wireMailboxConnectionService sets the connection service a mailbox's OAuth connect creates its connection with.
-// ConnectionService is built from ServiceParams, which holds MailboxService, so it cannot be a constructor argument.
-func wireMailboxConnectionService(mailboxes service.MailboxService, connections service.ConnectionService) {
-	mailboxes.SetConnectionService(connections)
 }
 
 // provideStorageResolver constructs the platform storage resolver at boot.
@@ -1112,13 +1104,15 @@ func serviceParamsProviders() fx.Option {
 	return fx.Provide(
 		fx.Annotate(revenue.New, fx.ParamTags(`name:"base"`)),
 		fx.Annotate(selfbilling.New, fx.ParamTags(`name:"base"`)),
-		fx.Annotate(enrichServiceParams, fx.ParamTags(`name:"base"`, ``, ``, ``)),
+		fx.Annotate(service.NewMailboxService, fx.ParamTags(`name:"base"`)),
+		fx.Annotate(enrichServiceParams, fx.ParamTags(`name:"base"`, ``, ``, ``, ``)),
 	)
 }
 
 // enrichServiceParams returns the ServiceParams the rest of the app consumes: the base params plus
-// the revenue-facts service the invoice hooks call and the self-billing hook.
-func enrichServiceParams(base service.ServiceParams, revenueFacts interfaces.RevenueService, selfBilling selfbilling.Service, rbacService *rbac.RBACService) service.ServiceParams {
+// the revenue-facts service the invoice hooks call, the self-billing hook and the connected mailboxes.
+func enrichServiceParams(base service.ServiceParams, revenueFacts interfaces.RevenueService, selfBilling selfbilling.Service, rbacService *rbac.RBACService, mailboxes service.MailboxService) service.ServiceParams {
+	base.Mailboxes = mailboxes
 	base.RevenueFacts = revenueFacts
 	base.SelfBilling = selfBilling
 	base.RBAC = rbacService

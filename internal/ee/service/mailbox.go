@@ -29,10 +29,6 @@ type MailboxService interface {
 
 	// Delete removes a mailbox and revokes its grant at Nylas unless another mailbox holds it.
 	Delete(ctx context.Context, id string) error
-
-	// SetConnectionService gives CompleteOAuth the service that creates a new mailbox's connection. It is set once at
-	// startup, because ConnectionService is built from the ServiceParams that hold this service.
-	SetConnectionService(connections ConnectionService)
 }
 
 type mailboxService struct {
@@ -45,20 +41,19 @@ type mailboxService struct {
 	logger            *logger.Logger
 }
 
-// NewMailboxService takes a nil client when Nylas is not configured.
-func NewMailboxService(
-	client nylas.Client,
-	connections connection.Repository,
-	db postgres.IClient,
-	encryption security.EncryptionService,
-	cfg *config.Configuration,
-	log *logger.Logger,
-) MailboxService {
-	return &mailboxService{client: client, connections: connections, db: db, encryption: encryption, config: cfg, logger: log}
-}
-
-func (s *mailboxService) SetConnectionService(connections ConnectionService) {
-	s.connectionService = connections
+// NewMailboxService takes a nil client when Nylas is not configured. params are the base ServiceParams, built before
+// this service and so without it: the connection service CompleteOAuth creates a mailbox's connection with never
+// reaches Mailboxes, which only removing a mailbox uses.
+func NewMailboxService(params ServiceParams, client nylas.Client, encryption security.EncryptionService) MailboxService {
+	return &mailboxService{
+		client:            client,
+		connections:       params.ConnectionRepo,
+		connectionService: NewConnectionService(params, encryption),
+		db:                params.DB,
+		encryption:        encryption,
+		config:            params.Config,
+		logger:            params.Logger,
+	}
 }
 
 // grantLockWait bounds the wait for a grant's lock, held only while a mailbox is stored or its grant revoked.
