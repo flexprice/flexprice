@@ -7603,10 +7603,6 @@ definitions:
         - $ref: '#/definitions/types.ReminderTone'
         description: SuggestedTone and SuggestedReason are the tone Ferry picks for
           the invoice's age and why, whatever was chosen since.
-      text_edited:
-        description: 'TextEdited is true when a person typed in the subject or body:
-          the text differs from its tone''s template.'
-        type: boolean
       tone:
         $ref: '#/definitions/types.ReminderTone'
       tone_reason:
@@ -15856,9 +15852,9 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
+    - 7200000000000
     - 604800000000000
     - 3600000000000
-    - 7200000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -15866,9 +15862,9 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
+    - ExportWorkflowTimeout
     - CollectionsPaidWindow
     - EntitlementGrantMinDuration
-    - ExportWorkflowTimeout
   types.DurationUnit:
     enum:
     - second

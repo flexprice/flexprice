@@ -381,14 +381,7 @@ func (s *reminderService) plan(ctx context.Context, row collectionsdomain.Invoic
 	next := collectionsdomain.NewInvoiceReminderBuilder(cur)
 
 	if mail != shown {
-		// Typed is decided now, against the template as it renders today: a later day's render must not decide it.
-		written, err := s.render(row, c, rc, mail.tone)
-		if err != nil {
-			return nil, err
-		}
-
-		typed := written.subject != mail.subject || written.body != mail.body
-		next = next.WithText(mail.tone, mail.subject, mail.body).WithTextEdited(typed)
+		next = next.WithText(mail.tone, mail.subject, mail.body)
 	}
 
 	return next.WithStatus(target, reason, approvedAt).Build(), nil
@@ -598,17 +591,6 @@ func (s *reminderService) view(r collectionsdomain.InvoiceWithReminder, c *custo
 			view.OriginalSubject = original.OriginalSubject
 
 			view.OriginalBody = original.OriginalBody
-			if typed, ok := rem.SavedTextEdited(); ok {
-				view.TextEdited = typed
-			} else {
-				// Saved before the flag: compare with the template at the reminder's tone, as reads did then.
-				written, err := s.render(r, c, rc, mail.tone)
-				if err != nil {
-					return dto.InvoiceReminderResponse{}, err
-				}
-
-				view.TextEdited = written.subject != mail.subject || written.body != mail.body
-			}
 		}
 	}
 

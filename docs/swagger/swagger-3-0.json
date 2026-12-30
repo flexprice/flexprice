@@ -35403,10 +35403,6 @@
           "suggested_tone": {
             "$ref": "#/components/schemas/types.ReminderTone"
           },
-          "text_edited": {
-            "type": "boolean",
-            "description": "TextEdited is true when a person typed in the subject or body: the text differs from its tone's template."
-          },
           "tone": {
             "$ref": "#/components/schemas/types.ReminderTone"
           },
@@ -46475,14 +46471,14 @@
           }
         },
         "enum": [
+          "7200000000000",
           "604800000000000",
-          "3600000000000",
-          "7200000000000"
+          "3600000000000"
         ],
         "x-enum-varnames": [
+          "ExportWorkflowTimeout",
           "CollectionsPaidWindow",
-          "EntitlementGrantMinDuration",
-          "ExportWorkflowTimeout"
+          "EntitlementGrantMinDuration"
         ],
         "x-speakeasy-name-override": "Duration"
       },

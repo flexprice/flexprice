@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/samber/lo"
-
 	"github.com/shopspring/decimal"
 
 	"github.com/flexprice/flexprice/internal/types"
@@ -41,12 +39,6 @@ func (r *InvoiceReminder) Original() Metadata {
 		_ = json.Unmarshal(raw, &original)
 	}
 	return original
-}
-
-// SavedTextEdited is whether the saved text was typed, and false for ok when the reminder predates the flag.
-func (r *InvoiceReminder) SavedTextEdited() (typed, ok bool) {
-	typed, ok = r.Metadata["text_edited"].(bool)
-	return typed, ok
 }
 
 // KeepsItsText reports whether the reminder shows its saved text rather than a fresh render: once edited or approved.
@@ -86,12 +78,6 @@ func (b *invoiceReminderBuilder) WithText(tone types.ReminderTone, subject, body
 // WithOriginal records what the system wrote in the metadata; the text is set separately.
 func (b *invoiceReminderBuilder) WithOriginal(tone types.ReminderTone, subject, body string) *invoiceReminderBuilder {
 	b.r.Metadata = map[string]interface{}{"original_tone": string(tone), "original_subject": subject, "original_body": body}
-	return b
-}
-
-// WithTextEdited records whether the saved text was typed, beside the original.
-func (b *invoiceReminderBuilder) WithTextEdited(typed bool) *invoiceReminderBuilder {
-	b.r.Metadata = lo.Assign(map[string]interface{}{}, b.r.Metadata, map[string]interface{}{"text_edited": typed})
 	return b
 }
 

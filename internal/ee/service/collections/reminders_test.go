@@ -389,7 +389,7 @@ func TestReminder_ToneChangeOverwritesHandEditsThenAppliesTheRequestOnTop(t *tes
 	require.NoError(t, err)
 	hand, err := f.svc.UpdateReminder(ctx, "a1", &dto.UpdateReminderRequest{Subject: lo.ToPtr("Hand written"), Body: lo.ToPtr("Hand body")})
 	require.NoError(t, err)
-	require.True(t, hand.TextEdited, "typed text is a hand edit")
+	require.True(t, hand.Edited, "typed text is an edit")
 
 	toned, err := f.svc.UpdateReminder(ctx, "a1", &dto.UpdateReminderRequest{Tone: lo.ToPtr("final")})
 	require.NoError(t, err)
@@ -397,7 +397,6 @@ func TestReminder_ToneChangeOverwritesHandEditsThenAppliesTheRequestOnTop(t *tes
 	require.True(t, strings.HasPrefix(toned.Subject, "Final notice: "), "the tone's template replaces the hand edit")
 	require.Contains(t, toned.Body, "This is a final notice")
 	require.True(t, toned.Edited)
-	require.False(t, toned.TextEdited, "a tone change alone is the template's text, nothing typed to lose")
 	require.Equal(t, original.Subject, toned.OriginalSubject, "the system's version is kept")
 	require.Equal(t, "Tone set to final notice by you (invoice is 5 days overdue).", toned.ToneReason)
 	require.Equal(t, types.ReminderToneFriendly, toned.SuggestedTone, "Ferry's suggestion stays the age's tone")
@@ -408,7 +407,7 @@ func TestReminder_ToneChangeOverwritesHandEditsThenAppliesTheRequestOnTop(t *tes
 	require.Equal(t, types.ReminderToneFirm, both.Tone)
 	require.Equal(t, "Mine again", both.Subject, "a subject in the same request is applied on top of the new tone")
 	require.Contains(t, both.Body, "Our records show")
-	require.True(t, both.TextEdited)
+	require.True(t, both.Edited)
 }
 
 func TestReminder_Transitions(t *testing.T) {
@@ -1152,15 +1151,14 @@ func TestReminder_SummaryFollowsCurrencyAndSearchButNotStatusOrCustomer(t *testi
 	require.Equal(t, 2, all.Summary.CustomerCount)
 }
 
-// A tone chosen without typing stays untyped the next day, though the template then renders a different age.
-func TestReminder_ToneChangeIsNotTypedTheNextDay(t *testing.T) {
+// A tone chosen without typing keeps its saved text the next day, though the template then renders a different age.
+func TestReminder_ToneChangeKeepsItsTextTheNextDay(t *testing.T) {
 	ctx := reminderCtxFor("tenant_a", "env_a")
 	f := newReminderFixture(t, ctx)
 	f.customer(t, ctx, "cust_1", "Acme", "ap@acme.test")
 	f.overdue(t, ctx, "a1", "cust_1", 100, 61)
 	toned, err := f.svc.UpdateReminder(ctx, "a1", &dto.UpdateReminderRequest{Tone: lo.ToPtr("friendly")})
 	require.NoError(t, err)
-	require.False(t, toned.TextEdited)
 
 	// A day later: the invoice is a day older, so today's template no longer matches the saved text.
 	inv, err := f.invoices.Get(ctx, "a1")
@@ -1171,25 +1169,4 @@ func TestReminder_ToneChangeIsNotTypedTheNextDay(t *testing.T) {
 	later, err := f.svc.Get(ctx, "a1")
 	require.NoError(t, err)
 	require.Equal(t, toned.Body, later.Body, "the saved text is kept")
-	require.False(t, later.TextEdited, "nothing was typed, whatever the age")
-}
-
-// A reminder hand-edited before the typed flag existed still reads as typed, so its text is not silently replaced.
-func TestReminder_HandEditSavedBeforeTheFlagStillReadsAsTyped(t *testing.T) {
-	ctx := reminderCtxFor("tenant_a", "env_a")
-	f := newReminderFixture(t, ctx)
-	f.customer(t, ctx, "cust_1", "Acme", "ap@acme.test")
-	f.overdue(t, ctx, "a1", "cust_1", 100, 5)
-	_, err := f.svc.UpdateReminder(ctx, "a1", &dto.UpdateReminderRequest{Body: lo.ToPtr("Hand body")})
-	require.NoError(t, err)
-
-	// As saved before the flag: the same reminder without it.
-	saved := f.reminders.All(ctx)[0]
-	legacy := *saved
-	legacy.Metadata = lo.OmitByKeys(saved.Metadata, []string{"text_edited"})
-	require.NoError(t, f.reminders.Update(ctx, &legacy, saved))
-
-	got, err := f.svc.Get(ctx, "a1")
-	require.NoError(t, err)
-	require.True(t, got.TextEdited, "the hand edit is still known")
 }

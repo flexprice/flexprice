@@ -33256,10 +33256,6 @@ const docTemplate = `{
                         }
                     ]
                 },
-                "text_edited": {
-                    "description": "TextEdited is true when a person typed in the subject or body: the text differs from its tone's template.",
-                    "type": "boolean"
-                },
                 "tone": {
                     "$ref": "#/definitions/types.ReminderTone"
                 },
@@ -44800,9 +44796,9 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
+                7200000000000,
                 604800000000000,
-                3600000000000,
-                7200000000000
+                3600000000000
             ],
             "properties": {
                 "unit": {
@@ -44813,9 +44809,9 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
+                "ExportWorkflowTimeout",
                 "CollectionsPaidWindow",
-                "EntitlementGrantMinDuration",
-                "ExportWorkflowTimeout"
+                "EntitlementGrantMinDuration"
             ]
         },
         "types.DurationUnit": {
