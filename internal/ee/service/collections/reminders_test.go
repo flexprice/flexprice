@@ -292,7 +292,6 @@ func TestReminder_GetRendersPendingWithoutWriting(t *testing.T) {
 	require.Contains(t, v.Body, "Hi Acme Robotics,")
 	require.Contains(t, v.Body, "Flex Billing")
 	require.False(t, v.Edited)
-	require.Empty(t, v.OriginalSubject)
 	require.Nil(t, v.CreatedAt, "no timestamps until someone acts")
 	require.Equal(t, "Invoice is 40 days overdue, so a firm tone.", v.ToneReason)
 	require.Zero(t, f.reminders.Writes(), "reads store nothing")
@@ -365,9 +364,6 @@ func TestReminder_EditStoresOriginalAndMail(t *testing.T) {
 	require.True(t, edited.Edited)
 	require.Equal(t, "My subject", edited.Subject)
 	require.Equal(t, "My body", edited.Body)
-	require.Equal(t, before.Subject, edited.OriginalSubject)
-	require.Equal(t, before.Body, edited.OriginalBody)
-	require.Equal(t, before.Tone, edited.OriginalTone)
 	require.NotNil(t, edited.CreatedAt)
 	require.Equal(t, types.ReminderStatusPending, edited.Status)
 
@@ -375,7 +371,7 @@ func TestReminder_EditStoresOriginalAndMail(t *testing.T) {
 	require.Len(t, stored, 1)
 	require.Equal(t, "a1", stored[0].InvoiceID)
 	require.True(t, strings.HasPrefix(stored[0].ID, "irem"))
-	require.Equal(t, before.Subject, stored[0].Original().OriginalSubject)
+	require.Equal(t, collectionsdomain.Metadata{OriginalTone: before.Tone, OriginalSubject: before.Subject, OriginalBody: before.Body}, stored[0].Original())
 
 	again, err := f.svc.Get(ctx, "a1")
 	require.NoError(t, err)
@@ -404,7 +400,8 @@ func TestReminder_ToneChangeOverwritesHandEditsThenAppliesTheRequestOnTop(t *tes
 	require.NoError(t, err)
 	hand, err := f.svc.UpdateReminder(ctx, "a1", &dto.UpdateReminderRequest{Subject: lo.ToPtr("Hand written"), Body: lo.ToPtr("Hand body")})
 	require.NoError(t, err)
-	require.True(t, hand.TextEdited, "typed text is a hand edit")
+	require.True(t, hand.Edited, "typed text is an edit")
+	require.Equal(t, "Invoice is 5 days overdue, so a friendly tone.", hand.ToneReason, "typing keeps the age's tone and its reason")
 
 	toned, err := f.svc.UpdateReminder(ctx, "a1", &dto.UpdateReminderRequest{Tone: lo.ToPtr("final")})
 	require.NoError(t, err)
@@ -412,18 +409,15 @@ func TestReminder_ToneChangeOverwritesHandEditsThenAppliesTheRequestOnTop(t *tes
 	require.True(t, strings.HasPrefix(toned.Subject, "Final notice: "), "the tone's template replaces the hand edit")
 	require.Contains(t, toned.Body, "This is a final notice")
 	require.True(t, toned.Edited)
-	require.False(t, toned.TextEdited, "a tone change alone is the template's text, nothing typed to lose")
-	require.Equal(t, original.Subject, toned.OriginalSubject, "the system's version is kept")
+	require.Equal(t, original.Subject, f.reminders.All(ctx)[0].Original().OriginalSubject, "the system's version is kept")
 	require.Equal(t, "Tone set to final notice by you (invoice is 5 days overdue).", toned.ToneReason)
-	require.Equal(t, types.ReminderToneFriendly, toned.SuggestedTone, "Ferry's suggestion stays the age's tone")
-	require.Equal(t, "Invoice is 5 days overdue, so a friendly tone.", toned.SuggestedReason)
 
 	both, err := f.svc.UpdateReminder(ctx, "a1", &dto.UpdateReminderRequest{Tone: lo.ToPtr("firm"), Subject: lo.ToPtr("Mine again")})
 	require.NoError(t, err)
 	require.Equal(t, types.ReminderToneFirm, both.Tone)
 	require.Equal(t, "Mine again", both.Subject, "a subject in the same request is applied on top of the new tone")
 	require.Contains(t, both.Body, "Our records show")
-	require.True(t, both.TextEdited)
+	require.True(t, both.Edited)
 }
 
 func TestReminder_Transitions(t *testing.T) {
@@ -501,7 +495,7 @@ func TestReminder_ApproveKeepsEditsAndRewritesAnUneditedHeldReminder(t *testing.
 	require.NoError(t, err)
 	require.Equal(t, "Custom body", approved.Body, "the approved text is the edited one")
 	require.True(t, approved.Edited)
-	require.NotEqual(t, "Custom body", approved.OriginalBody)
+	require.NotEqual(t, "Custom body", f.reminders.All(ctx)[0].Original().OriginalBody)
 
 	_, err = f.svc.UpdateReminder(ctx, "plain", setStatus(types.ReminderStatusHeld, "wait"))
 	require.NoError(t, err)
@@ -710,7 +704,7 @@ func TestReminder_ApproveWithEditsInOneRequest(t *testing.T) {
 	require.Equal(t, types.ReminderToneFinal, got.Tone)
 	require.Equal(t, "Mine", got.Subject)
 	require.True(t, got.Edited)
-	require.Equal(t, before.Subject, got.OriginalSubject, "original is frozen at the first action")
+	require.Equal(t, before.Subject, f.reminders.All(ctx)[0].Original().OriginalSubject, "original is frozen at the first action")
 
 	_, err = f.svc.UpdateReminder(ctx, "a1", &dto.UpdateReminderRequest{Body: ptr("x")})
 	requireKind(t, err, ierr.ErrVersionConflict)
@@ -1007,7 +1001,9 @@ func TestReminder_ListedRowsShowStoredMailOnlyWhenEditedOrApproved(t *testing.T)
 	require.False(t, byID["untouched_held"].Edited)
 	require.Equal(t, "my words", byID["edited_held"].Body)
 	require.True(t, byID["edited_held"].Edited)
-	require.Contains(t, byID["edited_held"].OriginalBody, "Hi Acme")
+	editedHeld, ok := lo.Find(f.reminders.All(ctx), func(r *collectionsdomain.InvoiceReminder) bool { return r.InvoiceID == "edited_held" })
+	require.True(t, ok)
+	require.Contains(t, editedHeld.Original().OriginalBody, "Hi Acme")
 	require.Equal(t, approved.Body, byID["approved"].Body, "an approved reminder shows exactly what was approved")
 }
 
@@ -1065,22 +1061,23 @@ func TestReminder_ApprovalChecksThePreviewedText(t *testing.T) {
 
 func TestToneReason(t *testing.T) {
 	tests := []struct {
-		name string
-		view dto.InvoiceReminderResponse
-		days int
-		want string
+		name       string
+		status     types.ReminderStatus
+		tone       types.ReminderTone
+		toneChosen bool
+		days       int
+		want       string
 	}{
-		{"pending by age", dto.InvoiceReminderResponse{Status: types.ReminderStatusPending, Tone: types.ReminderToneFriendly}, 12, "Invoice is 12 days overdue, so a friendly tone."},
-		{"held by age", dto.InvoiceReminderResponse{Status: types.ReminderStatusHeld, Tone: types.ReminderToneFirm}, 40, "Invoice is 40 days overdue, so a firm tone."},
-		{"overdue today", dto.InvoiceReminderResponse{Status: types.ReminderStatusPending, Tone: types.ReminderToneFriendly}, 0, "Invoice became overdue today, so a friendly tone."},
-		{"one day", dto.InvoiceReminderResponse{Status: types.ReminderStatusPending, Tone: types.ReminderToneFriendly}, 1, "Invoice is 1 day overdue, so a friendly tone."},
-		{"edited text, same tone", dto.InvoiceReminderResponse{Status: types.ReminderStatusPending, Tone: types.ReminderToneFriendly, Edited: true, OriginalTone: types.ReminderToneFriendly}, 12, "Invoice is 12 days overdue, so a friendly tone."},
-		{"tone set by the person", dto.InvoiceReminderResponse{Status: types.ReminderStatusPending, Tone: types.ReminderToneFirm, Edited: true, OriginalTone: types.ReminderToneFriendly}, 12, "Tone set to firm by you (invoice is 12 days overdue)."},
-		{"approved keeps its tone", dto.InvoiceReminderResponse{Status: types.ReminderStatusApproved, Tone: types.ReminderToneFirm}, 12, "Approved with a firm tone, kept as approved (12 days overdue)."},
-		{"approved, now much older", dto.InvoiceReminderResponse{Status: types.ReminderStatusApproved, Tone: types.ReminderToneFriendly}, 75, "Approved with a friendly tone, kept as approved (75 days overdue)."},
+		{"pending by age", types.ReminderStatusPending, types.ReminderToneFriendly, false, 12, "Invoice is 12 days overdue, so a friendly tone."},
+		{"held by age", types.ReminderStatusHeld, types.ReminderToneFirm, false, 40, "Invoice is 40 days overdue, so a firm tone."},
+		{"overdue today", types.ReminderStatusPending, types.ReminderToneFriendly, false, 0, "Invoice became overdue today, so a friendly tone."},
+		{"one day", types.ReminderStatusPending, types.ReminderToneFriendly, false, 1, "Invoice is 1 day overdue, so a friendly tone."},
+		{"tone set by the person", types.ReminderStatusPending, types.ReminderToneFirm, true, 12, "Tone set to firm by you (invoice is 12 days overdue)."},
+		{"approved keeps its tone", types.ReminderStatusApproved, types.ReminderToneFirm, true, 12, "Approved with a firm tone, kept as approved (12 days overdue)."},
+		{"approved, now much older", types.ReminderStatusApproved, types.ReminderToneFriendly, false, 75, "Approved with a friendly tone, kept as approved (75 days overdue)."},
 	}
 	for _, tt := range tests {
-		require.Equal(t, tt.want, toneReason(tt.view, tt.days), tt.name)
+		require.Equal(t, tt.want, toneReason(tt.status, tt.tone, tt.toneChosen, tt.days), tt.name)
 	}
 }
 
@@ -1218,15 +1215,14 @@ func TestReminder_SummaryFollowsCurrencyAndSearchButNotStatusOrCustomer(t *testi
 	require.Equal(t, 2, all.Summary.CustomerCount)
 }
 
-// A tone chosen without typing stays untyped the next day, though the template then renders a different age.
-func TestReminder_ToneChangeIsNotTypedTheNextDay(t *testing.T) {
+// A tone chosen without typing keeps its saved text the next day, though the template then renders a different age.
+func TestReminder_ToneChangeKeepsItsTextTheNextDay(t *testing.T) {
 	ctx := reminderCtxFor("tenant_a", "env_a")
 	f := newReminderFixture(t, ctx)
 	f.customer(t, ctx, "cust_1", "Acme", "ap@acme.test")
 	f.overdue(t, ctx, "a1", "cust_1", 100, 61)
 	toned, err := f.svc.UpdateReminder(ctx, "a1", &dto.UpdateReminderRequest{Tone: lo.ToPtr("friendly")})
 	require.NoError(t, err)
-	require.False(t, toned.TextEdited)
 
 	// A day later: the invoice is a day older, so today's template no longer matches the saved text.
 	inv, err := f.invoices.Get(ctx, "a1")
@@ -1237,25 +1233,4 @@ func TestReminder_ToneChangeIsNotTypedTheNextDay(t *testing.T) {
 	later, err := f.svc.Get(ctx, "a1")
 	require.NoError(t, err)
 	require.Equal(t, toned.Body, later.Body, "the saved text is kept")
-	require.False(t, later.TextEdited, "nothing was typed, whatever the age")
-}
-
-// A reminder hand-edited before the typed flag existed still reads as typed, so its text is not silently replaced.
-func TestReminder_HandEditSavedBeforeTheFlagStillReadsAsTyped(t *testing.T) {
-	ctx := reminderCtxFor("tenant_a", "env_a")
-	f := newReminderFixture(t, ctx)
-	f.customer(t, ctx, "cust_1", "Acme", "ap@acme.test")
-	f.overdue(t, ctx, "a1", "cust_1", 100, 5)
-	_, err := f.svc.UpdateReminder(ctx, "a1", &dto.UpdateReminderRequest{Body: lo.ToPtr("Hand body")})
-	require.NoError(t, err)
-
-	// As saved before the flag: the same reminder without it.
-	saved := f.reminders.All(ctx)[0]
-	legacy := *saved
-	legacy.Metadata = lo.OmitByKeys(saved.Metadata, []string{"text_edited"})
-	require.NoError(t, f.reminders.Update(ctx, &legacy, saved))
-
-	got, err := f.svc.Get(ctx, "a1")
-	require.NoError(t, err)
-	require.True(t, got.TextEdited, "the hand edit is still known")
 }
