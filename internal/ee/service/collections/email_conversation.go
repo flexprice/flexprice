@@ -28,12 +28,11 @@ type threadWithMessages struct {
 
 func threadLogFilter(threadIDs ...string) *types.EmailLogFilter {
 	return &types.EmailLogFilter{
-		QueryFilter: types.NewNoLimitQueryFilter(), AllDirections: true, AnyStatus: true, EmailThreadIDs: threadIDs,
+		QueryFilter:    types.NewNoLimitQueryFilter(),
+		AllDirections:  true,
+		AnyStatus:      true,
+		EmailThreadIDs: threadIDs,
 	}
-}
-
-func (p *conversationService) threadLogs(ctx context.Context, threadID string) ([]*emaillog.EmailLog, error) {
-	return p.EmailLogRepo.List(ctx, threadLogFilter(threadID))
 }
 
 func isMessage(e *emaillog.EmailLog) bool {
@@ -90,8 +89,9 @@ func (p *conversationService) threadInvoiceID(ctx context.Context, threadID stri
 func (p *conversationService) upsertProviderThread(ctx context.Context, t *emailthread.EmailThread) (string, error) {
 	if t.ConnectionID != nil {
 		existing, err := p.EmailThreadRepo.List(ctx, &types.EmailThreadFilter{
-			QueryFilter:   types.NewNoLimitQueryFilter(),
-			ConnectionIDs: []string{*t.ConnectionID}, ProviderThreadIDs: []string{t.ProviderThreadID},
+			QueryFilter:       types.NewNoLimitQueryFilter(),
+			ConnectionIDs:     []string{*t.ConnectionID},
+			ProviderThreadIDs: []string{t.ProviderThreadID},
 		})
 		if err != nil {
 			return "", err
@@ -119,7 +119,9 @@ func (p *conversationService) upsertProviderThread(ctx context.Context, t *email
 // thread_status, and each row is locked before it is written.
 func (p *conversationService) closeEntityThreads(ctx context.Context, entityType types.SystemEntityType, entityID string) error {
 	threads, err := p.EmailThreadRepo.List(ctx, &types.EmailThreadFilter{
-		QueryFilter: types.NewNoLimitQueryFilter(), EntityType: entityType, EntityIDs: []string{entityID},
+		QueryFilter: types.NewNoLimitQueryFilter(),
+		EntityType:  entityType,
+		EntityIDs:   []string{entityID},
 	})
 	if err != nil {
 		return err
@@ -173,7 +175,11 @@ func computeReplyState(logs []*emaillog.EmailLog, mailbox string) replyState {
 		return replyState{}
 	}
 
-	state := replyState{awaiting: true, replies: lo.CountBy(logs, fromCustomer), lastReply: customer.SentAt}
+	state := replyState{
+		awaiting:  true,
+		replies:   lo.CountBy(logs, fromCustomer),
+		lastReply: customer.SentAt,
+	}
 	for _, m := range logs {
 		covers := answerCovers(m, sent)
 		if covers == nil {
@@ -211,7 +217,7 @@ func (p *conversationService) recomputeReplyState(ctx context.Context, threadID,
 		return err
 	}
 
-	logs, err := p.threadLogs(ctx, threadID)
+	logs, err := p.EmailLogRepo.List(ctx, threadLogFilter(threadID))
 	if err != nil {
 		return err
 	}
@@ -228,7 +234,9 @@ func (p *conversationService) recomputeReplyState(ctx context.Context, threadID,
 
 func (p *conversationService) listInvoiceThreads(ctx context.Context, invoiceID string) ([]*threadWithMessages, error) {
 	threads, err := p.EmailThreadRepo.List(ctx, &types.EmailThreadFilter{
-		QueryFilter: types.NewNoLimitQueryFilter(), EntityType: types.SystemEntityTypeInvoice, EntityIDs: []string{invoiceID},
+		QueryFilter: types.NewNoLimitQueryFilter(),
+		EntityType:  types.SystemEntityTypeInvoice,
+		EntityIDs:   []string{invoiceID},
 	})
 	if err != nil || len(threads) == 0 {
 		return []*threadWithMessages{}, err
@@ -300,7 +308,7 @@ func (p *conversationService) replyTarget(ctx context.Context, invoiceID, thread
 		}
 	}
 
-	logs, err := p.threadLogs(ctx, threadID)
+	logs, err := p.EmailLogRepo.List(ctx, threadLogFilter(threadID))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -335,8 +343,12 @@ func (p *conversationService) recordThreadMessage(ctx context.Context, e *emaill
 		}
 		// Provider message ids are unique across tenants; a count reads no other tenant's row.
 		elsewhere, err := p.EmailLogRepo.Count(ctx, &types.EmailLogFilter{
-			QueryFilter: types.NewNoLimitQueryFilter(), AllDirections: true, AnyStatus: true, AcrossTenants: true,
-			Provider: e.Provider, ProviderMessageIDs: []string{providerMessageID},
+			QueryFilter:        types.NewNoLimitQueryFilter(),
+			AllDirections:      true,
+			AnyStatus:          true,
+			AcrossTenants:      true,
+			Provider:           e.Provider,
+			ProviderMessageIDs: []string{providerMessageID},
 		})
 		if err != nil || elsewhere > 0 {
 			return "", false, err

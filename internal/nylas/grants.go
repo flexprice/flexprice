@@ -2,7 +2,6 @@ package nylas
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"net/url"
 
@@ -38,7 +37,7 @@ func (c *client) ExchangeCode(ctx context.Context, clientID, code, redirectURI s
 	}
 
 	if out.GrantID == "" {
-		return "", fmt.Errorf("nylas returned no grant id")
+		return "", ierr.NewError("nylas returned no grant id").Mark(ierr.ErrHTTPClient)
 	}
 
 	return out.GrantID, nil
@@ -51,7 +50,7 @@ func (c *client) GetGrant(ctx context.Context, grantID string) (*Grant, error) {
 	}
 
 	if out.Data.Email == "" {
-		return nil, fmt.Errorf("nylas grant has no email address")
+		return nil, ierr.NewError("nylas grant has no email address").Mark(ierr.ErrHTTPClient)
 	}
 
 	return &out.Data, nil

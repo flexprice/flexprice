@@ -41,8 +41,11 @@ func (p *conversationService) grantThreads(ctx context.Context, mailboxes grantM
 	}
 
 	threads, err := p.EmailThreadRepo.List(types.WithForceWriter(ctx), &types.EmailThreadFilter{
-		QueryFilter: types.NewNoLimitQueryFilter(), AcrossTenants: true, ConnectionIDs: lo.Keys(mailboxes),
-		Provider: types.EmailProviderNylas, ProviderThreadIDs: []string{providerThreadID},
+		QueryFilter:       types.NewNoLimitQueryFilter(),
+		AcrossTenants:     true,
+		ConnectionIDs:     lo.Keys(mailboxes),
+		Provider:          types.EmailProviderNylas,
+		ProviderThreadIDs: []string{providerThreadID},
 	})
 	if err != nil {
 		return nil, err
@@ -76,7 +79,9 @@ func (p *conversationService) grantThreadMailboxes(ctx context.Context, threads 
 	}
 
 	conns, err := p.ConnectionRepo.List(types.WithForceWriter(ctx), &types.ConnectionFilter{
-		ProviderType: types.SecretProviderNylas, ConnectionIDs: ids, AcrossTenants: true,
+		ProviderType:  types.SecretProviderNylas,
+		ConnectionIDs: ids,
+		AcrossTenants: true,
 	})
 	if err != nil {
 		return nil, err
@@ -151,7 +156,8 @@ func (p *conversationService) readUnmatchedGrantThread(ctx context.Context, gran
 	mailboxes := grantMailboxes(holders)
 	// A queued email with a stamped key may be out unrecorded: the stamp is committed before each send.
 	queued, err := p.grantEmails(ctx, mailboxes, &types.EmailLogFilter{
-		QueryFilter: types.NewNoLimitQueryFilter(), DeliveryStatuses: []types.EmailDeliveryStatus{types.EmailDeliveryStatusQueued},
+		QueryFilter:      types.NewNoLimitQueryFilter(),
+		DeliveryStatuses: []types.EmailDeliveryStatus{types.EmailDeliveryStatusQueued},
 	})
 	if err != nil {
 		return nil, err
@@ -162,7 +168,8 @@ func (p *conversationService) readUnmatchedGrantThread(ctx context.Context, gran
 	}
 
 	marked, err := p.grantEmails(ctx, mailboxes, &types.EmailLogFilter{
-		QueryFilter: &types.QueryFilter{Limit: lo.ToPtr(2)}, PendingProviderThreadIDs: []string{providerThreadID},
+		QueryFilter:              &types.QueryFilter{Limit: lo.ToPtr(2)},
+		PendingProviderThreadIDs: []string{providerThreadID},
 	})
 	if err != nil {
 		return nil, err

@@ -283,8 +283,10 @@ func (s *reminderService) findGrantThread(ctx context.Context, grantID, provider
 // findNylasThread checks every thread recorded for the provider thread id, which is unique only within one mailbox.
 func (s *reminderService) findNylasThread(ctx context.Context, grantID, providerThreadID string) (*grantThreadMatch, error) {
 	threads, err := s.EmailThreadRepo.List(types.WithForceWriter(ctx), &types.EmailThreadFilter{
-		QueryFilter: types.NewNoLimitQueryFilter(), AcrossTenants: true,
-		Provider: types.EmailProviderNylas, ProviderThreadIDs: []string{providerThreadID},
+		QueryFilter:       types.NewNoLimitQueryFilter(),
+		AcrossTenants:     true,
+		Provider:          types.EmailProviderNylas,
+		ProviderThreadIDs: []string{providerThreadID},
 	})
 	if err != nil || len(threads) == 0 {
 		return nil, err
@@ -356,7 +358,7 @@ func (p *conversationService) consoleAnswerHeld(ctx context.Context, threadID st
 // more than one reply is held, answering nothing, and marked ambiguous; once every reply it matched is settled and no
 // reply is sending, it is released. Any other mailbox message is the merchant's own answer.
 func (p *conversationService) recordConsoleReplyCopies(ctx context.Context, threadID, mailbox string) error {
-	logs, err := p.threadLogs(ctx, threadID)
+	logs, err := p.EmailLogRepo.List(ctx, threadLogFilter(threadID))
 	if err != nil {
 		return err
 	}
@@ -549,7 +551,7 @@ func (p *conversationService) settleAnswerHeldForConsoleReply(ctx context.Contex
 // ago each reply was queued, once no reply is sending. A copy that may be one of several replies' stays held: it is
 // released only once every reply it matched is settled.
 func (p *conversationService) releaseAnswersHeldForConsoleReply(ctx context.Context, threadID string) error {
-	logs, err := p.threadLogs(ctx, threadID)
+	logs, err := p.EmailLogRepo.List(ctx, threadLogFilter(threadID))
 	if err != nil {
 		return err
 	}

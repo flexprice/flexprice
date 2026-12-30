@@ -227,5 +227,9 @@ func (s *emailNotificationService) ReminderEmailExtras(ctx context.Context, invo
 		return nil, err
 	}
 
-	return &dto.ReminderEmailExtras{InvoiceID: invoiceID, InvoiceURL: inv.HostedInvoiceURL, AttachPDF: cfg.AttachInvoicePDF}, nil
+	return &dto.ReminderEmailExtras{
+		InvoiceID:  invoiceID,
+		InvoiceURL: inv.HostedInvoiceURL,
+		AttachPDF:  cfg.AttachInvoicePDF,
+	}, nil
 }

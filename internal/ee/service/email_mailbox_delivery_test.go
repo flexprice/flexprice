@@ -176,14 +176,15 @@ func nylasServer(t *testing.T, reply string) (nylas.Client, *int) {
 	return client, &calls
 }
 
-func TestMailboxUsable_NeedsAWebhookSecretToReceiveReplies(t *testing.T) {
+func TestUsableMailbox_NeedsAWebhookSecretToReceiveReplies(t *testing.T) {
 	f, ctx := newMailboxFixture(t)
 	f.svc.Config.Email.Nylas.WebhookSecret = ""
-	err := f.svc.mailboxUsable(ctx, f.email)
+	_, _, _, err := f.svc.usableMailbox(ctx, f.email)
 	require.True(t, ierr.IsInvalidOperation(err), "a mailbox email cannot invite replies nobody receives: %v", err)
 
 	f.svc.Config.Email.Nylas.WebhookSecret = "secret"
-	require.True(t, ierr.IsNotFound(f.svc.mailboxUsable(ctx, f.email)), "with the secret, the mailbox itself is checked next")
+	_, _, _, err = f.svc.usableMailbox(ctx, f.email)
+	require.True(t, ierr.IsNotFound(err), "with the secret, the mailbox itself is checked next")
 }
 
 func TestMailboxLostAfterComposingFailsTheEmail(t *testing.T) {
