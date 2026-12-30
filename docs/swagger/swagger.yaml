@@ -2868,7 +2868,7 @@ definitions:
     - term_end
     - term_start
     type: object
-  CompleteEmailSenderOAuthRequest:
+  CompleteMailboxOAuthRequest:
     properties:
       code:
         maxLength: 2048
@@ -2880,7 +2880,7 @@ definitions:
     - code
     - state
     type: object
-  CompleteEmailSenderOAuthResponse:
+  CompleteMailboxOAuthResponse:
     properties:
       result:
         $ref: '#/definitions/types.MailboxConnectResult'
@@ -10273,7 +10273,7 @@ definitions:
           additional context)
         type: string
     type: object
-  StartEmailSenderOAuthRequest:
+  StartMailboxOAuthRequest:
     properties:
       provider:
         allOf:
@@ -10284,7 +10284,7 @@ definitions:
     required:
     - provider
     type: object
-  StartEmailSenderOAuthResponse:
+  StartMailboxOAuthResponse:
     properties:
       authorization_url:
         type: string
@@ -24228,25 +24228,25 @@ paths:
       tags:
       - Commitments
       x-scope: read
-  /connections/email-sender/oauth/complete:
+  /connections/mailbox/oauth/complete:
     post:
       consumes:
       - application/json
-      operationId: completeEmailSenderOAuth
+      operationId: completeMailboxOAuth
       parameters:
       - description: Code and state returned by Nylas
         in: body
         name: request
         required: true
         schema:
-          $ref: '#/definitions/CompleteEmailSenderOAuthRequest'
+          $ref: '#/definitions/CompleteMailboxOAuthRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/CompleteEmailSenderOAuthResponse'
+            $ref: '#/definitions/CompleteMailboxOAuthResponse'
         "400":
           description: Invalid or expired authorization
           schema:
@@ -24261,25 +24261,25 @@ paths:
       tags:
       - Connections
       x-scope: write
-  /connections/email-sender/oauth/start:
+  /connections/mailbox/oauth/start:
     post:
       consumes:
       - application/json
-      operationId: startEmailSenderOAuth
+      operationId: startMailboxOAuth
       parameters:
       - description: Mailbox provider
         in: body
         name: request
         required: true
         schema:
-          $ref: '#/definitions/StartEmailSenderOAuthRequest'
+          $ref: '#/definitions/StartMailboxOAuthRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/StartEmailSenderOAuthResponse'
+            $ref: '#/definitions/StartMailboxOAuthResponse'
         "400":
           description: Invalid request
           schema:

@@ -911,7 +911,7 @@ func TestDeleteConnection_RemovesAMailboxAndRevokesItsGrant(t *testing.T) {
 
 	repo, db := testutil.NewInMemoryConnectionStore(), testutil.NewMockPostgresClient(log)
 	svc := NewConnectionService(ServiceParams{
-		Logger: log, Config: cfg, ConnectionRepo: repo, DB: db, Mailboxes: NewMailboxService(client, repo, db, enc, log),
+		Logger: log, Config: cfg, ConnectionRepo: repo, DB: db, Mailboxes: NewMailboxService(client, repo, db, enc, cfg, log),
 	}, enc)
 
 	ctx := context.WithValue(testutil.SetupContext(), types.CtxRoles, []string{types.RoleSuperAdmin.String()})

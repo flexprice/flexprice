@@ -4,7 +4,9 @@ import (
 	"context"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
@@ -16,18 +18,31 @@ import (
 	"github.com/samber/lo"
 )
 
-// MailboxService owns the connected Nylas mailboxes: their grants, and removing them.
+// MailboxService owns the connected Nylas mailboxes: connecting them through their provider's sign-in, their grants,
+// and removing them.
 type MailboxService interface {
+	// StartOAuth returns the provider sign-in URL that connects a mailbox.
+	StartOAuth(ctx context.Context, req *dto.StartMailboxOAuthRequest) (*dto.StartMailboxOAuthResponse, error)
+
+	// CompleteOAuth connects the mailbox of a sign-in the calling user started in this environment.
+	CompleteOAuth(ctx context.Context, req *dto.CompleteMailboxOAuthRequest) (*dto.CompleteMailboxOAuthResponse, error)
+
 	// Delete removes a mailbox and revokes its grant at Nylas unless another mailbox holds it.
 	Delete(ctx context.Context, id string) error
+
+	// SetConnectionService gives CompleteOAuth the service that creates a new mailbox's connection. It is set once at
+	// startup, because ConnectionService is built from the ServiceParams that hold this service.
+	SetConnectionService(connections ConnectionService)
 }
 
 type mailboxService struct {
-	client      nylas.Client
-	connections connection.Repository
-	db          postgres.IClient
-	encryption  security.EncryptionService
-	logger      *logger.Logger
+	client            nylas.Client
+	connections       connection.Repository
+	connectionService ConnectionService
+	db                postgres.IClient
+	encryption        security.EncryptionService
+	config            *config.Configuration
+	logger            *logger.Logger
 }
 
 // NewMailboxService takes a nil client when Nylas is not configured.
@@ -36,9 +51,14 @@ func NewMailboxService(
 	connections connection.Repository,
 	db postgres.IClient,
 	encryption security.EncryptionService,
+	cfg *config.Configuration,
 	log *logger.Logger,
 ) MailboxService {
-	return &mailboxService{client: client, connections: connections, db: db, encryption: encryption, logger: log}
+	return &mailboxService{client: client, connections: connections, db: db, encryption: encryption, config: cfg, logger: log}
+}
+
+func (s *mailboxService) SetConnectionService(connections ConnectionService) {
+	s.connectionService = connections
 }
 
 // grantLockWait bounds the wait for a grant's lock, held only while a mailbox is stored or its grant revoked.
@@ -95,7 +115,7 @@ func (s *mailboxService) Delete(ctx context.Context, id string) error {
 	}
 
 	if conn.ProviderType != types.SecretProviderNylas {
-		return ierr.NewError("email sender not found").WithHint("Email sender was not found").Mark(ierr.ErrNotFound)
+		return ierr.NewError("mailbox not found").WithHint("Mailbox was not found").Mark(ierr.ErrNotFound)
 	}
 
 	// The grant is read from the row, even while the mailbox awaits reauthorization, so removing it revokes the grant.
@@ -156,7 +176,7 @@ func (s *mailboxService) requireDisconnecting(ctx context.Context, id string) er
 	}
 
 	if cur.MailboxStatus() != types.MailboxStatusDisconnected {
-		return ierr.NewError("email sender changed").
+		return ierr.NewError("mailbox changed").
 			WithHint("The mailbox was reconnected while it was being removed; try removing it again").
 			Mark(ierr.ErrVersionConflict)
 	}
@@ -188,7 +208,7 @@ func (s *mailboxService) underGrantLock(ctx context.Context, id, grantHash strin
 		}
 
 		if !current {
-			return ierr.NewError("email sender changed").
+			return ierr.NewError("mailbox changed").
 				WithHint("The mailbox was reconnected while it was being removed; try removing it again").
 				Mark(ierr.ErrVersionConflict)
 		}

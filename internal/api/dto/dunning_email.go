@@ -2,21 +2,23 @@ package dto
 
 import "github.com/flexprice/flexprice/internal/types"
 
-type StartEmailSenderOAuthRequest struct {
+// StartMailboxOAuthRequest names the provider whose sign-in connects the mailbox.
+type StartMailboxOAuthRequest struct {
 	Provider types.MailboxProvider `json:"provider" binding:"required,oneof=google microsoft"`
 }
 
-type StartEmailSenderOAuthResponse struct {
+// StartMailboxOAuthResponse is the provider sign-in URL the console opens.
+type StartMailboxOAuthResponse struct {
 	AuthorizationURL string `json:"authorization_url"`
 }
 
-// CompleteEmailSenderOAuthRequest carries the code and state Nylas returned to the console.
-type CompleteEmailSenderOAuthRequest struct {
+// CompleteMailboxOAuthRequest carries the code and state Nylas returned to the console.
+type CompleteMailboxOAuthRequest struct {
 	Code  string `json:"code" binding:"required,max=2048"`
 	State string `json:"state" binding:"required,max=4096"`
 }
 
-// CompleteEmailSenderOAuthResponse says whether the mailbox was newly connected or already was.
-type CompleteEmailSenderOAuthResponse struct {
+// CompleteMailboxOAuthResponse says whether the mailbox was newly connected or already was.
+type CompleteMailboxOAuthResponse struct {
 	Result types.MailboxConnectResult `json:"result"`
 }
