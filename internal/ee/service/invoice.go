@@ -6601,7 +6601,7 @@ func (s *invoiceService) shouldAllowToPayInvoice(ctx context.Context, inv *dto.I
 // commits. A failure is logged and never rolls back the settlement: the payment is already recorded, and a thread
 // left open on a paid invoice sends nothing, since reminders stop once the invoice is no longer owed.
 func closeSettledInvoiceThreads(ctx context.Context, p ServiceParams, inv *invoice.Invoice) {
-	if !invoiceSettled(inv) {
+	if !inv.PaidInFull() {
 		return
 	}
 
