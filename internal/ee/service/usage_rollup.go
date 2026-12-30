@@ -25,13 +25,13 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// UsageRollupService decides which wallet reads can use checkpointed and hourly usage.
+// UsageRollupService decides which wallet and analytics reads can use checkpointed and hourly usage.
 type UsageRollupService interface {
 	// ClearEligibility clears, in ctx's transaction, the flag of every customer whose billing a write to the entity
 	// can change, so their next wallet read evaluates it again. Failures are logged, never returned: callers are
 	// writes that must not fail on this.
 	ClearEligibility(ctx context.Context, entity UsageRollupEntity, entityID string)
-	// IsUsageRollupEligible checks the prices and meters resolved for this wallet read.
+	// IsUsageRollupEligible checks the prices and meters resolved for this read.
 	IsUsageRollupEligible(ctx context.Context, usage *SubscriptionMeterUsage, source types.UsageSource) bool
 	// PeriodQuantities returns sub's current-period usage of each line item window with usage. Call it only for a
 	// subscription on the usage rollup path.
@@ -68,7 +68,7 @@ const (
 	usageSnapshotTTL = time.Hour
 )
 
-// Outcomes of a wallet read for a tenant that reads from the usage rollup, recorded on usage_rollup.reads.
+// Outcomes of a wallet or analytics read for a tenant that reads from the usage rollup, recorded on usage_rollup.reads.
 const (
 	usageRollupReadServed     = "fast"
 	usageRollupReadIneligible = "ineligible"
@@ -442,7 +442,7 @@ func (s *usageRollupService) periodGrantFeatureIDs(ctx context.Context, sub *sub
 }
 
 func (s *usageRollupService) IsUsageRollupEligible(ctx context.Context, usage *SubscriptionMeterUsage, source types.UsageSource) bool {
-	if source != types.UsageSourceWallet || !readsUsageRollup(ctx, s.Config) {
+	if (source != types.UsageSourceWallet && source != types.UsageSourceAnalytics) || !readsUsageRollup(ctx, s.Config) {
 		return false
 	}
 
@@ -460,7 +460,7 @@ func (s *usageRollupService) IsUsageRollupEligible(ctx context.Context, usage *S
 	return lines.ineligibleReason(sub) == ""
 }
 
-// readsUsageRollup reports whether wallet reads in ctx take the usage rollup path: the path forced on ctx, else
+// readsUsageRollup reports whether reads in ctx take the usage rollup path: the path forced on ctx, else
 // whether the tenant is enabled.
 func readsUsageRollup(ctx context.Context, cfg *config.Configuration) bool {
 	if cfg == nil {

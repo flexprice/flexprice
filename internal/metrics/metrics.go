@@ -65,7 +65,7 @@ var catalog = map[Name]definition{
 	UsageRollupRows:    {"Meter usage rows added to the Redis hourly totals by outcome (written, too_old, error)", "{row}"},
 
 	UsageCheckpointCustomers: {"Customer billing periods handled by the usage checkpoint job, by outcome", "{period}"},
-	UsageRollupReads:         {"Wallet usage reads: fast (from the usage rollup) or why they read ClickHouse instead", "{read}"},
+	UsageRollupReads:         {"Wallet and analytics usage reads: fast (from the usage rollup) or why they read ClickHouse instead", "{read}"},
 	UsageRollupGapQueries:    {"ClickHouse queries a fast wallet read made for usage not in the checkpoint or Redis", "{query}"},
 	UsageRollupShadowReads:   {"Wallet balances computed on both paths, by source (shadow, benchmark) and outcome (match, mismatch, ineligible, error)", "{read}"},
 

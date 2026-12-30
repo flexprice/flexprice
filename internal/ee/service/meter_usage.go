@@ -279,7 +279,7 @@ type GetSubscriptionMeterUsageRequest struct {
 	BillingAnchor   *time.Time
 	UseFinal        bool // true for invoice creation
 	IncludeFeatures bool // true for analytics (resolve meter → feature)
-	// Source is the caller; wallet reads of an eligible customer's current period come from the usage rollup.
+	// Source is the caller; wallet and analytics reads of an eligible customer's current period come from the usage rollup.
 	Source types.UsageSource
 
 	// Analytics-only filters. These are forwarded to the windowed
@@ -503,19 +503,20 @@ func (s *meterUsageService) GetSubscriptionMeterUsage(
 	return s.GetSubscriptionMeterUsageWithSub(ctx, sub, req)
 }
 
-// lineItemUsagesFromRollup serves a wallet read of a customer on the usage rollup path: the usage of each usage line
+// lineItemUsagesFromRollup serves a wallet or analytics read of a customer on the usage rollup path: the usage of each usage line
 // item, priced by its own price over its window of the current period. served is false off that path; a usage
 // rollup failure is logged and the caller reads ClickHouse instead.
 func (s *meterUsageService) lineItemUsagesFromRollup(
 	ctx context.Context,
 	usage *SubscriptionMeterUsage,
+	source types.UsageSource,
 ) ([]*LineItemMeterUsage, bool) {
-	if !readsUsageRollup(ctx, s.Config) {
+	if s.HourlyUsageRepo == nil || !readsUsageRollup(ctx, s.Config) {
 		return nil, false
 	}
 	usageRollup := NewUsageRollupService(s.ServiceParams)
-	if !usageRollup.IsUsageRollupEligible(ctx, usage, types.UsageSourceWallet) {
-		metrics.RecordCounter(ctx, metrics.UsageRollupReads, 1, metrics.L(metrics.KeyOutcome, usageRollupReadIneligible))
+	if !usageRollup.IsUsageRollupEligible(ctx, usage, source) {
+		metrics.RecordCounter(ctx, metrics.UsageRollupReads, 1, metrics.L(metrics.KeySource, string(source)), metrics.L(metrics.KeyOutcome, usageRollupReadIneligible))
 		return nil, false
 	}
 
@@ -523,13 +524,22 @@ func (s *meterUsageService) lineItemUsagesFromRollup(
 	lineItems := sub.LineItems
 	prices, meters := usage.PriceMap, usage.MeterMap
 	windows := lineItemWindows([]*subscription.Subscription{sub}, map[string][]*subscription.SubscriptionLineItem{sub.ID: lineItems})
+	// Manual wallet prices attribute a split hour to its starting rate. Analytics needs exact line windows.
+	if source == types.UsageSourceAnalytics && sub.PricingMode != types.SubscriptionPricingLatest {
+		for _, w := range windows {
+			if (!w.start.Equal(sub.CurrentPeriodStart) && !w.start.Equal(w.start.Truncate(time.Hour))) ||
+				(!w.end.Equal(sub.CurrentPeriodEnd) && !w.end.Equal(w.end.Truncate(time.Hour))) {
+				return nil, false
+			}
+		}
+	}
 	quantities, err := usageRollup.PeriodQuantities(ctx, sub, windows, meters)
 	if err != nil {
-		metrics.RecordCounter(ctx, metrics.UsageRollupReads, 1, metrics.L(metrics.KeyOutcome, usageRollupReadError))
+		metrics.RecordCounter(ctx, metrics.UsageRollupReads, 1, metrics.L(metrics.KeySource, string(source)), metrics.L(metrics.KeyOutcome, usageRollupReadError))
 		s.logger.Error(ctx, "usage rollup read failed, reading usage from ClickHouse", "error", err, "subscription_id", sub.ID)
 		return nil, false
 	}
-	metrics.RecordCounter(ctx, metrics.UsageRollupReads, 1, metrics.L(metrics.KeyOutcome, usageRollupReadServed))
+	metrics.RecordCounter(ctx, metrics.UsageRollupReads, 1, metrics.L(metrics.KeySource, string(source)), metrics.L(metrics.KeyOutcome, usageRollupReadServed))
 
 	usages := make([]*LineItemMeterUsage, 0, len(lineItems))
 	for _, li := range lineItems {
@@ -635,12 +645,13 @@ func (s *meterUsageService) GetSubscriptionMeterUsageWithSub(
 		}
 	}
 
-	// A wallet read of the current period on the usage rollup path takes its quantities from the checkpoint and
-	// Redis instead of the ClickHouse reads below.
-	if req.Source == types.UsageSourceWallet && !req.LifetimeUsage &&
+	// Checkpoints cover a whole current period. Pauses and detailed queries need event-level filters.
+	analyticsBilling := req.Source == types.UsageSourceAnalytics && len(req.PausedPeriods) == 0 &&
+		req.WindowSize == "" && !req.UseFinal && !req.IncludeFeatures && !req.CollectSources &&
+		len(req.GroupBy) == 0 && len(req.PropertyFilters) == 0 && len(req.Sources) == 0 && len(req.MeterIDs) == 0
+	if (req.Source == types.UsageSourceWallet || analyticsBilling) && !req.LifetimeUsage &&
 		req.StartTime.Equal(sub.CurrentPeriodStart) && req.EndTime.Equal(sub.CurrentPeriodEnd) {
-		// TODO: cache the line items and prices per subscription if loading them shows up in wallet read latency.
-		if lineItemUsages, served := s.lineItemUsagesFromRollup(ctx, result); served {
+		if lineItemUsages, served := s.lineItemUsagesFromRollup(ctx, result, req.Source); served {
 			result.fromRollup = true
 			result.LineItemUsages = lineItemUsages
 			return result, nil

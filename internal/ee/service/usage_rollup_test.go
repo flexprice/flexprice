@@ -780,7 +780,7 @@ func (s *UsageRollupSuite) TestIsUsageRollupEligible() {
 	s.clearEligibility(UsageRollupSubscription, sub.ID)
 
 	s.True(s.eligible(sub))
-	s.False(s.svc.IsUsageRollupEligible(ctx, &SubscriptionMeterUsage{Subscription: sub}, types.UsageSourceInvoiceCreation), "only wallet reads")
+	s.False(s.svc.IsUsageRollupEligible(ctx, &SubscriptionMeterUsage{Subscription: sub}, types.UsageSourceInvoiceCreation), "invoices always read canonical usage")
 
 	s.makeMeterUnsupported()
 	s.clearEligibility(UsageRollupPlan, "plan_rt")
@@ -797,6 +797,48 @@ func (s *UsageRollupSuite) makeMeterUnsupported() {
 	updated := *m // the store hands out its own pointer, which a running recompute may be reading
 	updated.Aggregation.Type = types.AggregationCountUnique
 	s.Require().NoError(s.GetStores().MeterRepo.(*testutil.InMemoryMeterStore).Update(ctx, m.ID, &updated))
+}
+
+func (s *UsageRollupSuite) TestAnalyticsBillingUsesCurrentPeriodRollup() {
+	ctx := s.GetContext()
+	sub := s.seed(nil)
+	day := s.periodStart.Add(48 * time.Hour).Truncate(24 * time.Hour)
+	s.saveDailyTotals(sub.CustomerID, day.Add(24*time.Hour), map[time.Time]int64{day: 5})
+	hourly := s.svc.HourlyUsageRepo.(*fakeHourlyUsageRepository)
+	hourly.hourly[clock.Now().UTC().Truncate(time.Hour)] = []usagerollup.HourlyUsage{
+		{MeterID: "mtr_rt", Aggregation: types.AggregationSum, Quantity: decimal.NewFromInt(2)},
+	}
+	billing := newBillingService(s.svc.ServiceParams)
+	items, err := billing.periodLineItems(ctx, sub.ID, s.periodStart)
+	s.Require().NoError(err)
+	result, err := billing.calculateMeterUsageCharges(ctx, types.UsageSourceAnalytics, sub, items, s.periodStart, s.periodEnd, true, nil, items)
+	s.Require().NoError(err)
+	s.Require().Len(result.UsageCharges, 1)
+	s.Equal("7", result.UsageCharges[0].Quantity.String())
+	s.Equal("14", result.TotalAmount.String())
+
+	service := NewMeterUsageService(s.svc.ServiceParams)
+	req := GetSubscriptionMeterUsageRequest{SubscriptionID: sub.ID, StartTime: s.periodStart, EndTime: s.periodEnd, Source: types.UsageSourceAnalytics}
+	checkFallback := func(ctx context.Context, req GetSubscriptionMeterUsageRequest) {
+		s.T().Helper()
+		usage, err := service.GetSubscriptionMeterUsage(ctx, &req)
+		s.Require().NoError(err)
+		s.False(usage.fromRollup)
+	}
+	checkFallback(withUsageRollupPath(ctx, false), req)
+	paused := req
+	paused.PausedPeriods = []types.Period{{Start: day, End: day.Add(time.Hour)}}
+	checkFallback(ctx, paused)
+	previous := req
+	previous.StartTime, previous.EndTime = s.periodStart.AddDate(0, -1, 0), s.periodStart
+	checkFallback(ctx, previous)
+	split := req
+	line := *items[0]
+	line.StartDate = s.periodStart.Add(30 * time.Minute)
+	split.LineItems = []*subscription.SubscriptionLineItem{&line}
+	checkFallback(ctx, split)
+	hourly.err = fmt.Errorf("Redis unavailable")
+	checkFallback(ctx, req)
 }
 
 // On the usage rollup path a charge is price × quantity. sub carries no line items, so the full path would

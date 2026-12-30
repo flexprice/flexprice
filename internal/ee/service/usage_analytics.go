@@ -107,13 +107,18 @@ func (s *usageAnalyticsService) GetBreakdown(ctx context.Context, req *dto.Usage
 		subByID:          map[string]*subscription.Subscription{},
 	}
 	billing := newBillingService(s.ServiceParams)
+	billingCtx := ctx
+	if rollup == nil {
+		// Keep unconfigured and pending tenants on the original billing reads.
+		billingCtx = withUsageRollupPath(ctx, false)
+	}
 	for _, cs := range subs {
 		segments, err := splitByBillingPeriod(cs)
 		if err != nil {
 			return nil, err
 		}
 		for _, seg := range segments {
-			if err := s.addBilledLines(ctx, billing, cs, seg, meters, in); err != nil {
+			if err := s.addBilledLines(billingCtx, billing, cs, seg, meters, in); err != nil {
 				return nil, err
 			}
 		}
