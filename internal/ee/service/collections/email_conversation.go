@@ -21,12 +21,11 @@ type conversationService struct {
 
 func threadLogFilter(threadIDs ...string) *types.EmailLogFilter {
 	return &types.EmailLogFilter{
-		QueryFilter: types.NewNoLimitQueryFilter(), AllDirections: true, AnyStatus: true, EmailThreadIDs: threadIDs,
+		QueryFilter:    types.NewNoLimitQueryFilter(),
+		AllDirections:  true,
+		AnyStatus:      true,
+		EmailThreadIDs: threadIDs,
 	}
-}
-
-func (p *conversationService) threadLogs(ctx context.Context, threadID string) ([]*emaillog.EmailLog, error) {
-	return p.EmailLogRepo.List(ctx, threadLogFilter(threadID))
 }
 
 func isMessage(e *emaillog.EmailLog) bool {
@@ -171,7 +170,7 @@ func (p *conversationService) recomputeReplyState(ctx context.Context, threadID,
 		return err
 	}
 
-	logs, err := p.threadLogs(ctx, threadID)
+	logs, err := p.EmailLogRepo.List(ctx, threadLogFilter(threadID))
 	if err != nil {
 		return err
 	}

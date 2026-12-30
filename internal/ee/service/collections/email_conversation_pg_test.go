@@ -153,7 +153,7 @@ func TestConversationUpsertAndRecordAreIdempotent(t *testing.T) {
 	threads, err := f.p.listInvoiceThreadRows(f.ctx, []string{"inv_thread"})
 	require.NoError(t, err)
 	require.Len(t, threads, 1)
-	messages, err := f.p.threadLogs(f.ctx, threads[0].ID)
+	messages, err := f.p.EmailLogRepo.List(f.ctx, threadLogFilter(threads[0].ID))
 	require.NoError(t, err)
 	require.Len(t, messages, 1, "the copies were not stored")
 	listed := messages[0]

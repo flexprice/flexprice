@@ -180,10 +180,6 @@ func (s *emailNotificationService) pinMailboxPDFLink(ctx context.Context, e *ema
 	})
 }
 
-func sameMailbox(e *emaillog.EmailLog, connectionID string) bool {
-	return e.Provider == types.EmailProviderNylas && lo.FromPtr(e.ConnectionID) == connectionID
-}
-
 // mailboxSendKey is the log id, numbered after each 429 because Nylas caches the rejection against the old key.
 func mailboxSendKey(e *emaillog.EmailLog) string {
 	if n := e.Metadata[types.EmailMetaSendAttempt]; n != "" {
@@ -322,7 +318,8 @@ func (s *emailNotificationService) noteMailboxKeyUse(ctx context.Context, id, co
 	err := s.transition(ctx, id, func(cur *emaillog.EmailLog) *emaillog.EmailLog {
 		mayHaveSent = mailboxMayHaveSent(cur)
 		// Not while waiting out a rate limit: the key's window starts with its first real send.
-		if cur.DeliveryStatus != types.EmailDeliveryStatusQueued || !sameMailbox(cur, connectionID) ||
+		sameMailbox := cur.Provider == types.EmailProviderNylas && lo.FromPtr(cur.ConnectionID) == connectionID
+		if cur.DeliveryStatus != types.EmailDeliveryStatusQueued || !sameMailbox ||
 			cur.Metadata[types.EmailMetaKeyFirstUsed] != "" || mailboxBackingOff(cur) {
 			return nil
 		}
@@ -430,7 +427,7 @@ func (s *emailNotificationService) queuedForDispatch(ctx context.Context, limit 
 }
 
 func (s *emailNotificationService) failIfMailboxUnusable(ctx context.Context, e *emaillog.EmailLog) error {
-	if cause := s.mailboxUsable(ctx, e); cause != nil {
+	if _, _, _, cause := s.usableMailbox(ctx, e); cause != nil {
 		return s.failIfPermanent(ctx, e, cause)
 	}
 
@@ -441,11 +438,6 @@ func (s *emailNotificationService) failIfMailboxUnusable(ctx context.Context, e 
 // stays on the mailbox where the same key cannot send it twice.
 func mailboxMayHaveSent(e *emaillog.EmailLog) bool {
 	return e.Metadata[types.EmailMetaKeyFirstUsed] != ""
-}
-
-func (s *emailNotificationService) mailboxUsable(ctx context.Context, e *emaillog.EmailLog) error {
-	_, _, _, err := s.usableMailbox(ctx, e)
-	return err
 }
 
 func (s *emailNotificationService) usableMailbox(ctx context.Context, e *emaillog.EmailLog) (*connection.Connection, string, nylas.Client, error) {
