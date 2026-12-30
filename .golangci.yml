@@ -39,10 +39,7 @@ linters:
         - pattern: ^lo\.Must\b
           pkg: ^github\.com/samber/lo$
           msg: handle the error; lo.Must panics on a request path
-    # AGENTS.md "Functions": over about 100 lines or three levels of nesting,
-    # extract a function named for what it does. golangci's default is 60/40;
-    # 100/60 fits a service method that validates, loads, computes and persists
-    # with guard clauses, and still flags the ones that have grown past that.
+    # Allow room for a service method to validate, load, compute and persist with guard clauses.
     funlen:
       lines: 100
       statements: 60

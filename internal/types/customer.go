@@ -25,6 +25,10 @@ type CustomerFilter struct {
 
 	// UsageRollupEligible keeps customers whose evaluated usage rollup flag has this value; unevaluated ones never match.
 	UsageRollupEligible *bool `json:"-" form:"-"`
+
+	// NameContainsAny keeps customers whose name, less its periods, contains any of these words, ignoring case: a word
+	// of a normalized name ("acme" of "A.C.M.E.") always matches.
+	NameContainsAny []string `json:"-" form:"-"`
 }
 
 // NewCustomerFilter creates a new CustomerFilter with default values

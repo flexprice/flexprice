@@ -163,6 +163,14 @@ func subscriptionSortFn(i, j *subscription.Subscription) bool {
 	return i.CreatedAt.After(j.CreatedAt)
 }
 
+// subscriptionSortFor returns ID order when the filter asks for it, which key paging needs, and newest first otherwise.
+func subscriptionSortFor(filter *types.SubscriptionFilter) SortFunc[*subscription.Subscription] {
+	if filter != nil && filter.QueryFilter != nil && filter.GetSort() == "id" {
+		return func(i, j *subscription.Subscription) bool { return i.ID < j.ID }
+	}
+	return subscriptionSortFn
+}
+
 func (s *InMemorySubscriptionStore) Create(ctx context.Context, sub *subscription.Subscription) error {
 	if sub == nil {
 		return ierr.NewError("subscription cannot be nil").
@@ -306,16 +314,12 @@ func (s *InMemorySubscriptionStore) subscriptionFilter(ctx context.Context, f *t
 }
 
 func (s *InMemorySubscriptionStore) List(ctx context.Context, filter *types.SubscriptionFilter) ([]*subscription.Subscription, error) {
-	sortFn := subscriptionSortFn
-	if filter != nil && filter.QueryFilter != nil && filter.GetSort() == "id" {
-		sortFn = func(i, j *subscription.Subscription) bool { return i.ID < j.ID }
-	}
 	matches, err := s.subscriptionFilter(ctx, filter)
 	if err != nil {
 		return nil, err
 	}
 
-	subs, err := s.InMemoryStore.List(ctx, filter, matches, sortFn)
+	subs, err := s.InMemoryStore.List(ctx, filter, matches, subscriptionSortFor(filter))
 	if err != nil {
 		return nil, ierr.WithError(err).
 			WithHint("Failed to list subscriptions").
@@ -511,7 +515,7 @@ func (s *InMemorySubscriptionStore) listForMaintenance(ctx context.Context, filt
 		filter = types.NewNoLimitSubscriptionFilter()
 	}
 
-	subs, err := s.InMemoryStore.List(ctx, filter, subscriptionFilterFn, subscriptionSortFn)
+	subs, err := s.InMemoryStore.List(ctx, filter, subscriptionFilterFn, subscriptionSortFor(filter))
 	if err != nil {
 		return nil, err
 	}
