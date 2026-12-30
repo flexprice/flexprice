@@ -337,6 +337,18 @@ func TestPausesAndStop(t *testing.T) {
 	assert.True(t, followUp.PromiseMissed, "skipping the draft staged before the promise expired keeps the follow-up")
 	assert.True(t, followUp.NeedsApproval, "the otherwise automatic step takes the missed-promise approval")
 
+	// The follow-up citing the first promise is staged, then a second promise is missed while it waits: approving the
+	// draft leaves the second miss for the step after it.
+	st.StageStep(followUp, utc(time.December, 11, 9), "rem_1")
+	RecordPromise(cfg, st, PromiseInput{PromisedDate: utc(time.December, 13, 0), Approved: true}, utc(time.December, 11, 10))
+	secondExpiry := NextAction(cfg, st, utc(time.December, 11, 10))
+	require.Equal(t, ActionHoldEnd, secondExpiry.Kind)
+	require.True(t, EndHold(cfg, st, *secondExpiry.At))
+	st.CompleteStep(*secondExpiry.At, true)
+	afterSecond := NextAction(cfg, st, *secondExpiry.At)
+	assert.Equal(t, "s3", afterSecond.StepID)
+	assert.True(t, afterSecond.PromiseMissed, "the draft cited the first promise, so the second still gets its follow-up")
+
 	stopCfg := highValue(t, func(c *Config) { c.Stop.AfterDaysOverdue = 2 })
 	stop := NextAction(stopCfg, NewState(overdueAt, ""), overdueAt)
 	assert.Equal(t, ActionStop, stop.Kind)

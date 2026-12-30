@@ -3,6 +3,7 @@ package playbook
 import (
 	"time"
 
+	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 )
 
@@ -54,6 +55,8 @@ type PendingStep struct {
 	StagedAt      time.Time `json:"staged_at"`
 	ReminderID    string    `json:"reminder_id,omitempty"`
 	PromiseMissed bool      `json:"promise_missed"`
+	// MissedPromises is how many promises were missed when the step was staged; a later miss outlives its decision.
+	MissedPromises int `json:"missed_promises"`
 }
 
 // Outcome is how a run ended.
@@ -165,18 +168,20 @@ func (s *State) Finish(o Outcome) {
 // StageStep records that a due step was staged for approval.
 func (s *State) StageStep(a Action, at time.Time, reminderID string) {
 	s.Pending = &PendingStep{
-		StepIndex:     a.StepIndex,
-		StepID:        a.StepID,
-		StagedAt:      at,
-		ReminderID:    reminderID,
-		PromiseMissed: a.PromiseMissed,
+		StepIndex:      a.StepIndex,
+		StepID:         a.StepID,
+		StagedAt:       at,
+		ReminderID:     reminderID,
+		PromiseMissed:  a.PromiseMissed,
+		MissedPromises: lo.CountBy(s.Promises, func(p Promise) bool { return p.Status == PromiseMissed }),
 	}
 }
 
 // CompleteStep moves past the current step; sent steps restart the wait and count as the day's touch.
 func (s *State) CompleteStep(at time.Time, sent bool) {
-	// A step staged before a promise expired was written without the missed-promise wording, so the next step keeps it.
-	if s.Pending == nil || s.Pending.PromiseMissed {
+	// A promise missed after the step was staged is not in its text, so the next step keeps the missed-promise wording.
+	missed := lo.CountBy(s.Promises, func(p Promise) bool { return p.Status == PromiseMissed })
+	if s.Pending == nil || s.Pending.MissedPromises == missed {
 		s.MissedWording = false
 	}
 	s.NextStep++
