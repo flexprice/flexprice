@@ -70,9 +70,14 @@ func (b *invoiceReminderBuilder) WithText(tone types.ReminderTone, subject, body
 	return b
 }
 
-// WithOriginal records what the system wrote in the metadata; the text is set separately.
+// WithOriginal records what the system wrote in the metadata, keeping its other keys; the text is set separately.
 func (b *invoiceReminderBuilder) WithOriginal(tone types.ReminderTone, subject, body string) *invoiceReminderBuilder {
-	b.r.Metadata = map[string]interface{}{"original_tone": string(tone), "original_subject": subject, "original_body": body}
+	metadata := make(map[string]interface{}, len(b.r.Metadata)+3)
+	for k, v := range b.r.Metadata {
+		metadata[k] = v
+	}
+	metadata["original_tone"], metadata["original_subject"], metadata["original_body"] = string(tone), subject, body
+	b.r.Metadata = metadata
 	return b
 }
 

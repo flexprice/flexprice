@@ -83,7 +83,7 @@ type Catalog struct {
 }
 
 func NewCatalog() *Catalog {
-	entries := slices.Concat(customerActions(), subscriptionActions())
+	entries := slices.Concat(customerActions(), subscriptionActions(), dunningActions())
 
 	c := &Catalog{actions: make(map[string]*Action, len(entries))}
 	for _, a := range entries {

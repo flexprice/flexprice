@@ -61,6 +61,7 @@ func (r *workflowRunRepository) Create(ctx context.Context, run *domainWorkflow.
 		SetInput(run.Input).
 		SetRunStatus(run.RunStatus).
 		SetTemporalWorkflowID(run.TemporalWorkflowID).
+		SetNillableStartedAt(run.StartedAt).
 		SetCreatedAt(run.CreatedAt).
 		SetUpdatedAt(run.UpdatedAt).
 		SetCreatedBy(run.CreatedBy).
@@ -194,6 +195,34 @@ func (r *workflowRunRepository) Count(ctx context.Context, filter *types.Workflo
 	return count, nil
 }
 
+func (r *workflowRunRepository) CountByDefinition(ctx context.Context, filter *types.WorkflowRunFilter) (map[string]int, error) {
+	span := StartRepositorySpan(ctx, "workflow_run", "count_by_definition", map[string]interface{}{
+		"filter": filter,
+	})
+	defer FinishSpan(span)
+
+	query := ApplyBaseFilters(ctx, r.client.Reader(ctx).WorkflowRun.Query(), filter, r.queryOpts)
+	query = r.queryOpts.applyEntityQueryOptions(ctx, filter, query)
+
+	var rows []struct {
+		WorkflowDefinitionID string `json:"workflow_definition_id"`
+		Count                int    `json:"count"`
+	}
+	if err := query.GroupBy(workflowrun.FieldWorkflowDefinitionID).Aggregate(ent.Count()).Scan(ctx, &rows); err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to count workflow runs").
+			Mark(ierr.ErrDatabase)
+	}
+
+	counts := make(map[string]int, len(rows))
+	for _, row := range rows {
+		counts[row.WorkflowDefinitionID] = row.Count
+	}
+	SetSpanSuccess(span)
+	return counts, nil
+}
+
 func (r *workflowRunRepository) SetTemporalRunID(ctx context.Context, id, runID string) error {
 	span := StartRepositorySpan(ctx, "workflow_run", "set_temporal_run_id", map[string]interface{}{
 		"workflow_run_id": id,
@@ -246,6 +275,29 @@ func (r *workflowRunRepository) MarkStarted(ctx context.Context, id, temporalRun
 		SetSpanError(span, err)
 		return false, ierr.WithError(err).
 			WithHint("Failed to mark workflow run started").
+			Mark(ierr.ErrDatabase)
+	}
+
+	SetSpanSuccess(span)
+	return moved > 0, nil
+}
+
+func (r *workflowRunRepository) UpdateOutput(ctx context.Context, id string, output types.WorkflowRunOutput) (bool, error) {
+	span := StartRepositorySpan(ctx, "workflow_run", "update_output", map[string]interface{}{
+		"workflow_run_id": id,
+	})
+	defer FinishSpan(span)
+
+	moved, err := r.client.Writer(ctx).WorkflowRun.Update().
+		Where(r.scope(ctx, id)...).
+		Where(workflowrun.RunStatus(types.WorkflowRunStatusRunning)).
+		SetOutput(output).
+		SetUpdatedAt(clock.Now()).
+		Save(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return false, ierr.WithError(err).
+			WithHint("Failed to update workflow run output").
 			Mark(ierr.ErrDatabase)
 	}
 
@@ -363,6 +415,18 @@ func (o WorkflowRunQueryOptions) applyEntityQueryOptions(_ context.Context, f *t
 
 	if len(f.RunStatus) > 0 {
 		query = query.Where(workflowrun.RunStatusIn(f.RunStatus...))
+	}
+
+	if len(f.WorkflowDefinitionIDs) > 0 {
+		query = query.Where(workflowrun.WorkflowDefinitionIDIn(f.WorkflowDefinitionIDs...))
+	}
+
+	if len(f.ExcludeWorkflowDefinitionIDs) > 0 {
+		query = query.Where(workflowrun.WorkflowDefinitionIDNotIn(f.ExcludeWorkflowDefinitionIDs...))
+	}
+
+	if f.CompletedAfter != nil {
+		query = query.Where(workflowrun.CompletedAtGTE(*f.CompletedAfter))
 	}
 
 	if f.TimeRangeFilter != nil {

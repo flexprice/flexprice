@@ -23,6 +23,7 @@ require (
 	github.com/chargebee/chargebee-go/v3 v3.56.0
 	github.com/cockroachdb/errors v1.14.0
 	github.com/crewjam/saml v0.6.3
+	github.com/expr-lang/expr v1.18.2
 	github.com/flexprice/go-sdk/v2 v2.1.51
 	github.com/getsentry/sentry-go v0.50.0
 	github.com/gin-gonic/gin v1.12.0

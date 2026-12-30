@@ -16,6 +16,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/types"
 )
 
@@ -176,6 +177,7 @@ func (s *reminderService) UpdateReminder(ctx context.Context, invoiceID string, 
 		if err := s.save(ctx, row, c, next); err != nil {
 			return nil, err
 		}
+		s.tellDunningRun(ctx, row.InvoiceID, row.Reminder, next)
 		row.Reminder = next
 	}
 
@@ -202,8 +204,10 @@ func (s *reminderService) BulkUpdateReminders(ctx context.Context, req *dto.Bulk
 	}
 
 	var updated []collectionsdomain.InvoiceWithReminder
+	var decided []reminderDecision
 	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		updated = make([]collectionsdomain.InvoiceWithReminder, 0, len(invoices))
+		decided = decided[:0]
 
 		var inserts []*collectionsdomain.InvoiceReminder
 
@@ -222,6 +226,11 @@ func (s *reminderService) BulkUpdateReminders(ctx context.Context, req *dto.Bulk
 				} else if err := s.save(txCtx, row, c, next); err != nil {
 					return bulkReminderError(row, err)
 				}
+				decided = append(decided, reminderDecision{
+					invoiceID: row.InvoiceID,
+					prev:      row.Reminder,
+					next:      next,
+				})
 				row.Reminder = next
 			}
 
@@ -232,6 +241,9 @@ func (s *reminderService) BulkUpdateReminders(ctx context.Context, req *dto.Bulk
 	})
 	if err != nil {
 		return nil, err
+	}
+	for _, d := range decided {
+		s.tellDunningRun(ctx, d.invoiceID, d.prev, d.next)
 	}
 
 	if rc.emails, err = s.reminderEmails(ctx, updated, true); err != nil {
@@ -318,7 +330,7 @@ func (s *reminderService) plan(ctx context.Context, row collectionsdomain.Invoic
 		return nil, nil
 	}
 
-	if cur == nil || (target == types.ReminderStatusApproved && !cur.Edited()) {
+	if cur == nil || (target == types.ReminderStatusApproved && !cur.Edited() && !fromPlaybook(cur)) {
 		written, err := s.render(row, c, rc, "")
 		if err != nil {
 			return nil, err
@@ -352,6 +364,10 @@ func (s *reminderService) plan(ctx context.Context, row collectionsdomain.Invoic
 	reason, approvedAt := nextReminderReason(cur, req.StatusReason, current, target, reasonChanged, rc.now)
 
 	next := collectionsdomain.NewInvoiceReminderBuilder(cur)
+	if current == types.ReminderStatusApproved && target != current {
+		// A Playbook step's email key is for its first approval; a reopened reminder is approved with a fresh key.
+		next = next.WithMetadata(lo.OmitByKeys(cur.Metadata, []string{reminderMetaIdempotencyKey}))
+	}
 	if mail != shown {
 		next = next.WithText(mail.tone, mail.subject, mail.body)
 	}
@@ -483,13 +499,13 @@ func (s *reminderService) queueEmail(ctx context.Context, row collectionsdomain.
 	}
 
 	_, err := service.NewEmailNotificationService(s.ServiceParams).QueueReminderEmail(ctx, emaillog.ReminderEmail{
-		InvoiceID:  row.InvoiceID,
-		CustomerID: row.CustomerID,
-		ReminderID: next.ID,
-		Recipients: c.EmailRecipients(types.EmailTypeInvoicePaymentReminder),
-		Subject:    next.Subject,
-		Body:       next.Body,
-		ApprovedAt: *next.ApprovedAt,
+		InvoiceID:      row.InvoiceID,
+		CustomerID:     row.CustomerID,
+		ReminderID:     next.ID,
+		Recipients:     c.EmailRecipients(types.EmailTypeInvoicePaymentReminder),
+		Subject:        next.Subject,
+		Body:           next.Body,
+		IdempotencyKey: reminderEmailKey(row.InvoiceID, next),
 	})
 	return err
 }
@@ -501,7 +517,7 @@ func (s *reminderService) cancelEmail(ctx context.Context, row collectionsdomain
 		return nil
 	}
 
-	return service.NewEmailNotificationService(s.ServiceParams).CancelReminderEmail(ctx, emaillog.ReminderEmailKey(row.InvoiceID, prev.ID, *prev.ApprovedAt))
+	return service.NewEmailNotificationService(s.ServiceParams).CancelReminderEmail(ctx, reminderEmailKey(row.InvoiceID, prev))
 }
 
 func (s *reminderService) render(r collectionsdomain.InvoiceWithReminder, c *customer.Customer, rc reminderCtx, tone types.ReminderTone) (reminderMail, error) {
@@ -519,15 +535,26 @@ func (s *reminderService) render(r collectionsdomain.InvoiceWithReminder, c *cus
 	return reminderMail{tone: tone, subject: subject, body: body}, nil
 }
 
+// fromPlaybook reports a reminder a Playbook step wrote: its text keeps the step's tone instead of following the age.
+func fromPlaybook(rem *collectionsdomain.InvoiceReminder) bool {
+	step, ok := rem.Metadata[reminderMetaPlaybookStepID].(string)
+	return ok && step != ""
+}
+
+// keepsText reports a reminder whose stored text is shown as is rather than written again for the invoice's age.
+func keepsText(rem *collectionsdomain.InvoiceReminder) bool {
+	return rem != nil && (rem.Edited() || rem.ReminderStatus == types.ReminderStatusApproved || fromPlaybook(rem))
+}
+
 func (s *reminderService) shown(r collectionsdomain.InvoiceWithReminder, c *customer.Customer, rc reminderCtx) (reminderMail, error) {
-	if rem := r.Reminder; rem != nil && (rem.Edited() || rem.ReminderStatus == types.ReminderStatusApproved) {
+	if rem := r.Reminder; keepsText(rem) {
 		return reminderMail{tone: rem.Tone, subject: rem.Subject, body: rem.Body}, nil
 	}
 	return s.render(r, c, rc, "")
 }
 
 func shownTone(r collectionsdomain.InvoiceWithReminder, days int) types.ReminderTone {
-	if rem := r.Reminder; rem != nil && (rem.Edited() || rem.ReminderStatus == types.ReminderStatusApproved) {
+	if rem := r.Reminder; keepsText(rem) {
 		return rem.Tone
 	}
 	return reminderToneForDays(days)
@@ -576,13 +603,15 @@ func (s *reminderService) view(r collectionsdomain.InvoiceWithReminder, c *custo
 	}
 
 	view.Email = rc.emails[r.InvoiceID]
-	view.ToneReason = toneReason(view, days)
+	byPlaybook := r.Reminder != nil && fromPlaybook(r.Reminder)
+	view.ToneReason = toneReason(view, days, byPlaybook)
 
 	return view, nil
 }
 
-// toneReason says why the reminder shows the tone it does: its age, the person who chose it, or the approval that froze it.
-func toneReason(v dto.InvoiceReminderResponse, days int) string {
+// toneReason says why the reminder shows the tone it does: its age, the person who chose it, the approval that froze
+// it, or the Playbook step that wrote it.
+func toneReason(v dto.InvoiceReminderResponse, days int, byPlaybook bool) string {
 	age := fmt.Sprintf("invoice is %s", overdueLabel(days))
 	if days == 0 {
 		age = "invoice became overdue today"
@@ -594,6 +623,9 @@ func toneReason(v dto.InvoiceReminderResponse, days int) string {
 
 	case v.Edited && v.Tone != v.OriginalTone:
 		return fmt.Sprintf("Tone set to %s by you (%s).", reminderToneLabel(v.Tone), age)
+
+	case byPlaybook:
+		return fmt.Sprintf("Tone set to %s by the Playbook step (%s).", reminderToneLabel(v.Tone), age)
 	}
 
 	return fmt.Sprintf("%s, so a %s tone.", strings.ToUpper(age[:1])+age[1:], reminderToneLabel(reminderToneForDays(days)))
@@ -611,13 +643,22 @@ func reminderConflict(hint string, args ...any) error {
 	return ierr.NewErrorf("reminder cannot change").WithHintf(hint, args...).Mark(ierr.ErrVersionConflict)
 }
 
+// reminderEmailKey is the email key of an approved reminder: a Playbook step's own key, else one per approval.
+func reminderEmailKey(invoiceID string, rem *collectionsdomain.InvoiceReminder) string {
+	if key, ok := rem.Metadata[reminderMetaIdempotencyKey].(string); ok && key != "" {
+		return key
+	}
+
+	return emaillog.ReminderEmailKey(invoiceID, rem.ID, lo.FromPtr(rem.ApprovedAt))
+}
+
 // reminderEmails is the latest email of each approved reminder in rows, in one query; fresh reads from the primary.
 func (s *reminderService) reminderEmails(ctx context.Context, rows []collectionsdomain.InvoiceWithReminder, fresh bool) (map[string]*dto.ReminderEmailStatus, error) {
 	keys := map[string]string{}
 
 	for _, r := range rows {
 		if rem := r.Reminder; rem != nil && rem.ReminderStatus == types.ReminderStatusApproved && rem.ApprovedAt != nil {
-			keys[r.InvoiceID] = emaillog.ReminderEmailKey(r.InvoiceID, rem.ID, *rem.ApprovedAt)
+			keys[r.InvoiceID] = reminderEmailKey(r.InvoiceID, rem)
 		}
 	}
 
@@ -652,4 +693,48 @@ func (s *reminderService) reminderEmails(ctx context.Context, rows []collections
 	}
 
 	return emails, nil
+}
+
+// dunningDecisionTimeout bounds how long a Reminders change waits for the invoice's Dunning run to take it.
+const dunningDecisionTimeout = 5 * time.Second
+
+// reminderDecision is a saved reminder change whose decision may belong to a Dunning run.
+type reminderDecision struct {
+	invoiceID  string
+	prev, next *collectionsdomain.InvoiceReminder
+}
+
+// stepDecisions maps the status a person gave a Playbook-staged reminder to the decision its run takes.
+var stepDecisions = map[types.ReminderStatus]models.StepDecisionAction{
+	types.ReminderStatusApproved: models.StepDecisionApprove,
+	types.ReminderStatusSkipped:  models.StepDecisionSkip,
+	types.ReminderStatusHeld:     models.StepDecisionHold,
+}
+
+// tellDunningRun passes an approve, skip or hold of a Playbook-staged reminder to the invoice's run. The reminder is
+// already saved and its email queued, so a run that is gone or no longer waits on this step is only logged.
+func (s *reminderService) tellDunningRun(ctx context.Context, invoiceID string, prev, next *collectionsdomain.InvoiceReminder) {
+	if prev == nil || !fromPlaybook(prev) || prev.ReminderStatus == next.ReminderStatus {
+		return
+	}
+	action, ok := stepDecisions[next.ReminderStatus]
+	if !ok {
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, dunningDecisionTimeout)
+	defer cancel()
+	stepID, _ := prev.Metadata[reminderMetaPlaybookStepID].(string)
+	_, err := NewDunningService(s.ServiceParams).DecideStep(ctx, invoiceID, models.StepDecisionUpdate{
+		ReminderID: next.ID,
+		StepID:     stepID,
+		Action:     action,
+	})
+	switch {
+	case err == nil:
+	case ierr.IsNotFound(err) || ierr.IsValidation(err):
+		s.Logger.Info(ctx, "Dunning run did not take the reminder decision", "invoice_id", invoiceID, "reminder_id", next.ID, "action", action, "reason", err.Error())
+	default:
+		s.Logger.Error(ctx, "failed to pass the reminder decision to the Dunning run", "invoice_id", invoiceID, "reminder_id", next.ID, "action", action, "error", err)
+	}
 }

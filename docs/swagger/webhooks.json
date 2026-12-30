@@ -1563,6 +1563,59 @@
         }
       }
     },
+    "invoice.overdue": {
+      "post": {
+        "tags": [
+          "Invoice"
+        ],
+        "summary": "invoice.overdue",
+        "description": "Fired once per invoice, within about 15 minutes of it going past its due date while finalized and unpaid. Unlike `invoice.payment.overdue`, it is not repeated when the invoice is read.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SvixId"
+          },
+          {
+            "$ref": "#/components/parameters/SvixTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/SvixSignature"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "event_type": {
+                    "type": "string",
+                    "enum": [
+                      "invoice.overdue"
+                    ]
+                  },
+                  "invoice": {
+                    "$ref": "#/components/schemas/webhookDto.Invoice"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Return any 2xx status to acknowledge receipt."
+          }
+        },
+        "x-mint": {
+          "metadata": {
+            "title": "Invoice overdue",
+            "sidebarTitle": "invoice.overdue"
+          },
+          "href": "/api-reference/webhook-events/invoiceoverdue"
+        }
+      }
+    },
     "invoice.payment.failed": {
       "post": {
         "tags": [

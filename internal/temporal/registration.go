@@ -7,6 +7,7 @@ import (
 	domainsystemevent "github.com/flexprice/flexprice/internal/domain/systemevent"
 	"github.com/flexprice/flexprice/internal/ee/service"
 	banktransactionsvc "github.com/flexprice/flexprice/internal/ee/service/banktransaction"
+	"github.com/flexprice/flexprice/internal/ee/service/collections"
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
 	"github.com/flexprice/flexprice/internal/ee/service/revenue"
 	"github.com/flexprice/flexprice/internal/ee/service/selfbilling"
@@ -28,6 +29,7 @@ import (
 	cronActivities "github.com/flexprice/flexprice/internal/temporal/activities/cron"
 	customerActivities "github.com/flexprice/flexprice/internal/temporal/activities/customer"
 	dlqActivities "github.com/flexprice/flexprice/internal/temporal/activities/dlq"
+	dunningActivities "github.com/flexprice/flexprice/internal/temporal/activities/dunning"
 	environmentActivities "github.com/flexprice/flexprice/internal/temporal/activities/environment"
 	eventsActivities "github.com/flexprice/flexprice/internal/temporal/activities/events"
 	exportActivities "github.com/flexprice/flexprice/internal/temporal/activities/export"
@@ -53,6 +55,7 @@ import (
 	"github.com/flexprice/flexprice/internal/temporal/workflows"
 	cronWorkflows "github.com/flexprice/flexprice/internal/temporal/workflows/cron"
 	dlqWorkflows "github.com/flexprice/flexprice/internal/temporal/workflows/dlq"
+	dunningWorkflows "github.com/flexprice/flexprice/internal/temporal/workflows/dunning"
 	eventsWorkflows "github.com/flexprice/flexprice/internal/temporal/workflows/events"
 	exportWorkflows "github.com/flexprice/flexprice/internal/temporal/workflows/export"
 	invoiceWorkflows "github.com/flexprice/flexprice/internal/temporal/workflows/invoice"
@@ -88,6 +91,7 @@ type cronActivityBundle struct {
 	usageCheckpoint              *cronActivities.UsageCheckpointActivities
 	commitment                   *cronActivities.CommitmentCronActivities
 	emailDispatch                *cronActivities.EmailDispatchActivities
+	invoiceOverdue               *cronActivities.InvoiceOverdueActivities
 	staleExportSweep             *cronActivities.StaleExportSweepActivities
 	arrReplay                    *cronActivities.ARRReplayActivities
 }
@@ -349,6 +353,7 @@ func RegisterWorkflowsAndActivities(
 	envActivities := environmentActivities.NewEnvironmentActivities(params)
 
 	beActivities := billingEntityActivities.NewBillingEntityActivities(params)
+	dunningActs := dunningActivities.NewDunningActivities(collections.NewDunningService(params))
 	workflowRunService := workflowsvc.NewRunService(params)
 	lifecycle := workflowRunActivities.NewWorkflowRunActivities(workflowRunService)
 	customerActions := workflowsvc.NewCustomerActions(service.NewCustomerService(params), workflowRunService)
@@ -414,6 +419,7 @@ func RegisterWorkflowsAndActivities(
 		usageCheckpoint:              cronActivities.NewUsageCheckpointActivities(service.NewUsageCheckpointService(params), params.Config, params.Logger),
 		commitment:                   cronActivities.NewCommitmentCronActivities(service.NewCommitmentService(params), params.Logger),
 		emailDispatch:                cronActivities.NewEmailDispatchActivities(service.NewEmailNotificationService(params), params.Logger),
+		invoiceOverdue:               cronActivities.NewInvoiceOverdueActivities(service.NewInvoiceService(params), params.Logger),
 		staleExportSweep:             cronActivities.NewStaleExportSweepActivities(params.TaskRepo, params.ScheduledTaskRepo, params.Logger),
 		arrReplay:                    cronActivities.NewARRReplayActivities(arrService, params.Logger),
 	}
@@ -464,6 +470,7 @@ func RegisterWorkflowsAndActivities(
 			replayDLQActivities,
 			envActivities,
 			beActivities,
+			dunningActs,
 			workflowRunActivityFuncs,
 			cronBundle,
 			alertActs,
@@ -524,6 +531,7 @@ func buildWorkerConfig(
 	replayDLQActivities *dlqActivities.ReplayDLQActivities,
 	envActivities *environmentActivities.EnvironmentActivities,
 	beActivities *billingEntityActivities.BillingEntityActivities,
+	dunningActs *dunningActivities.DunningActivities,
 	workflowRunActivityFuncs []interface{},
 	cron *cronActivityBundle,
 	alertActs *alertActivities.AlertActivities,
@@ -709,8 +717,15 @@ func buildWorkerConfig(
 			workflows.EnvironmentCloneWorkflow,
 			workflows.BillingEntityEnableWorkflow,
 			workflows.UsageAlertWorkflow,
+			dunningWorkflows.DunningWorkflow,
 		)
 		activitiesList = append(activitiesList,
+			dunningActs.DunningLoadInvoiceActivity,
+			dunningActs.DunningStageDraftActivity,
+			dunningActs.DunningQueueSendActivity,
+			dunningActs.DunningMarkPromiseMissedActivity,
+			dunningActs.DunningPauseServicesActivity,
+			dunningActs.DunningProjectRunActivity,
 			customerActivities.CreateCustomerActivity,
 			customerActivities.CreateWalletActivity,
 			customerActivities.CreateSubscriptionActivity,
@@ -755,6 +770,7 @@ func buildWorkerConfig(
 			cronWorkflows.CreditGrantProcessingWorkflow,
 			cronWorkflows.SubscriptionAutoCancellationWorkflow,
 			cronWorkflows.SubscriptionOverdueInvoicesWorkflow,
+			cronWorkflows.InvoiceOverdueDetectorWorkflow,
 			cronWorkflows.WalletCreditExpiryWorkflow,
 			cronWorkflows.SubscriptionBillingPeriodsWorkflow,
 			cronWorkflows.SubscriptionRenewalDueAlertsWorkflow,
@@ -783,6 +799,7 @@ func buildWorkerConfig(
 			cron.creditGrant.ProcessScheduledCreditGrantApplicationsActivity,
 			cron.subscription.ProcessAutoCancellationActivity,
 			cron.subscription.ProcessOverdueSubscriptionInvoicesActivity,
+			cron.invoiceOverdue.MarkOverdueInvoicesActivity,
 			cron.walletCreditExpiry.ExpireCreditsActivity,
 			cron.subscription.UpdateBillingPeriodsActivity,
 			cron.subscription.ProcessRenewalDueAlertsActivity,

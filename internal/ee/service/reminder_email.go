@@ -10,7 +10,7 @@ import (
 )
 
 func (s *emailNotificationService) QueueReminderEmail(ctx context.Context, r emaillog.ReminderEmail) (*emaillog.EmailLog, error) {
-	key := emaillog.ReminderEmailKey(r.InvoiceID, r.ReminderID, r.ApprovedAt)
+	key := r.IdempotencyKey
 	existing, err := s.EmailLogRepo.GetByIdempotencyKey(ctx, key)
 	if err == nil {
 		return existing, nil
@@ -89,7 +89,7 @@ func (s *emailNotificationService) composeReminderEmail(ctx context.Context, e *
 	if err != nil {
 		return nil, err
 	}
-	if !invoiceStillOwed(inv.InvoiceStatus, inv.PaymentStatus, inv.AmountRemaining.IsPositive()) {
+	if !inv.StillOwed() {
 		return nil, ierr.NewError("invoice is no longer owed").
 			WithHint("The invoice was paid or voided before the reminder was sent").
 			Mark(ierr.ErrInvalidOperation)
@@ -117,9 +117,4 @@ func (s *emailNotificationService) composeReminderEmail(ctx context.Context, e *
 		PDFURL:       view.PDFURL,
 	})
 	return composed, err
-}
-
-// invoiceStillOwed reports an invoice a reminder can still be about: finalized and not paid.
-func invoiceStillOwed(status types.InvoiceStatus, payment types.PaymentStatus, hasBalance bool) bool {
-	return status == types.InvoiceStatusFinalized && payment != types.PaymentStatusSucceeded && hasBalance
 }

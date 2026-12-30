@@ -101,6 +101,9 @@ type Invoice struct {
 	// last_computed_at is the timestamp when this invoice was last computed by ComputeInvoice
 	LastComputedAt *time.Time `json:"last_computed_at,omitempty"`
 
+	// overdue_at is when the overdue detector first saw this invoice past due and unpaid; set once.
+	OverdueAt *time.Time `json:"overdue_at,omitempty"`
+
 	// period_start is the start date of the billing period covered by this invoice
 	PeriodStart *time.Time `json:"period_start,omitempty"`
 
@@ -220,6 +223,7 @@ func FromEnt(e *ent.Invoice) *Invoice {
 		FinalizedAt:                e.FinalizedAt,
 		IssueDate:                  e.IssueDate,
 		LastComputedAt:             e.LastComputedAt,
+		OverdueAt:                  e.OverdueAt,
 		BillingPeriod:              lo.ToPtr(string(lo.FromPtr(e.BillingPeriod))),
 		PeriodStart:                e.PeriodStart,
 		PeriodEnd:                  e.PeriodEnd,
@@ -248,6 +252,11 @@ func FromEnt(e *ent.Invoice) *Invoice {
 
 func (i *Invoice) GetRemainingAmount() decimal.Decimal {
 	return i.AmountDue.Sub(i.AmountPaid)
+}
+
+// StillOwed reports an invoice a reminder can still be about: finalized, not paid and with a balance left.
+func (i *Invoice) StillOwed() bool {
+	return i.InvoiceStatus == types.InvoiceStatusFinalized && i.PaymentStatus != types.PaymentStatusSucceeded && i.AmountRemaining.IsPositive()
 }
 
 // ResolveServicePeriod returns the coverage envelope of this invoice's selected line items.

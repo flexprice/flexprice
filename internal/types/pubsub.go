@@ -27,6 +27,11 @@ type ARREventsPubSub struct {
 	pubsub.PubSub
 }
 
+// DunningEventsPubSub consumes webhook.topic under the dunning-events consumer group.
+type DunningEventsPubSub struct {
+	pubsub.PubSub
+}
+
 // AccountingEventsPubSub consumes webhook.topic under the accounting-events consumer group.
 type AccountingEventsPubSub struct {
 	pubsub.PubSub

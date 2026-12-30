@@ -19,7 +19,8 @@ type ReminderEmail struct {
 	Recipients []string
 	Subject    string
 	Body       string
-	ApprovedAt time.Time
+	// IdempotencyKey identifies one send: ReminderEmailKey for an approval, or the Playbook step's own key.
+	IdempotencyKey string
 }
 
 // ReminderEmailKey is stable for one approval: a repeated approval returns its email, a later one makes a new email.

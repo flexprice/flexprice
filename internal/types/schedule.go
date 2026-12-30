@@ -19,6 +19,7 @@ const (
 	ScheduleIDCreditGrantProcessing                   ScheduleID = "credit-grants-processing"
 	ScheduleIDSubscriptionAutoCancellation            ScheduleID = "subscription-auto-cancellation"
 	ScheduleIDSubscriptionOverdueInvoices             ScheduleID = "subscription-overdue-invoices"
+	ScheduleIDInvoiceOverdueDetector                  ScheduleID = "invoice-overdue-detector"
 	ScheduleIDWalletCreditExpiry                      ScheduleID = "wallet-credit-expiry"
 	ScheduleIDSubscriptionBilling                     ScheduleID = "subscription-billing"
 	ScheduleIDSubscriptionRenewalAlerts               ScheduleID = "subscription-renewal-due-alerts"
@@ -66,6 +67,7 @@ func AllTemporalServerScheduleIDs() []ScheduleID {
 		ScheduleIDCreditGrantProcessing,
 		ScheduleIDSubscriptionAutoCancellation,
 		ScheduleIDSubscriptionOverdueInvoices,
+		ScheduleIDInvoiceOverdueDetector,
 		ScheduleIDWalletCreditExpiry,
 		ScheduleIDSubscriptionBilling,
 		ScheduleIDSubscriptionRenewalAlerts,

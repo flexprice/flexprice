@@ -32,6 +32,7 @@ func NewPayloadBuilderFactory(services *Services) PayloadBuilderFactory {
 		types.WebhookEventInvoiceUpdatePayment,
 		types.WebhookEventInvoiceUpdate,
 		types.WebhookEventInvoicePaymentOverdue,
+		types.WebhookEventInvoiceOverdue,
 	)
 	register(NewInvoiceSyncPayloadBuilder(services),
 		types.WebhookEventInvoiceSyncSuccess,

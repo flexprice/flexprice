@@ -41,6 +41,9 @@ func (s *InMemoryWorkflowDefinitionStore) Create(ctx context.Context, f *workflo
 	if f.EnvironmentID == "" {
 		f.EnvironmentID = types.GetEnvironmentID(ctx)
 	}
+	if f.WorkflowUseCase == "" {
+		f.WorkflowUseCase = types.WorkflowUseCaseAutomation
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -56,6 +59,12 @@ func (s *InMemoryWorkflowDefinitionStore) Create(ctx context.Context, f *workflo
 			return ierr.NewError("workflow definition lookup key already exists").
 				WithHintf("A workflow with lookup key %s already exists.", f.LookupKey).
 				WithReportableDetails(map[string]any{"lookup_key": f.LookupKey}).
+				Mark(ierr.ErrAlreadyExists)
+		}
+		if f.IsDefault && existing.IsDefault && existing.TenantID == f.TenantID && existing.EnvironmentID == f.EnvironmentID &&
+			existing.WorkflowUseCase == f.WorkflowUseCase {
+			return ierr.NewError("default workflow definition already exists").
+				WithHint("A default workflow already exists for this use case.").
 				Mark(ierr.ErrAlreadyExists)
 		}
 	}
@@ -108,6 +117,9 @@ func workflowDefinitionFilterFn(ctx context.Context, f *workflow.WorkflowDefinit
 		status = *filtered.QueryFilter.Status
 	}
 	if f.Status != status {
+		return false
+	}
+	if filtered.WorkflowUseCase != "" && f.WorkflowUseCase != filtered.WorkflowUseCase {
 		return false
 	}
 	if len(filtered.LookupKeys) > 0 {
@@ -174,6 +186,28 @@ func (s *InMemoryWorkflowDefinitionStore) SetCurrentVersion(ctx context.Context,
 	updated.UpdatedAt = clock.Now()
 	updated.UpdatedBy = types.GetUserID(ctx)
 	s.items[id] = updated
+	return copyWorkflowDefinition(updated), nil
+}
+
+func (s *InMemoryWorkflowDefinitionStore) Update(ctx context.Context, f *workflow.WorkflowDefinition) (*workflow.WorkflowDefinition, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	existing, exists := s.items[f.ID]
+	if !exists || !workflowDefinitionScopeMatches(ctx, existing) || existing.Status != types.StatusPublished {
+		return nil, ierr.NewError("workflow definition not found").
+			WithHintf("Workflow definition %s was not found.", f.ID).
+			Mark(ierr.ErrNotFound)
+	}
+
+	updated := copyWorkflowDefinition(existing)
+	updated.Name = f.Name
+	updated.CurrentVersionID = f.CurrentVersionID
+	updated.Enabled = f.Enabled
+	updated.Position = f.Position
+	updated.UpdatedAt = clock.Now()
+	updated.UpdatedBy = types.GetUserID(ctx)
+	s.items[f.ID] = updated
 	return copyWorkflowDefinition(updated), nil
 }
 

@@ -73,6 +73,9 @@ func (s *runService) CreateRun(ctx context.Context, req dto.CreateWorkflowRunReq
 	if err != nil {
 		return nil, false, err
 	}
+	if err := requireAutomation(f, lo.CoalesceOrEmpty(req.WorkflowDefinitionLookupKey, req.WorkflowDefinitionID)); err != nil {
+		return nil, false, err
+	}
 
 	existing, err := s.WorkflowRunRepo.GetByIdempotencyKey(ctx, f.ID, req.IdempotencyKey)
 	if err == nil {
@@ -299,6 +302,17 @@ func (s *runService) GetRun(ctx context.Context, id string, expand types.Expand)
 		return nil, err
 	}
 
+	// Dunning runs belong to /v1/playbooks and the invoice, not to the general workflows API.
+	f, err := s.WorkflowDefinitionRepo.Get(ctx, run.WorkflowDefinitionID)
+	if err != nil {
+		return nil, err
+	}
+	if f.WorkflowUseCase != types.WorkflowUseCaseAutomation {
+		return nil, ierr.NewErrorf("workflow run %s is not a general workflow run", id).
+			WithHintf("Workflow run %s was not found.", id).
+			Mark(ierr.ErrNotFound)
+	}
+
 	if !run.RunStatus.IsFinal() && s.workflowClosed(ctx, run) {
 		updated, err := s.markFailedWorkflowClosed(ctx, run)
 		if err != nil {
@@ -310,11 +324,6 @@ func (s *runService) GetRun(ctx context.Context, id string, expand types.Expand)
 	resp := dto.ToWorkflowRunResponse(run)
 	if !expand.Has(types.ExpandWorkflowDefinition) {
 		return resp, nil
-	}
-
-	f, err := s.WorkflowDefinitionRepo.Get(ctx, run.WorkflowDefinitionID)
-	if err != nil {
-		return nil, err
 	}
 
 	version, err := s.WorkflowVersionRepo.Get(ctx, run.WorkflowDefinitionVersionID)
@@ -346,6 +355,12 @@ func (s *runService) ListRuns(ctx context.Context, filter *types.WorkflowRunFilt
 	if err := filter.Validate(); err != nil {
 		return nil, err
 	}
+	// Dunning runs belong to /v1/playbooks and the invoice, not to the general workflows API.
+	excluded, err := s.playbookDefinitionIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	filter.ExcludeWorkflowDefinitionIDs = excluded
 
 	runs, err := s.WorkflowRunRepo.List(ctx, filter)
 	if err != nil {
@@ -459,4 +474,21 @@ func (s *runService) publishRunEvent(ctx context.Context, run *workflow.Workflow
 
 func (s *runService) GetRunForDelivery(ctx context.Context, id string) (*workflow.WorkflowRun, error) {
 	return s.WorkflowRunRepo.Get(ctx, id)
+}
+
+// playbookDefinitionIDs is every Playbook definition of the environment, archived ones included.
+func (s *runService) playbookDefinitionIDs(ctx context.Context) ([]string, error) {
+	ids := []string{}
+	for _, status := range []types.Status{types.StatusPublished, types.StatusArchived} {
+		filter := types.NewWorkflowDefinitionFilter()
+		filter.QueryFilter = types.NewNoLimitQueryFilter()
+		filter.QueryFilter.Status = lo.ToPtr(status)
+		filter.WorkflowUseCase = types.WorkflowUseCaseDunningPlaybook
+		defs, err := s.WorkflowDefinitionRepo.List(ctx, filter)
+		if err != nil {
+			return nil, err
+		}
+		ids = append(ids, lo.Map(defs, func(f *workflow.WorkflowDefinition, _ int) string { return f.ID })...)
+	}
+	return ids, nil
 }

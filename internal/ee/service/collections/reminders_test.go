@@ -907,22 +907,25 @@ func TestReminder_ApprovalChecksThePreviewedText(t *testing.T) {
 
 func TestToneReason(t *testing.T) {
 	tests := []struct {
-		name string
-		view dto.InvoiceReminderResponse
-		days int
-		want string
+		name       string
+		view       dto.InvoiceReminderResponse
+		days       int
+		byPlaybook bool
+		want       string
 	}{
-		{"pending by age", dto.InvoiceReminderResponse{Status: types.ReminderStatusPending, Tone: types.ReminderToneFriendly}, 12, "Invoice is 12 days overdue, so a friendly tone."},
-		{"held by age", dto.InvoiceReminderResponse{Status: types.ReminderStatusHeld, Tone: types.ReminderToneFirm}, 40, "Invoice is 40 days overdue, so a firm tone."},
-		{"overdue today", dto.InvoiceReminderResponse{Status: types.ReminderStatusPending, Tone: types.ReminderToneFriendly}, 0, "Invoice became overdue today, so a friendly tone."},
-		{"one day", dto.InvoiceReminderResponse{Status: types.ReminderStatusPending, Tone: types.ReminderToneFriendly}, 1, "Invoice is 1 day overdue, so a friendly tone."},
-		{"edited text, same tone", dto.InvoiceReminderResponse{Status: types.ReminderStatusPending, Tone: types.ReminderToneFriendly, Edited: true, OriginalTone: types.ReminderToneFriendly}, 12, "Invoice is 12 days overdue, so a friendly tone."},
-		{"tone set by the person", dto.InvoiceReminderResponse{Status: types.ReminderStatusPending, Tone: types.ReminderToneFirm, Edited: true, OriginalTone: types.ReminderToneFriendly}, 12, "Tone set to firm by you (invoice is 12 days overdue)."},
-		{"approved keeps its tone", dto.InvoiceReminderResponse{Status: types.ReminderStatusApproved, Tone: types.ReminderToneFirm}, 12, "Approved with a firm tone, kept as approved (12 days overdue)."},
-		{"approved, now much older", dto.InvoiceReminderResponse{Status: types.ReminderStatusApproved, Tone: types.ReminderToneFriendly}, 75, "Approved with a friendly tone, kept as approved (75 days overdue)."},
+		{"pending by age", dto.InvoiceReminderResponse{Status: types.ReminderStatusPending, Tone: types.ReminderToneFriendly}, 12, false, "Invoice is 12 days overdue, so a friendly tone."},
+		{"held by age", dto.InvoiceReminderResponse{Status: types.ReminderStatusHeld, Tone: types.ReminderToneFirm}, 40, false, "Invoice is 40 days overdue, so a firm tone."},
+		{"overdue today", dto.InvoiceReminderResponse{Status: types.ReminderStatusPending, Tone: types.ReminderToneFriendly}, 0, false, "Invoice became overdue today, so a friendly tone."},
+		{"one day", dto.InvoiceReminderResponse{Status: types.ReminderStatusPending, Tone: types.ReminderToneFriendly}, 1, false, "Invoice is 1 day overdue, so a friendly tone."},
+		{"edited text, same tone", dto.InvoiceReminderResponse{Status: types.ReminderStatusPending, Tone: types.ReminderToneFriendly, Edited: true, OriginalTone: types.ReminderToneFriendly}, 12, false, "Invoice is 12 days overdue, so a friendly tone."},
+		{"tone set by the person", dto.InvoiceReminderResponse{Status: types.ReminderStatusPending, Tone: types.ReminderToneFirm, Edited: true, OriginalTone: types.ReminderToneFriendly}, 12, false, "Tone set to firm by you (invoice is 12 days overdue)."},
+		{"approved keeps its tone", dto.InvoiceReminderResponse{Status: types.ReminderStatusApproved, Tone: types.ReminderToneFirm}, 12, false, "Approved with a firm tone, kept as approved (12 days overdue)."},
+		{"approved, now much older", dto.InvoiceReminderResponse{Status: types.ReminderStatusApproved, Tone: types.ReminderToneFriendly}, 75, false, "Approved with a friendly tone, kept as approved (75 days overdue)."},
+		{"Playbook step keeps its tone", dto.InvoiceReminderResponse{Status: types.ReminderStatusPending, Tone: types.ReminderToneFriendly}, 40, true, "Tone set to friendly by the Playbook step (invoice is 40 days overdue)."},
+		{"edited Playbook tone is the person's", dto.InvoiceReminderResponse{Status: types.ReminderStatusPending, Tone: types.ReminderToneFinal, Edited: true, OriginalTone: types.ReminderToneFriendly}, 40, true, "Tone set to final notice by you (invoice is 40 days overdue)."},
 	}
 	for _, tt := range tests {
-		require.Equal(t, tt.want, toneReason(tt.view, tt.days), tt.name)
+		require.Equal(t, tt.want, toneReason(tt.view, tt.days, tt.byPlaybook), tt.name)
 	}
 }
 

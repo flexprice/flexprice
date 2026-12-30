@@ -61,7 +61,8 @@ func (v *definitionValidator) checkShape() {
 	if v.def.SchemaVersion != SchemaVersion {
 		v.addError("schema_version", fmt.Sprintf("must be %d.", SchemaVersion))
 	}
-	if v.def.Trigger.Type.Validate() != nil {
+	// Other trigger types belong to Playbooks, which don't run on this engine.
+	if v.def.Trigger.Type != types.WorkflowTriggerTypeManual {
 		v.addError("trigger.type", "must be manual.")
 	}
 
@@ -115,6 +116,10 @@ func (v *definitionValidator) checkAction(s Step, path string, earlier map[strin
 	a, err := v.cat.Lookup(s.Action)
 	if err != nil {
 		v.addError(path+".action", fmt.Sprintf("refers to %s, which is not a workflow action.", s.Action))
+		return
+	}
+	if a.Category == types.WorkflowActionCategoryDunning {
+		v.addError(path+".action", fmt.Sprintf("refers to %s; only Playbooks can use this action.", s.Action))
 		return
 	}
 

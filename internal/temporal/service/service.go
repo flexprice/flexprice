@@ -24,6 +24,7 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 	"go.temporal.io/api/enums/v1"
 	"go.temporal.io/api/serviceerror"
+	sdkclient "go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/interceptor"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -198,6 +199,29 @@ func (s *temporalService) QueryWorkflow(ctx context.Context, workflowID, runID, 
 	}
 
 	return s.client.QueryWorkflow(ctx, workflowID, runID, queryType, args...)
+}
+
+// UpdateWorkflow implements TemporalService
+func (s *temporalService) UpdateWorkflow(ctx context.Context, workflowID, updateName string, arg interface{}, out interface{}) error {
+	if err := s.validateTenantContext(ctx); err != nil {
+		return err
+	}
+	if workflowID == "" || updateName == "" {
+		return errors.NewError("workflow ID and update name are required").
+			WithHint("Workflow ID and update name cannot be empty").
+			Mark(errors.ErrValidation)
+	}
+
+	handle, err := s.client.GetRawClient().UpdateWorkflow(ctx, sdkclient.UpdateWorkflowOptions{
+		WorkflowID:   workflowID,
+		UpdateName:   updateName,
+		Args:         []interface{}{arg},
+		WaitForStage: sdkclient.WorkflowUpdateStageCompleted,
+	})
+	if err != nil {
+		return err
+	}
+	return handle.Get(ctx, out)
 }
 
 // CancelWorkflow implements TemporalService
