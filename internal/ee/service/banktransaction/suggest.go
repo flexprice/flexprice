@@ -15,8 +15,8 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// lineSuggestion is what classify saves on one line. customerID is the picked customer, whose invoices the split is
-// suggested over.
+// lineSuggestion is what classify saves on one line. customerID is the picked customer, or the top guess on a
+// customer_unclear line, whose invoices the split is suggested over.
 type lineSuggestion struct {
 	classification types.MatchClassification
 	customerID     string
@@ -196,7 +196,8 @@ func (s *bankTransactionService) MarkSuggestionFailed(ctx context.Context, fileS
 }
 
 // suggestCustomers picks each line's customer: by a rule (a learned alias or an exact name), else by the AI when it
-// is sure enough.
+// is sure enough. Below that, the AI's top candidate is kept as a guess: the line is customer_unclear, and the split
+// is still suggested over the guess's invoices.
 func (s *bankTransactionService) suggestCustomers(ctx context.Context, lines []*bankline.BankTransaction) (map[string]*lineSuggestion, error) {
 	out := map[string]*lineSuggestion{}
 	asked := []*bankline.BankTransaction{}
@@ -212,10 +213,16 @@ func (s *bankTransactionService) suggestCustomers(ctx context.Context, lines []*
 	if len(items) == 0 {
 		return out, nil
 	}
+	// A narration may carry the tenant's own name, as the payee; it is never read as a customer.
+	tenant, err := s.TenantRepo.GetByID(ctx, types.GetTenantID(ctx))
+	if err != nil {
+		return nil, err
+	}
 
 	suggested, err := s.customers.Suggest(ctx, &customersuggestion.CustomerRequest{
 		Subject: types.SuggestionSubjectBankPayment,
 		Items:   items,
+		Payee:   tenant.Name,
 	})
 	if err != nil {
 		return nil, err
@@ -233,6 +240,9 @@ func (s *bankTransactionService) suggestCustomers(ctx context.Context, lines []*
 		switch {
 		case best != nil && best.Evidence != nil && (best.Evidence.Source == types.SuggestionSourceRules || best.Evidence.Confidence >= s.Config.CustomerMatch.ExistingThreshold):
 			r.customerID = best.CustomerID
+		case best != nil:
+			r.customerID = best.CustomerID
+			r.classification = types.MatchClassificationCustomerUnclear
 		case len(c.Candidates) > 0:
 			r.classification = types.MatchClassificationCustomerUnclear
 		}
@@ -276,7 +286,10 @@ func (s *bankTransactionService) suggestInvoices(ctx context.Context, lines []*b
 			continue
 		}
 		r := suggested[paid[i].ID]
-		r.classification = s.classification(inv, items[i].Invoices)
+		// On a guessed customer the classification stays customer_unclear: who paid is still for a person to say.
+		if r.classification != types.MatchClassificationCustomerUnclear {
+			r.classification = s.classification(inv, items[i].Invoices)
+		}
 		r.invoice = sug
 	}
 	return nil
@@ -285,15 +298,15 @@ func (s *bankTransactionService) suggestInvoices(ctx context.Context, lines []*b
 // classification names what the suggested split does with the payment.
 func (s *bankTransactionService) classification(sug *suggestiondomain.InvoiceSuggestion, invoices []*invoicesuggestion.InvoiceRecord) types.MatchClassification {
 	signals := sug.Evidence.Signals
+	// An ambiguous suggestion names the most overdue of several equal fits; a person still picks.
+	if lo.Contains(signals, invoicesuggestion.SignalAmbiguous) {
+		return types.MatchClassificationAmbiguousMatch
+	}
 	if len(sug.Invoices) == 0 {
-		switch {
-		case lo.Contains(signals, invoicesuggestion.SignalCurrencyMismatch):
+		if lo.Contains(signals, invoicesuggestion.SignalCurrencyMismatch) {
 			return types.MatchClassificationCurrencyMismatch
-		case lo.Contains(signals, invoicesuggestion.SignalAmbiguous):
-			return types.MatchClassificationAmbiguousMatch
-		default:
-			return types.MatchClassificationNoMatchingInvoice
 		}
+		return types.MatchClassificationNoMatchingInvoice
 	}
 
 	remaining := lo.SliceToMap(invoices, func(inv *invoicesuggestion.InvoiceRecord) (string, decimal.Decimal) { return inv.ID, inv.Remaining })

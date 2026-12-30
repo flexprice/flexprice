@@ -35,9 +35,12 @@ reviews:
         (name it); logic placed in the wrong package or layer (a payment concern in the customer service, data
         access in a handler, a gateway SDK type outside internal/integration); a wrapper added around an existing
         method instead of fixing the method; a branch for a state the code cannot reach; a domain entity mutated
-        without its builder; a struct field exposed where a getter with nil handling is the convention; a function
-        that grew past one screen; a name that says the type (`priceMap`) instead of the contents; a comment longer
-        than four lines or one that repeats the code. Multi-tenancy: every query filters tenant_id and
+        without its builder; a struct field exposed where a getter with nil handling is the convention;
+        a name that says the type (`priceMap`) instead of the contents; a comment longer than four lines
+        or one that repeats the code. Review new helpers across the entire PR. Suggest inlining simple
+        logic with fewer than four distinct production callers unless it isolates a complex decision.
+        Verify callers before commenting. Preserve contract boundaries and canonical billing and tenant rules.
+        Never request a split for length alone. Multi-tenancy: every query filters tenant_id and
         environment_id. Billing entities: provider or connection use must be inside a ScopeTo* ctx.
     - path: "internal/**/*_test.go"
       instructions: >-

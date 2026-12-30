@@ -16,7 +16,7 @@ const markupAmountScale = 15
 
 // markupOverride returns the override that raises every amount of p by percent.
 func markupOverride(p *dto.PriceResponse, percent decimal.Decimal) dto.OverrideLineItemRequest {
-	factor := decimal.NewFromInt(1).Add(percent.Div(decimal.NewFromInt(100)))
+	factor := markupFactor(percent)
 	override := dto.OverrideLineItemRequest{PriceID: p.ID}
 	customUnit := p.PriceUnitType == types.PRICE_UNIT_TYPE_CUSTOM
 
@@ -41,23 +41,75 @@ func markupOverride(p *dto.PriceResponse, percent decimal.Decimal) dto.OverrideL
 	return override
 }
 
+func markupFactor(percent decimal.Decimal) decimal.Decimal {
+	return decimal.NewFromInt(1).Add(percent.Div(decimal.NewFromInt(100)))
+}
+
 func markupAmount(amount, factor decimal.Decimal) decimal.Decimal {
 	return amount.Mul(factor).Round(markupAmountScale)
 }
 
-func markupTiers(tiers []price.PriceTier, factor decimal.Decimal) []dto.CreatePriceTier {
-	scaled := make([]dto.CreatePriceTier, len(tiers))
-	for i, tier := range tiers {
-		scaled[i] = dto.CreatePriceTier{
-			UpTo:              tier.UpTo,
-			UnitAmount:        markupAmount(tier.UnitAmount, factor),
-			TransformQuantity: tier.TransformQuantity,
-		}
-		if tier.FlatAmount != nil {
-			scaled[i].FlatAmount = lo.ToPtr(markupAmount(*tier.FlatAmount, factor))
+func markupPriceTiers(tiers price.JSONBTiers, factor decimal.Decimal) price.JSONBTiers {
+	if len(tiers) == 0 {
+		return tiers
+	}
+
+	scaled := make(price.JSONBTiers, len(tiers))
+	for i, t := range tiers {
+		scaled[i] = t
+		scaled[i].UnitAmount = markupAmount(t.UnitAmount, factor)
+		if t.FlatAmount != nil {
+			scaled[i].FlatAmount = lo.ToPtr(markupAmount(*t.FlatAmount, factor))
 		}
 	}
 	return scaled
+}
+
+func markupTiers(tiers []price.PriceTier, factor decimal.Decimal) []dto.CreatePriceTier {
+	scaled := make([]dto.CreatePriceTier, len(tiers))
+	for i, tier := range markupPriceTiers(tiers, factor) {
+		scaled[i] = dto.CreatePriceTier{
+			UpTo:              tier.UpTo,
+			UnitAmount:        tier.UnitAmount,
+			FlatAmount:        tier.FlatAmount,
+			TransformQuantity: tier.TransformQuantity,
+		}
+	}
+	return scaled
+}
+
+func markupPlanPrices(prices []*dto.PriceResponse, markupPercent *decimal.Decimal) []*dto.PriceResponse {
+	if markupPercent == nil {
+		return prices
+	}
+
+	factor := markupFactor(*markupPercent)
+	out := make([]*dto.PriceResponse, len(prices))
+	for i, p := range prices {
+		if p.Type != types.PRICE_TYPE_USAGE {
+			out[i] = p
+			continue
+		}
+
+		markedUp := *p.Price
+		markedUp.Amount = markupAmount(markedUp.Amount, factor)
+		markedUp.DisplayAmount = markedUp.GetDisplayAmount()
+		markedUp.Tiers = markupPriceTiers(markedUp.Tiers, factor)
+		markedUp.PriceUnitTiers = markupPriceTiers(markedUp.PriceUnitTiers, factor)
+		if markedUp.PriceUnitAmount != nil {
+			markedUp.PriceUnitAmount = lo.ToPtr(markupAmount(*markedUp.PriceUnitAmount, factor))
+			symbol := ""
+			if p.PricingUnit != nil && p.PricingUnit.PriceUnit != nil {
+				symbol = p.PricingUnit.Symbol
+			}
+			markedUp.DisplayPriceUnitAmount = markedUp.GetDisplayPriceUnitAmount(symbol)
+		}
+
+		resp := *p
+		resp.Price = &markedUp
+		out[i] = &resp
+	}
+	return out
 }
 
 // buildMarkupPriceRequest builds the subscription's marked-up copy of the plan price p.

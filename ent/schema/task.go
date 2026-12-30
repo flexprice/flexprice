@@ -119,6 +119,6 @@ func (Task) Indexes() []ent.Index {
 			StorageKey("idx_tasks_tenant_env_task_status"),
 		index.Fields("created_at").
 			StorageKey("idx_tasks_unfinished_exports").
-			Annotations(entsql.IndexWhere("task_type = 'EXPORT' AND task_status IN ('PENDING','PROCESSING') AND status = 'published'")),
+			Annotations(entsql.IndexWhere("(((task_type)::text = 'EXPORT'::text) AND ((task_status)::text = ANY ((ARRAY['PENDING'::character varying, 'PROCESSING'::character varying])::text[])) AND ((status)::text = 'published'::text))")),
 	}
 }

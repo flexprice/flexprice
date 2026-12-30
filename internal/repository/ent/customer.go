@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	entsql "entgo.io/ent/dialect/sql"
 	"github.com/samber/lo"
@@ -766,6 +767,20 @@ func (o CustomerQueryOptions) applyEntityQueryOptions(_ context.Context, f *type
 
 	if f.UsageRollupEligible != nil {
 		query = query.Where(customer.UsageRollupEligible(*f.UsageRollupEligible))
+	}
+
+	if len(f.NameContainsAny) > 0 {
+		query = query.Where(predicate.Customer(func(s *entsql.Selector) {
+			escape := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+			words := make([]*entsql.Predicate, 0, len(f.NameContainsAny))
+			for _, word := range f.NameContainsAny {
+				words = append(words, entsql.P(func(b *entsql.Builder) {
+					b.WriteString("REPLACE(").Ident(s.C(customer.FieldName)).WriteString(", '.', '') ILIKE ")
+					b.Arg("%" + escape.Replace(strings.ToLower(word)) + "%")
+				}))
+			}
+			s.Where(entsql.Or(words...))
+		}))
 	}
 
 	query, err = dsl.ApplyMetadataFilter[CustomerQuery, predicate.Customer](
