@@ -2,8 +2,6 @@
 layer: temporal/workflows/invoice
 owns:
   - "internal/temporal/workflows/invoice/**"
-synced_sha: 8a1b776e6230d469e02f453f16cc54b5d7596a1a
-synced_at: 2026-06-09T00:00:00Z
 ---
 
 # Temporal — Invoice Workflows
@@ -11,17 +9,7 @@ synced_at: 2026-06-09T00:00:00Z
 > Long-running, retryable invoice processing. Idempotency is the north star here.
 
 ## Purpose
-Wraps invoice operations that must be durable, retryable, and observable: compute, finalize, void, sync to payment providers. Temporal guarantees at-least-once execution; workflows must therefore be idempotent.
-
-## Key files
-| File | Role |
-|---|---|
-| `compute_invoice_workflow.go` | Recompute a draft invoice's totals from usage data |
-| `draft_and_compute_subscription_invoice_workflow.go` | Create draft + compute in one durable operation |
-| `finalize_draft_invoice_workflow.go` | Transition draft → open + trigger downstream actions |
-| `process_invoice_workflow.go` | End-to-end: draft → compute → finalize → payment |
-| `recalculate_invoice_workflow.go` | Recalculate an existing invoice (e.g., post-correction) |
-| `schedule_draft_finalization_workflow.go` | Scheduled batch: finalize all ready draft invoices |
+Wraps invoice operations that must be durable, retryable, and observable: compute, finalize, void and replace, attempt payment. Temporal guarantees at-least-once execution; workflows must therefore be idempotent.
 
 ## Patterns to follow
 - Workflow functions are thin orchestrators — call activities, not service methods directly.
@@ -37,6 +25,7 @@ Wraps invoice operations that must be durable, retryable, and observable: comput
 - Never call `internal/ee/service` directly from a workflow function — always via activity.
 
 ## Common pitfalls
+- Recalculate voids the original before it creates the replacement. A retry must accept an already voided invoice, and a failed run can leave a replacement draft that the original does not link to.
 - Side effects (random values, timestamps) must use `workflow.Now(ctx)` and `workflow.SideEffect()` — not `time.Now()`.
 - Non-deterministic code in workflow functions breaks replay. All branching must be deterministic on the same history.
 - Workflow versioning: use `workflow.GetVersion()` when changing workflow logic to preserve running instances.

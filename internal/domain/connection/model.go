@@ -398,11 +398,6 @@ func (c *Connection) MailboxStatus() types.MailboxStatus {
 	return types.MailboxStatus(status)
 }
 
-// MailboxSendable reports a Nylas connection that email can be sent from.
-func (c *Connection) MailboxSendable() bool {
-	return c.MailboxStatus() == types.MailboxStatusConnected
-}
-
 // GetSyncConfig returns the sync config or default (all disabled) if not set
 func (c *Connection) GetSyncConfig() *types.SyncConfig {
 	if c.SyncConfig == nil {
@@ -557,4 +552,9 @@ func (c *Connection) MarketplaceUsage() (MarketplaceUsageConfig, error) {
 		}
 	}
 	return MarketplaceUsageConfig{Policy: policy, FinalFlushDelay: time.Duration(minutes) * time.Minute}, nil
+}
+
+// MailboxSendable reports a Nylas connection that email can be sent from.
+func (c *Connection) MailboxSendable() bool {
+	return c.MailboxStatus() == types.MailboxStatusConnected
 }

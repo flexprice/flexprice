@@ -6,6 +6,8 @@ status: draft
 created_at: 2026-06-09
 ---
 
+> Draft from June 2026. It was never built.
+
 # Spec — Invoice Reprocessing
 
 Reprocess (recalculate) a draft invoice in-place: re-query usage analytics, recompute totals and line items, and update the invoice record without creating a new invoice or altering the invoice's ID or number.
