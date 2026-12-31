@@ -12,7 +12,8 @@ import (
 )
 
 // DunningThreadsConsumer closes a settled invoice's dunning threads from the invoice.update.payment events on
-// webhook.topic.
+// webhook.topic. The publish is best effort: if it fails, the threads stay open until the invoice's next payment event,
+// while its reminders still stop because the invoice is no longer owed.
 type DunningThreadsConsumer struct {
 	ServiceParams
 	pubSub types.DunningThreadEventsPubSub
