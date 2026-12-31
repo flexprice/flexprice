@@ -41,8 +41,9 @@ type lineRange struct {
 }
 
 type changes struct {
-	ranges    map[string][]lineRange
-	untracked map[string]bool
+	ranges       map[string][]lineRange
+	deletedAfter map[string][]int
+	untracked    map[string]bool
 }
 
 // overlaps is true when any line from first through last changed.
