@@ -191,6 +191,11 @@ The README in GitHub's [first-contributions repo](https://github.com/firstcontri
 Flexprice is written in `Go` (Golang) and leverages Go Modules. Relevant coding style guidelines are the [Go Code Review Comments](https://code.google.com/p/go-wiki/wiki/CodeReviewComments) and the _Formatting and style_ section of Peter Bourgon's [Go: Best
 Practices for Production Environments](https://peter.bourgon.org/go-in-production/#formatting-and-style).
 
+Follow the repository's [Go style guidelines](AGENTS.md#code-shape) and
+[spacing and wrapping examples](tools/lint/README.md#spacing-and-wrapping).
+On a fork, run `make check-changed LINT_BASE=upstream/develop` before pushing.
+For a stacked PR, set `LINT_BASE` to its immediate base.
+
 There are many ways in which you can contribute to Flexprice.
 
 ###  <a name="Flexprice-server">Flexprice Server</a>
