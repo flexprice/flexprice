@@ -36,6 +36,7 @@ grew by one assertion to review.
 `wsl_v5` keeps an error check next to the call and asks for space after control blocks.
 Use judgment between straight-line steps. For example, keep related filter assignments
 together and leave space between preparing a query and reading its results.
+For a multiline call, keep `if err != nil` visible on a line of its own.
 
 ```go
 query, err := r.keysetQuery(ctx, filter, afterID, limit)
@@ -60,9 +61,10 @@ return externalIDs, nil
 and breaks chains after the dot. Short expressions can stay together. It leaves
 comments and struct tags alone. Split grouped declarations by hand when needed.
 
-The lint run shows at most one `golines` finding per file. A formatting change that
-starts on an untouched line can also escape changed-line filtering. Preview the full
-diff with the version pinned in the Makefile and apply only the relevant changes.
+The lint run shows at most one `golines` finding per file. The changed-line filter
+can miss a wrap if the formatter groups it with an earlier, unchanged line.
+Preview the full diff with the version pinned in the Makefile and apply only the
+relevant changes.
 `run --fix` can reformat the entire file even with `--new-from-merge-base`.
 
 ```sh
