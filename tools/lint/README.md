@@ -33,7 +33,9 @@ grew by one assertion to review.
 ## Spacing and wrapping
 
 Both checks cover handwritten Go in the root module's `internal/` and `cmd/` packages.
-`make lint-go` uses `wsl_v5` to keep an error check next to the call.
+`make lint-go` uses `wsl_v5` to keep an error check next to the call. It flags the
+blank line itself, so editing only the `if err != nil` guard can leave an old gap unreported.
+
 `make lint-changed` runs wsl's `after-block` check. It reports a missing blank line
 on the closing brace when you change either adjacent line or delete the space between them.
 
