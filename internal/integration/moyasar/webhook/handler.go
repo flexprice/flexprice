@@ -786,7 +786,9 @@ func (h *Handler) handleCheckoutPayment(
 	switch session.CheckoutStatus {
 	case types.CheckoutStatusExpired, types.CheckoutStatusFailed:
 		// A redelivery after the return went through: a second void or refund would only fail.
-		if payment.Status == string(moyasar.MoyasarPaymentStatusVoided) || payment.Status == string(moyasar.MoyasarPaymentStatusRefunded) {
+		// Moyasar also reports a partial refund as "refunded", so the amount decides.
+		fullyRefunded := payment.Status == string(moyasar.MoyasarPaymentStatusRefunded) && payment.RefundedAmount >= payment.Amount
+		if payment.Status == string(moyasar.MoyasarPaymentStatusVoided) || fullyRefunded {
 			h.logger.Info(ctx, "late Moyasar checkout payment already returned",
 				"session_id", session.ID,
 				"moyasar_payment_id", payment.ID)

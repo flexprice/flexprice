@@ -338,6 +338,7 @@ func TestHandlePaymentPaid_HostedInvoice(t *testing.T) {
 		refundErr       error
 		wantRefunded    []string
 		wantErr         bool
+		refundedAmount  int
 	}{
 		{
 			name: "invoice opened by a checkout completes the pending session", mappedEntity: types.IntegrationEntityTypePayment, mappedEntityID: "pay_flex_001",
@@ -376,7 +377,13 @@ func TestHandlePaymentPaid_HostedInvoice(t *testing.T) {
 		},
 		{
 			name: "late payment already refunded is not returned twice", mappedEntity: types.IntegrationEntityTypePayment, mappedEntityID: "pay_flex_001",
-			sessionStatus: types.CheckoutStatusExpired, moyasarStatus: moyasar.MoyasarPaymentStatusRefunded,
+			sessionStatus: types.CheckoutStatusExpired, moyasarStatus: moyasar.MoyasarPaymentStatusRefunded, refundedAmount: 10000,
+		},
+		{
+			name: "late payment only partly refunded fails the webhook", mappedEntity: types.IntegrationEntityTypePayment, mappedEntityID: "pay_flex_001",
+			sessionStatus: types.CheckoutStatusExpired, moyasarStatus: moyasar.MoyasarPaymentStatusRefunded, refundedAmount: 2000,
+			voidErr: errors.New("only paid or authorized payments may be voided"), refundErr: errors.New("payment is already refunded"),
+			wantRefunded: []string{"moy_001"}, wantErr: true,
 		},
 	}
 
@@ -403,7 +410,13 @@ func TestHandlePaymentPaid_HostedInvoice(t *testing.T) {
 			paymentSvc := &fakePaymentService{}
 			moyasarPaymentSvc := moyasar.NewPaymentService(client, nil, nil, logger.NewNoopLogger())
 			h := NewHandler(client, moyasarPaymentSvc, repo, nil, nil, logger.NewNoopLogger())
-			payment := &moyasar.MoyasarPayment{ID: "moy_001", Status: string(lo.CoalesceOrEmpty(tt.moyasarStatus, moyasar.MoyasarPaymentStatusPaid)), InvoiceID: "moy_inv_001"}
+			payment := &moyasar.MoyasarPayment{
+				ID:             "moy_001",
+				Status:         string(lo.CoalesceOrEmpty(tt.moyasarStatus, moyasar.MoyasarPaymentStatusPaid)),
+				Amount:         10000,
+				RefundedAmount: tt.refundedAmount,
+				InvoiceID:      "moy_inv_001",
+			}
 
 			err := h.handlePaymentPaid(ctx, payment, "env_test", &ServiceDependencies{CheckoutSessionService: sessions, PaymentService: paymentSvc})
 
