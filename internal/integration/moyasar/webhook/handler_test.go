@@ -8,12 +8,16 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
+	"github.com/flexprice/flexprice/internal/domain/connection"
+	"github.com/flexprice/flexprice/internal/domain/entityintegrationmapping"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/integration/moyasar"
 	"github.com/flexprice/flexprice/internal/integration/payments"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -101,9 +105,10 @@ func TestHandleWebhookEvent_WebhookVerification(t *testing.T) {
 
 type fakePaymentService struct {
 	interfaces.PaymentService
-	payment     *dto.PaymentResponse
-	updateCalls []dto.UpdatePaymentRequest
-	updateErr   error
+	payment      *dto.PaymentResponse
+	updateCalls  []dto.UpdatePaymentRequest
+	updateErr    error
+	existsChecks []string
 }
 
 func (s *fakePaymentService) GetPayment(_ context.Context, _ dto.GetPaymentRequest) (*dto.PaymentResponse, error) {
@@ -144,6 +149,7 @@ type fakeMoyasarClient struct {
 	refundErr error
 	voided    []string
 	refunded  []string
+	conn      *connection.Connection
 }
 
 func (c *fakeMoyasarClient) VoidPayment(_ context.Context, paymentID string) (*moyasar.MoyasarPayment, error) {
@@ -273,4 +279,120 @@ func TestHandlePaymentPaid_AmountCheck(t *testing.T) {
 			assert.Equal(t, "moy_001", *paymentSvc.updateCalls[0].GatewayPaymentID)
 		})
 	}
+}
+
+// fakeMappingRepo returns the stored mappings that match the filter's provider entity, entity type and connection.
+type fakeMappingRepo struct {
+	entityintegrationmapping.Repository
+	mappings []*entityintegrationmapping.EntityIntegrationMapping
+}
+
+func (r *fakeMappingRepo) List(_ context.Context, f *types.EntityIntegrationMappingFilter) ([]*entityintegrationmapping.EntityIntegrationMapping, error) {
+	var out []*entityintegrationmapping.EntityIntegrationMapping
+	for _, m := range r.mappings {
+		if m.EntityType != f.EntityType || m.ProviderEntityID != f.ProviderEntityIDs[0] || *m.ConnectionID != f.ConnectionID {
+			continue
+		}
+		out = append(out, m)
+	}
+	return out, nil
+}
+
+type fakeCheckoutSessionService struct {
+	interfaces.CheckoutSessionService
+	session     *dto.CheckoutSessionResponse
+	completeErr error
+	completed   []string
+}
+
+func (s *fakeCheckoutSessionService) GetByPaymentID(_ context.Context, paymentID string) (*dto.CheckoutSessionResponse, error) {
+	if lo.FromPtr(s.session.CheckoutPaymentID) != paymentID {
+		return nil, nil
+	}
+	return s.session, nil
+}
+
+func (s *fakeCheckoutSessionService) CompleteCheckoutSession(_ context.Context, sessionID string, result *types.CheckoutProviderResult) error {
+	if s.completeErr != nil {
+		return s.completeErr
+	}
+	s.completed = append(s.completed, sessionID+":"+result.ProviderPaymentIntentID)
+	return nil
+}
+
+func TestHandlePaymentPaid_HostedInvoice(t *testing.T) {
+	tests := []struct {
+		name            string
+		mappedEntity    types.IntegrationEntityType
+		mappedEntityID  string
+		sessionStatus   types.CheckoutStatus
+		completeErr     error
+		wantCompleted   []string
+		wantVoided      []string
+		wantInvoicePath bool
+	}{
+		{
+			name: "invoice opened by a checkout completes the pending session", mappedEntity: types.IntegrationEntityTypePayment, mappedEntityID: "pay_flex_001",
+			sessionStatus: types.CheckoutStatusPending, wantCompleted: []string{"cs_001:moy_001"},
+		},
+		{
+			name: "session the poll completed first is left as it is", mappedEntity: types.IntegrationEntityTypePayment, mappedEntityID: "pay_flex_001",
+			sessionStatus: types.CheckoutStatusPending, completeErr: ierr.NewError("session already completed").Mark(ierr.ErrAlreadyExists),
+		},
+		{
+			name: "late payment on an expired session is returned", mappedEntity: types.IntegrationEntityTypePayment, mappedEntityID: "pay_flex_001",
+			sessionStatus: types.CheckoutStatusExpired, wantVoided: []string{"moy_001"},
+		},
+		{
+			name: "redelivery on a completed session changes nothing", mappedEntity: types.IntegrationEntityTypePayment, mappedEntityID: "pay_flex_001",
+			sessionStatus: types.CheckoutStatusCompleted,
+		},
+		{
+			name: "invoice opened by invoice sync takes the invoice path", mappedEntity: types.IntegrationEntityTypeInvoice, mappedEntityID: "inv_flex_001",
+			sessionStatus: types.CheckoutStatusPending, wantInvoicePath: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_test"), "env_test")
+			client := &fakeMoyasarClient{conn: &connection.Connection{ID: "conn_001"}}
+			repo := &fakeMappingRepo{mappings: []*entityintegrationmapping.EntityIntegrationMapping{{
+				EntityID:         tt.mappedEntityID,
+				EntityType:       tt.mappedEntity,
+				ProviderType:     string(types.CheckoutPaymentProviderMoyasar),
+				ProviderEntityID: "moy_inv_001",
+				ConnectionID:     lo.ToPtr("conn_001"),
+			}}}
+			sessions := &fakeCheckoutSessionService{
+				session: &dto.CheckoutSessionResponse{
+					ID:                "cs_001",
+					CheckoutStatus:    tt.sessionStatus,
+					CheckoutPaymentID: lo.ToPtr("pay_flex_001"),
+				},
+				completeErr: tt.completeErr,
+			}
+			paymentSvc := &fakePaymentService{}
+			moyasarPaymentSvc := moyasar.NewPaymentService(client, nil, nil, logger.NewNoopLogger())
+			h := NewHandler(client, moyasarPaymentSvc, repo, nil, nil, logger.NewNoopLogger())
+			payment := &moyasar.MoyasarPayment{ID: "moy_001", Status: "paid", InvoiceID: "moy_inv_001"}
+
+			err := h.handlePaymentPaid(ctx, payment, "env_test", &ServiceDependencies{CheckoutSessionService: sessions, PaymentService: paymentSvc})
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantCompleted, sessions.completed)
+			assert.Equal(t, tt.wantVoided, client.voided)
+			assert.Equal(t, tt.wantInvoicePath, len(paymentSvc.existsChecks) > 0)
+		})
+	}
+}
+
+// PaymentExistsByGatewayPaymentID reports every payment as already recorded, so the invoice path stops at its idempotency check.
+func (s *fakePaymentService) PaymentExistsByGatewayPaymentID(_ context.Context, gatewayPaymentID string) (bool, error) {
+	s.existsChecks = append(s.existsChecks, gatewayPaymentID)
+	return true, nil
+}
+
+func (c *fakeMoyasarClient) GetConnection(_ context.Context) (*connection.Connection, error) {
+	return c.conn, nil
 }

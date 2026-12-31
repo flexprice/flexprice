@@ -39,6 +39,8 @@ type MoyasarClient interface {
 	CreateToken(ctx context.Context, req *CreateTokenRequest) (*CreateTokenResponse, error)
 	GetToken(ctx context.Context, tokenID string) (*MoyasarToken, error)
 	ChargeWithToken(ctx context.Context, tokenID string, amount int, currency, description string, metadata map[string]string, givenID, invoiceID string) (*CreatePaymentResponse, error)
+	GetInvoice(ctx context.Context, invoiceID string) (*CreateInvoiceResponse, error)
+	CancelInvoice(ctx context.Context, invoiceID string) (*CreateInvoiceResponse, error)
 }
 
 // Client handles Moyasar API client setup and configuration
@@ -849,4 +851,105 @@ func (c *Client) ChargeWithToken(ctx context.Context, tokenID string, amount int
 		"currency", currency)
 
 	return c.CreatePayment(ctx, req)
+}
+
+// GetInvoice retrieves a hosted invoice, with the payments made on it, by ID from Moyasar
+func (c *Client) GetInvoice(ctx context.Context, invoiceID string) (*CreateInvoiceResponse, error) {
+	config, err := c.GetMoyasarConfig(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, BaseURL+"/invoices/"+invoiceID, nil)
+	if err != nil {
+		return nil, ierr.NewError("failed to create HTTP request").Mark(ierr.ErrInternal)
+	}
+
+	httpReq.SetBasicAuth(config.SecretKey, "")
+	httpReq.Header.Set("Content-Type", "application/json")
+
+	resp, err := c.httpClient.Do(httpReq)
+	if err != nil {
+		c.logger.Error(ctx, "failed to get invoice from Moyasar", "error", err, "moyasar_invoice_id", invoiceID)
+		return nil, ierr.NewError("failed to get invoice from Moyasar").
+			WithHint("Unable to connect to Moyasar API").
+			Mark(ierr.ErrInternal)
+	}
+	defer resp.Body.Close()
+
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, ierr.NewError("failed to read Moyasar response").Mark(ierr.ErrInternal)
+	}
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		if resp.StatusCode == http.StatusNotFound {
+			return nil, ierr.NewError("invoice not found").
+				WithHint(fmt.Sprintf("Invoice %s not found in Moyasar", invoiceID)).
+				Mark(ierr.ErrNotFound)
+		}
+		return nil, ierr.NewError("Moyasar API error").
+			WithHint(fmt.Sprintf("HTTP status %d", resp.StatusCode)).
+			Mark(ierr.ErrInternal)
+	}
+
+	var invoice CreateInvoiceResponse
+	if err := json.Unmarshal(respBody, &invoice); err != nil {
+		return nil, ierr.NewError("failed to parse Moyasar invoice response").Mark(ierr.ErrInternal)
+	}
+
+	return &invoice, nil
+}
+
+// CancelInvoice cancels a hosted invoice in Moyasar so it can no longer be paid
+func (c *Client) CancelInvoice(ctx context.Context, invoiceID string) (*CreateInvoiceResponse, error) {
+	config, err := c.GetMoyasarConfig(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPut, BaseURL+"/invoices/"+invoiceID+"/cancel", nil)
+	if err != nil {
+		return nil, ierr.NewError("failed to create HTTP request").Mark(ierr.ErrInternal)
+	}
+
+	httpReq.SetBasicAuth(config.SecretKey, "")
+	httpReq.Header.Set("Content-Type", "application/json")
+
+	resp, err := c.httpClient.Do(httpReq)
+	if err != nil {
+		c.logger.Error(ctx, "failed to cancel invoice in Moyasar", "error", err, "moyasar_invoice_id", invoiceID)
+		return nil, ierr.NewError("failed to cancel invoice in Moyasar").
+			WithHint("Unable to connect to Moyasar API").
+			Mark(ierr.ErrInternal)
+	}
+	defer resp.Body.Close()
+
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, ierr.NewError("failed to read Moyasar response").Mark(ierr.ErrInternal)
+	}
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		var errResp ErrorResponse
+		if err := json.Unmarshal(respBody, &errResp); err == nil {
+			return nil, ierr.NewError(errResp.Message).
+				WithHint("Moyasar invoice cancel failed").
+				Mark(ierr.ErrInternal)
+		}
+		return nil, ierr.NewError("Moyasar API error").
+			WithHint(fmt.Sprintf("HTTP status %d", resp.StatusCode)).
+			Mark(ierr.ErrInternal)
+	}
+
+	var invoice CreateInvoiceResponse
+	if err := json.Unmarshal(respBody, &invoice); err != nil {
+		return nil, ierr.NewError("failed to parse Moyasar invoice response").Mark(ierr.ErrInternal)
+	}
+
+	c.logger.Info(ctx, "canceled invoice in Moyasar",
+		"moyasar_invoice_id", invoiceID,
+		"status", invoice.Status)
+
+	return &invoice, nil
 }

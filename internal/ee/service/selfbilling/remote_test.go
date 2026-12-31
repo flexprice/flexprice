@@ -432,6 +432,7 @@ func newTestRemoteClientWith(t *testing.T, f *fakeCloud, extra config.BillingCon
 		PlanIDs:       lo.CoalesceSliceOrEmpty(extra.PlanIDs, []string{"plan_1"}),
 
 		PaymentProvider: extra.PaymentProvider,
+		Currency:        extra.Currency,
 	})
 }
 
@@ -496,6 +497,7 @@ func TestStartTrial(t *testing.T) {
 		existing    []map[string]any
 		wantSubs    []map[string]any
 		wantCreated bool
+		currency    string
 	}{
 		{
 			name:        "creates_monthly_usd_subscription_on_the_plan",
@@ -516,12 +518,21 @@ func TestStartTrial(t *testing.T) {
 			name:     "enterprise_subscription_gets_no_self_serve_trial",
 			existing: []map[string]any{{"id": "s1", "plan_id": "plan_enterprise", "subscription_status": "active"}},
 		},
+		{
+			name:        "configured_currency_is_used_for_the_trial",
+			currency:    "SAR",
+			wantCreated: true,
+			wantSubs: []map[string]any{{
+				"plan_id":  "plan_1",
+				"currency": "sar",
+			}},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newFakeCloud(map[string]string{"in:t1": "cust_1"})
 			f.subs["in:t1"] = tt.existing
-			c := newTestRemoteClient(t, f)
+			c := newTestRemoteClientWith(t, f, config.BillingConfig{Currency: tt.currency})
 
 			created, err := c.StartTrial(context.Background(), "in:t1")
 			require.NoError(t, err)
@@ -851,6 +862,7 @@ func TestStartTrialEndCheckout_SendsConfiguredProvider(t *testing.T) {
 	}{
 		{"default_is_stripe", "", "stripe"},
 		{"configured_provider", types.CheckoutPaymentProviderRazorpay, "razorpay"},
+		{"moyasar_provider", types.CheckoutPaymentProviderMoyasar, "moyasar"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

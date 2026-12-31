@@ -1055,11 +1055,16 @@ type BillingConfig struct {
 	// TenantScope isolates tenants on a shared database: new tenants are stamped with it and self-billing
 	// acts only on tenants whose billing_scope matches. Empty matches unscoped tenants.
 	TenantScope string `mapstructure:"tenant_scope"`
+
+	// Currency is what self-serve customers, trials and checkouts are billed in on Flexprice Cloud; empty means usd.
+	// It must be one the payment provider settles, such as sar for moyasar.
+	Currency string `mapstructure:"currency"`
 }
 
 const (
 	defaultUsageLookback = 6 * time.Hour
 	maxTenantScopeLength = 64
+	defaultTrialCurrency = "usd"
 )
 
 // UsageLookback is the usage push window length; a non-positive setting falls back to 6 hours.
@@ -1863,6 +1868,9 @@ func NewValidatedConfig() (*Configuration, error) {
 	if err := cfg.Billing.validateTenantScope(); err != nil {
 		return nil, err
 	}
+	if err := cfg.Billing.validateCurrency(); err != nil {
+		return nil, err
+	}
 	return cfg, nil
 }
 
@@ -2091,4 +2099,23 @@ func trimNonEmpty(entries []string) []string {
 		}
 	}
 	return out
+}
+
+// TrialCurrency returns the configured self-serve billing currency in lower case, defaulting to usd.
+func (c BillingConfig) TrialCurrency() string {
+	if c.Currency == "" {
+		return defaultTrialCurrency
+	}
+	return strings.ToLower(c.Currency)
+}
+
+// validateCurrency fails boot when self-billing checks out through Moyasar in a currency other than sar.
+func (c BillingConfig) validateCurrency() error {
+	if !c.Enabled || c.CheckoutProvider() != types.CheckoutPaymentProviderMoyasar {
+		return nil
+	}
+	if c.TrialCurrency() != "sar" {
+		return fmt.Errorf("billing.currency must be sar when billing.payment_provider is moyasar, got %q", c.TrialCurrency())
+	}
+	return nil
 }
