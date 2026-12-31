@@ -1816,7 +1816,7 @@ func (s *emailThreadService) ReplyToThread(ctx context.Context, invoiceID, threa
 		return replayed, err
 	}
 	// Checked after the replay, so retrying a reply that already went out still returns it.
-	if err := NewEmailNotificationService(s.ServiceParams).RequireCustomerEmailsEnabled(ctx); err != nil {
+	if err := requireCustomerEmailsEnabled(ctx, s.ServiceParams); err != nil {
 		return nil, err
 	}
 	// As for reminders: without the webhook secret the customer's answer to this reply could not be received.
