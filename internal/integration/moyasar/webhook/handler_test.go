@@ -333,6 +333,11 @@ func TestHandlePaymentPaid_HostedInvoice(t *testing.T) {
 		wantVoided      []string
 		wantInvoicePath bool
 		statusOnWriter  types.CheckoutStatus
+		moyasarStatus   moyasar.MoyasarPaymentStatus
+		voidErr         error
+		refundErr       error
+		wantRefunded    []string
+		wantErr         bool
 	}{
 		{
 			name: "invoice opened by a checkout completes the pending session", mappedEntity: types.IntegrationEntityTypePayment, mappedEntityID: "pay_flex_001",
@@ -360,12 +365,25 @@ func TestHandlePaymentPaid_HostedInvoice(t *testing.T) {
 			sessionStatus: types.CheckoutStatusPending, completeErr: ierr.NewError("checkout session expired").Mark(ierr.ErrAlreadyExists),
 			wantVoided: []string{"moy_001"}, statusOnWriter: types.CheckoutStatusExpired,
 		},
+		{
+			name: "late payment that cannot be returned fails the webhook", mappedEntity: types.IntegrationEntityTypePayment, mappedEntityID: "pay_flex_001",
+			sessionStatus: types.CheckoutStatusExpired, voidErr: errors.New("payment already settled"), refundErr: errors.New("moyasar unavailable"),
+			wantRefunded: []string{"moy_001"}, wantErr: true,
+		},
+		{
+			name: "late payment already voided is not returned twice", mappedEntity: types.IntegrationEntityTypePayment, mappedEntityID: "pay_flex_001",
+			sessionStatus: types.CheckoutStatusExpired, moyasarStatus: moyasar.MoyasarPaymentStatusVoided,
+		},
+		{
+			name: "late payment already refunded is not returned twice", mappedEntity: types.IntegrationEntityTypePayment, mappedEntityID: "pay_flex_001",
+			sessionStatus: types.CheckoutStatusExpired, moyasarStatus: moyasar.MoyasarPaymentStatusRefunded,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_test"), "env_test")
-			client := &fakeMoyasarClient{conn: &connection.Connection{ID: "conn_001"}}
+			client := &fakeMoyasarClient{conn: &connection.Connection{ID: "conn_001"}, voidErr: tt.voidErr, refundErr: tt.refundErr}
 			repo := &fakeMappingRepo{mappings: []*entityintegrationmapping.EntityIntegrationMapping{{
 				EntityID:         tt.mappedEntityID,
 				EntityType:       tt.mappedEntity,
@@ -385,13 +403,14 @@ func TestHandlePaymentPaid_HostedInvoice(t *testing.T) {
 			paymentSvc := &fakePaymentService{}
 			moyasarPaymentSvc := moyasar.NewPaymentService(client, nil, nil, logger.NewNoopLogger())
 			h := NewHandler(client, moyasarPaymentSvc, repo, nil, nil, logger.NewNoopLogger())
-			payment := &moyasar.MoyasarPayment{ID: "moy_001", Status: "paid", InvoiceID: "moy_inv_001"}
+			payment := &moyasar.MoyasarPayment{ID: "moy_001", Status: string(lo.CoalesceOrEmpty(tt.moyasarStatus, moyasar.MoyasarPaymentStatusPaid)), InvoiceID: "moy_inv_001"}
 
 			err := h.handlePaymentPaid(ctx, payment, "env_test", &ServiceDependencies{CheckoutSessionService: sessions, PaymentService: paymentSvc})
 
-			require.NoError(t, err)
+			require.Equal(t, tt.wantErr, err != nil, "error: %v", err)
 			assert.Equal(t, tt.wantCompleted, sessions.completed)
 			assert.Equal(t, tt.wantVoided, client.voided)
+			assert.Equal(t, tt.wantRefunded, client.refunded)
 			assert.Equal(t, tt.wantInvoicePath, len(paymentSvc.existsChecks) > 0)
 		})
 	}

@@ -785,6 +785,13 @@ func (h *Handler) handleCheckoutPayment(
 
 	switch session.CheckoutStatus {
 	case types.CheckoutStatusExpired, types.CheckoutStatusFailed:
+		// A redelivery after the return went through: a second void or refund would only fail.
+		if payment.Status == string(moyasar.MoyasarPaymentStatusVoided) || payment.Status == string(moyasar.MoyasarPaymentStatusRefunded) {
+			h.logger.Info(ctx, "late Moyasar checkout payment already returned",
+				"session_id", session.ID,
+				"moyasar_payment_id", payment.ID)
+			return nil
+		}
 		voided, err := h.VoidOrRefund(ctx, payment.ID)
 		if err != nil {
 			h.logger.Error(ctx, "failed to return late Moyasar checkout payment, manual reconciliation required",
@@ -792,7 +799,7 @@ func (h *Handler) handleCheckoutPayment(
 				"session_id", session.ID,
 				"flexprice_payment_id", flexpricePaymentID,
 				"moyasar_payment_id", payment.ID)
-			return nil
+			return err
 		}
 		h.logger.Info(ctx, "late Moyasar checkout payment returned",
 			"session_id", session.ID,
