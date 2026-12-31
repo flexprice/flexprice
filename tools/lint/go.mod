@@ -4,6 +4,7 @@ go 1.27.2
 
 require (
 	github.com/bombsimon/wsl/v5 v5.9.0
+	golang.org/x/exp/typeparams v0.0.0-20260811152304-ee035b5b010f
 	golang.org/x/tools v0.49.0
 )
 

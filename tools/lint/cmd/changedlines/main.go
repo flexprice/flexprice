@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -138,7 +139,8 @@ func (c changes) filter(cwd string, input io.Reader, output io.Writer) (int, err
 			last, _ = strconv.Atoi(span[2])
 		}
 
-		if !c.overlaps(path, first, last) {
+		deletedGap := afterBlock && slices.Contains(c.deletedAfter[path], first)
+		if !deletedGap && !c.overlaps(path, first, last) {
 			continue
 		}
 		fmt.Fprintln(output, line)
@@ -168,7 +170,11 @@ func changesSince(base string) (changes, error) {
 		return changes{}, fmt.Errorf("ls-files: %w", err)
 	}
 
-	result := changes{ranges: map[string][]lineRange{}, untracked: map[string]bool{}}
+	result := changes{
+		ranges:       map[string][]lineRange{},
+		deletedAfter: map[string][]int{},
+		untracked:    map[string]bool{},
+	}
 	current := ""
 	for _, line := range strings.Split(diff, "\n") {
 		if m := fileHeaderPattern.FindStringSubmatch(line); m != nil {
@@ -185,6 +191,8 @@ func changesSince(base string) (changes, error) {
 			count, _ = strconv.Atoi(m[2])
 		}
 		if count == 0 {
+			// A +N,0 hunk joins line N to its new neighbour without editing either.
+			result.deletedAfter[current] = append(result.deletedAfter[current], start)
 			continue
 		}
 		result.ranges[current] = append(result.ranges[current], lineRange{start: start, end: start + count - 1})

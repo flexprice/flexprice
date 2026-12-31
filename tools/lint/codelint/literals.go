@@ -3,6 +3,8 @@ package codelint
 import (
 	"go/ast"
 	"go/types"
+
+	"golang.org/x/exp/typeparams"
 )
 
 const codePackedFields = "CL015"
@@ -35,17 +37,13 @@ func (c *checker) checkLiteralLayout(lit *ast.CompositeLit) {
 		return
 	}
 
-	typ := c.pass.TypesInfo.TypeOf(lit)
-	if typ == nil {
-		return
-	}
-
 	// The inner literal in []*Item{{...}} has type *Item.
-	if ptr, ok := typ.Underlying().(*types.Pointer); ok {
-		typ = ptr.Elem()
+	typ := literalType(c.pass.TypesInfo.TypeOf(lit))
+	if ptr, ok := typ.(*types.Pointer); ok {
+		typ = literalType(ptr.Elem())
 	}
 
-	switch typ.Underlying().(type) {
+	switch typ.(type) {
 	case *types.Map, *types.Struct:
 	default:
 		return
@@ -61,4 +59,22 @@ func (c *checker) checkLiteralLayout(lit *ast.CompositeLit) {
 
 		previousEnd = file.Line(field.End())
 	}
+}
+
+func literalType(typ types.Type) types.Type {
+	if typ == nil {
+		return nil
+	}
+
+	// For a valid T{...}, all terms in T's constraint share an underlying type.
+	if param, ok := types.Unalias(typ).(*types.TypeParam); ok {
+		terms, err := typeparams.NormalTerms(param)
+		if err != nil || len(terms) == 0 {
+			return nil
+		}
+
+		typ = terms[0].Type()
+	}
+
+	return typ.Underlying()
 }

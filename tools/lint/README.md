@@ -35,7 +35,7 @@ grew by one assertion to review.
 Both checks cover handwritten Go in the root module's `internal/` and `cmd/` packages.
 `make lint-go` uses `wsl_v5` to keep an error check next to the call.
 `make lint-changed` runs wsl's `after-block` check. It reports a missing blank line
-on the closing brace if either the brace or the following statement or comment changed.
+on the closing brace when you change either adjacent line or delete the space between them.
 
 Use judgment between straight-line steps. For example, keep related filter assignments
 together and leave space between preparing a query and reading its results.
