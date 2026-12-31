@@ -754,25 +754,21 @@ func (h *Handler) handleCheckoutPayment(
 		return nil
 	}
 
-	switch session.CheckoutStatus {
-	case types.CheckoutStatusInitiated, types.CheckoutStatusPending:
+	if session.CheckoutStatus == types.CheckoutStatusInitiated || session.CheckoutStatus == types.CheckoutStatusPending {
 		err := services.CheckoutSessionService.CompleteCheckoutSession(ctx, session.ID, &types.CheckoutProviderResult{
 			ProviderPaymentIntentID: payment.ID,
 			ProviderMetadata: map[string]string{
 				"moyasar_payment_id": payment.ID,
 			},
 		})
-		switch {
-		case err == nil:
+		if err == nil {
 			h.logger.Info(ctx, "completed checkout session from moyasar webhook",
 				"session_id", session.ID,
 				"flexprice_payment_id", flexpricePaymentID,
 				"moyasar_payment_id", payment.ID)
-		case ierr.IsAlreadyExists(err):
-			h.logger.Info(ctx, "checkout session already completed",
-				"session_id", session.ID,
-				"moyasar_payment_id", payment.ID)
-		default:
+			return nil
+		}
+		if !ierr.IsAlreadyExists(err) {
 			h.logger.Error(ctx, "failed to complete checkout session",
 				"error", err,
 				"session_id", session.ID,
@@ -781,6 +777,13 @@ func (h *Handler) handleCheckoutPayment(
 			// The session is still pending, so fail the webhook and leave it for redelivery or the poll.
 			return err
 		}
+		// The session already ended: completed by the poll, or past expiry, which makes this payment late.
+		if session, err = services.CheckoutSessionService.Get(types.WithForceWriter(ctx), session.ID); err != nil {
+			return err
+		}
+	}
+
+	switch session.CheckoutStatus {
 	case types.CheckoutStatusExpired, types.CheckoutStatusFailed:
 		voided, err := h.VoidOrRefund(ctx, payment.ID)
 		if err != nil {

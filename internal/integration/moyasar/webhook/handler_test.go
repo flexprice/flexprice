@@ -303,6 +303,8 @@ type fakeCheckoutSessionService struct {
 	session     *dto.CheckoutSessionResponse
 	completeErr error
 	completed   []string
+	// statusOnWriter is the status the session has on the writer once completing it was refused.
+	statusOnWriter types.CheckoutStatus
 }
 
 func (s *fakeCheckoutSessionService) GetByPaymentID(_ context.Context, paymentID string) (*dto.CheckoutSessionResponse, error) {
@@ -330,6 +332,7 @@ func TestHandlePaymentPaid_HostedInvoice(t *testing.T) {
 		wantCompleted   []string
 		wantVoided      []string
 		wantInvoicePath bool
+		statusOnWriter  types.CheckoutStatus
 	}{
 		{
 			name: "invoice opened by a checkout completes the pending session", mappedEntity: types.IntegrationEntityTypePayment, mappedEntityID: "pay_flex_001",
@@ -338,6 +341,7 @@ func TestHandlePaymentPaid_HostedInvoice(t *testing.T) {
 		{
 			name: "session the poll completed first is left as it is", mappedEntity: types.IntegrationEntityTypePayment, mappedEntityID: "pay_flex_001",
 			sessionStatus: types.CheckoutStatusPending, completeErr: ierr.NewError("session already completed").Mark(ierr.ErrAlreadyExists),
+			statusOnWriter: types.CheckoutStatusCompleted,
 		},
 		{
 			name: "late payment on an expired session is returned", mappedEntity: types.IntegrationEntityTypePayment, mappedEntityID: "pay_flex_001",
@@ -350,6 +354,11 @@ func TestHandlePaymentPaid_HostedInvoice(t *testing.T) {
 		{
 			name: "invoice opened by invoice sync takes the invoice path", mappedEntity: types.IntegrationEntityTypeInvoice, mappedEntityID: "inv_flex_001",
 			sessionStatus: types.CheckoutStatusPending, wantInvoicePath: true,
+		},
+		{
+			name: "late payment on a pending session past its deadline is returned", mappedEntity: types.IntegrationEntityTypePayment, mappedEntityID: "pay_flex_001",
+			sessionStatus: types.CheckoutStatusPending, completeErr: ierr.NewError("checkout session expired").Mark(ierr.ErrAlreadyExists),
+			wantVoided: []string{"moy_001"}, statusOnWriter: types.CheckoutStatusExpired,
 		},
 	}
 
@@ -370,7 +379,8 @@ func TestHandlePaymentPaid_HostedInvoice(t *testing.T) {
 					CheckoutStatus:    tt.sessionStatus,
 					CheckoutPaymentID: lo.ToPtr("pay_flex_001"),
 				},
-				completeErr: tt.completeErr,
+				completeErr:    tt.completeErr,
+				statusOnWriter: tt.statusOnWriter,
 			}
 			paymentSvc := &fakePaymentService{}
 			moyasarPaymentSvc := moyasar.NewPaymentService(client, nil, nil, logger.NewNoopLogger())
@@ -395,4 +405,13 @@ func (s *fakePaymentService) PaymentExistsByGatewayPaymentID(_ context.Context, 
 
 func (c *fakeMoyasarClient) GetConnection(_ context.Context) (*connection.Connection, error) {
 	return c.conn, nil
+}
+
+// Get returns the session as the reader still sees it, unless the caller asks for the writer.
+func (s *fakeCheckoutSessionService) Get(ctx context.Context, _ string) (*dto.CheckoutSessionResponse, error) {
+	session := *s.session
+	if types.ShouldForceWriter(ctx) {
+		session.CheckoutStatus = s.statusOnWriter
+	}
+	return &session, nil
 }
