@@ -43,11 +43,9 @@ if err != nil {
 	return nil, err
 }
 
-var refs []domainCustomer.Ref
-err = query.Select(
-	customer.FieldID,
-	customer.FieldExternalID,
-).Scan(ctx, &refs)
+externalIDs, err := query.
+	Select(customer.FieldExternalID).
+	Strings(ctx)
 if err != nil {
 	SetSpanError(span, err)
 	return nil, ierr.WithError(err).
@@ -55,14 +53,21 @@ if err != nil {
 		Mark(ierr.ErrDatabase)
 }
 
-return refs, nil
+return externalIDs, nil
 ```
 
 `golines` targets 120 columns. It wraps long signatures, calls and composite literals
 and breaks chains after the dot. Short expressions can stay together. It leaves
 comments and struct tags alone. Split grouped declarations by hand when needed.
-To preview all proposed wraps in a file, run `golangci-lint fmt --diff path/to/file.go`
-with the version in the Makefile. Apply only the changes relevant to your diff.
+
+The lint run shows at most one `golines` finding per file. A formatting change that
+starts on an untouched line can also escape changed-line filtering. Preview the full
+diff with the version pinned in the Makefile and apply only the relevant changes.
+`run --fix` can reformat the entire file even with `--new-from-merge-base`.
+
+```sh
+go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 fmt --diff internal/repository/ent/customer.go
+```
 
 ## codelint rules
 
@@ -108,8 +113,9 @@ itself, then runs the fixtures. The replay is opt-in. CI runs the fixtures witho
 needing old commits.
 
 Each `replay` row gives the PR, rule, fix commit, file and sorted line numbers on the
-parent. Verify the parent still contains the reviewed mistake. The rule must flag
-exactly those lines before the fix and none in that file afterward. Other files can
+parent. If the fix moved the code, append its new file path. Verify the parent still
+contains the reviewed mistake. The rule must flag exactly those lines before the
+fix and none in the destination file afterward. Other files can
 have unrelated findings. This tests the analyzer directly, before changed-line filtering.
 
 CL012 and CL015 each have two replays. CL013 and CL014 each have one.

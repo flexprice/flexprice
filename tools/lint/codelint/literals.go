@@ -35,13 +35,17 @@ func (c *checker) checkLiteralLayout(lit *ast.CompositeLit) {
 		return
 	}
 
-	// The inner literal in []*Item{{...}} has type *Item.
-	typ := c.pass.TypesInfo.TypeOf(lit).Underlying()
-	if ptr, ok := typ.(*types.Pointer); ok {
-		typ = ptr.Elem().Underlying()
+	typ := c.pass.TypesInfo.TypeOf(lit)
+	if typ == nil {
+		return
 	}
 
-	switch typ.(type) {
+	// The inner literal in []*Item{{...}} has type *Item.
+	if ptr, ok := typ.Underlying().(*types.Pointer); ok {
+		typ = ptr.Elem()
+	}
+
+	switch typ.Underlying().(type) {
 	case *types.Map, *types.Struct:
 	default:
 		return

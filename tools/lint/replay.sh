@@ -40,9 +40,10 @@ check_revision() {
 
 replay() {
     local pr=$1 rule=$2 fix=$3 file=$4 lines=$5
+    local fixed_file=${6:-$file}
     echo "PR #$pr"
     check_revision "$fix^" "$rule" "$file" "$lines"
-    check_revision "$fix" "$rule" "$file" '[]'
+    check_revision "$fix" "$rule" "$fixed_file" '[]'
 }
 
 replay 3410 CL012 a0735e542 internal/api/dto/usage_analytics.go '[54]'
@@ -50,4 +51,4 @@ replay 3779 CL012 f9f8f2fe4 internal/types/payment_matching.go '[75]'
 replay 3300 CL013 8af0ee299 internal/domain/customerdeletion/model.go '[109,115,137,138]'
 replay 3621 CL014 e22d6be14 ent/schema/journal_entry.go '[116]'
 replay 3974 CL015 3ee7e00ba internal/ee/service/dunning_email_senders.go '[60,61,72,73,237,242,416,418]'
-replay 4075 CL015 072907eea internal/nylas/client.go '[112,113]'
+replay 4075 CL015 072907eea internal/nylas/client.go '[112,113]' internal/nylas/grants.go
