@@ -43,11 +43,11 @@ func TestRevenueReportHandler_GetArrWaterfall(t *testing.T) {
 	}{
 		{
 			name: "valid request",
-			body: `{"start_date":"2026-01-01","granularity":"month","include_items":true}`,
+			body: `{"start_date":"2026-01-01","granularity":"month","include_rows":true}`,
 			resp: &dto.ArrWaterfallResponse{
 				Status: types.ARRWaterfallStatusPreparing,
 				Totals: []dto.ArrWaterfallPeriodTotal{},
-				Items:  []dto.ArrWaterfallItem{},
+				Rows:   []dto.ArrWaterfallRow{},
 			},
 			wantStatus:     http.StatusOK,
 			wantBodySubstr: `"status":"preparing"`,
@@ -55,7 +55,7 @@ func TestRevenueReportHandler_GetArrWaterfall(t *testing.T) {
 				require.NotNil(t, req)
 				assert.Equal(t, "2026-01-01", req.StartDate)
 				assert.Equal(t, types.ARRWaterfallGranularityMonth, req.Granularity)
-				assert.True(t, req.IncludeItems)
+				assert.True(t, req.IncludeRows)
 			},
 		},
 		{
@@ -64,7 +64,7 @@ func TestRevenueReportHandler_GetArrWaterfall(t *testing.T) {
 			resp: &dto.ArrWaterfallResponse{
 				Status: types.ARRWaterfallStatusDisabled,
 				Totals: []dto.ArrWaterfallPeriodTotal{},
-				Items:  []dto.ArrWaterfallItem{},
+				Rows:   []dto.ArrWaterfallRow{},
 			},
 			wantStatus:     http.StatusOK,
 			wantBodySubstr: `"status":"disabled"`,

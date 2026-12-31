@@ -1,8 +1,10 @@
 ---
-derived_from_spec: specs/invoice-reprocessing/spec.md
+derived_from_spec: docs/prds/invoice-reprocessing/spec.md
 derived_from_sha: ""  # set to spec_hash once spec finalized
 created_at: 2026-06-09
 ---
+
+> Draft from June 2026. It was never built.
 
 # Verification — Invoice Reprocessing
 

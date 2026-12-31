@@ -7,9 +7,16 @@ This replaces Ent AutoMigrate as the deploy mechanism. Ent stays the *source of
 truth* for the schema and the CI oracle; it no longer runs against a real database.
 
 ```text
-migrations/versioned/postgres/   the timeline, baseline first
-scripts/migrations/              adoption + the CI gates
+migrations/versioned/postgres/               the timeline, baseline first
+migrations/versioned/clickhouse/             ClickHouse, single node
+migrations/versioned/clickhouse/replicated/  ClickHouse, replicated cluster
+migrations/clickhouse/                       ClickHouse, what a default install applies
+scripts/migrations/                          adoption + the CI gates
 ```
+
+`migrations/baseline/` holds the schema snapshot the timeline starts from.
+`migrations/postgres/` is the older set of Postgres scripts, which Compose still
+runs when it creates the database. Neither takes new changes.
 
 ## Two kinds of database
 
@@ -110,6 +117,12 @@ earlier failure.
 `TODO` where the down block goes. Editing it is the review step, and it is where the
 decisions in this document get applied.
 
+**To run the SQL you drafted,** use `make migrate-up` with `DATABASE_URL` set to an
+empty local database. It stops at the baseline on a database built by
+`make migrate-local`, which syncs tables from the Ent schema and does not run
+these files. Never use `make migrate-ent`: it reads `.env`, which can point at
+production.
+
 Use `make migrate-new name=...` for an empty file when the change is not something
 Ent models — data backfills, functions, anything hand-written.
 
@@ -201,7 +214,7 @@ a failed connection still exits 0 and hashes the empty string —
 
 ## CI gates
 
-`make migrate-check` runs the Postgres gates; CI adds two more.
+`make migrate-check` runs the gates marked "both". CI runs all of them.
 
 | Gate | Runs in | Catches |
 |---|---|---|
@@ -210,7 +223,9 @@ a failed connection still exits 0 and hashes the empty string —
 | `migrate-check-checksum` | both | edits to a shipped migration, and migrations missing from `.hashes` |
 | `migrate-check-order` | both | parallel branches merging out of timestamp order |
 | replay from zero | CI | the set does not apply to an empty database |
-| `migrate-check-clickhouse` | neither — disabled | multi-statement ClickHouse files |
+| `migrate-check-clickhouse` | both | multi-statement ClickHouse files |
+| `migrate-check-clickhouse-replication` | both | a replicated file without `ON CLUSTER` or a replicated engine, or a single-node file with one |
+| `migrate-check-clickhouse-parity` | both | a table, column, index or projection missing from one of the three ClickHouse folders |
 
 `.hashes` is authoritative and is not rewritten by the check. Adding a migration
 means recording it deliberately:
@@ -270,13 +285,18 @@ Run `make generate-ent` and `make migrate-check-sync` again.
 A spelling correction alone needs no SQL migration. Rebuilding an equivalent
 index can lock a busy table.
 
-## Open decision — ClickHouse `ON CLUSTER`
+## A ClickHouse change goes in three folders
 
-The incremental files here carry no `ON CLUSTER`, matching the existing single-node
-set. A replicated cluster needs it, or DDL lands on one node only while the ledger
-replicates — a replica then reports every migration applied while holding no tables.
+| Folder | Who applies it |
+|---|---|
+| `migrations/clickhouse/` | `make migrate-clickhouse`, `./migrate clickhouse`, and the Helm migration Job unless `migration.clickhouseFile` names another file |
+| `migrations/versioned/clickhouse/` | Nobody automatically. The versioned form of the same change, for a single node |
+| `migrations/versioned/clickhouse/replicated/` | Nobody automatically. The same change for a replicated cluster, with `ON CLUSTER` and a `Replicated*` engine |
 
-`migrations/baseline/clickhouse_baseline_replicated_20260819.sql` covers this for a
-fresh install. For incremental migrations the choice is a second directory, or
-requiring every deployment to define a `{cluster}` macro so one set serves both.
-Not decided here.
+On a cluster, a statement without `ON CLUSTER` reaches one node, while the ledger
+replicates to all of them. The other replicas then report the migration as applied
+without having the table. That is why the replicated form has its own folder.
+
+`make migrate-check-clickhouse-parity` fails when the three folders disagree on
+tables, column names, indexes or projections. It does not compare column types,
+engines or `MODIFY` statements, so check those by eye.
