@@ -183,6 +183,19 @@ func (s *reminderService) Get(ctx context.Context, invoiceID string) (*dto.Invoi
 	return &v, nil
 }
 
+func (s *reminderService) ListThreads(ctx context.Context, invoiceID string) (*dto.EmailThreadsResponse, error) {
+	if err := requireCollectionsEnabled(ctx, s.ServiceParams); err != nil {
+		return nil, err
+	}
+
+	// An invoice outside the caller's tenant and environment is not found, rather than read as having no threads.
+	if _, err := s.InvoiceRepo.Get(ctx, invoiceID); err != nil {
+		return nil, err
+	}
+
+	return service.NewEmailThreadService(s.ServiceParams).ListInvoiceThreads(ctx, invoiceID)
+}
+
 func (s *reminderService) UpdateReminder(ctx context.Context, invoiceID string, req *dto.UpdateReminderRequest) (*dto.InvoiceReminderResponse, error) {
 	if err := requireCollectionsEnabled(ctx, s.ServiceParams); err != nil {
 		return nil, err
