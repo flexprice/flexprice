@@ -10,13 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/flexprice/flexprice/internal/ee/service"
-
 	"github.com/cockroachdb/errors"
-	"github.com/samber/lo"
-	"github.com/shopspring/decimal"
-	"github.com/stretchr/testify/require"
-
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/config"
@@ -24,15 +18,21 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
+	pdfdomain "github.com/flexprice/flexprice/internal/domain/pdf"
 	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/tenant"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/security"
 	"github.com/flexprice/flexprice/internal/storage"
 	"github.com/flexprice/flexprice/internal/storage/storagetypes"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
+	"github.com/stretchr/testify/require"
 )
 
 const day = 24 * time.Hour
@@ -74,6 +74,17 @@ func (noStorage) ForPlatform(context.Context, storage.Purpose) (storagetypes.Sto
 	return nil, ierr.NewError("no object storage").Mark(ierr.ErrServiceUnavailable)
 }
 
+// renderedPDF renders every invoice to the same bytes, or fails when there are none.
+type renderedPDF struct{ data *[]byte }
+
+func (r renderedPDF) RenderInvoicePdf(context.Context, *pdfdomain.InvoiceData, *types.TemplateName) ([]byte, error) {
+	if len(*r.data) == 0 {
+		return nil, ierr.NewError("no pdf renderer").Mark(ierr.ErrSystem)
+	}
+
+	return *r.data, nil
+}
+
 // sentEmails is an email provider that keeps what it was asked to send.
 type sentEmails struct {
 	mu   sync.Mutex
@@ -87,10 +98,13 @@ func (p *sentEmails) Name() types.EmailProvider { return types.EmailProviderLoca
 func (p *sentEmails) Send(_ context.Context, msg emailtypes.OutboundEmail) (emailtypes.SendResult, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+
 	if p.down {
 		return emailtypes.SendResult{}, ierr.NewError("provider unavailable").Mark(ierr.ErrServiceUnavailable)
 	}
+
 	p.list = append(p.list, msg)
+
 	return emailtypes.SendResult{ProviderMessageID: "msg_" + msg.IdempotencyKey}, nil
 }
 
@@ -101,6 +115,7 @@ func (p *sentEmails) ParseEvents(context.Context, []byte, http.Header) ([]emailt
 func (p *sentEmails) all() []emailtypes.OutboundEmail {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+
 	return append([]emailtypes.OutboundEmail(nil), p.list...)
 }
 
@@ -112,30 +127,42 @@ type reminderFixture struct {
 	board     *testutil.InMemoryCollectionsStore
 	svc       ReminderService
 	logs      *testutil.InMemoryEmailLogStore
+	threads   *testutil.InMemoryEmailThreadStore
 	settings  *testutil.InMemorySettingsStore
-	emailOn   bool
-	sent      *sentEmails
-	lists     int
+	conns     *testutil.InMemoryConnectionStore
+	tokens    *testutil.InMemoryHostedInvoiceTokenStore
+	subs      *testutil.InMemorySubscriptionStore
+	hostedURL string
+	// pdf is what the invoice PDF renders to; nil makes rendering fail.
+	pdf     []byte
+	emailOn bool
+	sent    *sentEmails
+	lists   int
 }
 
 func newReminderFixture(t *testing.T, ctx context.Context) *reminderFixture {
 	t.Helper()
+
 	invoices, customers := testutil.NewInMemoryInvoiceStore(), testutil.NewInMemoryCustomerStore()
 	reminders := testutil.NewInMemoryInvoiceReminderStore(invoices)
 	f := &reminderFixture{
 		invoices: invoices, customers: customers, tenants: testutil.NewInMemoryTenantStore(),
 		reminders: reminders, board: testutil.NewInMemoryCollectionsStore(invoices, reminders, customers),
-		logs: testutil.NewInMemoryEmailLogStore(), settings: testutil.NewInMemorySettingsStore(), sent: &sentEmails{},
+		logs: testutil.NewInMemoryEmailLogStore(), threads: testutil.NewInMemoryEmailThreadStore(nil), settings: testutil.NewInMemorySettingsStore(), sent: &sentEmails{},
+		conns: testutil.NewInMemoryConnectionStore(), tokens: testutil.NewInMemoryHostedInvoiceTokenStore(),
+		subs: testutil.NewInMemorySubscriptionStore(),
 	}
 	require.NoError(t, f.tenants.Create(ctx, &tenant.Tenant{ID: types.GetTenantID(ctx), Name: "Flex"}))
 	f.setCollections(t, ctx, true)
 	f.withEmail(t, ctx, emailsOn)
+
 	return f
 }
 
 // setCollections turns Collections on or off in the fixture's environment.
 func (f *reminderFixture) setCollections(t *testing.T, ctx context.Context, enabled bool) {
 	t.Helper()
+
 	_ = f.settings.DeleteByKey(ctx, types.SettingKeyCollectionsConfig)
 	require.NoError(t, f.settings.Create(ctx, &settings.Setting{
 		ID: types.GenerateUUIDWithPrefix("setting"), Key: types.SettingKeyCollectionsConfig, Value: map[string]interface{}{"enabled": enabled},
@@ -151,13 +178,23 @@ func (f *reminderFixture) serviceWith(repo collectionsdomain.InvoiceReminderRepo
 func (f *reminderFixture) params(repo collectionsdomain.InvoiceReminderRepository) service.ServiceParams {
 	log := logger.NewNoopLogger()
 
+	enc, err := security.NewEncryptionService(&config.Configuration{Secrets: config.SecretsConfig{EncryptionKey: "reminder-test-key"}}, log)
+	if err != nil {
+		panic(err)
+	}
+
 	return service.ServiceParams{
-		Logger: log, DB: testutil.NewMockPostgresClient(log), CustomerRepo: f.customers, TenantRepo: f.tenants, InvoiceRepo: f.invoices,
-		InvoiceReminderRepo: repo, CollectionsRepo: f.board, SettingsRepo: f.settings, EmailLogRepo: &countingEmailLogs{Repository: f.logs, calls: &f.lists}, EmailProvider: f.sent,
+		EncryptionService: enc,
+		Logger:            log, DB: testutil.NewMockPostgresClient(log), CustomerRepo: f.customers, TenantRepo: f.tenants, InvoiceRepo: f.invoices,
+		InvoiceReminderRepo: repo, CollectionsRepo: f.board, SettingsRepo: f.settings, EmailLogRepo: &countingEmailLogs{Repository: f.logs, calls: &f.lists}, EmailThreadRepo: f.threads, EmailProvider: f.sent,
 		InvoiceLineItemRepo: testutil.NewInMemoryInvoiceLineItemStore(), PaymentRepo: testutil.NewInMemoryPaymentStore(), WalletRepo: testutil.NewInMemoryWalletStore(),
 		TaxAppliedRepo: testutil.NewInMemoryTaxAppliedStore(), TaxRateRepo: testutil.NewInMemoryTaxRateStore(),
-		ConnectionRepo: testutil.NewInMemoryConnectionStore(), StorageResolver: noStorage{},
-		Config: &config.Configuration{Email: config.EmailConfig{Enabled: f.emailOn, Provider: string(types.EmailProviderLocal), SenderLocalPart: "billing", SenderDomain: "mail.test"}},
+		ConnectionRepo: f.conns, StorageResolver: noStorage{}, HostedInvoiceTokenRepo: f.tokens, SubRepo: f.subs,
+		PDFGenerator: renderedPDF{data: &f.pdf}, CouponApplicationRepo: testutil.NewInMemoryCouponApplicationStore(),
+		Config: &config.Configuration{
+			Email:         config.EmailConfig{Enabled: f.emailOn, Provider: string(types.EmailProviderLocal), SenderLocalPart: "billing", SenderDomain: "mail.test"},
+			HostedInvoice: config.HostedInvoiceConfig{BaseURL: f.hostedURL},
+		},
 	}
 }
 
@@ -169,7 +206,9 @@ func (f *reminderFixture) customer(t *testing.T, ctx context.Context, id, name, 
 // overdue adds an open finalized invoice due at the start of the UTC day daysAgo days back, so it is daysAgo calendar days overdue at any time of day.
 func (f *reminderFixture) overdue(t *testing.T, ctx context.Context, id, customerID string, amount int64, daysAgo int) {
 	t.Helper()
+
 	due := types.UTCDay(clock.Now()).Add(-time.Duration(daysAgo) * day)
+
 	f.invoice(t, ctx, id, func(i *invoice.Invoice) {
 		i.CustomerID, i.DueDate = customerID, &due
 		i.AmountDue, i.AmountRemaining = decimal.NewFromInt(amount), decimal.NewFromInt(amount)
@@ -178,6 +217,7 @@ func (f *reminderFixture) overdue(t *testing.T, ctx context.Context, id, custome
 
 func (f *reminderFixture) invoice(t *testing.T, ctx context.Context, id string, mutate func(*invoice.Invoice)) {
 	t.Helper()
+
 	inv := &invoice.Invoice{
 		ID: id, CustomerID: "cust_1", InvoiceStatus: types.InvoiceStatusFinalized, PaymentStatus: types.PaymentStatusPending,
 		Currency: "usd", AmountDue: decimal.NewFromInt(100), AmountRemaining: decimal.NewFromInt(100),
@@ -189,8 +229,10 @@ func (f *reminderFixture) invoice(t *testing.T, ctx context.Context, id string, 
 
 func (f *reminderFixture) pay(t *testing.T, ctx context.Context, id string) {
 	t.Helper()
+
 	inv, err := f.invoices.Get(ctx, id)
 	require.NoError(t, err)
+
 	inv.PaymentStatus, inv.AmountRemaining, inv.PaidAt = types.PaymentStatusSucceeded, decimal.Zero, lo.ToPtr(clock.Now())
 	require.NoError(t, f.invoices.Update(ctx, inv))
 }
@@ -218,6 +260,7 @@ func TestReminder_Text(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, strings.HasPrefix(firmSubject, "Reminder: "))
 	require.Contains(t, firmBody, "Our records show invoice INV-9")
+
 	finalSubject, finalBody, err := renderReminder(types.ReminderToneFinal, "Acme", "Flex", inv, now.Add(80*day))
 	require.NoError(t, err)
 	require.True(t, strings.HasPrefix(finalSubject, "Final notice: "))
@@ -249,7 +292,6 @@ func TestReminder_GetRendersPendingWithoutWriting(t *testing.T) {
 	require.Contains(t, v.Body, "Hi Acme Robotics,")
 	require.Contains(t, v.Body, "Flex Billing")
 	require.False(t, v.Edited)
-	require.Empty(t, v.OriginalSubject)
 	require.Nil(t, v.CreatedAt, "no timestamps until someone acts")
 	require.Equal(t, "Invoice is 40 days overdue, so a firm tone.", v.ToneReason)
 	require.Zero(t, f.reminders.Writes(), "reads store nothing")
@@ -261,7 +303,9 @@ func TestReminder_NotFoundWhenNotOpenAndOverdue(t *testing.T) {
 	f.customer(t, ctx, "cust_1", "Acme", "ap@acme.test")
 	f.overdue(t, ctx, "paid", "cust_1", 100, 5)
 	f.pay(t, ctx, "paid")
+
 	soon := clock.Now().Add(day)
+
 	f.invoice(t, ctx, "not_due", func(i *invoice.Invoice) { i.DueDate = &soon })
 	f.invoice(t, ctx, "draft", func(i *invoice.Invoice) {
 		i.InvoiceStatus, i.DueDate = types.InvoiceStatusDraft, lo.ToPtr(clock.Now().Add(-day))
@@ -280,6 +324,7 @@ func TestReminder_NotFoundWhenNotOpenAndOverdue(t *testing.T) {
 		_, err = f.svc.UpdateReminder(ctx, id, setStatus(types.ReminderStatusPending, ""))
 		requireKind(t, err, ierr.ErrNotFound)
 	}
+
 	require.Zero(t, f.reminders.Writes())
 
 	_, err := f.svc.Get(ctx, "missing")
@@ -304,9 +349,6 @@ func TestReminder_EditStoresOriginalAndMail(t *testing.T) {
 	require.True(t, edited.Edited)
 	require.Equal(t, "My subject", edited.Subject)
 	require.Equal(t, "My body", edited.Body)
-	require.Equal(t, before.Subject, edited.OriginalSubject)
-	require.Equal(t, before.Body, edited.OriginalBody)
-	require.Equal(t, before.Tone, edited.OriginalTone)
 	require.NotNil(t, edited.CreatedAt)
 	require.Equal(t, types.ReminderStatusPending, edited.Status)
 
@@ -314,7 +356,7 @@ func TestReminder_EditStoresOriginalAndMail(t *testing.T) {
 	require.Len(t, stored, 1)
 	require.Equal(t, "a1", stored[0].InvoiceID)
 	require.True(t, strings.HasPrefix(stored[0].ID, "irem"))
-	require.Equal(t, before.Subject, stored[0].Original().OriginalSubject)
+	require.Equal(t, collectionsdomain.Metadata{OriginalTone: before.Tone, OriginalSubject: before.Subject, OriginalBody: before.Body}, stored[0].Original())
 
 	again, err := f.svc.Get(ctx, "a1")
 	require.NoError(t, err)
@@ -329,6 +371,7 @@ func TestReminder_EditStoresOriginalAndMail(t *testing.T) {
 	} {
 		_, err := f.svc.UpdateReminder(ctx, "a1", &req)
 		requireKind(t, err, ierr.ErrValidation)
+
 		_ = name
 	}
 }
@@ -340,8 +383,10 @@ func TestReminder_ToneChangeOverwritesHandEditsThenAppliesTheRequestOnTop(t *tes
 	f.overdue(t, ctx, "a1", "cust_1", 100, 5)
 	original, err := f.svc.Get(ctx, "a1")
 	require.NoError(t, err)
-	_, err = f.svc.UpdateReminder(ctx, "a1", &dto.UpdateReminderRequest{Subject: lo.ToPtr("Hand written"), Body: lo.ToPtr("Hand body")})
+	hand, err := f.svc.UpdateReminder(ctx, "a1", &dto.UpdateReminderRequest{Subject: lo.ToPtr("Hand written"), Body: lo.ToPtr("Hand body")})
 	require.NoError(t, err)
+	require.True(t, hand.Edited, "typed text is an edit")
+	require.Equal(t, "Invoice is 5 days overdue, so a friendly tone.", hand.ToneReason, "typing keeps the age's tone and its reason")
 
 	toned, err := f.svc.UpdateReminder(ctx, "a1", &dto.UpdateReminderRequest{Tone: lo.ToPtr("final")})
 	require.NoError(t, err)
@@ -349,7 +394,7 @@ func TestReminder_ToneChangeOverwritesHandEditsThenAppliesTheRequestOnTop(t *tes
 	require.True(t, strings.HasPrefix(toned.Subject, "Final notice: "), "the tone's template replaces the hand edit")
 	require.Contains(t, toned.Body, "This is a final notice")
 	require.True(t, toned.Edited)
-	require.Equal(t, original.Subject, toned.OriginalSubject, "the system's version is kept")
+	require.Equal(t, original.Subject, f.reminders.All(ctx)[0].Original().OriginalSubject, "the system's version is kept")
 	require.Equal(t, "Tone set to final notice by you (invoice is 5 days overdue).", toned.ToneReason)
 
 	both, err := f.svc.UpdateReminder(ctx, "a1", &dto.UpdateReminderRequest{Tone: lo.ToPtr("firm"), Subject: lo.ToPtr("Mine again")})
@@ -357,6 +402,7 @@ func TestReminder_ToneChangeOverwritesHandEditsThenAppliesTheRequestOnTop(t *tes
 	require.Equal(t, types.ReminderToneFirm, both.Tone)
 	require.Equal(t, "Mine again", both.Subject, "a subject in the same request is applied on top of the new tone")
 	require.Contains(t, both.Body, "Our records show")
+	require.True(t, both.Edited)
 }
 
 func TestReminder_Transitions(t *testing.T) {
@@ -372,6 +418,7 @@ func TestReminder_Transitions(t *testing.T) {
 	require.Equal(t, types.ReminderStatusApproved, approved.Status)
 	require.NotNil(t, approved.ApprovedAt)
 	require.False(t, approved.Edited)
+
 	stored := f.reminders.All(ctx)[0]
 	require.Equal(t, stored.Original().OriginalBody, stored.Body, "approving an untouched reminder stores the approved text as both")
 
@@ -388,6 +435,7 @@ func TestReminder_Transitions(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, types.ReminderStatusPending, reopened.Status)
 	require.Nil(t, reopened.ApprovedAt)
+
 	_, err = f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusPending, ""))
 	requireKind(t, err, ierr.ErrVersionConflict)
 
@@ -398,6 +446,7 @@ func TestReminder_Transitions(t *testing.T) {
 	require.Equal(t, types.ReminderStatusHeld, held.Status)
 	require.Equal(t, "Promised Friday", held.StatusReason)
 	require.NotContains(t, held.ToneReason, "Promised Friday", "tone_reason explains the tone only; the reason is status_reason")
+
 	_, err = f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusHeld, "again"))
 	requireKind(t, err, ierr.ErrVersionConflict)
 
@@ -431,17 +480,19 @@ func TestReminder_ApproveKeepsEditsAndRewritesAnUneditedHeldReminder(t *testing.
 	require.NoError(t, err)
 	require.Equal(t, "Custom body", approved.Body, "the approved text is the edited one")
 	require.True(t, approved.Edited)
-	require.NotEqual(t, "Custom body", approved.OriginalBody)
+	require.NotEqual(t, "Custom body", f.reminders.All(ctx)[0].Original().OriginalBody)
 
 	_, err = f.svc.UpdateReminder(ctx, "plain", setStatus(types.ReminderStatusHeld, "wait"))
 	require.NoError(t, err)
 
 	var stored *collectionsdomain.InvoiceReminder
+
 	for _, r := range f.reminders.All(ctx) {
 		if r.InvoiceID == "plain" {
 			stored = r
 		}
 	}
+
 	require.NotNil(t, stored)
 	stale := *stored
 	stale.Metadata = collectionsdomain.NewInvoiceReminderBuilder(&stale).WithOriginal(stale.Tone, stale.Subject, "snapshot taken long ago").Build().Metadata
@@ -462,6 +513,7 @@ func TestReminder_ApproveRefreshesAnUneditedHeldReminderEvenWhenTheRequestRepeat
 
 	_, err := f.svc.UpdateReminder(ctx, "plain", setStatus(types.ReminderStatusHeld, "wait"))
 	require.NoError(t, err)
+
 	stored := f.reminders.All(ctx)[0]
 	stale := *stored
 	stale.Body = "snapshot taken long ago"
@@ -495,6 +547,7 @@ func TestReminder_FirstActionConflictAndStaleUpdateAre409(t *testing.T) {
 
 	_, err = f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusPending, ""))
 	require.NoError(t, err)
+
 	racing.race = func() {
 		_, err := f.svc.UpdateReminder(ctx, "a1", &dto.UpdateReminderRequest{Body: lo.ToPtr("Their body")})
 		require.NoError(t, err)
@@ -540,6 +593,7 @@ func ptr(s string) *string { return &s }
 // TestReminder_StatusMatrix tries every target status from every starting status through the one update call.
 func TestReminder_StatusMatrix(t *testing.T) {
 	pending, approved, held, skipped := types.ReminderStatusPending, types.ReminderStatusApproved, types.ReminderStatusHeld, types.ReminderStatusSkipped
+
 	legal := map[types.ReminderStatus][]types.ReminderStatus{
 		pending: {approved, held, skipped}, held: {pending, approved, skipped}, approved: {pending}, skipped: {pending},
 	}
@@ -550,32 +604,41 @@ func TestReminder_StatusMatrix(t *testing.T) {
 				f := newReminderFixture(t, ctx)
 				f.customer(t, ctx, "cust_1", "Acme", "ap@acme.test")
 				f.overdue(t, ctx, "a1", "cust_1", 100, 5)
+
 				if from != pending {
 					_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(held, "wait"))
 					require.NoError(t, err)
+
 					if from != held {
 						_, err = f.svc.UpdateReminder(ctx, "a1", setStatus(from, ""))
 						require.NoError(t, err)
 					}
 				}
+
 				writes := f.reminders.Writes()
+
 				got, err := f.svc.UpdateReminder(ctx, "a1", setStatus(to, "because"))
 				if to == pending || to == approved {
 					got, err = f.svc.UpdateReminder(ctx, "a1", setStatus(to, ""))
 				}
+
 				if !lo.Contains(legal[from], to) {
 					requireKind(t, err, ierr.ErrVersionConflict)
 					require.Equal(t, writes, f.reminders.Writes(), "an illegal move writes nothing")
+
 					return
 				}
+
 				require.NoError(t, err)
 				require.Equal(t, to, got.Status)
 				require.Equal(t, to == approved, got.ApprovedAt != nil, "approved_at is set only when approved")
+
 				if to == held || to == skipped {
 					require.Equal(t, "because", got.StatusReason)
 				} else {
 					require.Empty(t, got.StatusReason)
 				}
+
 				require.Len(t, f.reminders.All(ctx), 1, "one row per invoice")
 			})
 		}
@@ -626,7 +689,8 @@ func TestReminder_ApproveWithEditsInOneRequest(t *testing.T) {
 	require.Equal(t, types.ReminderToneFinal, got.Tone)
 	require.Equal(t, "Mine", got.Subject)
 	require.True(t, got.Edited)
-	require.Equal(t, before.Subject, got.OriginalSubject, "original is frozen at the first action")
+	require.Equal(t, before.Subject, f.reminders.All(ctx)[0].Original().OriginalSubject, "original is frozen at the first action")
+
 	_, err = f.svc.UpdateReminder(ctx, "a1", &dto.UpdateReminderRequest{Body: ptr("x")})
 	requireKind(t, err, ierr.ErrVersionConflict)
 }
@@ -635,15 +699,18 @@ func TestReminder_BulkUpdate(t *testing.T) {
 	ctx := reminderCtxFor("tenant_a", "env_a")
 	f := newReminderFixture(t, ctx)
 	f.customer(t, ctx, "cust_1", "Acme", "ap@acme.test")
+
 	for _, id := range []string{"i1", "i2", "i3", "i4", "i5"} {
 		f.overdue(t, ctx, id, "cust_1", 100, 5)
 	}
+
 	_, err := f.svc.UpdateReminder(ctx, "i2", setStatus(types.ReminderStatusHeld, "wait"))
 	require.NoError(t, err)
 	_, err = f.svc.UpdateReminder(ctx, "i3", setStatus(types.ReminderStatusSkipped, ""))
 	require.NoError(t, err)
 	_, err = f.svc.UpdateReminder(ctx, "i4", &dto.UpdateReminderRequest{Body: ptr("Custom")})
 	require.NoError(t, err)
+
 	writes := f.reminders.Writes()
 
 	for name, req := range map[string]*dto.BulkUpdateRemindersRequest{
@@ -656,8 +723,10 @@ func TestReminder_BulkUpdate(t *testing.T) {
 	} {
 		_, err := f.svc.BulkUpdateReminders(ctx, req)
 		requireKind(t, err, ierr.ErrValidation)
+
 		_ = name
 	}
+
 	_, err = f.svc.BulkUpdateReminders(ctx, bulkStatus(types.ReminderStatusApproved, []string{"i1", "unknown"}))
 	requireKind(t, err, ierr.ErrNotFound)
 	f.pay(t, ctx, "i5")
@@ -673,10 +742,12 @@ func TestReminder_BulkUpdate(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"i4", "i1", "i2"}, lo.Map(out.Drafts, func(d dto.InvoiceReminderResponse, _ int) string { return d.ID }),
 		"a held reminder can be approved; duplicates count once; the response keeps the request order")
+
 	for _, d := range out.Drafts {
 		require.Equal(t, types.ReminderStatusApproved, d.Status)
 		require.NotNil(t, d.ApprovedAt)
 	}
+
 	i4, _ := lo.Find(out.Drafts, func(d dto.InvoiceReminderResponse) bool { return d.ID == "i4" })
 	require.Equal(t, "Custom", i4.Body, "an edited reminder keeps its edit when approved in bulk")
 	require.Len(t, f.reminders.All(ctx), 4)
@@ -687,6 +758,7 @@ func TestReminder_BulkUpdate(t *testing.T) {
 	reopened, err := f.svc.BulkUpdateReminders(ctx, bulkStatus(types.ReminderStatusPending, []string{"i1", "i4", "i2"}))
 	require.NoError(t, err)
 	require.Len(t, reopened.Drafts, 3)
+
 	toned, err := f.svc.BulkUpdateReminders(ctx, &dto.BulkUpdateRemindersRequest{InvoiceIDs: []string{"i1"}, UpdateReminderRequest: dto.UpdateReminderRequest{Tone: ptr("final")}})
 	require.NoError(t, err)
 	require.Equal(t, types.ReminderToneFinal, toned.Drafts[0].Tone)
@@ -712,6 +784,7 @@ func TestReminder_BulkUpdateFailsWhenAnInvoiceChangedMeanwhile(t *testing.T) {
 	held, err := f.svc.Get(ctx, "a1")
 	require.NoError(t, err)
 	require.Equal(t, types.ReminderStatusHeld, held.Status, "the other writer won")
+
 	untouched, err := f.svc.Get(ctx, "a2")
 	require.NoError(t, err)
 	require.Equal(t, types.ReminderStatusPending, untouched.Status, "one conflict stops the whole request")
@@ -773,9 +846,11 @@ func TestReminder_ListUsesTheCollectionsRepositoryAndDoesNotWrite(t *testing.T) 
 	f := newReminderFixture(t, ctx)
 	f.customer(t, ctx, "cust_1", "Acme", "ap@acme.example")
 	f.customer(t, ctx, "cust_2", "Beta", "ap@beta.example")
+
 	for i := 0; i < 21; i++ {
 		f.overdue(t, ctx, fmt.Sprintf("a%02d", i), "cust_1", 100, 3)
 	}
+
 	f.overdue(t, ctx, "b1", "cust_2", 100, 3)
 	f.invoice(t, ctx, "e1", func(i *invoice.Invoice) {
 		i.Currency, i.DueDate = "eur", lo.ToPtr(types.UTCDay(clock.Now()).Add(-3*day))
@@ -783,6 +858,7 @@ func TestReminder_ListUsesTheCollectionsRepositoryAndDoesNotWrite(t *testing.T) 
 	f.overdue(t, ctx, "c1", "cust_1", 100, 3)
 	_, err := f.svc.UpdateReminder(ctx, "c1", setStatus(types.ReminderStatusApproved, ""))
 	require.NoError(t, err)
+
 	writes := f.reminders.Writes()
 
 	req := dto.ListRemindersRequest{Status: "pending", Q: " acme ", Currency: "USD", CustomerID: "cust_1", Limit: 10}
@@ -790,6 +866,7 @@ func TestReminder_ListUsesTheCollectionsRepositoryAndDoesNotWrite(t *testing.T) 
 	require.NoError(t, err)
 	require.Len(t, second.Drafts, 10)
 	require.True(t, second.HasMore)
+
 	req.Page = 3
 	resp, err := f.svc.List(ctx, &req)
 	require.NoError(t, err)
@@ -813,8 +890,10 @@ func TestReminder_ListUsesTheCollectionsRepositoryAndDoesNotWrite(t *testing.T) 
 	} {
 		_, err := f.svc.List(ctx, &req)
 		requireKind(t, err, ierr.ErrValidation)
+
 		_ = name
 	}
+
 	_, err = f.svc.List(ctx, &dto.ListRemindersRequest{Page: 50, Limit: 100})
 	require.NoError(t, err, "the deepest allowed page")
 	defaults, err := f.svc.List(ctx, &dto.ListRemindersRequest{})
@@ -834,9 +913,11 @@ func TestReminder_ListedRowsShowStoredMailOnlyWhenEditedOrApproved(t *testing.T)
 	ctx := reminderCtxFor("tenant_a", "env_a")
 	f := newReminderFixture(t, ctx)
 	f.customer(t, ctx, "cust_1", "Acme", "ap@acme.test")
+
 	for _, id := range []string{"untouched_held", "edited_held", "approved"} {
 		f.overdue(t, ctx, id, "cust_1", 10, 3)
 	}
+
 	_, err := f.svc.UpdateReminder(ctx, "untouched_held", setStatus(types.ReminderStatusHeld, "wait"))
 	require.NoError(t, err)
 	_, err = f.svc.UpdateReminder(ctx, "edited_held", &dto.UpdateReminderRequest{Body: lo.ToPtr("my words")})
@@ -848,12 +929,15 @@ func TestReminder_ListedRowsShowStoredMailOnlyWhenEditedOrApproved(t *testing.T)
 
 	resp, err := f.svc.List(ctx, &dto.ListRemindersRequest{})
 	require.NoError(t, err)
+
 	byID := lo.KeyBy(resp.Drafts, func(d dto.InvoiceReminderResponse) string { return d.ID })
 	require.Contains(t, byID["untouched_held"].Body, "Hi Acme", "an untouched held reminder is rendered fresh")
 	require.False(t, byID["untouched_held"].Edited)
 	require.Equal(t, "my words", byID["edited_held"].Body)
 	require.True(t, byID["edited_held"].Edited)
-	require.Contains(t, byID["edited_held"].OriginalBody, "Hi Acme")
+	editedHeld, ok := lo.Find(f.reminders.All(ctx), func(r *collectionsdomain.InvoiceReminder) bool { return r.InvoiceID == "edited_held" })
+	require.True(t, ok)
+	require.Contains(t, editedHeld.Original().OriginalBody, "Hi Acme")
 	require.Equal(t, approved.Body, byID["approved"].Body, "an approved reminder shows exactly what was approved")
 }
 
@@ -861,9 +945,11 @@ func TestReminder_RowsOfManyInvoicesStayDistinct(t *testing.T) {
 	ctx := reminderCtxFor("tenant_a", "env_a")
 	f := newReminderFixture(t, ctx)
 	f.customer(t, ctx, "cust_1", "Acme", "ap@acme.test")
+
 	for i := 0; i < 5; i++ {
 		f.overdue(t, ctx, fmt.Sprintf("a%d", i), "cust_1", 100, 5)
 	}
+
 	_, err := f.svc.UpdateReminder(ctx, "a3", setStatus(types.ReminderStatusApproved, ""))
 	require.NoError(t, err)
 	got, err := f.svc.Get(ctx, "a2")
@@ -881,6 +967,7 @@ func TestReminder_ApprovalChecksThePreviewedText(t *testing.T) {
 
 	preview, err := f.svc.Get(ctx, "a1")
 	require.NoError(t, err)
+
 	approved := setStatus(types.ReminderStatusApproved, "")
 	approved.ExpectedSubject, approved.ExpectedBody = &preview.Subject, &preview.Body
 	got, err := f.svc.UpdateReminder(ctx, "a1", approved)
@@ -901,28 +988,30 @@ func TestReminder_ApprovalChecksThePreviewedText(t *testing.T) {
 	} {
 		require.Error(t, bad.Validate(), name)
 	}
+
 	bulk := &dto.BulkUpdateRemindersRequest{InvoiceIDs: []string{"a1"}, UpdateReminderRequest: *approved}
 	require.Error(t, bulk.Validate(), "bulk approval cannot check the text of one reminder")
 }
 
 func TestToneReason(t *testing.T) {
 	tests := []struct {
-		name string
-		view dto.InvoiceReminderResponse
-		days int
-		want string
+		name       string
+		status     types.ReminderStatus
+		tone       types.ReminderTone
+		toneChosen bool
+		days       int
+		want       string
 	}{
-		{"pending by age", dto.InvoiceReminderResponse{Status: types.ReminderStatusPending, Tone: types.ReminderToneFriendly}, 12, "Invoice is 12 days overdue, so a friendly tone."},
-		{"held by age", dto.InvoiceReminderResponse{Status: types.ReminderStatusHeld, Tone: types.ReminderToneFirm}, 40, "Invoice is 40 days overdue, so a firm tone."},
-		{"overdue today", dto.InvoiceReminderResponse{Status: types.ReminderStatusPending, Tone: types.ReminderToneFriendly}, 0, "Invoice became overdue today, so a friendly tone."},
-		{"one day", dto.InvoiceReminderResponse{Status: types.ReminderStatusPending, Tone: types.ReminderToneFriendly}, 1, "Invoice is 1 day overdue, so a friendly tone."},
-		{"edited text, same tone", dto.InvoiceReminderResponse{Status: types.ReminderStatusPending, Tone: types.ReminderToneFriendly, Edited: true, OriginalTone: types.ReminderToneFriendly}, 12, "Invoice is 12 days overdue, so a friendly tone."},
-		{"tone set by the person", dto.InvoiceReminderResponse{Status: types.ReminderStatusPending, Tone: types.ReminderToneFirm, Edited: true, OriginalTone: types.ReminderToneFriendly}, 12, "Tone set to firm by you (invoice is 12 days overdue)."},
-		{"approved keeps its tone", dto.InvoiceReminderResponse{Status: types.ReminderStatusApproved, Tone: types.ReminderToneFirm}, 12, "Approved with a firm tone, kept as approved (12 days overdue)."},
-		{"approved, now much older", dto.InvoiceReminderResponse{Status: types.ReminderStatusApproved, Tone: types.ReminderToneFriendly}, 75, "Approved with a friendly tone, kept as approved (75 days overdue)."},
+		{"pending by age", types.ReminderStatusPending, types.ReminderToneFriendly, false, 12, "Invoice is 12 days overdue, so a friendly tone."},
+		{"held by age", types.ReminderStatusHeld, types.ReminderToneFirm, false, 40, "Invoice is 40 days overdue, so a firm tone."},
+		{"overdue today", types.ReminderStatusPending, types.ReminderToneFriendly, false, 0, "Invoice became overdue today, so a friendly tone."},
+		{"one day", types.ReminderStatusPending, types.ReminderToneFriendly, false, 1, "Invoice is 1 day overdue, so a friendly tone."},
+		{"tone set by the person", types.ReminderStatusPending, types.ReminderToneFirm, true, 12, "Tone set to firm by you (invoice is 12 days overdue)."},
+		{"approved keeps its tone", types.ReminderStatusApproved, types.ReminderToneFirm, true, 12, "Approved with a firm tone, kept as approved (12 days overdue)."},
+		{"approved, now much older", types.ReminderStatusApproved, types.ReminderToneFriendly, false, 75, "Approved with a friendly tone, kept as approved (75 days overdue)."},
 	}
 	for _, tt := range tests {
-		require.Equal(t, tt.want, toneReason(tt.view, tt.days), tt.name)
+		require.Equal(t, tt.want, toneReason(tt.status, tt.tone, tt.toneChosen, tt.days), tt.name)
 	}
 }
 
@@ -937,6 +1026,7 @@ func TestReminderText_ValuesTypedByPeopleStayOnOneLine(t *testing.T) {
 	require.Contains(t, body, "Hi Acme Corp,\n")
 	require.Contains(t, body, "Flex Billing Billing\n")
 	require.NotContains(t, body, "\x00")
+
 	for _, line := range strings.Split(body, "\n") {
 		require.False(t, strings.HasPrefix(strings.TrimSpace(line), "Bcc:"), "no value can start a line of its own")
 	}
@@ -957,8 +1047,10 @@ func TestReminder_ListHonorsTheBoardDateRange(t *testing.T) {
 	ctx := reminderCtxFor("tenant_a", "env_a")
 	f := newReminderFixture(t, ctx)
 	f.customer(t, ctx, "cust_1", "Acme", "ap@acme.test")
+
 	today := types.UTCDay(clock.Now())
 	from, to := today.Add(-20*day+15*time.Hour), today.Add(-3*day+9*time.Hour)
+
 	asOf := time.Now().Add(-time.Hour).UTC().Truncate(time.Microsecond)
 	for id, due := range map[string]time.Time{
 		"before": today.Add(-20*day - time.Microsecond), "first": today.Add(-20 * day), "last": today.Add(-3*day + 23*time.Hour), "after": today.Add(-2 * day),
@@ -967,8 +1059,10 @@ func TestReminder_ListHonorsTheBoardDateRange(t *testing.T) {
 		_, err := f.svc.UpdateReminder(ctx, id, setStatus(types.ReminderStatusHeld, "wait"))
 		require.NoError(t, err)
 	}
+
 	f.paidAt(t, ctx, "eur_paid", "EUR", 10, asOf.Add(-2*day))
 	f.paidAt(t, ctx, "gbp_paid", "GBP", 10, asOf.Add(-30*day))
+
 	filter := dto.CollectionsDateFilter{From: &from, To: &to}
 
 	for page, want := range map[int][]string{1: {"first"}, 2: {"last"}, 3: {}} {
@@ -994,6 +1088,7 @@ func TestReminder_ListHonorsTheBoardDateRange(t *testing.T) {
 	} {
 		_, err := f.svc.List(ctx, &dto.ListRemindersRequest{CollectionsDateFilter: bad})
 		requireKind(t, err, ierr.ErrValidation)
+
 		_ = name
 	}
 }
@@ -1026,6 +1121,7 @@ func TestReminder_SummaryFollowsCurrencyAndSearchButNotStatusOrCustomer(t *testi
 	f := newReminderFixture(t, ctx)
 	f.customer(t, ctx, "cust_1", "Acme", "ap@acme.test")
 	f.customer(t, ctx, "cust_2", "Beta", "ap@beta.test")
+
 	eur := func(id, customerID string, amount int64) {
 		f.invoice(t, ctx, id, func(i *invoice.Invoice) {
 			i.CustomerID, i.Currency, i.DueDate = customerID, "eur", lo.ToPtr(types.UTCDay(clock.Now()).Add(-5*day))
@@ -1051,4 +1147,24 @@ func TestReminder_SummaryFollowsCurrencyAndSearchButNotStatusOrCustomer(t *testi
 	require.NoError(t, err)
 	require.Equal(t, 4, all.Summary.InvoiceCount)
 	require.Equal(t, 2, all.Summary.CustomerCount)
+}
+
+// A tone chosen without typing keeps its saved text the next day, though the template then renders a different age.
+func TestReminder_ToneChangeKeepsItsTextTheNextDay(t *testing.T) {
+	ctx := reminderCtxFor("tenant_a", "env_a")
+	f := newReminderFixture(t, ctx)
+	f.customer(t, ctx, "cust_1", "Acme", "ap@acme.test")
+	f.overdue(t, ctx, "a1", "cust_1", 100, 61)
+	toned, err := f.svc.UpdateReminder(ctx, "a1", &dto.UpdateReminderRequest{Tone: lo.ToPtr("friendly")})
+	require.NoError(t, err)
+
+	// A day later: the invoice is a day older, so today's template no longer matches the saved text.
+	inv, err := f.invoices.Get(ctx, "a1")
+	require.NoError(t, err)
+
+	inv.DueDate = lo.ToPtr(inv.DueDate.Add(-day))
+	require.NoError(t, f.invoices.Update(ctx, inv))
+	later, err := f.svc.Get(ctx, "a1")
+	require.NoError(t, err)
+	require.Equal(t, toned.Body, later.Body, "the saved text is kept")
 }

@@ -832,6 +832,15 @@ func (c *ConnectionMetadata) Validate(providerType SecretProvider) error {
 // MailboxMetaSenderStatus is the Nylas connection metadata key holding its MailboxStatus.
 const MailboxMetaSenderStatus = "sender_status"
 
+// Nylas connection metadata keys: the mailbox's provider, the address and display name its grant signs in as, and the
+// hash of the grant, by which the mailbox is found without decrypting it.
+const (
+	MailboxMetaProvider     = "provider"
+	MailboxMetaEmailAddress = "email_address"
+	MailboxMetaDisplayName  = "display_name"
+	MailboxMetaGrantHash    = "grant_hash"
+)
+
 // MailboxStatus says whether a Nylas mailbox can send.
 type MailboxStatus string
 
@@ -884,9 +893,46 @@ type ConnectionFilter struct {
 
 	// GrantHash keeps connections whose metadata holds this grant hash.
 	GrantHash string `json:"-" form:"-"`
-	// AcrossTenants drops the tenant and environment scope from Count only; List ignores it. It counts a Nylas
-	// grant's holders before the grant is revoked, so no other tenant's row is read.
+	// AcrossTenants drops the tenant and environment scope, only for finding a Nylas grant's holders; every follow-up
+	// runs scoped to each holder's tenant and environment.
 	AcrossTenants bool `json:"-" form:"-"`
+}
+
+// ConnectionStatusIn is a condition keeping connections in the given statuses. List and Count keep only published
+// connections unless the filter has a status condition.
+func ConnectionStatusIn(statuses ...Status) *FilterCondition {
+	values := make([]string, 0, len(statuses))
+	for _, s := range statuses {
+		values = append(values, string(s))
+	}
+
+	return &FilterCondition{
+		Field:    lo.ToPtr("status"),
+		Operator: lo.ToPtr(IN),
+		DataType: lo.ToPtr(DataTypeArray),
+		Value:    &Value{Array: values},
+	}
+}
+
+// FiltersStatus reports whether the filter has a complete status condition. The query skips an incomplete one, or an
+// in or not_in with no values, so it keeps the published-only default.
+func (f *ConnectionFilter) FiltersStatus() bool {
+	if f == nil {
+		return false
+	}
+
+	for _, c := range f.Filters {
+		if c == nil || lo.FromPtr(c.Field) != "status" || c.Validate() != nil {
+			continue
+		}
+
+		op := lo.FromPtr(c.Operator)
+		if (op != IN && op != NOT_IN) || len(c.Value.Array) > 0 {
+			return true
+		}
+	}
+
+	return false
 }
 
 // NewConnectionFilter creates a new ConnectionFilter with default values

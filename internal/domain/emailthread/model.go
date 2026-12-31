@@ -3,6 +3,8 @@
 package emailthread
 
 import (
+	"time"
+
 	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -21,6 +23,9 @@ type EmailThread struct {
 	ThreadStatus types.EmailThreadStatus
 	// AwaitingReply is true while the latest message from the customer has no answer from the merchant.
 	AwaitingReply bool
+	// ReplyCount is how many messages the customer wrote in the thread; LastReplyAt when the latest was written.
+	ReplyCount  int
+	LastReplyAt *time.Time
 	types.BaseModel
 }
 
@@ -40,6 +45,8 @@ func FromEnt(e *ent.EmailThread) *EmailThread {
 		Subject:          e.Subject,
 		ThreadStatus:     e.ThreadStatus,
 		AwaitingReply:    e.AwaitingReply,
+		ReplyCount:       e.ReplyCount,
+		LastReplyAt:      e.LastReplyAt,
 		BaseModel: types.BaseModel{
 			TenantID:  e.TenantID,
 			Status:    types.Status(e.Status),

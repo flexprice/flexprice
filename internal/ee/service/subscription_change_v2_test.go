@@ -83,6 +83,7 @@ func (s *SubscriptionChangeV2Suite) serviceParams() ServiceParams {
 		MeterUsageCheckpointRepo:   st.MeterUsageCheckpointRepo,
 		CustomerRepo:               st.CustomerRepo,
 		InvoiceRepo:                st.InvoiceRepo,
+		EmailThreadRepo:            st.EmailThreadRepo,
 		HostedInvoiceTokenRepo:     st.HostedInvoiceTokenRepo,
 		InvoiceLineItemRepo:        st.InvoiceLineItemRepo,
 		EntitlementRepo:            st.EntitlementRepo,

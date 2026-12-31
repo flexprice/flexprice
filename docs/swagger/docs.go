@@ -33213,7 +33213,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "edited": {
-                    "description": "Edited is true when the mail differs from what the system wrote; the Original fields then hold the system's version.",
+                    "description": "Edited is true when a person changed the tone, subject or body from what the system wrote.",
                     "type": "boolean"
                 },
                 "email": {
@@ -33224,6 +33224,13 @@ const docTemplate = `{
                         }
                     ]
                 },
+                "email_extras": {
+                    "description": "EmailExtras is what the email adds around its text, one entry per invoice it covers; only\nGET /collections/reminders/{id} returns it.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ReminderEmailExtras"
+                    }
+                },
                 "id": {
                     "type": "string"
                 },
@@ -33232,15 +33239,6 @@ const docTemplate = `{
                 },
                 "invoice_number": {
                     "type": "string"
-                },
-                "original_body": {
-                    "type": "string"
-                },
-                "original_subject": {
-                    "type": "string"
-                },
-                "original_tone": {
-                    "$ref": "#/definitions/types.ReminderTone"
                 },
                 "status": {
                     "$ref": "#/definitions/types.ReminderStatus"
@@ -35897,6 +35895,22 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "subscription_mapping_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "ReminderEmailExtras": {
+            "type": "object",
+            "properties": {
+                "attach_pdf": {
+                    "description": "AttachPDF is the environment's setting; a PDF that cannot be produced when sending is left out.",
+                    "type": "boolean"
+                },
+                "invoice_id": {
+                    "type": "string"
+                },
+                "invoice_url": {
+                    "description": "InvoiceURL is the hosted invoice the email's button opens; empty when this deployment serves none.",
                     "type": "string"
                 }
             }

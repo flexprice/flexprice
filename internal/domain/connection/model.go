@@ -553,3 +553,8 @@ func (c *Connection) MarketplaceUsage() (MarketplaceUsageConfig, error) {
 	}
 	return MarketplaceUsageConfig{Policy: policy, FinalFlushDelay: time.Duration(minutes) * time.Minute}, nil
 }
+
+// MailboxSendable reports a Nylas connection that email can be sent from.
+func (c *Connection) MailboxSendable() bool {
+	return c.MailboxStatus() == types.MailboxStatusConnected
+}

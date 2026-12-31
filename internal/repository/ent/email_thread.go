@@ -48,6 +48,8 @@ func (r *emailThreadRepository) Create(ctx context.Context, t *domainEmailThread
 		SetNillableSubject(t.Subject).
 		SetThreadStatus(t.ThreadStatus).
 		SetAwaitingReply(t.AwaitingReply).
+		SetReplyCount(t.ReplyCount).
+		SetNillableLastReplyAt(t.LastReplyAt).
 		SetCreatedAt(t.CreatedAt).
 		SetUpdatedAt(t.UpdatedAt).
 		SetCreatedBy(t.CreatedBy).
@@ -140,12 +142,14 @@ func (r *emailThreadRepository) Update(ctx context.Context, t *domainEmailThread
 		).
 		SetThreadStatus(t.ThreadStatus).
 		SetAwaitingReply(t.AwaitingReply).
+		SetReplyCount(t.ReplyCount).
 		SetUpdatedAt(clock.Now()).
 		SetUpdatedBy(types.GetUserID(ctx))
 	if t.Status != "" {
 		u.SetStatus(string(t.Status))
 	}
 	setOrClearField(t.Subject, u.SetSubject, u.ClearSubject)
+	setOrClearField(t.LastReplyAt, u.SetLastReplyAt, u.ClearLastReplyAt)
 	if _, err := u.Save(ctx); err != nil {
 		SetSpanError(span, err)
 		if conflict := threadConflict(err, t); conflict != nil {

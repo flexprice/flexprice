@@ -31,11 +31,18 @@ type mailboxOAuthState struct {
 func (s *mailboxService) StartOAuth(ctx context.Context, req *dto.StartMailboxOAuthRequest) (*dto.StartMailboxOAuthResponse, error) {
 	cfg := s.config.Email.Nylas
 
-	// The webhook secret is required too: without it no reply notification can be verified, so a mailbox would
-	// send reminders whose replies never come back. The API key completes the code exchange.
+	// Without the webhook secret no reply could be verified, so reminders' replies would never come back.
 	if s.client == nil || cfg.ClientID == "" || cfg.ClientSecret == "" || cfg.WebhookSecret == "" || cfg.RedirectURL == "" {
 		return nil, ierr.NewError("Nylas OAuth is not configured").
 			WithHint("Configure the Nylas API key, client ID, client secret, webhook secret and redirect URL").
+			Mark(ierr.ErrInvalidOperation)
+	}
+
+	// The code travels to the redirect URL in the browser; refused here, not at client build, so connected
+	// mailboxes keep working.
+	if err := nylas.ValidateBaseURL(cfg.RedirectURL); err != nil {
+		return nil, ierr.WithError(err).
+			WithHint("The Nylas redirect URL must use https").
 			Mark(ierr.ErrInvalidOperation)
 	}
 
@@ -54,7 +61,6 @@ func (s *mailboxService) StartOAuth(ctx context.Context, req *dto.StartMailboxOA
 		return nil, ierr.WithError(err).WithHint("Could not start mailbox authorization").Mark(ierr.ErrInternal)
 	}
 
-	// The redirect URL was checked for https once, when the Nylas client was built (nylas.NewClient).
 	query := url.Values{
 		"client_id":     {cfg.ClientID},
 		"redirect_uri":  {cfg.RedirectURL},
@@ -66,7 +72,6 @@ func (s *mailboxService) StartOAuth(ctx context.Context, req *dto.StartMailboxOA
 	return &dto.StartMailboxOAuthResponse{AuthorizationURL: s.client.AuthorizationURL(query)}, nil
 }
 
-// signOAuthState signs the state with the Nylas client secret, so the console cannot alter it in transit.
 func (s *mailboxService) signOAuthState(state mailboxOAuthState) (string, error) {
 	data, err := json.Marshal(state)
 	if err != nil {
@@ -119,7 +124,6 @@ func (s *mailboxService) readOAuthState(token string) (mailboxOAuthState, error)
 	return state, nil
 }
 
-// CompleteOAuth connects the mailbox of an authorization the calling user started in this environment.
 func (s *mailboxService) CompleteOAuth(ctx context.Context, req *dto.CompleteMailboxOAuthRequest) (*dto.CompleteMailboxOAuthResponse, error) {
 	state, err := s.readOAuthState(req.State)
 	if err != nil {
@@ -140,9 +144,8 @@ func (s *mailboxService) CompleteOAuth(ctx context.Context, req *dto.CompleteMai
 	return &dto.CompleteMailboxOAuthResponse{Result: result}, nil
 }
 
-// connectGrant exchanges the code and stores the mailbox, reporting connected or already_connected.
 func (s *mailboxService) connectGrant(ctx context.Context, code string, state mailboxOAuthState) (types.MailboxConnectResult, error) {
-	client, err := s.nylasClient()
+	client, err := requireNylasClient(s.client)
 	if err != nil {
 		return "", err
 	}
@@ -152,12 +155,11 @@ func (s *mailboxService) connectGrant(ctx context.Context, code string, state ma
 		return "", s.nylasOAuthError(ctx, err, "Could not complete mailbox authorization; try again shortly")
 	}
 
-	// Stored under the grant's lock, which removing a mailbox holds while it revokes: the grant is read at Nylas
-	// after the lock is taken, so one revoked meanwhile fails here instead of being stored on a live mailbox.
+	// The grant is read at Nylas after the grant lock is taken, so one revoked meanwhile fails instead of being stored.
 	var result types.MailboxConnectResult
 
 	err = s.db.WithTx(ctx, func(txCtx context.Context) error {
-		lock := postgres.LockRequest{Key: grantLockKeyPrefix + s.encryption.Hash(grantID), Timeout: lo.ToPtr(grantLockWait)}
+		lock := postgres.LockRequest{Key: grantLockKeyPrefix + s.encryption.Hash(grantID), Timeout: lo.ToPtr(mailboxLockWait)}
 		if err := s.db.LockWithWait(txCtx, lock); err != nil {
 			return ierr.WithError(err).WithHint("The mailbox is being updated; try connecting it again").Mark(ierr.ErrServiceUnavailable)
 		}
@@ -180,15 +182,14 @@ func (s *mailboxService) connectGrant(ctx context.Context, code string, state ma
 	return result, err
 }
 
-// revokeUnheldGrant revokes a grant that could not be stored, unless a mailbox in any environment holds it. Best
-// effort: reconnecting the mailbox gets the same grant back and stores it.
+// revokeUnheldGrant is best effort: reconnecting the mailbox gets the same grant back.
 func (s *mailboxService) revokeUnheldGrant(ctx context.Context, grantID string) {
 	hash := s.encryption.Hash(grantID)
 
-	client, err := s.nylasClient()
+	client, err := requireNylasClient(s.client)
 	if err == nil {
 		err = s.db.WithTx(ctx, func(txCtx context.Context) error {
-			lock := postgres.LockRequest{Key: grantLockKeyPrefix + hash, Timeout: lo.ToPtr(grantLockWait)}
+			lock := postgres.LockRequest{Key: grantLockKeyPrefix + hash, Timeout: lo.ToPtr(mailboxLockWait)}
 			if err := s.db.LockWithWait(txCtx, lock); err != nil {
 				return err
 			}
@@ -218,7 +219,7 @@ func (s *mailboxService) storeGrant(ctx context.Context, client nylas.Client, gr
 	grantHash := s.encryption.Hash(grantID)
 
 	for _, conn := range existing {
-		if conn.ProviderType != types.SecretProviderNylas || !strings.EqualFold(utils.MapString(conn.Metadata, "email_address"), mailbox.Email) {
+		if conn.ProviderType != types.SecretProviderNylas || !strings.EqualFold(utils.MapString(conn.Metadata, types.MailboxMetaEmailAddress), mailbox.Email) {
 			continue
 		}
 
@@ -231,11 +232,10 @@ func (s *mailboxService) storeGrant(ctx context.Context, client nylas.Client, gr
 
 		// Nylas keeps the grant ID when an expired grant is reauthorized and issues a new one after a delete, so a
 		// different grant replaces the stored one even while the mailbox still reads as connected.
-		if conn.MailboxStatus() == types.MailboxStatusConnected && utils.MapString(conn.Metadata, "grant_hash") == grantHash {
+		if conn.MailboxStatus() == types.MailboxStatusConnected && utils.MapString(conn.Metadata, types.MailboxMetaGrantHash) == grantHash {
 			return types.MailboxAlreadyConnected, nil
 		}
 
-		// Reconnecting a mailbox whose grant expired keeps its threads.
 		encrypted, err := s.encryption.Encrypt(grantID)
 		if err != nil {
 			return "", ierr.WithError(err).WithHint("Could not store the mailbox grant").Mark(ierr.ErrInternal)
@@ -245,7 +245,7 @@ func (s *mailboxService) storeGrant(ctx context.Context, client nylas.Client, gr
 		secret.Nylas = &types.NylasConnectionMetadata{GrantID: encrypted}
 
 		patch := map[string]interface{}{
-			"grant_hash":                  grantHash,
+			types.MailboxMetaGrantHash:    grantHash,
 			types.MailboxMetaSenderStatus: string(types.MailboxStatusConnected),
 		}
 		if err := s.patchMetadata(ctx, conn, patch, &secret); err != nil {
@@ -256,11 +256,11 @@ func (s *mailboxService) storeGrant(ctx context.Context, client nylas.Client, gr
 	}
 
 	metadata := map[string]interface{}{
-		"provider":                    string(state.Provider),
-		"email_address":               mailbox.Email,
-		"display_name":                mailbox.Name,
+		types.MailboxMetaProvider:     string(state.Provider),
+		types.MailboxMetaEmailAddress: mailbox.Email,
+		types.MailboxMetaDisplayName:  mailbox.Name,
 		types.MailboxMetaSenderStatus: string(types.MailboxStatusConnected),
-		"grant_hash":                  grantHash,
+		types.MailboxMetaGrantHash:    grantHash,
 	}
 
 	_, err = s.connectionService.CreateConnection(ctx, dto.CreateConnectionRequest{
@@ -276,8 +276,7 @@ func (s *mailboxService) storeGrant(ctx context.Context, client nylas.Client, gr
 	return types.MailboxConnected, nil
 }
 
-// nylasOAuthError replaces a Nylas failure during connection with one classification and hint: a code Nylas refused
-// (expired or already used) is the caller's to restart, anything else is Nylas being unavailable.
+// nylasOAuthError: a refused code (expired or used) is the caller's to restart; anything else is Nylas unavailable.
 func (s *mailboxService) nylasOAuthError(ctx context.Context, err error, unavailableHint string) error {
 	s.logger.Error(ctx, "nylas mailbox authorization failed", "error", err)
 

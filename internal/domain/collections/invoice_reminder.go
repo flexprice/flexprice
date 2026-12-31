@@ -41,6 +41,11 @@ func (r *InvoiceReminder) Original() Metadata {
 	return original
 }
 
+// KeepsItsText reports whether the reminder shows its saved text rather than a fresh render: once edited or approved.
+func (r *InvoiceReminder) KeepsItsText() bool {
+	return r.Edited() || r.ReminderStatus == types.ReminderStatusApproved
+}
+
 // Edited reports whether the text differs from what the system wrote.
 func (r *InvoiceReminder) Edited() bool {
 	original := r.Original()
