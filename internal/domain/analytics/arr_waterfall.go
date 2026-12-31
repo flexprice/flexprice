@@ -20,19 +20,19 @@ type ARRWaterfallQuery struct {
 	CustomerIDs  []string
 	PlanIDs      []string
 	ProductIDs   []string
-	IncludeItems bool
+	IncludeRows  bool
 	Movement     types.ARRWaterfallMovement
 	Limit        int
 	Offset       int
 }
 
-// ARRWaterfallResult holds the resolved currency, available currencies, per-period totals, and optional paged items.
+// ARRWaterfallResult holds the resolved currency, available currencies, per-period totals, and an optional page of rows.
 type ARRWaterfallResult struct {
 	Currency   string
 	Currencies []string
 	Totals     []ARRWaterfallPeriodTotal
-	Items      []ARRWaterfallItem
-	TotalItems int
+	Rows       []ARRWaterfallRow
+	TotalRows  int // across every page
 }
 
 // ARRWaterfallPeriodTotal summarizes ARR and unit counts for one reporting period.
@@ -62,13 +62,17 @@ type ARRWaterfallCustomerCounts struct {
 	Closing int
 }
 
-// ARRWaterfallItem holds one unit's movement in a single reporting period.
-type ARRWaterfallItem struct {
+// ARRWaterfallRow holds one customer's or product's ARR in every reporting period, changed or not.
+type ARRWaterfallRow struct {
+	CustomerID string
+	ProductID  string
+	Periods    []ARRWaterfallRowPeriod
+}
+
+// ARRWaterfallRowPeriod holds a row's ARR at the end of one period and what changed during it.
+type ARRWaterfallRowPeriod struct {
 	PeriodStart time.Time
-	CustomerID  string
-	ProductID   string
-	Opening     decimal.Decimal
 	Closing     decimal.Decimal
 	Change      decimal.Decimal
-	Movement    types.ARRWaterfallMovement
+	Movements   ARRWaterfallMovements
 }

@@ -1799,9 +1799,11 @@ func (s *emailThreadService) HandleNylasWebhook(ctx context.Context, body []byte
 		}
 
 		return NewMailboxService(s.ServiceParams).markGrantDisconnected(ctx, grant.Data.Object.GrantID, expiredAt)
+	default:
+		// Acknowledged, so Nylas does not retry a notification the webhook was not subscribed to handle.
+		s.Logger.Info(ctx, "ignoring nylas webhook of an unhandled type", "webhook_type", event.Type)
+		return nil
 	}
-
-	return nil
 }
 
 func (s *emailThreadService) ReplyToThread(ctx context.Context, invoiceID, threadID, idempotencyKey string, req *dto.SendEmailThreadReplyRequest) (*dto.EmailMessageResponse, error) {

@@ -72,7 +72,7 @@ Both paths: **create draft → populate draft**. Single populate implementation.
 
 ## Exact Changes by File
 
-### 1. [internal/ee/service/invoice.go](internal/ee/service/invoice.go)
+### 1. [internal/ee/service/invoice.go](../../internal/ee/service/invoice.go)
 
 **1a. Add `CreateDraftInvoiceForSubscription` to InvoiceService**
 
@@ -112,7 +112,7 @@ Keep as-is; it already implements the single populate path with `GetForUpdate`. 
 
 **1d. Implement `CreateDraftInvoiceForSubscription` in invoice service**
 
-Implement same logic as in [internal/ee/service/subscription.go](internal/ee/service/subscription.go) (lines 5765–5826):
+Implement same logic as in [internal/ee/service/subscription.go](../../internal/ee/service/subscription.go) (lines 5765–5826):
 
 - `ExistsForPeriod(subscriptionID, period.Start, period.End)`
 - If exists: `List` by subscription+period, return existing (DRAFT or FINALIZED)
@@ -120,7 +120,7 @@ Implement same logic as in [internal/ee/service/subscription.go](internal/ee/ser
 
 ---
 
-### 2. [internal/ee/service/subscription.go](internal/ee/service/subscription.go)
+### 2. [internal/ee/service/subscription.go](../../internal/ee/service/subscription.go)
 
 **2a. Change `CreateDraftInvoiceForSubscription`** (lines 5765–5826)
 
@@ -137,17 +137,17 @@ This keeps the interface (`CreateDraftInvoiceForSubscription` on subscription se
 
 **2b. Add `CreateDraftInvoiceForSubscription` to InvoiceService interface**
 
-In [internal/ee/service/invoice.go](internal/ee/service/invoice.go) interface and [internal/interfaces/service.go](internal/interfaces/service.go) if used there.
+In [internal/ee/service/invoice.go](../../internal/ee/service/invoice.go) interface and [internal/interfaces/service.go](../../internal/interfaces/service.go) if used there.
 
 ---
 
-### 3. [internal/interfaces/service.go](internal/interfaces/service.go)
+### 3. [internal/interfaces/service.go](../../internal/interfaces/service.go)
 
 `CreateDraftInvoiceForSubscription` is on subscription service interface. After delegation, subscription service still exposes it; invoice service gains an internal method. No change to interfaces unless we want invoice service to expose it (e.g. for BillingActivities).
 
 ---
 
-### 4. [internal/temporal/activities/subscription/update_billing_period_activities.go](internal/temporal/activities/subscription/update_billing_period_activities.go)
+### 4. [internal/temporal/activities/subscription/update_billing_period_activities.go](../../internal/temporal/activities/subscription/update_billing_period_activities.go)
 
 **Option A:** Keep calling `subscriptionService.CreateDraftInvoiceForSubscription` (line 115). Subscription delegates to invoice. No change.
 
@@ -157,7 +157,7 @@ Recommendation: Option A to minimize changes.
 
 ---
 
-### 5. [internal/repository/ent/invoice.go](internal/repository/ent/invoice.go)
+### 5. [internal/repository/ent/invoice.go](../../internal/repository/ent/invoice.go)
 
 **Fix `Update` to persist `InvoiceNumber`** (lines 456–483)
 
@@ -213,9 +213,9 @@ Simplest: after `CalculateAndPopulateInvoice` returns `(false, nil)`, fetch the 
 
 | File                                                                     | Change                                                                                                                                       |
 | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| [internal/ee/service/invoice.go](internal/ee/service/invoice.go)               | Add `CreateDraftInvoiceForSubscription`; refactor `CreateSubscriptionInvoice` to draft-first (create draft → populate → ProcessDraftInvoice) |
-| [internal/ee/service/subscription.go](internal/ee/service/subscription.go)     | Delegate `CreateDraftInvoiceForSubscription` to invoice service                                                                              |
-| [internal/repository/ent/invoice.go](internal/repository/ent/invoice.go) | Add `SetNillableInvoiceNumber` to `Update`                                                                                                   |
+| [internal/ee/service/invoice.go](../../internal/ee/service/invoice.go)               | Add `CreateDraftInvoiceForSubscription`; refactor `CreateSubscriptionInvoice` to draft-first (create draft → populate → ProcessDraftInvoice) |
+| [internal/ee/service/subscription.go](../../internal/ee/service/subscription.go)     | Delegate `CreateDraftInvoiceForSubscription` to invoice service                                                                              |
+| [internal/repository/ent/invoice.go](../../internal/repository/ent/invoice.go) | Add `SetNillableInvoiceNumber` to `Update`                                                                                                   |
 
 
 ---
