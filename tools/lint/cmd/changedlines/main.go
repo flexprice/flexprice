@@ -1,5 +1,5 @@
 // changedlines reads `file:line:col: message` diagnostics on stdin and keeps
-// codelint findings on lines added or edited since the merge base with -base
+// codelint and spacing findings on lines changed since the merge base with -base
 // (every line of an untracked file counts), plus every loglint finding under
 // internal/, which is a whole-repo gate. Only blocking findings exit 1.
 package main
@@ -29,7 +29,11 @@ var (
 	hunkPattern       = regexp.MustCompile(`^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@`)
 )
 
-const wholeRepoRoot = "internal/"
+const (
+	wholeRepoRoot = "internal/"
+	// Match the pinned wsl diagnostic exactly. Unknown output must still fail the build.
+	afterBlockMessage = "missing whitespace below this line (after-block)"
+)
 
 type lineRange struct {
 	start int
@@ -71,7 +75,7 @@ func main() {
 		os.Exit(2)
 	}
 	if kept > 0 {
-		fmt.Fprintf(os.Stderr, "%d finding(s): loglint on %s, codelint on lines changed since %s\n", kept, wholeRepoRoot, *base)
+		fmt.Fprintf(os.Stderr, "%d finding(s) from loglint, codelint and block spacing (base %s)\n", kept, *base)
 		os.Exit(1)
 	}
 }
@@ -90,8 +94,10 @@ func (c changes) filter(cwd string, input io.Reader, output io.Writer) (int, err
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
+
 		match := diagnosticPattern.FindStringSubmatch(line)
-		if match == nil || !findingPattern.MatchString(match[3]) {
+		afterBlock := match != nil && match[3] == afterBlockMessage
+		if match == nil || (!afterBlock && !findingPattern.MatchString(match[3])) {
 			// A compiler error or tool failure, whatever line it names: never hide it,
 			// and keep the package header that says where it came from.
 			if packageHeader != "" {
@@ -106,25 +112,31 @@ func (c changes) filter(cwd string, input io.Reader, output io.Writer) (int, err
 			// loglint's LL008 is advisory; lint-ci drops it too.
 			continue
 		}
+
 		path := relative(cwd, match[1])
-		if strings.HasPrefix(match[3], "LL") {
-			// Loglint covers all of internal/ and changed lines in cmd/.
-			// Additional codelint packages must not expand its scope.
-			if strings.HasPrefix(path, wholeRepoRoot) {
-				fmt.Fprintln(output, line)
-				kept++
-				continue
-			}
-			if !strings.HasPrefix(path, "cmd/") {
-				continue
-			}
+		loglint := strings.HasPrefix(match[3], "LL")
+		internal := strings.HasPrefix(path, wholeRepoRoot)
+		if loglint && internal {
+			fmt.Fprintln(output, line)
+			kept++
+			continue
 		}
+
+		// Only codelint checks packages outside internal/ and cmd/.
+		if (loglint || afterBlock) && !internal && !strings.HasPrefix(path, "cmd/") {
+			continue
+		}
+
 		first, _ := strconv.Atoi(match[2])
 		last := first
-		if span := spanPattern.FindStringSubmatch(match[3]); span != nil {
+		if afterBlock {
+			// wsl reports the brace, but inserts the blank line on the next line.
+			last++
+		} else if span := spanPattern.FindStringSubmatch(match[3]); span != nil {
 			first, _ = strconv.Atoi(span[1])
 			last, _ = strconv.Atoi(span[2])
 		}
+
 		if !c.overlaps(path, first, last) {
 			continue
 		}

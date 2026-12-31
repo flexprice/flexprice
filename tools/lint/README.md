@@ -6,8 +6,8 @@ the analyzer here is what makes it stick.
 | Binary | Analyzers | Scope | Make target |
 |---|---|---|---|
 | `tools/bin/loglint` | `loglint` | whole repo, must stay clean | `make lint-ci` |
-| `tools/bin/flexlint` | `loglint` + `codelint` | loglint on all of `internal/` (the scope `lint-ci` has always had), codelint on lines changed since `LINT_BASE` | `make lint-changed` |
-| `tools/bin/changedlines` | filter | keeps blocking `LL` findings under `internal/`, `CL` and `cmd/` findings on changed lines, and every compiler error | used by `lint-changed` |
+| `tools/bin/flexlint` | `loglint`, `codelint`, wsl `after-block` | loglint on all of `internal/`, codelint and block spacing on lines changed since `LINT_BASE` | `make lint-changed` |
+| `tools/bin/changedlines` | filter | keeps blocking `LL` findings under `internal/`, `CL`, spacing and `cmd/` findings on changed lines, and every compiler error | used by `lint-changed` |
 | golangci-lint (`.golangci.yml`, not in this module) | forbidigo, funlen, gocognit, nestif, revive, nolintlint, wsl_v5, gofmt, goimports, golines | lines changed since `LINT_BASE` | `make lint-go` |
 
 `codelint` runs on changed lines only because the code it judges predates the rules.
@@ -32,8 +32,11 @@ grew by one assertion to review.
 
 ## Spacing and wrapping
 
-`make lint-go` checks handwritten Go in the root module's `internal/` and `cmd/` packages.
-`wsl_v5` keeps an error check next to the call and asks for space after control blocks.
+Both checks cover handwritten Go in the root module's `internal/` and `cmd/` packages.
+`make lint-go` uses `wsl_v5` to keep an error check next to the call.
+`make lint-changed` runs wsl's `after-block` check. It reports a missing blank line
+on the closing brace if either the brace or the following statement or comment changed.
+
 Use judgment between straight-line steps. For example, keep related filter assignments
 together and leave space between preparing a query and reading its results.
 For a multiline call, keep `if err != nil` visible on a line of its own.

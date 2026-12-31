@@ -71,11 +71,10 @@ linters:
         - name: superfluous-else
         - name: identical-branches
         - name: redundant-import-alias
-    # Keep the call and its error check together, then separate the next step.
+    # flexlint runs after-block so an edit on either side of the gap counts.
     wsl_v5:
       default: none
       enable:
-        - after-block
         - err
   exclusions:
     generated: lax
