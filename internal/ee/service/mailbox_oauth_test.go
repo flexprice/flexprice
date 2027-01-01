@@ -58,7 +58,7 @@ func oauthTestService() *mailboxService {
 	cfg.Email.Nylas.RedirectURL = "https://console.test/integrations"
 	cfg.CustomerPortal.URL = "https://portal.test/customer-portal"
 
-	return &mailboxService{config: cfg, logger: logger.NewNoopLogger(), now: clock.Now}
+	return &mailboxService{config: cfg, logger: logger.NewNoopLogger()}
 }
 
 func oauthState(t *testing.T, s *mailboxService, userID string) string {
@@ -356,7 +356,7 @@ func TestConnectGrant_RevokesAGrantItCouldNotStore(t *testing.T) {
 				storedMailbox(types.SetEnvironmentID(ctx, "env_other"), t, s, repo, "ar@flex.test", "grant-new", nil)
 			}
 
-			_, err := s.connectGrant(ctx, "code-1", mailboxOAuthState{Provider: types.MailboxProviderGoogle})
+			_, err := s.connectGrant(ctx, "code-1", mailboxOAuthState{Provider: types.MailboxProviderGoogle}, clock.Now())
 			require.Error(t, err)
 			require.Equal(t, tc.wantRevokes, revokes)
 		})
@@ -371,20 +371,18 @@ func TestConnectGrant_AGrantDeletedWhileBeingStoredAsksForReconnection(t *testin
 			s, repo := mailboxStoreTestService(t)
 			ctx := testutil.SetupContext()
 
-			now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
-			s.now = func() time.Time { return now }
+			authorizedAt := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 
 			var deletedAt time.Time
 			// Nylas deletes the grant while it is read, a second after the sign-in began, dating the event in whole
-			// seconds as its webhooks do, and the store goes on in a later second than the deletion.
+			// seconds as its webhooks do.
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Method == http.MethodPost {
 					_, _ = w.Write([]byte(`{"grant_id":"grant-1"}`))
 					return
 				}
 
-				deletedAt = now.Add(time.Second)
-				now = deletedAt.Add(time.Second)
+				deletedAt = authorizedAt.Add(time.Second)
 				_, _ = w.Write([]byte(`{"data":{"email":"ar@flex.test","name":"AR"}}`))
 			}))
 			defer srv.Close()
@@ -393,11 +391,11 @@ func TestConnectGrant_AGrantDeletedWhileBeingStoredAsksForReconnection(t *testin
 
 			if reconnect {
 				storedMailbox(ctx, t, s, repo, "ar@flex.test", "grant-1", map[string]interface{}{
-					types.MailboxMetaAuthorizedAt: now.Add(-time.Hour).Format(time.RFC3339),
+					types.MailboxMetaAuthorizedAt: authorizedAt.Add(-time.Hour).Format(time.RFC3339),
 				})
 			}
 
-			_, err := s.connectGrant(ctx, "code-1", mailboxOAuthState{Provider: types.MailboxProviderGoogle})
+			_, err := s.connectGrant(ctx, "code-1", mailboxOAuthState{Provider: types.MailboxProviderGoogle}, authorizedAt)
 			require.NoError(t, err)
 			require.NoError(t, s.markGrantDisconnected(context.Background(), "grant-1", deletedAt))
 
@@ -557,7 +555,7 @@ func TestConnectGrant_ReportsOneClassificationForNylasFailures(t *testing.T) {
 			s, _ := mailboxStoreTestService(t)
 			s.client = testNylasClient(t, srv.URL)
 
-			_, err := s.connectGrant(testutil.SetupContext(), "code-1", mailboxOAuthState{Provider: types.MailboxProviderGoogle})
+			_, err := s.connectGrant(testutil.SetupContext(), "code-1", mailboxOAuthState{Provider: types.MailboxProviderGoogle}, clock.Now())
 			require.Equal(t, tc.wantRejected, ierr.IsValidation(err), "validation: %v", err)
 			require.Equal(t, !tc.wantRejected, ierr.IsServiceUnavailable(err), "unavailable: %v", err)
 			require.False(t, ierr.IsNotFound(err), "not found: %v", err)
@@ -599,7 +597,7 @@ func TestConnectGrant_WaitsForTheGrantLock(t *testing.T) {
 	s.db = grantLockBusy{IClient: s.db}
 	ctx := testutil.SetupContext()
 
-	_, err := s.connectGrant(ctx, "code-1", mailboxOAuthState{Provider: types.MailboxProviderGoogle})
+	_, err := s.connectGrant(ctx, "code-1", mailboxOAuthState{Provider: types.MailboxProviderGoogle}, clock.Now())
 	require.True(t, ierr.IsServiceUnavailable(err), "got %v", err)
 	require.Zero(t, revokes, "the removal holding the lock owns the revoke")
 
@@ -697,7 +695,7 @@ func TestConnectGrant_AGrantNotificationDuringStorageMarksTheStoredMailbox(t *te
 	s.client = testNylasClient(t, srv.URL)
 	ctx := testutil.SetupContext()
 
-	_, err := s.connectGrant(ctx, "code-1", mailboxOAuthState{Provider: types.MailboxProviderGoogle})
+	_, err := s.connectGrant(ctx, "code-1", mailboxOAuthState{Provider: types.MailboxProviderGoogle}, clock.Now())
 	require.NoError(t, err)
 	require.NoError(t, <-notified)
 
