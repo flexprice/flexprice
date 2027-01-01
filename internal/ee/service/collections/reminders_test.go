@@ -15,6 +15,7 @@ import (
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/config"
 	collectionsdomain "github.com/flexprice/flexprice/internal/domain/collections"
+	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
@@ -25,6 +26,7 @@ import (
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/nylas"
 	"github.com/flexprice/flexprice/internal/security"
 	"github.com/flexprice/flexprice/internal/storage"
 	"github.com/flexprice/flexprice/internal/storage/storagetypes"
@@ -119,6 +121,29 @@ func (p *sentEmails) all() []emailtypes.OutboundEmail {
 	return append([]emailtypes.OutboundEmail(nil), p.list...)
 }
 
+// fakeNylasClient records Nylas mailbox sends into sentEmails without touching the network.
+type fakeNylasClient struct {
+	nylas.Client
+	sent *sentEmails
+}
+
+func (c *fakeNylasClient) Send(ctx context.Context, _ string, msg emailtypes.OutboundEmail, _ string) (emailtypes.SendResult, error) {
+	res, err := c.sent.Send(ctx, msg)
+	if err != nil {
+		return emailtypes.SendResult{}, err
+	}
+	res.ProviderThreadID = "pthread_" + msg.IdempotencyKey
+	return res, nil
+}
+
+func (c *fakeNylasClient) GetMessage(_ context.Context, grantID, messageID string) (*nylas.Message, error) {
+	return &nylas.Message{ID: messageID, GrantID: grantID, ThreadID: "pthread_" + strings.TrimPrefix(messageID, "msg_")}, nil
+}
+
+func (c *fakeNylasClient) ListThreadMessagesPage(_ context.Context, _, _, _ string) (*nylas.ThreadPage, error) {
+	return &nylas.ThreadPage{}, nil
+}
+
 type reminderFixture struct {
 	invoices  *testutil.InMemoryInvoiceStore
 	customers *testutil.InMemoryCustomerStore
@@ -153,10 +178,32 @@ func newReminderFixture(t *testing.T, ctx context.Context) *reminderFixture {
 		subs: testutil.NewInMemorySubscriptionStore(),
 	}
 	require.NoError(t, f.tenants.Create(ctx, &tenant.Tenant{ID: types.GetTenantID(ctx), Name: "Flex"}))
+	f.connectMailbox(ctx, t, "conn_mailbox", "billing@flex.test")
 	f.setCollections(t, ctx, true)
 	f.withEmail(ctx, t, emailsOn)
 
 	return f
+}
+
+// connectMailbox stores a connected Nylas mailbox in the fixture's environment.
+func (f *reminderFixture) connectMailbox(ctx context.Context, t *testing.T, id, email string) {
+	t.Helper()
+
+	enc, err := security.NewEncryptionService(&config.Configuration{Secrets: config.SecretsConfig{EncryptionKey: "reminder-test-key"}}, logger.NewNoopLogger())
+	require.NoError(t, err)
+	encGrant, err := enc.Encrypt("grant-" + id)
+	require.NoError(t, err)
+
+	require.NoError(t, f.conns.Create(ctx, &connection.Connection{
+		ID: id, Name: "AR mailbox", ProviderType: types.SecretProviderNylas, EnvironmentID: types.GetEnvironmentID(ctx),
+		EncryptedSecretData: types.ConnectionMetadata{Nylas: &types.NylasConnectionMetadata{GrantID: encGrant}},
+		Metadata: map[string]interface{}{
+			types.MailboxMetaSenderStatus: string(types.MailboxStatusConnected),
+			types.MailboxMetaGrantHash:    enc.Hash("grant-" + id),
+			types.MailboxMetaEmailAddress: email,
+		},
+		BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
 }
 
 // setCollections turns Collections on or off in the fixture's environment.
@@ -186,13 +233,13 @@ func (f *reminderFixture) params(repo collectionsdomain.InvoiceReminderRepositor
 	return service.ServiceParams{
 		EncryptionService: enc,
 		Logger:            log, DB: testutil.NewMockPostgresClient(log), CustomerRepo: f.customers, TenantRepo: f.tenants, InvoiceRepo: f.invoices,
-		InvoiceReminderRepo: repo, CollectionsRepo: f.board, SettingsRepo: f.settings, EmailLogRepo: &countingEmailLogs{Repository: f.logs, calls: &f.lists}, EmailThreadRepo: f.threads, EmailProvider: f.sent,
+		InvoiceReminderRepo: repo, CollectionsRepo: f.board, SettingsRepo: f.settings, EmailLogRepo: &countingEmailLogs{Repository: f.logs, calls: &f.lists}, EmailThreadRepo: f.threads, NylasClient: &fakeNylasClient{sent: f.sent},
 		InvoiceLineItemRepo: testutil.NewInMemoryInvoiceLineItemStore(), PaymentRepo: testutil.NewInMemoryPaymentStore(), WalletRepo: testutil.NewInMemoryWalletStore(),
 		TaxAppliedRepo: testutil.NewInMemoryTaxAppliedStore(), TaxRateRepo: testutil.NewInMemoryTaxRateStore(),
 		ConnectionRepo: f.conns, StorageResolver: noStorage{}, HostedInvoiceTokenRepo: f.tokens, SubRepo: f.subs,
 		PDFGenerator: renderedPDF{data: &f.pdf}, CouponApplicationRepo: testutil.NewInMemoryCouponApplicationStore(),
 		Config: &config.Configuration{
-			Email:         config.EmailConfig{Enabled: f.emailOn, Provider: string(types.EmailProviderLocal), SenderLocalPart: "billing", SenderDomain: "mail.test"},
+			Email:         config.EmailConfig{Enabled: f.emailOn, Nylas: config.NylasEmailConfig{WebhookSecret: "whsec"}, SenderLocalPart: "billing", SenderDomain: "mail.test"},
 			HostedInvoice: config.HostedInvoiceConfig{BaseURL: f.hostedURL},
 		},
 	}

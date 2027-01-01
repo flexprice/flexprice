@@ -24,6 +24,7 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/nylas"
+	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -276,18 +277,23 @@ func TestReminderEmail_ApprovingFailsLoudlyWhereEmailsCannotBeSent(t *testing.T)
 	}
 }
 
-// Outside local runs a reminder goes only from a connected mailbox; with none, approving is refused instead of sending
-// it from the shared sender.
+// A reminder goes only from a connected mailbox; with none, approving is refused instead of falling back to the
+// shared sender, regardless of email.provider.
 func TestReminderEmail_ApprovingWithoutAMailboxIsRefused(t *testing.T) {
 	tests := []struct {
-		name    string
-		approve func(context.Context, ReminderService) error
+		name     string
+		provider string
+		approve  func(context.Context, ReminderService) error
 	}{
-		{"approve one", func(ctx context.Context, svc ReminderService) error {
+		{"approve one without email.provider", "", func(ctx context.Context, svc ReminderService) error {
 			_, err := svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
 			return err
 		}},
-		{"bulk approve", func(ctx context.Context, svc ReminderService) error {
+		{"approve one under local provider", string(types.EmailProviderLocal), func(ctx context.Context, svc ReminderService) error {
+			_, err := svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
+			return err
+		}},
+		{"bulk approve under resend provider", string(types.EmailProviderResend), func(ctx context.Context, svc ReminderService) error {
 			_, err := svc.BulkUpdateReminders(ctx, bulkStatus(types.ReminderStatusApproved, []string{"a1"}))
 			return err
 		}},
@@ -296,7 +302,8 @@ func TestReminderEmail_ApprovingWithoutAMailboxIsRefused(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			f, ctx := emailFixture(t, emailsOn)
 			p := f.params(f.reminders)
-			p.Config.Email.Provider = string(types.EmailProviderResend)
+			p.ConnectionRepo = testutil.NewInMemoryConnectionStore()
+			p.Config.Email.Provider = tt.provider
 
 			err := tt.approve(ctx, NewReminderService(p))
 			requireKind(t, err, ierr.ErrInvalidOperation)
@@ -311,8 +318,11 @@ func TestReminderEmail_ApprovingWithoutAMailboxIsRefused(t *testing.T) {
 	}
 }
 
-func TestReminderEmail_EnabledButTenantHasNoReplyToFailsLoudly(t *testing.T) {
+func TestReminderEmail_MailboxWithoutAddressFailsLoudly(t *testing.T) {
 	f, ctx := emailFixture(t, emailSetup{provider: true, enabled: true})
+	f.conns = testutil.NewInMemoryConnectionStore()
+	f.connectMailbox(ctx, t, "conn_empty", "")
+	f.svc = f.serviceWith(f.reminders)
 
 	_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
 	requireKind(t, err, ierr.ErrInvalidOperation)

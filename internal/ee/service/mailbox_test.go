@@ -108,16 +108,21 @@ func TestDefaultNylasSender_UsesTheFirstConnectedMailbox(t *testing.T) {
 }
 
 // A reminder never falls back to the shared sender: without a mailbox that can send and have its replies received it
-// is refused. Only the local provider, which writes emails to disk, needs no mailbox.
+// is refused, regardless of email.provider.
 func TestDefaultNylasSender_RefusesRemindersWithoutAMailboxThatCanSend(t *testing.T) {
 	ctx := envCtx("tenant_a", "env_a")
 	repo := testutil.NewInMemoryConnectionStore()
 	connectedTestMailbox(ctx, t, repo, "conn_shared", "")
 
-	s, cfg := senderTestMailboxes(t, repo, "whsec")
-	got, err := s.defaultSender(ctx)
-	require.NoError(t, err)
-	require.Equal(t, "conn_shared", got.ID, "every condition met")
+	for _, provider := range []string{"", string(types.EmailProviderLocal), string(types.EmailProviderResend)} {
+		s, cfg := senderTestMailboxes(t, repo, "whsec")
+		cfg.Email.Provider = provider
+		got, err := s.defaultSender(ctx)
+		require.NoError(t, err, "provider=%q", provider)
+		require.Equal(t, "conn_shared", got.ID, "provider=%q: connected mailbox is picked independently of email.provider", provider)
+	}
+
+	_, cfg := senderTestMailboxes(t, repo, "whsec")
 
 	reauthOnly := testutil.NewInMemoryConnectionStore()
 	require.NoError(t, reauthOnly.Create(ctx, &connection.Connection{
@@ -129,6 +134,11 @@ func TestDefaultNylasSender_RefusesRemindersWithoutAMailboxThatCanSend(t *testin
 	refused := map[string]func() MailboxService{
 		"no mailbox connected": func() MailboxService {
 			s, _ := senderTestMailboxes(t, testutil.NewInMemoryConnectionStore(), "whsec")
+			return s
+		},
+		"no mailbox connected under local provider": func() MailboxService {
+			s, cfg := senderTestMailboxes(t, testutil.NewInMemoryConnectionStore(), "whsec")
+			cfg.Email.Provider = string(types.EmailProviderLocal)
 			return s
 		},
 		"only a mailbox that needs signing in again": func() MailboxService {
@@ -155,15 +165,6 @@ func TestDefaultNylasSender_RefusesRemindersWithoutAMailboxThatCanSend(t *testin
 			require.Nil(t, got)
 		})
 	}
-
-	t.Run("local email provider", func(t *testing.T) {
-		s, cfg := senderTestMailboxes(t, testutil.NewInMemoryConnectionStore(), "")
-		cfg.Email.Provider = string(types.EmailProviderLocal)
-
-		got, err := s.defaultSender(ctx)
-		require.NoError(t, err, "local runs write reminders to disk without a mailbox")
-		require.Nil(t, got)
-	})
 }
 
 // failsFirstGrantLock fails the first grant lock it is asked for, as a transaction that loses its connection would.

@@ -46,8 +46,8 @@ type MailboxService interface {
 	// after expiredAt.
 	markGrantDisconnected(ctx context.Context, grantID string, expiredAt time.Time) error
 
-	// defaultSender is the mailbox reminders send from. It is nil only under the local email provider; anywhere else
-	// with no mailbox able to send, reminders are refused rather than sent from the shared sender.
+	// defaultSender is the mailbox reminders send from. With no mailbox able to send, reminders are refused rather than
+	// sent from the shared sender, regardless of email.provider.
 	defaultSender(ctx context.Context) (*connection.Connection, error)
 
 	// Delete removes a mailbox and revokes its grant at Nylas unless another mailbox holds it.
@@ -193,14 +193,10 @@ func (s *mailboxService) patchMetadata(ctx context.Context, conn *connection.Con
 	})
 }
 
-// defaultSender picks the oldest sendable mailbox in the billing entity's scope. The local provider writes emails to
-// disk, so reminders there stay on it and need no mailbox. Anywhere else a reminder needs a mailbox whose replies can
-// be received: without one it is refused, never sent from the shared sender.
+// defaultSender picks the oldest sendable mailbox in the billing entity's scope. A reminder always needs a mailbox
+// whose replies can be received: without one it is refused, never sent from the shared sender, regardless of
+// email.provider.
 func (s *mailboxService) defaultSender(ctx context.Context) (*connection.Connection, error) {
-	if s.config.Email.Provider == string(types.EmailProviderLocal) {
-		return nil, nil
-	}
-
 	var mailboxes []*connection.Connection
 
 	// Without a Nylas client or the webhook secret no mailbox can send, or have its replies received.

@@ -503,10 +503,11 @@ func (s *reminderService) save(ctx context.Context, row collectionsdomain.Invoic
 	})
 }
 
-// requireApprovable refuses an approval that cannot send its email: this deployment has no email provider, or the
-// customer has no reminder recipient. Emails being on for the environment is guaranteed by Collections being enabled.
+// requireApprovable refuses an approval that cannot send its email: emails are off in this deployment, or the
+// customer has no reminder recipient. Emails being on for the environment is guaranteed by Collections being enabled,
+// and connected-mailbox availability is checked when queueing the reminder email.
 func (s *reminderService) requireApprovable(c *customer.Customer) error {
-	if !s.Config.Email.IsProviderConfigured() {
+	if !s.Config.Email.Enabled {
 		return ierr.NewError("emails are not available").
 			WithHint("Emails are not available in this deployment").
 			Mark(ierr.ErrServiceUnavailable)
