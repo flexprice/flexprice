@@ -1921,7 +1921,7 @@ func (s *emailThreadService) recordSentReply(ctx context.Context, log *emaillog.
 			Mark(ierr.ErrInternal)
 	}
 
-	return replyResponse(sent), nil
+	return dto.NewEmailMessageResponse(sent), nil
 }
 
 // replyMailbox is the thread's mailbox and its grant, refused unless the mailbox is in the billing entity scope of ctx,
@@ -1939,19 +1939,6 @@ func (s *emailThreadService) replyMailbox(ctx context.Context, connectionID stri
 	}
 
 	return conn, grantID, nil
-}
-
-func replyResponse(log *emaillog.EmailLog) *dto.EmailMessageResponse {
-	return &dto.EmailMessageResponse{
-		ID:          log.ID,
-		Direction:   string(types.EmailDirectionOutbound),
-		FromAddress: log.FromAddress,
-		FromName:    lo.FromPtr(log.FromName),
-		ToAddresses: log.ToAddresses,
-		Subject:     log.Subject,
-		BodyText:    lo.FromPtr(log.BodyText),
-		SentAt:      log.SentAt,
-	}
 }
 
 func (s *emailThreadService) reserveThreadReply(ctx context.Context, invoiceID string, log *emaillog.EmailLog) (*dto.EmailMessageResponse, error) {
@@ -1996,7 +1983,7 @@ func (s *emailThreadService) replayThreadReply(ctx context.Context, invoiceID, k
 			Mark(ierr.ErrVersionConflict)
 	}
 
-	return replyResponse(existing), nil
+	return dto.NewEmailMessageResponse(existing), nil
 }
 
 type replyThread struct {
