@@ -286,13 +286,13 @@ func (s *emailNotificationService) ListEmails(ctx context.Context, filter *types
 	return &resp, nil
 }
 
-// requireCustomerEmailsEnabled is honoured by every send, including replies sent straight from a connected mailbox.
-func requireCustomerEmailsEnabled(ctx context.Context, params ServiceParams) error {
-	if !params.Config.Email.IsProviderConfigured() {
-		return ierr.NewError("customer emails are disabled").
-			WithHint("Emails to customers are not enabled in this deployment").
-			Mark(ierr.ErrInvalidOperation)
-	}
+// canSendMailboxEmails reports whether connected mailboxes can send and receive replies in this deployment.
+// Connected mailboxes use Nylas rather than email.provider, so they do not depend on FLEXPRICE_EMAIL_PROVIDER.
+func canSendMailboxEmails(params ServiceParams) bool {
+	return params.Config.Email.Enabled && params.NylasClient != nil && params.Config.Email.Nylas.WebhookSecret != ""
+}
+
+func requireEnvironmentEmailsEnabled(ctx context.Context, params ServiceParams) error {
 	cfg, err := GetSetting[settings.EmailNotificationConfig](ctx, NewSettingsService(params).(*settingsService), types.SettingKeyEmailNotificationConfig)
 	if err != nil {
 		return err
@@ -305,12 +305,39 @@ func requireCustomerEmailsEnabled(ctx context.Context, params ServiceParams) err
 	return nil
 }
 
+// requireCustomerEmailsEnabled gates platform customer emails, which require email.provider.
+func requireCustomerEmailsEnabled(ctx context.Context, params ServiceParams) error {
+	if !params.Config.Email.IsProviderConfigured() {
+		return ierr.NewError("customer emails are disabled").
+			WithHint("Emails to customers are not enabled in this deployment").
+			Mark(ierr.ErrInvalidOperation)
+	}
+	return requireEnvironmentEmailsEnabled(ctx, params)
+}
+
+// requireMailboxEmailsEnabled gates emails sent through a connected Nylas mailbox (reminders and console replies).
+// It honours the deployment and environment email switches without requiring email.provider (Resend/local).
+func requireMailboxEmailsEnabled(ctx context.Context, params ServiceParams) error {
+	if !params.Config.Email.Enabled {
+		return ierr.NewError("customer emails are disabled").
+			WithHint("Emails to customers are not enabled in this deployment").
+			Mark(ierr.ErrInvalidOperation)
+	}
+	return requireEnvironmentEmailsEnabled(ctx, params)
+}
+
 // queue checks the sender and recipients and records the email as queued for DispatchEmails.
 // An automatic email that cannot be sent is recorded as skipped, with the reason; one with no
 // Reply-To is not recorded at all and returns a nil email.
 func (s *emailNotificationService) queue(ctx context.Context, out outgoingEmail) (*emaillog.EmailLog, error) {
-	if err := requireCustomerEmailsEnabled(ctx, s.ServiceParams); err != nil {
-		return nil, err
+	if out.mailbox != nil {
+		if err := requireMailboxEmailsEnabled(ctx, s.ServiceParams); err != nil {
+			return nil, err
+		}
+	} else {
+		if err := requireCustomerEmailsEnabled(ctx, s.ServiceParams); err != nil {
+			return nil, err
+		}
 	}
 
 	t, err := s.TenantRepo.GetByID(ctx, types.GetTenantID(ctx))
@@ -344,13 +371,18 @@ func (s *emailNotificationService) queue(ctx context.Context, out outgoingEmail)
 
 	cc := normalizeRecipients(out.cc)
 	metadata := lo.Assign(types.Metadata{}, out.metadata)
-	from := senderAddress(s.Config.Email.SenderLocalPart, s.Config.Email.SenderDomain, t.ID, lo.CoalesceOrEmpty(out.senderName, t.Name))
-	provider := s.EmailProvider.Name()
-	var connectionID *string
+	var (
+		from         string
+		provider     types.EmailProvider
+		connectionID *string
+	)
 	if out.mailbox != nil {
 		from = (&mail.Address{Name: lo.CoalesceOrEmpty(utils.MapString(out.mailbox.Metadata, types.MailboxMetaDisplayName), out.senderName, t.Name), Address: replyTo}).String()
 		provider = types.EmailProviderNylas
 		connectionID = lo.ToPtr(out.mailbox.ID)
+	} else {
+		from = senderAddress(s.Config.Email.SenderLocalPart, s.Config.Email.SenderDomain, t.ID, lo.CoalesceOrEmpty(out.senderName, t.Name))
+		provider = s.EmailProvider.Name()
 	}
 
 	e := &emaillog.EmailLog{
@@ -416,6 +448,11 @@ func (s *emailNotificationService) DeliverEmail(ctx context.Context, emailLogID 
 	}
 	if e.Provider == types.EmailProviderNylas {
 		return s.deliverFromMailbox(ctx, e, composed)
+	}
+	if s.EmailProvider == nil {
+		return ierr.NewError("email provider is not configured").
+			WithHint("Configure an email provider to send platform emails").
+			Mark(ierr.ErrServiceUnavailable)
 	}
 
 	// The row stays locked from the final status check until the status is recorded, so a cancel or skip cannot land

@@ -69,12 +69,12 @@ func TestDefaultNylasSender_NeverUsesAnotherEntitysMailbox(t *testing.T) {
 	connectedTestMailbox(ctx, t, repo, "conn_entity_b", "be_b")
 
 	got, err = s.defaultSender(types.SetBillingEntityID(ctx, "be_a"))
-	require.NoError(t, err)
-	require.Nil(t, got, "entity A's invoice goes from neither entity B's mailbox nor an unowned one")
+	require.True(t, ierr.IsInvalidOperation(err), "entity A's invoice goes from neither entity B's mailbox nor an unowned one: %v", err)
+	require.Nil(t, got)
 
 	got, err = s.defaultSender(ctx)
-	require.NoError(t, err)
-	require.Nil(t, got, "with no entity in scope and an owned mailbox, none is picked")
+	require.True(t, ierr.IsInvalidOperation(err), "with no entity in scope and an owned mailbox, none is picked: %v", err)
+	require.Nil(t, got)
 
 	got, err = s.defaultSender(types.SetBillingEntityID(ctx, "be_b"))
 	require.NoError(t, err)
@@ -107,18 +107,44 @@ func TestDefaultNylasSender_UsesTheFirstConnectedMailbox(t *testing.T) {
 	require.Equal(t, "conn_first", got.ID, "the earliest connected mailbox that can send, whatever the list order")
 }
 
-// Reminders stay on the shared sender whenever a mailbox could not send them or its replies would go unread.
-func TestDefaultNylasSender_StaysOnTheSharedSenderUnlessRepliesAreReceived(t *testing.T) {
+// A reminder never falls back to the shared sender: without a mailbox that can send and have its replies received it
+// is refused, regardless of email.provider.
+func TestDefaultNylasSender_RefusesRemindersWithoutAMailboxThatCanSend(t *testing.T) {
 	ctx := envCtx("tenant_a", "env_a")
 	repo := testutil.NewInMemoryConnectionStore()
 	connectedTestMailbox(ctx, t, repo, "conn_shared", "")
 
-	s, cfg := senderTestMailboxes(t, repo, "whsec")
-	got, err := s.defaultSender(ctx)
-	require.NoError(t, err)
-	require.Equal(t, "conn_shared", got.ID, "every condition met")
+	for _, provider := range []string{"", string(types.EmailProviderLocal), string(types.EmailProviderResend)} {
+		s, cfg := senderTestMailboxes(t, repo, "whsec")
+		cfg.Email.Provider = provider
+		got, err := s.defaultSender(ctx)
+		require.NoError(t, err, "provider=%q", provider)
+		require.Equal(t, "conn_shared", got.ID, "provider=%q: connected mailbox is picked independently of email.provider", provider)
+	}
 
-	cases := map[string]func() MailboxService{
+	_, cfg := senderTestMailboxes(t, repo, "whsec")
+
+	reauthOnly := testutil.NewInMemoryConnectionStore()
+	require.NoError(t, reauthOnly.Create(ctx, &connection.Connection{
+		ID: "conn_expired", ProviderType: types.SecretProviderNylas, EnvironmentID: "env_a",
+		EncryptedSecretData: types.ConnectionMetadata{Nylas: &types.NylasConnectionMetadata{GrantID: "enc"}},
+		Metadata:            map[string]interface{}{types.MailboxMetaSenderStatus: string(types.MailboxStatusReauthRequired)}, BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+
+	refused := map[string]func() MailboxService{
+		"no mailbox connected": func() MailboxService {
+			s, _ := senderTestMailboxes(t, testutil.NewInMemoryConnectionStore(), "whsec")
+			return s
+		},
+		"no mailbox connected under local provider": func() MailboxService {
+			s, cfg := senderTestMailboxes(t, testutil.NewInMemoryConnectionStore(), "whsec")
+			cfg.Email.Provider = string(types.EmailProviderLocal)
+			return s
+		},
+		"only a mailbox that needs signing in again": func() MailboxService {
+			s, _ := senderTestMailboxes(t, reauthOnly, "whsec")
+			return s
+		},
 		"no webhook secret": func() MailboxService {
 			s, _ := senderTestMailboxes(t, repo, "")
 			return s
@@ -130,18 +156,13 @@ func TestDefaultNylasSender_StaysOnTheSharedSenderUnlessRepliesAreReceived(t *te
 				ConnectionRepo: repo,
 			})
 		},
-		"local email provider": func() MailboxService {
-			s, cfg := senderTestMailboxes(t, repo, "whsec")
-			cfg.Email.Provider = string(types.EmailProviderLocal)
-
-			return s
-		},
 	}
-	for name, mailboxes := range cases {
+	for name, mailboxes := range refused {
 		t.Run(name, func(t *testing.T) {
 			got, err := mailboxes().defaultSender(ctx)
-			require.NoError(t, err)
-			require.Nil(t, got, "the reminder stays on the shared sender")
+			require.True(t, ierr.IsInvalidOperation(err), "refused, not sent from the shared sender: %v", err)
+			require.Equal(t, "Connect a mailbox to send reminders. A connected mailbox that asks you to sign in again cannot send until you do.", ierr.DisplayMessage(err))
+			require.Nil(t, got)
 		})
 	}
 }

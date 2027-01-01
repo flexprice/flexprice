@@ -684,7 +684,6 @@ func replyFixture(t *testing.T) (*mailboxFixture, *emailThreadService, context.C
 
 	f, ctx := newMailboxFixture(t)
 	f.svc.Config.Email.Enabled = true
-	f.svc.Config.Email.Provider = string(types.EmailProviderLocal)
 	require.NoError(t, f.svc.SettingsRepo.Create(ctx, &settings.Setting{
 		ID:            types.GenerateUUIDWithPrefix("setting"),
 		Key:           types.SettingKeyEmailNotificationConfig,

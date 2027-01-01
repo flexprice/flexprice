@@ -24,6 +24,7 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/nylas"
+	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -276,8 +277,52 @@ func TestReminderEmail_ApprovingFailsLoudlyWhereEmailsCannotBeSent(t *testing.T)
 	}
 }
 
-func TestReminderEmail_EnabledButTenantHasNoReplyToFailsLoudly(t *testing.T) {
+// A reminder goes only from a connected mailbox; with none, approving is refused instead of falling back to the
+// shared sender, regardless of email.provider.
+func TestReminderEmail_ApprovingWithoutAMailboxIsRefused(t *testing.T) {
+	tests := []struct {
+		name     string
+		provider string
+		approve  func(context.Context, ReminderService) error
+	}{
+		{"approve one without email.provider", "", func(ctx context.Context, svc ReminderService) error {
+			_, err := svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
+			return err
+		}},
+		{"approve one under local provider", string(types.EmailProviderLocal), func(ctx context.Context, svc ReminderService) error {
+			_, err := svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
+			return err
+		}},
+		{"bulk approve under resend provider", string(types.EmailProviderResend), func(ctx context.Context, svc ReminderService) error {
+			_, err := svc.BulkUpdateReminders(ctx, bulkStatus(types.ReminderStatusApproved, []string{"a1"}))
+			return err
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f, ctx := emailFixture(t, emailsOn)
+			p := f.params(f.reminders)
+			p.ConnectionRepo = testutil.NewInMemoryConnectionStore()
+			p.Config.Email.Provider = tt.provider
+
+			err := tt.approve(ctx, NewReminderService(p))
+			requireKind(t, err, ierr.ErrInvalidOperation)
+			require.Equal(t, "Connect a mailbox to send reminders. A connected mailbox that asks you to sign in again cannot send until you do.", errors.FlattenHints(err))
+
+			got, err := f.svc.Get(ctx, "a1")
+			require.NoError(t, err)
+			require.Equal(t, types.ReminderStatusPending, got.Status, "the reminder stays unsent until a mailbox is connected")
+			require.Empty(t, f.emails(ctx, t, "a1"), "nothing is queued for the shared sender")
+			require.Empty(t, f.reminders.All(ctx))
+		})
+	}
+}
+
+func TestReminderEmail_MailboxWithoutAddressFailsLoudly(t *testing.T) {
 	f, ctx := emailFixture(t, emailSetup{provider: true, enabled: true})
+	f.conns = testutil.NewInMemoryConnectionStore()
+	f.connectMailbox(ctx, t, "conn_empty", "")
+	f.svc = f.serviceWith(f.reminders)
 
 	_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
 	requireKind(t, err, ierr.ErrInvalidOperation)

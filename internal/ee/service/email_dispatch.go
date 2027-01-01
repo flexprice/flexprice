@@ -58,7 +58,7 @@ func (s *emailNotificationService) DispatchEmails(ctx context.Context) (*EmailDi
 	threads.ReconcileMarkedMailboxEmails(ctx)
 	threads.SettleStalledConsoleReplies(ctx)
 
-	if !s.Config.Email.IsProviderConfigured() {
+	if !s.Config.Email.IsProviderConfigured() && !canSendMailboxEmails(s.ServiceParams) {
 		return res, nil
 	}
 
