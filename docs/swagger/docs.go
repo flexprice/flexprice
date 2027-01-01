@@ -11856,6 +11856,222 @@ const docTemplate = `{
                 }
             }
         },
+        "/plans/{id}/versions": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when showing a plan's version history. Returns the plan's versions newest first by default, with the usage prices each added and ended and how many subscriptions are on it. Supports pagination and filtering by version, audience and publish time.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Plans"
+                ],
+                "summary": "List plan versions",
+                "operationId": "listPlanVersions",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Plan ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "array",
+                        "items": {
+                            "enum": [
+                                "new_contracts",
+                                "everyone"
+                            ],
+                            "type": "string"
+                        },
+                        "collectionFormat": "csv",
+                        "name": "audiences",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "name": "end_time",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "name": "expand",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 1000,
+                        "minimum": 1,
+                        "type": "integer",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "minimum": 0,
+                        "type": "integer",
+                        "name": "offset",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "asc",
+                            "desc"
+                        ],
+                        "type": "string",
+                        "name": "order",
+                        "in": "query"
+                    },
+                    {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "collectionFormat": "csv",
+                        "description": "PlanIDs is set from the request path, not from the query.",
+                        "name": "-",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "name": "sort",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "name": "start_time",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "published",
+                            "deleted",
+                            "archived",
+                            "suppressed"
+                        ],
+                        "type": "string",
+                        "x-enum-varnames": [
+                            "StatusPublished",
+                            "StatusDeleted",
+                            "StatusArchived",
+                            "StatusSuppressed"
+                        ],
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "array",
+                        "items": {
+                            "type": "integer"
+                        },
+                        "collectionFormat": "csv",
+                        "name": "versions",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ListPlanVersionsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/plans/{id}/versions/publish": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use after changing a plan's prices. Publishes the unpublished price changes as the plan's next version to the chosen audience: new contracts only, or every existing subscription too. With nothing unpublished it starts the latest version's run again, to retry a run that failed or did not start. Returns 400 when the plan has never been published and has nothing to publish, and 409 while a publish is already running.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Plans"
+                ],
+                "summary": "Publish plan version",
+                "operationId": "publishPlanVersion",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Plan ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Audience",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/PublishPlanVersionRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/PublishPlanVersionResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
+            }
+        },
         "/portal/billing/checkout": {
             "post": {
                 "security": [
@@ -22834,6 +23050,20 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/PerformanceObligationResponse"
+                    }
+                },
+                "pagination": {
+                    "$ref": "#/definitions/types.PaginationResponse"
+                }
+            }
+        },
+        "ListPlanVersionsResponse": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/PlanVersionResponse"
                     }
                 },
                 "pagination": {
@@ -34865,6 +35095,18 @@ const docTemplate = `{
                 },
                 "updated_by": {
                     "type": "string"
+                },
+                "version": {
+                    "description": "Version is the version new subscriptions are created on. It is one above the latest published\nversion while the plan has unpublished price changes.",
+                    "type": "integer"
+                },
+                "version_status": {
+                    "description": "VersionStatus reports the plan's version, its latest published version, whether it has\nunpublished price changes, and how many subscriptions the latest version's publish has not\nreached yet. Populated by GetPlans when ` + "`" + `expand=version_status` + "`" + ` is requested.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/PlanVersionStatusResponse"
+                        }
+                    ]
                 }
             }
         },
@@ -34886,6 +35128,85 @@ const docTemplate = `{
                 "name": {
                     "description": "name of the plan",
                     "type": "string"
+                }
+            }
+        },
+        "PlanVersionResponse": {
+            "type": "object",
+            "properties": {
+                "added_prices": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/PriceResponse"
+                    }
+                },
+                "audience": {
+                    "$ref": "#/definitions/types.PlanVersionAudience"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "created_by": {
+                    "type": "string"
+                },
+                "ended_prices": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/PriceResponse"
+                    }
+                },
+                "environment_id": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "plan_id": {
+                    "type": "string"
+                },
+                "price_sequence": {
+                    "type": "integer"
+                },
+                "published_at": {
+                    "type": "string"
+                },
+                "published_by": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/types.Status"
+                },
+                "subscription_count": {
+                    "type": "integer"
+                },
+                "tenant_id": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "updated_by": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "integer"
+                }
+            }
+        },
+        "PlanVersionStatusResponse": {
+            "type": "object",
+            "properties": {
+                "has_unpublished_changes": {
+                    "type": "boolean"
+                },
+                "latest_version": {
+                    "type": "integer"
+                },
+                "subscriptions_behind_count": {
+                    "type": "integer"
+                },
+                "version": {
+                    "type": "integer"
                 }
             }
         },
@@ -35708,6 +36029,70 @@ const docTemplate = `{
                 },
                 "provider": {
                     "$ref": "#/definitions/types.PaymentGatewayType"
+                }
+            }
+        },
+        "PublishPlanVersionRequest": {
+            "type": "object",
+            "required": [
+                "audience"
+            ],
+            "properties": {
+                "audience": {
+                    "$ref": "#/definitions/types.PlanVersionAudience"
+                }
+            }
+        },
+        "PublishPlanVersionResponse": {
+            "type": "object",
+            "properties": {
+                "audience": {
+                    "$ref": "#/definitions/types.PlanVersionAudience"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "created_by": {
+                    "type": "string"
+                },
+                "environment_id": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "plan_id": {
+                    "type": "string"
+                },
+                "price_sequence": {
+                    "type": "integer"
+                },
+                "published_at": {
+                    "type": "string"
+                },
+                "published_by": {
+                    "type": "string"
+                },
+                "run_id": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/types.Status"
+                },
+                "tenant_id": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "updated_by": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "integer"
+                },
+                "workflow_id": {
+                    "type": "string"
                 }
             }
         },
@@ -38876,6 +39261,10 @@ const docTemplate = `{
                     "description": "PlanID is the identifier for the plan in our system",
                     "type": "string"
                 },
+                "plan_version": {
+                    "description": "PlanVersion is the version of the plan this subscription is on. 0 until the plan's first version reaches it.",
+                    "type": "integer"
+                },
                 "pricing_mode": {
                     "$ref": "#/definitions/types.SubscriptionPricingMode"
                 },
@@ -39168,6 +39557,10 @@ const docTemplate = `{
                 "plan_prices_out_of_sync": {
                     "description": "PlanPricesOutOfSync is true when the subscription's synced_price_sequence\nis behind the plan's current max prices.sequence — i.e. plan-price\nchanges have not yet been reconciled into this subscription's line items.",
                     "type": "boolean"
+                },
+                "plan_version": {
+                    "description": "PlanVersion is the version of the plan this subscription is on. 0 until the plan's first version reaches it.",
+                    "type": "integer"
                 },
                 "pricing_mode": {
                     "$ref": "#/definitions/types.SubscriptionPricingMode"
@@ -43267,6 +43660,10 @@ const docTemplate = `{
                 },
                 "updated_by": {
                     "type": "string"
+                },
+                "version": {
+                    "description": "Version is the version new subscriptions are created on. It is one above the latest published\nversion while the plan has unpublished price changes.",
+                    "type": "integer"
                 }
             }
         },
@@ -48013,6 +48410,7 @@ const docTemplate = `{
                 "feature",
                 "customer",
                 "plan",
+                "plan_version",
                 "addon",
                 "subscription",
                 "invoice",
@@ -48038,6 +48436,7 @@ const docTemplate = `{
                 "SystemEntityTypeFeature",
                 "SystemEntityTypeCustomer",
                 "SystemEntityTypePlan",
+                "SystemEntityTypePlanVersion",
                 "SystemEntityTypeAddon",
                 "SystemEntityTypeSubscription",
                 "SystemEntityTypeInvoice",
@@ -51230,6 +51629,17 @@ const docTemplate = `{
                 "PlanChangeTimingNowWithCredit",
                 "PlanChangeTimingAtRenewal",
                 "PlanChangeTimingNotAllowed"
+            ]
+        },
+        "types.PlanVersionAudience": {
+            "type": "string",
+            "enum": [
+                "new_contracts",
+                "everyone"
+            ],
+            "x-enum-varnames": [
+                "PlanVersionAudienceNewContracts",
+                "PlanVersionAudienceEveryone"
             ]
         },
         "types.PriceOverrideSource": {

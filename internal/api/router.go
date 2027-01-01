@@ -390,6 +390,8 @@ func NewRouter(
 			plan.POST("/:id/clone", write(types.EntityPlan, types.ActionWrite), handlers.Plan.ClonePlan)
 			plan.POST("/:id/sync/subscriptions", write(types.EntityPlan, types.ActionWrite), handlers.Plan.SyncPlanPricesV2)
 			plan.POST("/:id/sync/subscriptions/v2", write(types.EntityPlan, types.ActionWrite), handlers.Plan.SyncPlanPricesV2)
+			plan.GET("/:id/versions", read(types.EntityPlan, types.ActionRead), handlers.Plan.ListPlanVersions)
+			plan.POST("/:id/versions/publish", write(types.EntityPlan, types.ActionWrite), handlers.Plan.PublishPlanVersion)
 
 			// entitlement routes
 			plan.GET("/:id/entitlements", read(types.EntityPlan, types.ActionRead), handlers.Plan.GetPlanEntitlements)

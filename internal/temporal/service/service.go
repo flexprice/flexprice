@@ -545,6 +545,9 @@ var exclusiveWorkflowIDKeys = map[types.TemporalWorkflowType]string{
 	types.TemporalProductMoveWorkflow:         "product_move",
 	types.TemporalBillingEntityEnableWorkflow: "billing_entity_enable",
 
+	// Same key as the plan price sync, so a plan never has a sync and a publish open together.
+	types.TemporalPlanVersionPublishWorkflow: "price_sync_plan",
+
 	types.TemporalProcessSubscriptionBillingWorkflow: "process_subscription_billing",
 	types.TemporalProcessInvoiceWorkflow:             "process_invoice",
 
@@ -568,7 +571,7 @@ func (s *temporalService) generateWorkflowID(workflowType types.TemporalWorkflow
 // for deterministic workflow ID generation. Returns empty string if no context ID is applicable.
 func (s *temporalService) extractWorkflowContextID(workflowType types.TemporalWorkflowType, params interface{}) string {
 	switch workflowType {
-	case types.TemporalPriceSyncV2Workflow:
+	case types.TemporalPriceSyncV2Workflow, types.TemporalPlanVersionPublishWorkflow:
 		if input, ok := params.(models.PriceSyncWorkflowInput); ok {
 			return input.PlanID
 		}
@@ -766,7 +769,7 @@ func (s *temporalService) buildWorkflowInput(ctx context.Context, workflowType t
 
 	// Handle different workflow types
 	switch workflowType {
-	case types.TemporalPriceSyncWorkflow, types.TemporalPriceSyncV2Workflow:
+	case types.TemporalPriceSyncWorkflow, types.TemporalPriceSyncV2Workflow, types.TemporalPlanVersionPublishWorkflow:
 		return s.buildPriceSyncInput(ctx, tenantID, environmentID, userID, params)
 	case types.TemporalAddonPriceSyncWorkflow:
 		return s.buildAddonPriceSyncInput(ctx, tenantID, environmentID, userID, params)

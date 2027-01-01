@@ -94,6 +94,7 @@ const (
 	TemporalPrepareProcessedEventsWorkflow                 TemporalWorkflowType = "PrepareProcessedEventsWorkflow"
 	TemporalPriceSyncWorkflow                              TemporalWorkflowType = "PriceSyncWorkflow"
 	TemporalPriceSyncV2Workflow                            TemporalWorkflowType = "PriceSyncV2Workflow"
+	TemporalPlanVersionPublishWorkflow                     TemporalWorkflowType = "PlanVersionPublishWorkflow"
 	TemporalAddonPriceSyncWorkflow                         TemporalWorkflowType = "AddonPriceSyncWorkflow"
 	TemporalProductMoveWorkflow                            TemporalWorkflowType = "ProductMoveWorkflow"
 	TemporalProcessInvoiceWorkflow                         TemporalWorkflowType = "ProcessInvoiceWorkflow"
@@ -212,6 +213,7 @@ func (w TemporalWorkflowType) Validate() error {
 		TemporalPrepareProcessedEventsWorkflow,
 		TemporalPriceSyncWorkflow,
 		TemporalPriceSyncV2Workflow,
+		TemporalPlanVersionPublishWorkflow,
 		TemporalAddonPriceSyncWorkflow,
 		TemporalProductMoveWorkflow,
 		TemporalProcessInvoiceWorkflow,
@@ -263,7 +265,7 @@ func (w TemporalWorkflowType) TaskQueue() TemporalTaskQueue {
 	switch w {
 	case TemporalTaskProcessingWorkflow, TemporalSubscriptionChangeWorkflow, TemporalSubscriptionCreationWorkflow, TemporalStripeIntegrationWorkflow, TemporalHubSpotDealSyncWorkflow, TemporalHubSpotInvoiceSyncWorkflow, TemporalHubSpotQuoteSyncWorkflow, TemporalNomodInvoiceSyncWorkflow, TemporalMoyasarInvoiceSyncWorkflow, TemporalPaddleInvoiceSyncWorkflow, TemporalPaddleInvoicePullSyncWorkflow, TemporalStripeInvoiceSyncWorkflow, TemporalRazorpayInvoiceSyncWorkflow, TemporalChargebeeInvoiceSyncWorkflow, TemporalQuickBooksInvoiceSyncWorkflow, TemporalZohoBooksInvoiceSyncWorkflow, TemporalZohoBooksInvoiceMarkPaidWorkflow, TemporalZohoBooksCreditNoteSyncWorkflow, TemporalTabsInvoiceSyncWorkflow, TemporalStripeCustomerSyncWorkflow, TemporalRazorpayCustomerSyncWorkflow, TemporalChargebeeCustomerSyncWorkflow, TemporalQuickBooksCustomerSyncWorkflow, TemporalNomodCustomerSyncWorkflow, TemporalPaddleCustomerSyncWorkflow, TemporalPaddleSubscriptionSyncWorkflow, TemporalWhopInvoiceSyncWorkflow, TemporalWhopInvoiceMarkPaidWorkflow, TemporalContractExtractionWorkflow, TemporalBankStatementClassificationWorkflow:
 		return TemporalTaskQueueTask
-	case TemporalPriceSyncWorkflow, TemporalPriceSyncV2Workflow, TemporalAddonPriceSyncWorkflow, TemporalQuickBooksPriceSyncWorkflow, TemporalProductMoveWorkflow:
+	case TemporalPriceSyncWorkflow, TemporalPriceSyncV2Workflow, TemporalPlanVersionPublishWorkflow, TemporalAddonPriceSyncWorkflow, TemporalQuickBooksPriceSyncWorkflow, TemporalProductMoveWorkflow:
 		return TemporalTaskQueuePrice
 	case TemporalExecuteExportWorkflow:
 		return TemporalTaskQueueExport
@@ -342,6 +344,7 @@ func GetWorkflowsForTaskQueue(taskQueue TemporalTaskQueue) []TemporalWorkflowTyp
 		return []TemporalWorkflowType{
 			TemporalPriceSyncWorkflow,
 			TemporalPriceSyncV2Workflow,
+			TemporalPlanVersionPublishWorkflow,
 			TemporalAddonPriceSyncWorkflow,
 			TemporalProductMoveWorkflow,
 			TemporalQuickBooksPriceSyncWorkflow,

@@ -16,6 +16,7 @@ import (
 	domainEntitlement "github.com/flexprice/flexprice/internal/domain/entitlement"
 	"github.com/flexprice/flexprice/internal/domain/plan"
 	"github.com/flexprice/flexprice/internal/domain/planpricesync"
+	"github.com/flexprice/flexprice/internal/domain/planversion"
 	domainPrice "github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -255,6 +256,18 @@ func (s *planService) GetPlans(ctx context.Context, filter *types.PlanFilter) (*
 		}
 	}
 
+	// One query pair per plan, like price_sync_status above.
+	versionStatusByPlanID := make(map[string]*dto.PlanVersionStatusResponse)
+	if filter.GetExpand().Has(types.ExpandVersionStatus) {
+		for _, planID := range planIDs {
+			status, err := s.planVersionStatus(ctx, planID)
+			if err != nil {
+				return nil, err
+			}
+			versionStatusByPlanID[planID] = status
+		}
+	}
+
 	// Build response with expanded fields
 	for i, plan := range plans {
 
@@ -276,6 +289,10 @@ func (s *planService) GetPlans(ctx context.Context, filter *types.PlanFilter) (*
 		// Add price sync status if available
 		if syncStatus, ok := syncStatusByPlanID[plan.ID]; ok {
 			response.Items[i].PriceSyncStatus = syncStatus
+		}
+
+		if versionStatus, ok := versionStatusByPlanID[plan.ID]; ok {
+			response.Items[i].VersionStatus = versionStatus
 		}
 	}
 
@@ -1119,4 +1136,243 @@ func (s *planService) ClonePlan(ctx context.Context, id string, req dto.ClonePla
 		Entitlements: entitlementResponses,
 		CreditGrants: grantResponses,
 	}, nil
+}
+
+// ApplyPlanVersion is the publish run of the plan's latest version: SyncPlanPricesV2 aimed at subs on
+// an earlier version or below this version's price_sequence, capped at that price_sequence so a price
+// written mid-run waits for the next version, and stamping plan_version too. A New contracts version
+// only stamps. Steps run without transactions because each is idempotent, so a failed run resumes.
+func (s *planService) ApplyPlanVersion(ctx context.Context, planID string) (*dto.SyncPlanPricesResponse, error) {
+	plan, err := s.PlanRepo.Get(ctx, planID)
+	if err != nil {
+		s.Logger.Error(ctx, "failed to get plan for plan version publish", "plan_id", planID, "error", err)
+		return nil, err
+	}
+
+	latestFilter := types.NewPlanVersionFilter()
+	latestFilter.PlanIDs = []string{planID}
+	latestFilter.Sort = lo.ToPtr("version")
+	latestFilter.Order = lo.ToPtr("desc")
+	latestFilter.Limit = lo.ToPtr(1)
+	latestVersions, err := s.PlanVersionRepo.List(ctx, latestFilter)
+	if err != nil {
+		return nil, err
+	}
+	if len(latestVersions) == 0 {
+		s.Logger.Info(ctx, "no plan version to publish", "plan_id", planID)
+		return &dto.SyncPlanPricesResponse{
+			PlanID:  planID,
+			Message: "No plan version to publish",
+		}, nil
+	}
+	version := latestVersions[0]
+
+	// A failed run still reports the line items its earlier pages changed.
+	var summary dto.SyncPlanPricesSummary
+	defer func() {
+		if summary.LineItemsCreated+summary.LineItemsTerminated > 0 {
+			publishPriceSyncCompleted(ctx, s.ServiceParams, types.SystemEntityTypePlan, planID)
+		}
+	}()
+	summary, err = s.publishPlanVersionPages(ctx, plan, version)
+
+	// New line items can carry a meter the usage rollup cannot hold.
+	if summary.LineItemsCreated+summary.LineItemsTerminated > 0 {
+		NewUsageRollupService(s.ServiceParams).ClearEligibility(ctx, UsageRollupPlan, planID)
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	return &dto.SyncPlanPricesResponse{
+		PlanID:  planID,
+		Message: "Plan version published to subscriptions successfully",
+		Summary: summary,
+	}, nil
+}
+
+// createPublishedLineItems creates a plan line item for each missing pair of a plan version publish
+// page and returns how many it created. The same steps as the creation in SyncPlanPricesV2.
+func (s *planService) createPublishedLineItems(
+	ctx context.Context,
+	plan *plan.Plan,
+	missingPairs []planpricesync.PlanLineItemCreationDelta,
+	commitmentCount int,
+) (int, error) {
+	if len(missingPairs) == 0 {
+		return 0, nil
+	}
+
+	priceIDs := lo.Uniq(lo.Map(missingPairs, func(pair planpricesync.PlanLineItemCreationDelta, _ int) string { return pair.PriceID }))
+	subscriptionIDs := lo.Uniq(lo.Map(missingPairs, func(pair planpricesync.PlanLineItemCreationDelta, _ int) string { return pair.SubscriptionID }))
+
+	priceFilter := types.NewNoLimitPriceFilter().
+		WithPriceIDs(priceIDs).
+		WithEntityType(types.PRICE_ENTITY_TYPE_PLAN).
+		WithAllowExpiredPrices(true)
+	prices, err := s.PriceRepo.List(ctx, priceFilter)
+	if err != nil {
+		return 0, err
+	}
+	priceByID := lo.KeyBy(prices, func(p *domainPrice.Price) string { return p.ID })
+
+	subFilter := types.NewNoLimitSubscriptionFilter()
+	subFilter.SubscriptionIDs = subscriptionIDs
+	// Must mirror the discovery query in ListPlanVersionLineItemsToCreate —
+	// SubRepo.List defaults to subscription_status=active when unset,
+	// which would silently drop trialing/draft/incomplete subs and
+	// surface as "price or subscription not found for plan version".
+	subFilter.SubscriptionStatus = []types.SubscriptionStatus{
+		types.SubscriptionStatusActive,
+		types.SubscriptionStatusTrialing,
+		types.SubscriptionStatusDraft,
+		types.SubscriptionStatusIncomplete,
+	}
+	subs, err := s.SubRepo.List(ctx, subFilter)
+	if err != nil {
+		return 0, err
+	}
+	subByID := lo.KeyBy(subs, func(sub *subscription.Subscription) string { return sub.ID })
+
+	created := 0
+	lineItems := make([]*subscription.SubscriptionLineItem, 0, len(missingPairs))
+	for _, pair := range missingPairs {
+		price, okPrice := priceByID[pair.PriceID]
+		sub, okSub := subByID[pair.SubscriptionID]
+		if !okPrice || !okSub {
+			return created, ierr.NewError("price or subscription not found for plan version").
+				WithHint("Price or subscription not found").
+				WithReportableDetails(map[string]interface{}{
+					"price_id":        pair.PriceID,
+					"subscription_id": pair.SubscriptionID,
+				}).
+				Mark(ierr.ErrDatabase)
+		}
+		lineItem := createPlanLineItem(ctx, sub, price, plan)
+		// A usage price joining a subscription can break an active commitment's scope rules (meter, bucket size, overage);
+		// it is checked and inserted under the commitments lock, and a violating price is logged and skipped.
+		// A subscription with a markup also goes through it, so the line bills a marked-up copy.
+		if (commitmentCount > 0 || sub.MarkupPercent != nil) && price.Type == types.PRICE_TYPE_USAGE {
+			lineCreated, err := createPriceSyncLine(ctx, s.ServiceParams, sub, price, lineItem)
+			if err != nil {
+				return created, err
+			}
+
+			if lineCreated {
+				created++
+			}
+			continue
+		}
+		lineItems = append(lineItems, lineItem)
+	}
+
+	// Page size is 4000 subs but each sub can match multiple prices,
+	// so total line items per page can exceed a sensible single-
+	// statement insert size. Chunk the bulk insert.
+	// CreateBulk saves each 1000 rows on their own, so a batch of 1000 is saved whole or not at all.
+	const bulkInsertBatchSize = 1000
+	for i := 0; i < len(lineItems); i += bulkInsertBatchSize {
+		end := min(i+bulkInsertBatchSize, len(lineItems))
+		if err := s.SubscriptionLineItemRepo.CreateBulk(ctx, lineItems[i:end]); err != nil {
+			return created + i, err
+		}
+	}
+
+	return created + len(lineItems), nil
+}
+
+// publishPlanVersionPages pages through the subscriptions version targets until none is left. For
+// an Everyone version it adds and ends each page's line items before stamping. On an error it
+// returns what the earlier pages changed.
+func (s *planService) publishPlanVersionPages(
+	ctx context.Context,
+	plan *plan.Plan,
+	version *planversion.PlanVersion,
+) (dto.SyncPlanPricesSummary, error) {
+	runStart := clock.Mono()
+	var summary dto.SyncPlanPricesSummary
+
+	commitmentCount, err := s.CommitmentRepo.Count(types.WithForceWriter(ctx), commitment.NewNoLimitFilter())
+	if err != nil {
+		return summary, err
+	}
+
+	subsStamped := 0
+	pageIteration := 0
+	for {
+		pageIteration++
+		pageStart := clock.Mono()
+		missingPairs, subIDsInPage, err := s.PlanPriceSyncRepo.ListPlanVersionLineItemsToCreate(ctx, planpricesync.ListPlanVersionLineItemsToCreateParams{
+			Version: version,
+			Limit:   4000,
+		})
+		if err != nil {
+			return summary, err
+		}
+		if len(subIDsInPage) == 0 {
+			break
+		}
+		created := 0
+		terminated := 0
+		if version.Audience == types.PlanVersionAudienceEveryone {
+			summary.LineItemsFoundForCreation += len(missingPairs)
+
+			// 1. Build & insert any missing line items for this page.
+			created, err = s.createPublishedLineItems(ctx, plan, missingPairs, commitmentCount)
+			summary.LineItemsCreated += created
+			if err != nil {
+				s.Logger.Error(ctx, "failed to create plan line items for plan version",
+					"plan_id", plan.ID, "version", version.Version, "page", pageIteration, "error", err)
+				return summary, err
+			}
+
+			// 2. End line items whose price ended after each sub's synced_price_sequence;
+			//    reads that value, so it must run before stamping.
+			terminated, err = s.PlanPriceSyncRepo.TerminatePlanVersionLineItems(ctx, planpricesync.TerminatePlanVersionLineItemsParams{
+				Version: version,
+				SubIDs:  subIDsInPage,
+			})
+			summary.LineItemsTerminated += terminated
+			if err != nil {
+				s.Logger.Error(ctx, "failed to terminate plan line items for plan version",
+					"plan_id", plan.ID, "version", version.Version, "page", pageIteration, "error", err)
+				return summary, err
+			}
+		}
+
+		// 3. Stamp this page's subs with the version. This is the progress
+		//    marker — if we crash before reaching here, the same subs
+		//    re-appear in the next run's discovery.
+		stamped, err := s.PlanPriceSyncRepo.StampSubsAsPublished(ctx, planpricesync.StampSubsAsPublishedParams{
+			Version: version,
+			SubIDs:  subIDsInPage,
+		})
+		if err != nil {
+			return summary, err
+		}
+		subsStamped += stamped
+
+		s.Logger.Info(ctx, "plan_version_publish.page_completed",
+			"plan_id", plan.ID,
+			"version", version.Version,
+			"page", pageIteration,
+			"subs", len(subIDsInPage),
+			"line_items_found", len(missingPairs),
+			"line_items_created", created,
+			"line_items_terminated", terminated,
+			"page_ms", time.Since(pageStart).Milliseconds())
+	}
+
+	s.Logger.Info(ctx, "completed plan version publish",
+		"plan_id", plan.ID,
+		"version", version.Version,
+		"audience", version.Audience,
+		"page_iterations", pageIteration,
+		"line_items_found_for_creation", summary.LineItemsFoundForCreation,
+		"line_items_created", summary.LineItemsCreated,
+		"line_items_terminated", summary.LineItemsTerminated,
+		"subs_stamped", subsStamped,
+		"total_duration_ms", time.Since(runStart).Milliseconds())
+
+	return summary, nil
 }

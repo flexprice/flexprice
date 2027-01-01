@@ -440,6 +440,68 @@ func (r *planRepository) Delete(ctx context.Context, p *domainPlan.Plan) error {
 	return nil
 }
 
+func (r *planRepository) GetVersion(ctx context.Context, id string) (int, error) {
+	span, ctx := startRepositorySpanWithContext(ctx, "plan", "get_plan_version", map[string]interface{}{
+		"plan_id": id,
+	})
+	defer FinishSpan(span)
+
+	version, err := r.client.Reader(ctx).Plan.Query().
+		Where(
+			plan.ID(id),
+			plan.TenantID(types.GetTenantID(ctx)),
+			plan.EnvironmentID(types.GetEnvironmentID(ctx)),
+		).
+		Select(plan.FieldVersion).
+		Int(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		if ent.IsNotFound(err) {
+			return 0, ierr.WithError(err).
+				WithHintf("Plan with ID %s was not found", id).
+				WithReportableDetails(map[string]any{"plan_id": id}).
+				Mark(ierr.ErrNotFound)
+		}
+		return 0, ierr.WithError(err).
+			WithHint("Failed to get plan version").
+			WithReportableDetails(map[string]any{"plan_id": id}).
+			Mark(ierr.ErrDatabase)
+	}
+
+	SetSpanSuccess(span)
+	return version, nil
+}
+
+func (r *planRepository) SetVersion(ctx context.Context, id string, version int) error {
+	span, ctx := startRepositorySpanWithContext(ctx, "plan", "set_plan_version", map[string]interface{}{
+		"plan_id": id,
+		"version": version,
+	})
+	defer FinishSpan(span)
+
+	if _, err := r.client.Writer(ctx).Plan.Update().
+		Where(
+			plan.ID(id),
+			plan.TenantID(types.GetTenantID(ctx)),
+			plan.EnvironmentID(types.GetEnvironmentID(ctx)),
+			plan.VersionNEQ(version),
+		).
+		SetVersion(version).
+		SetUpdatedAt(clock.Now()).
+		SetUpdatedBy(types.GetUserID(ctx)).
+		SaveReturning(ctx); err != nil {
+		SetSpanError(span, err)
+		return ierr.WithError(err).
+			WithHint("Failed to set plan version").
+			WithReportableDetails(map[string]any{"plan_id": id, "version": version}).
+			Mark(ierr.ErrDatabase)
+	}
+
+	SetSpanSuccess(span)
+	afterCommit(ctx, func() { r.DeleteCache(ctx, &domainPlan.Plan{ID: id}) })
+	return nil
+}
+
 // PlanQuery type alias for better readability
 type PlanQuery = *ent.PlanQuery
 

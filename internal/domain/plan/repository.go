@@ -17,6 +17,13 @@ type Repository interface {
 	Update(ctx context.Context, plan *Plan) error
 	Delete(ctx context.Context, plan *Plan) error
 
+	// GetVersion reads the plan's version from the database, never from the cache, so a read under
+	// the plan pricing lock sees the latest price write's version.
+	GetVersion(ctx context.Context, id string) (int, error)
+	// SetVersion sets the plan's version. Setting the version the plan already has, or a plan that does
+	// not exist, writes nothing and is not an error.
+	SetVersion(ctx context.Context, id string, version int) error
+
 	// Lookup operations
 	GetByLookupKey(ctx context.Context, lookupKey string) (*Plan, error)
 	ListByIDs(ctx context.Context, planIDs []string) ([]*Plan, error)

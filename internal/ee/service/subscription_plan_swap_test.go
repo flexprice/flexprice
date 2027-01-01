@@ -7,6 +7,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/plan"
 	"github.com/flexprice/flexprice/internal/domain/planpricesync"
+	"github.com/flexprice/flexprice/internal/domain/planversion"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/testutil"
@@ -30,6 +31,9 @@ const (
 	fromPlanSeq = int64(5000)
 	toPlanSeq   = int64(3000)
 	laterToSeq  = int64(3500)
+
+	fromPlanVersion = 5
+	toPlanVersion   = 2
 )
 
 func TestPlanSwapEnablement(t *testing.T) {
@@ -91,6 +95,7 @@ func (s *PlanSwapEnablementSuite) setupTestData() {
 		BillingCadence:      types.BILLING_CADENCE_RECURRING,
 		BillingCycle:        types.BillingCycleAnniversary,
 		SyncedPriceSequence: fromPlanSeq,
+		PlanVersion:         fromPlanVersion,
 		Timezone:            "UTC",
 		BaseModel:           types.GetDefaultBaseModel(ctx),
 	}
@@ -231,4 +236,80 @@ func (s *PlanSwapEnablementSuite) TestGetForUpdateReturnsSubscription() {
 
 	_, err = s.GetStores().SubscriptionRepo.GetForUpdate(ctx, "sub_does_not_exist")
 	s.Error(err, "a missing subscription must not silently return a zero value")
+}
+
+// staleForPublish returns the subs a publish of version on planID through priceSequence targets,
+// and the line items an Everyone publish would add.
+func (s *PlanSwapEnablementSuite) staleForPublish(planID string, version int, priceSequence int64) ([]string, []planpricesync.PlanLineItemCreationDelta) {
+	items, staleSubIDs, err := s.GetStores().PlanPriceSyncRepo.ListPlanVersionLineItemsToCreate(s.GetContext(), planpricesync.ListPlanVersionLineItemsToCreateParams{
+		Version: &planversion.PlanVersion{
+			PlanID:        planID,
+			Version:       version,
+			Audience:      types.PlanVersionAudienceEveryone,
+			PriceSequence: priceSequence,
+		},
+	})
+	s.Require().NoError(err)
+	return staleSubIDs, items
+}
+
+func (s *PlanSwapEnablementSuite) TestCarriedVersionHidesSubFromPublish() {
+	s.swapPlan(s.td.toPlan.ID)
+
+	s.createPlanPrice(s.td.toPlan.ID, laterToSeq)
+
+	staleSubIDs, items := s.staleForPublish(s.td.toPlan.ID, toPlanVersion+1, laterToSeq)
+
+	s.NotContains(staleSubIDs, s.td.sub.ID,
+		"carrying version %d past a swap onto a plan at version %d hides the subscription from its next publish",
+		fromPlanVersion, toPlanVersion)
+	s.Empty(items, "and so no line item is ever created for the new plan price")
+}
+
+func (s *PlanSwapEnablementSuite) TestReanchorPlanVersionMakesSubTrackNextVersion() {
+	ctx := s.GetContext()
+	syncRepo := s.GetStores().PlanPriceSyncRepo
+
+	s.swapPlan(s.td.toPlan.ID)
+	s.Require().NoError(syncRepo.ReanchorSubPlanVersion(ctx, s.td.sub.ID, toPlanVersion, toPlanSeq))
+
+	reloaded, err := s.GetStores().SubscriptionRepo.Get(ctx, s.td.sub.ID)
+	s.Require().NoError(err)
+	s.Equal(toPlanVersion, reloaded.PlanVersion, "the version must be re-anchored to the target plan's, moving downward here")
+	s.Equal(toPlanSeq, reloaded.SyncedPriceSequence)
+
+	staleSubIDs, _ := s.staleForPublish(s.td.toPlan.ID, toPlanVersion, toPlanSeq)
+	s.NotContains(staleSubIDs, s.td.sub.ID, "a freshly swapped sub is on its new plan's version")
+
+	newPrice := s.createPlanPrice(s.td.toPlan.ID, laterToSeq)
+
+	staleSubIDs, items := s.staleForPublish(s.td.toPlan.ID, toPlanVersion+1, laterToSeq)
+	s.Contains(staleSubIDs, s.td.sub.ID, "the next version of the new plan must select the sub")
+	s.Require().Len(items, 1)
+	s.Equal(newPrice.ID, items[0].PriceID)
+	s.Equal(s.td.sub.ID, items[0].SubscriptionID)
+}
+
+func (s *PlanSwapEnablementSuite) TestReanchorPlanVersionLowersWhereStampCannot() {
+	ctx := s.GetContext()
+	syncRepo := s.GetStores().PlanPriceSyncRepo
+
+	updated, err := syncRepo.StampSubsAsPublished(ctx, planpricesync.StampSubsAsPublishedParams{
+		Version: &planversion.PlanVersion{
+			PlanID:        s.td.fromPlan.ID,
+			Version:       toPlanVersion,
+			Audience:      types.PlanVersionAudienceEveryone,
+			PriceSequence: toPlanSeq,
+		},
+		SubIDs: []string{s.td.sub.ID},
+	})
+	s.Require().NoError(err)
+	s.Zero(updated, "stamp is forward-only and must refuse to lower the version")
+
+	s.Require().NoError(syncRepo.ReanchorSubPlanVersion(ctx, s.td.sub.ID, toPlanVersion, toPlanSeq))
+
+	afterReanchor, err := s.GetStores().SubscriptionRepo.Get(ctx, s.td.sub.ID)
+	s.Require().NoError(err)
+	s.Equal(toPlanVersion, afterReanchor.PlanVersion, "re-anchor moves the version in either direction")
+	s.Equal(toPlanSeq, afterReanchor.SyncedPriceSequence)
 }

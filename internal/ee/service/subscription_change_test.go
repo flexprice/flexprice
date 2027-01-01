@@ -96,6 +96,7 @@ func (s *SubscriptionChangeServiceTestSuite) setupServices() {
 		ProrationCalculator:          s.GetCalculator(),
 		IntegrationFactory:           s.GetIntegrationFactory(),
 		PlanPriceSyncRepo:            s.GetStores().PlanPriceSyncRepo,
+		PlanVersionRepo:              s.GetStores().PlanVersionRepo,
 		AddonPriceSyncRepo:           s.GetStores().AddonPriceSyncRepo,
 	}
 

@@ -156,6 +156,27 @@ func (_u *PlanUpdate) AddDisplayOrder(v int) *PlanUpdate {
 	return _u
 }
 
+// SetVersion sets the "version" field.
+func (_u *PlanUpdate) SetVersion(v int) *PlanUpdate {
+	_u.mutation.ResetVersion()
+	_u.mutation.SetVersion(v)
+	return _u
+}
+
+// SetNillableVersion sets the "version" field if the given value is not nil.
+func (_u *PlanUpdate) SetNillableVersion(v *int) *PlanUpdate {
+	if v != nil {
+		_u.SetVersion(*v)
+	}
+	return _u
+}
+
+// AddVersion adds value to the "version" field.
+func (_u *PlanUpdate) AddVersion(v int) *PlanUpdate {
+	_u.mutation.AddVersion(v)
+	return _u
+}
+
 // AddCreditGrantIDs adds the "credit_grants" edge to the CreditGrant entity by IDs.
 func (_u *PlanUpdate) AddCreditGrantIDs(ids ...string) *PlanUpdate {
 	_u.mutation.AddCreditGrantIDs(ids...)
@@ -299,6 +320,12 @@ func (_u *PlanUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.AddedDisplayOrder(); ok {
 		_spec.AddField(plan.FieldDisplayOrder, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.Version(); ok {
+		_spec.SetField(plan.FieldVersion, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedVersion(); ok {
+		_spec.AddField(plan.FieldVersion, field.TypeInt, value)
 	}
 	if _u.mutation.CreditGrantsCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -492,6 +519,27 @@ func (_u *PlanUpdateOne) AddDisplayOrder(v int) *PlanUpdateOne {
 	return _u
 }
 
+// SetVersion sets the "version" field.
+func (_u *PlanUpdateOne) SetVersion(v int) *PlanUpdateOne {
+	_u.mutation.ResetVersion()
+	_u.mutation.SetVersion(v)
+	return _u
+}
+
+// SetNillableVersion sets the "version" field if the given value is not nil.
+func (_u *PlanUpdateOne) SetNillableVersion(v *int) *PlanUpdateOne {
+	if v != nil {
+		_u.SetVersion(*v)
+	}
+	return _u
+}
+
+// AddVersion adds value to the "version" field.
+func (_u *PlanUpdateOne) AddVersion(v int) *PlanUpdateOne {
+	_u.mutation.AddVersion(v)
+	return _u
+}
+
 // AddCreditGrantIDs adds the "credit_grants" edge to the CreditGrant entity by IDs.
 func (_u *PlanUpdateOne) AddCreditGrantIDs(ids ...string) *PlanUpdateOne {
 	_u.mutation.AddCreditGrantIDs(ids...)
@@ -665,6 +713,12 @@ func (_u *PlanUpdateOne) sqlSave(ctx context.Context) (_node *Plan, err error) {
 	}
 	if value, ok := _u.mutation.AddedDisplayOrder(); ok {
 		_spec.AddField(plan.FieldDisplayOrder, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.Version(); ok {
+		_spec.SetField(plan.FieldVersion, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedVersion(); ok {
+		_spec.AddField(plan.FieldVersion, field.TypeInt, value)
 	}
 	if _u.mutation.CreditGrantsCleared() {
 		edge := &sqlgraph.EdgeSpec{

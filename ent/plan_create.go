@@ -168,6 +168,20 @@ func (_c *PlanCreate) SetNillableDisplayOrder(v *int) *PlanCreate {
 	return _c
 }
 
+// SetVersion sets the "version" field.
+func (_c *PlanCreate) SetVersion(v int) *PlanCreate {
+	_c.mutation.SetVersion(v)
+	return _c
+}
+
+// SetNillableVersion sets the "version" field if the given value is not nil.
+func (_c *PlanCreate) SetNillableVersion(v *int) *PlanCreate {
+	if v != nil {
+		_c.SetVersion(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *PlanCreate) SetID(v string) *PlanCreate {
 	_c.mutation.SetID(v)
@@ -244,6 +258,10 @@ func (_c *PlanCreate) defaults() {
 		v := plan.DefaultDisplayOrder
 		_c.mutation.SetDisplayOrder(v)
 	}
+	if _, ok := _c.mutation.Version(); !ok {
+		v := plan.DefaultVersion
+		_c.mutation.SetVersion(v)
+	}
 }
 
 // check runs all checks and user-defined validators on the builder.
@@ -275,6 +293,9 @@ func (_c *PlanCreate) check() error {
 	}
 	if _, ok := _c.mutation.DisplayOrder(); !ok {
 		return &ValidationError{Name: "display_order", err: errors.New(`ent: missing required field "Plan.display_order"`)}
+	}
+	if _, ok := _c.mutation.Version(); !ok {
+		return &ValidationError{Name: "version", err: errors.New(`ent: missing required field "Plan.version"`)}
 	}
 	return nil
 }
@@ -359,6 +380,10 @@ func (_c *PlanCreate) createSpec() (*Plan, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.DisplayOrder(); ok {
 		_spec.SetField(plan.FieldDisplayOrder, field.TypeInt, value)
 		_node.DisplayOrder = value
+	}
+	if value, ok := _c.mutation.Version(); ok {
+		_spec.SetField(plan.FieldVersion, field.TypeInt, value)
+		_node.Version = value
 	}
 	if nodes := _c.mutation.CreditGrantsIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
@@ -551,6 +576,24 @@ func (u *PlanUpsert) UpdateDisplayOrder() *PlanUpsert {
 // AddDisplayOrder adds v to the "display_order" field.
 func (u *PlanUpsert) AddDisplayOrder(v int) *PlanUpsert {
 	u.Add(plan.FieldDisplayOrder, v)
+	return u
+}
+
+// SetVersion sets the "version" field.
+func (u *PlanUpsert) SetVersion(v int) *PlanUpsert {
+	u.Set(plan.FieldVersion, v)
+	return u
+}
+
+// UpdateVersion sets the "version" field to the value that was provided on create.
+func (u *PlanUpsert) UpdateVersion() *PlanUpsert {
+	u.SetExcluded(plan.FieldVersion)
+	return u
+}
+
+// AddVersion adds v to the "version" field.
+func (u *PlanUpsert) AddVersion(v int) *PlanUpsert {
+	u.Add(plan.FieldVersion, v)
 	return u
 }
 
@@ -758,6 +801,27 @@ func (u *PlanUpsertOne) AddDisplayOrder(v int) *PlanUpsertOne {
 func (u *PlanUpsertOne) UpdateDisplayOrder() *PlanUpsertOne {
 	return u.Update(func(s *PlanUpsert) {
 		s.UpdateDisplayOrder()
+	})
+}
+
+// SetVersion sets the "version" field.
+func (u *PlanUpsertOne) SetVersion(v int) *PlanUpsertOne {
+	return u.Update(func(s *PlanUpsert) {
+		s.SetVersion(v)
+	})
+}
+
+// AddVersion adds v to the "version" field.
+func (u *PlanUpsertOne) AddVersion(v int) *PlanUpsertOne {
+	return u.Update(func(s *PlanUpsert) {
+		s.AddVersion(v)
+	})
+}
+
+// UpdateVersion sets the "version" field to the value that was provided on create.
+func (u *PlanUpsertOne) UpdateVersion() *PlanUpsertOne {
+	return u.Update(func(s *PlanUpsert) {
+		s.UpdateVersion()
 	})
 }
 
@@ -1132,6 +1196,27 @@ func (u *PlanUpsertBulk) AddDisplayOrder(v int) *PlanUpsertBulk {
 func (u *PlanUpsertBulk) UpdateDisplayOrder() *PlanUpsertBulk {
 	return u.Update(func(s *PlanUpsert) {
 		s.UpdateDisplayOrder()
+	})
+}
+
+// SetVersion sets the "version" field.
+func (u *PlanUpsertBulk) SetVersion(v int) *PlanUpsertBulk {
+	return u.Update(func(s *PlanUpsert) {
+		s.SetVersion(v)
+	})
+}
+
+// AddVersion adds v to the "version" field.
+func (u *PlanUpsertBulk) AddVersion(v int) *PlanUpsertBulk {
+	return u.Update(func(s *PlanUpsert) {
+		s.AddVersion(v)
+	})
+}
+
+// UpdateVersion sets the "version" field to the value that was provided on create.
+func (u *PlanUpsertBulk) UpdateVersion() *PlanUpsertBulk {
+	return u.Update(func(s *PlanUpsert) {
+		s.UpdateVersion()
 	})
 }
 

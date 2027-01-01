@@ -64,6 +64,7 @@ func (s *EntitlementGrantSuite) buildServiceParams() ServiceParams {
 		EntitlementRepo:          stores.EntitlementRepo,
 		EntitlementGrantRepo:     stores.EntitlementGrantRepo,
 		PlanRepo:                 stores.PlanRepo,
+		PlanVersionRepo:          stores.PlanVersionRepo,
 		FeatureRepo:              stores.FeatureRepo,
 		MeterRepo:                s.meterStore,
 		PriceRepo:                stores.PriceRepo,

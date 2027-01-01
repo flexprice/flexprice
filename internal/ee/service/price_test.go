@@ -16,6 +16,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/feature"
 	"github.com/flexprice/flexprice/internal/domain/meter"
 	"github.com/flexprice/flexprice/internal/domain/plan"
+	"github.com/flexprice/flexprice/internal/domain/planversion"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/priceunit"
 	"github.com/flexprice/flexprice/internal/domain/product"
@@ -69,6 +70,7 @@ func (s *PriceServiceSuite) SetupTest() {
 		PriceRepo:        s.priceRepo,
 		MeterRepo:        s.meterRepo,
 		PlanRepo:         s.planRepo,
+		PlanVersionRepo:  testutil.NewInMemoryPlanVersionStore(),
 		AddonRepo:        s.addonRepo,
 		SubRepo:          testutil.NewInMemorySubscriptionStore(),
 		PriceUnitRepo:    s.priceUnitRepo,
@@ -2851,15 +2853,16 @@ func (s *PriceServiceSuite) TestCreateBulkPrice_EntityPriceLimitValidation() {
 		s.priceRepo = testutil.NewInMemoryPriceStore()
 		s.addonRepo.Clear()
 		serviceParams := ServiceParams{
-			PriceRepo:     s.priceRepo,
-			MeterRepo:     s.meterRepo,
-			PlanRepo:      s.planRepo,
-			AddonRepo:     s.addonRepo,
-			SubRepo:       testutil.NewInMemorySubscriptionStore(),
-			PriceUnitRepo: s.priceUnitRepo,
-			SettingsRepo:  testutil.NewInMemorySettingsStore(),
-			Logger:        s.logger,
-			DB:            testutil.NewMockPostgresClient(s.logger),
+			PriceRepo:       s.priceRepo,
+			MeterRepo:       s.meterRepo,
+			PlanRepo:        s.planRepo,
+			PlanVersionRepo: testutil.NewInMemoryPlanVersionStore(),
+			AddonRepo:       s.addonRepo,
+			SubRepo:         testutil.NewInMemorySubscriptionStore(),
+			PriceUnitRepo:   s.priceUnitRepo,
+			SettingsRepo:    testutil.NewInMemorySettingsStore(),
+			Logger:          s.logger,
+			DB:              testutil.NewMockPostgresClient(s.logger),
 		}
 		s.priceService = NewPriceService(serviceParams)
 
@@ -2905,15 +2908,16 @@ func (s *PriceServiceSuite) TestCreateBulkPrice_EntityPriceLimitValidation() {
 		s.priceRepo = testutil.NewInMemoryPriceStore()
 		s.addonRepo.Clear()
 		serviceParams := ServiceParams{
-			PriceRepo:     s.priceRepo,
-			MeterRepo:     s.meterRepo,
-			PlanRepo:      s.planRepo,
-			AddonRepo:     s.addonRepo,
-			SubRepo:       testutil.NewInMemorySubscriptionStore(),
-			PriceUnitRepo: s.priceUnitRepo,
-			SettingsRepo:  testutil.NewInMemorySettingsStore(),
-			Logger:        s.logger,
-			DB:            testutil.NewMockPostgresClient(s.logger),
+			PriceRepo:       s.priceRepo,
+			MeterRepo:       s.meterRepo,
+			PlanRepo:        s.planRepo,
+			PlanVersionRepo: testutil.NewInMemoryPlanVersionStore(),
+			AddonRepo:       s.addonRepo,
+			SubRepo:         testutil.NewInMemorySubscriptionStore(),
+			PriceUnitRepo:   s.priceUnitRepo,
+			SettingsRepo:    testutil.NewInMemorySettingsStore(),
+			Logger:          s.logger,
+			DB:              testutil.NewMockPostgresClient(s.logger),
 		}
 		s.priceService = NewPriceService(serviceParams)
 
@@ -2992,15 +2996,16 @@ func (s *PriceServiceSuite) TestCreateBulkPrice_EntityPriceLimitValidation() {
 		s.priceRepo = testutil.NewInMemoryPriceStore()
 		s.addonRepo.Clear()
 		serviceParams := ServiceParams{
-			PriceRepo:     s.priceRepo,
-			MeterRepo:     s.meterRepo,
-			PlanRepo:      s.planRepo,
-			AddonRepo:     s.addonRepo,
-			SubRepo:       testutil.NewInMemorySubscriptionStore(),
-			PriceUnitRepo: s.priceUnitRepo,
-			SettingsRepo:  testutil.NewInMemorySettingsStore(),
-			Logger:        s.logger,
-			DB:            testutil.NewMockPostgresClient(s.logger),
+			PriceRepo:       s.priceRepo,
+			MeterRepo:       s.meterRepo,
+			PlanRepo:        s.planRepo,
+			PlanVersionRepo: testutil.NewInMemoryPlanVersionStore(),
+			AddonRepo:       s.addonRepo,
+			SubRepo:         testutil.NewInMemorySubscriptionStore(),
+			PriceUnitRepo:   s.priceUnitRepo,
+			SettingsRepo:    testutil.NewInMemorySettingsStore(),
+			Logger:          s.logger,
+			DB:              testutil.NewMockPostgresClient(s.logger),
 		}
 		s.priceService = NewPriceService(serviceParams)
 
@@ -3060,15 +3065,16 @@ func (s *PriceServiceSuite) TestCreateBulkPrice_EntityPriceLimitValidation() {
 		s.priceRepo = testutil.NewInMemoryPriceStore()
 		s.addonRepo.Clear()
 		serviceParams := ServiceParams{
-			PriceRepo:     s.priceRepo,
-			MeterRepo:     s.meterRepo,
-			PlanRepo:      s.planRepo,
-			AddonRepo:     s.addonRepo,
-			SubRepo:       testutil.NewInMemorySubscriptionStore(),
-			PriceUnitRepo: s.priceUnitRepo,
-			SettingsRepo:  testutil.NewInMemorySettingsStore(),
-			Logger:        s.logger,
-			DB:            testutil.NewMockPostgresClient(s.logger),
+			PriceRepo:       s.priceRepo,
+			MeterRepo:       s.meterRepo,
+			PlanRepo:        s.planRepo,
+			PlanVersionRepo: testutil.NewInMemoryPlanVersionStore(),
+			AddonRepo:       s.addonRepo,
+			SubRepo:         testutil.NewInMemorySubscriptionStore(),
+			PriceUnitRepo:   s.priceUnitRepo,
+			SettingsRepo:    testutil.NewInMemorySettingsStore(),
+			Logger:          s.logger,
+			DB:              testutil.NewMockPostgresClient(s.logger),
 		}
 		s.priceService = NewPriceService(serviceParams)
 
@@ -3128,15 +3134,16 @@ func (s *PriceServiceSuite) TestCreateBulkPrice_EntityPriceLimitValidation() {
 		s.priceRepo = testutil.NewInMemoryPriceStore()
 		s.addonRepo.Clear()
 		serviceParams := ServiceParams{
-			PriceRepo:     s.priceRepo,
-			MeterRepo:     s.meterRepo,
-			PlanRepo:      s.planRepo,
-			AddonRepo:     s.addonRepo,
-			SubRepo:       testutil.NewInMemorySubscriptionStore(),
-			PriceUnitRepo: s.priceUnitRepo,
-			SettingsRepo:  testutil.NewInMemorySettingsStore(),
-			Logger:        s.logger,
-			DB:            testutil.NewMockPostgresClient(s.logger),
+			PriceRepo:       s.priceRepo,
+			MeterRepo:       s.meterRepo,
+			PlanRepo:        s.planRepo,
+			PlanVersionRepo: testutil.NewInMemoryPlanVersionStore(),
+			AddonRepo:       s.addonRepo,
+			SubRepo:         testutil.NewInMemorySubscriptionStore(),
+			PriceUnitRepo:   s.priceUnitRepo,
+			SettingsRepo:    testutil.NewInMemorySettingsStore(),
+			Logger:          s.logger,
+			DB:              testutil.NewMockPostgresClient(s.logger),
 		}
 		s.priceService = NewPriceService(serviceParams)
 
@@ -3203,15 +3210,16 @@ func (s *PriceServiceSuite) TestCreateBulkPrice_EntityExistenceValidation() {
 	s.priceRepo = testutil.NewInMemoryPriceStore()
 	s.planRepo = testutil.NewInMemoryPlanStore()
 	s.priceService = NewPriceService(ServiceParams{
-		PriceRepo:     s.priceRepo,
-		MeterRepo:     s.meterRepo,
-		PlanRepo:      s.planRepo,
-		AddonRepo:     s.addonRepo,
-		SubRepo:       testutil.NewInMemorySubscriptionStore(),
-		PriceUnitRepo: s.priceUnitRepo,
-		SettingsRepo:  testutil.NewInMemorySettingsStore(),
-		Logger:        s.logger,
-		DB:            testutil.NewMockPostgresClient(s.logger),
+		PriceRepo:       s.priceRepo,
+		MeterRepo:       s.meterRepo,
+		PlanRepo:        s.planRepo,
+		PlanVersionRepo: testutil.NewInMemoryPlanVersionStore(),
+		AddonRepo:       s.addonRepo,
+		SubRepo:         testutil.NewInMemorySubscriptionStore(),
+		PriceUnitRepo:   s.priceUnitRepo,
+		SettingsRepo:    testutil.NewInMemorySettingsStore(),
+		Logger:          s.logger,
+		DB:              testutil.NewMockPostgresClient(s.logger),
 	})
 
 	// Only plan-existing gets created; plan-missing is intentionally absent.
@@ -3325,16 +3333,17 @@ func (s *PriceServiceSuite) TestCreatePrice_CustomCurrencyEnforcement() {
 	}))
 
 	priceSvc := NewPriceService(ServiceParams{
-		PriceRepo:     s.priceRepo,
-		MeterRepo:     s.meterRepo,
-		PlanRepo:      s.planRepo,
-		AddonRepo:     s.addonRepo,
-		SubRepo:       testutil.NewInMemorySubscriptionStore(),
-		PriceUnitRepo: s.priceUnitRepo,
-		FeatureRepo:   s.featureRepo,
-		SettingsRepo:  settingsStore,
-		Logger:        s.logger,
-		DB:            testutil.NewMockPostgresClient(s.logger),
+		PriceRepo:       s.priceRepo,
+		MeterRepo:       s.meterRepo,
+		PlanRepo:        s.planRepo,
+		PlanVersionRepo: testutil.NewInMemoryPlanVersionStore(),
+		AddonRepo:       s.addonRepo,
+		SubRepo:         testutil.NewInMemorySubscriptionStore(),
+		PriceUnitRepo:   s.priceUnitRepo,
+		FeatureRepo:     s.featureRepo,
+		SettingsRepo:    settingsStore,
+		Logger:          s.logger,
+		DB:              testutil.NewMockPostgresClient(s.logger),
 	})
 
 	testPlan := &plan.Plan{ID: "plan-cc", Name: "Custom Currency Plan", BaseModel: types.GetDefaultBaseModel(s.ctx)}
@@ -3770,5 +3779,90 @@ func (s *PriceServiceSuite) TestLatestBackdatingMatchesBilledPrices() {
 			s.Require().NotNil(stored.EndDate)
 			s.True(stored.EndDate.Equal(end))
 		})
+	}
+}
+
+// Every plan usage price write puts the plan on the version after its latest published one, so the
+// subscriptions created from then on are on the version that will publish the change. Only usage
+// prices are published, so a fixed price write keeps the plan on its version.
+func (s *PriceServiceSuite) TestPlanPriceWritesMovePlanToNextVersion() {
+	ctx := s.ctx
+	create := func(req dto.CreatePriceRequest, _ string) error {
+		_, err := s.priceService.CreatePrice(ctx, req)
+		return err
+	}
+	update := func(_ dto.CreatePriceRequest, priceID string) error {
+		_, err := s.priceService.UpdatePrice(ctx, priceID, dto.UpdatePriceRequest{Amount: lo.ToPtr(decimal.NewFromInt(160))})
+		return err
+	}
+	remove := func(_ dto.CreatePriceRequest, priceID string) error {
+		return s.priceService.DeletePrice(ctx, priceID, dto.DeletePriceRequest{})
+	}
+	tests := []struct {
+		name          string
+		priceType     types.PriceType
+		latestVersion int
+		planVersion   int
+		write         func(req dto.CreatePriceRequest, priceID string) error
+		wantVersion   int
+	}{
+		{"usage create on a plan never published", types.PRICE_TYPE_USAGE, 0, 0, create, 1},
+		{"usage create after version 2 is published", types.PRICE_TYPE_USAGE, 2, 2, create, 3},
+		{"usage create while already on the next version", types.PRICE_TYPE_USAGE, 2, 3, create, 3},
+		{"usage critical update after version 2 is published", types.PRICE_TYPE_USAGE, 2, 2, update, 3},
+		{"usage delete after version 2 is published", types.PRICE_TYPE_USAGE, 2, 2, remove, 3},
+		{"fixed create on a plan never published", types.PRICE_TYPE_FIXED, 0, 0, create, 0},
+		{"fixed create after version 2 is published", types.PRICE_TYPE_FIXED, 2, 2, create, 2},
+		{"fixed critical update after version 2 is published", types.PRICE_TYPE_FIXED, 2, 2, update, 2},
+		{"fixed delete after version 2 is published", types.PRICE_TYPE_FIXED, 2, 2, remove, 2},
+	}
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			s.SetupTest()
+			planID := types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PLAN)
+			s.Require().NoError(s.planRepo.Create(ctx, &plan.Plan{
+				ID: planID, Name: "Growth", BaseModel: types.GetDefaultBaseModel(ctx), EnvironmentID: types.GetEnvironmentID(ctx),
+			}))
+			req := planFlatFeeRequest(planID)
+			if tc.priceType == types.PRICE_TYPE_USAGE {
+				s.Require().NoError(s.meterRepo.CreateMeter(ctx, &meter.Meter{
+					ID: "meter-version", Name: "API calls", EventName: "api_call",
+					Aggregation: meter.Aggregation{Type: types.AggregationCount}, BaseModel: types.GetDefaultBaseModel(ctx),
+				}))
+				req.Type = types.PRICE_TYPE_USAGE
+				req.MeterID = "meter-version"
+				req.InvoiceCadence = types.InvoiceCadenceArrear
+			}
+			existing, err := s.priceService.CreatePrice(ctx, req)
+			s.Require().NoError(err)
+			if tc.latestVersion > 0 {
+				s.Require().NoError(s.serviceParams.PlanVersionRepo.Create(ctx, &planversion.PlanVersion{
+					ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PLAN_VERSION), PlanID: planID, Version: tc.latestVersion,
+					Audience: types.PlanVersionAudienceEveryone, PublishedAt: clock.Now(),
+					EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+				}))
+			}
+			s.Require().NoError(s.planRepo.SetVersion(ctx, planID, tc.planVersion))
+
+			s.Require().NoError(tc.write(req, existing.ID))
+
+			version, err := s.planRepo.GetVersion(ctx, planID)
+			s.Require().NoError(err)
+			s.Equal(tc.wantVersion, version)
+		})
+	}
+}
+
+func planFlatFeeRequest(planID string) dto.CreatePriceRequest {
+	return dto.CreatePriceRequest{
+		Amount:             lo.ToPtr(decimal.NewFromInt(100)),
+		Currency:           "usd",
+		EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
+		EntityID:           planID,
+		Type:               types.PRICE_TYPE_FIXED,
+		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+		BillingPeriodCount: 1,
+		BillingModel:       types.BILLING_MODEL_FLAT_FEE,
+		InvoiceCadence:     types.InvoiceCadenceAdvance,
 	}
 }

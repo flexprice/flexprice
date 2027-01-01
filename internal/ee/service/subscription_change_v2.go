@@ -94,6 +94,10 @@ func (s *subscriptionService) resolvePlanChange(
 	if err != nil {
 		return nil, err
 	}
+	targetVersion, err := s.PlanRepo.GetVersion(ctx, toPlan.Plan.ID)
+	if err != nil {
+		return nil, err
+	}
 
 	targetPrices, err := s.ValidateAndFilterPricesForSubscription(
 		ctx, toPlan.Plan.ID, types.PRICE_ENTITY_TYPE_PLAN, sub, nil, req.IncludePriceIDs,
@@ -122,6 +126,7 @@ func (s *subscriptionService) resolvePlanChange(
 		return nil, err
 	}
 	updatedSub.SyncedPriceSequence = targetSeq
+	updatedSub.PlanVersion = targetVersion
 	r.updatedSub = updatedSub
 
 	carriedLineItems, openingLineItems, closingLineItems, err := s.resolveLineItems(ctx, sub, targetPrices, toPlan, effectiveAt)
@@ -904,6 +909,12 @@ func (s *subscriptionService) executePlanChangeAt(
 	var resp *dto.SubscriptionChangeV2Response
 
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		// Plan price writes and publishes hold this lock exclusively, so the target version and its
+		// prices are read together, as subscription creation does.
+		if err := s.DB.LockSharedWithWait(txCtx, planPricingLock(txCtx, req.TargetPlanID)); err != nil {
+			return err
+		}
+
 		txCtx = activity.WithAction(txCtx, subscriptionID, activity.SubscriptionPlanChanged)
 		sub, err := s.loadSubscriptionForChange(txCtx, subscriptionID, true)
 		if err != nil {
@@ -1136,6 +1147,11 @@ func planChangeRequestFromCheckoutParams(params *types.ChangePlanParams) dto.Sub
 
 func (s *subscriptionService) applyChangePlanCheckoutParams(ctx context.Context, params *types.ChangePlanParams) error {
 	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		// Same lock as executePlanChangeAt, so the target version and its prices are read together.
+		if err := s.DB.LockSharedWithWait(txCtx, planPricingLock(txCtx, params.TargetPlanID)); err != nil {
+			return err
+		}
+
 		txCtx = activity.WithAction(txCtx, params.SubscriptionID, activity.SubscriptionPlanChanged)
 		sub, err := s.loadSubscriptionForChange(txCtx, params.SubscriptionID, true)
 		if err != nil {
@@ -1356,7 +1372,7 @@ func (s *subscriptionService) applyPlanSwap(
 	}
 
 	targetSeq := r.updatedSub.SyncedPriceSequence
-	if err := s.PlanPriceSyncRepo.ReanchorSubSyncedSequence(ctx, r.currentSub.ID, targetSeq); err != nil {
+	if err := s.PlanPriceSyncRepo.ReanchorSubPlanVersion(ctx, r.currentSub.ID, r.updatedSub.PlanVersion, targetSeq); err != nil {
 		return nil, err
 	}
 

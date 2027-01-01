@@ -48,6 +48,11 @@ func (Plan) Fields() []ent.Field {
 			Optional(),
 		field.Int("display_order").
 			Default(0),
+		// Version new subscriptions are created on. One above the latest published version while the
+		// plan has unpublished price changes. 0 until the plan's first price change or publish.
+		field.Int("version").
+			Default(0).
+			Annotations(entsql.Default("0")),
 	}
 }
 

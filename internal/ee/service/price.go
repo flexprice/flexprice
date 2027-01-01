@@ -101,9 +101,13 @@ func (s *priceService) hasLatestForPrice(ctx context.Context, rate *price.Price)
 // preparePlanPublication locks distinct plans in the same order for single and bulk writes.
 func (s *priceService) preparePlanPublication(ctx context.Context, items []dto.CreatePriceRequest, prices []*price.Price) error {
 	plans := make(map[string]struct{})
+	usagePlans := make(map[string]struct{})
 	for _, item := range items {
 		if item.EntityType == types.PRICE_ENTITY_TYPE_PLAN {
 			plans[item.EntityID] = struct{}{}
+			if item.Type == types.PRICE_TYPE_USAGE {
+				usagePlans[item.EntityID] = struct{}{}
+			}
 		}
 	}
 
@@ -111,6 +115,13 @@ func (s *priceService) preparePlanPublication(ctx context.Context, items []dto.C
 	sort.Strings(ids)
 	for _, id := range ids {
 		if err := s.DB.LockWithWait(ctx, planPricingLock(ctx, id)); err != nil {
+			return err
+		}
+		// Only usage prices are published, so a fixed price write keeps the plan on its version.
+		if _, hasUsage := usagePlans[id]; !hasUsage {
+			continue
+		}
+		if err := movePlanToNextVersion(ctx, s.ServiceParams, id); err != nil {
 			return err
 		}
 	}
@@ -127,6 +138,12 @@ func (s *priceService) preparePlanPublication(ctx context.Context, items []dto.C
 		if item.EntityType != types.PRICE_ENTITY_TYPE_PLAN {
 			continue
 		}
+
+		// ListPlanVersions counts a price as added by the first version published after its
+		// created_at, so the time is taken after the lock the publish also holds.
+		lockedAt := clock.Now()
+		prices[i].CreatedAt = lockedAt
+		prices[i].UpdatedAt = lockedAt
 
 		key := scope{item.EntityID, item.Currency, item.BillingPeriod, item.BillingPeriodCount}
 		if _, ok := matches[key]; !ok {
@@ -186,6 +203,12 @@ func (s *priceService) checkPlanTermination(ctx context.Context, rate *price.Pri
 	}
 	if latest && effective != nil && effective.Before(clock.Now()) {
 		return false, types.SubscriptionPricingLatest.RequireManual(types.ManualBackdatedPrice)
+	}
+
+	if fresh.Type == types.PRICE_TYPE_USAGE {
+		if err := movePlanToNextVersion(ctx, s.ServiceParams, fresh.EntityID); err != nil {
+			return false, err
+		}
 	}
 
 	return latest, nil
