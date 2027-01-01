@@ -276,6 +276,41 @@ func TestReminderEmail_ApprovingFailsLoudlyWhereEmailsCannotBeSent(t *testing.T)
 	}
 }
 
+// Outside local runs a reminder goes only from a connected mailbox; with none, approving is refused instead of sending
+// it from the shared sender.
+func TestReminderEmail_ApprovingWithoutAMailboxIsRefused(t *testing.T) {
+	tests := []struct {
+		name    string
+		approve func(context.Context, ReminderService) error
+	}{
+		{"approve one", func(ctx context.Context, svc ReminderService) error {
+			_, err := svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
+			return err
+		}},
+		{"bulk approve", func(ctx context.Context, svc ReminderService) error {
+			_, err := svc.BulkUpdateReminders(ctx, bulkStatus(types.ReminderStatusApproved, []string{"a1"}))
+			return err
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f, ctx := emailFixture(t, emailsOn)
+			p := f.params(f.reminders)
+			p.Config.Email.Provider = string(types.EmailProviderResend)
+
+			err := tt.approve(ctx, NewReminderService(p))
+			requireKind(t, err, ierr.ErrInvalidOperation)
+			require.Equal(t, "Connect a mailbox to send reminders. A connected mailbox that asks you to sign in again cannot send until you do.", errors.FlattenHints(err))
+
+			got, err := f.svc.Get(ctx, "a1")
+			require.NoError(t, err)
+			require.Equal(t, types.ReminderStatusPending, got.Status, "the reminder stays unsent until a mailbox is connected")
+			require.Empty(t, f.emails(ctx, t, "a1"), "nothing is queued for the shared sender")
+			require.Empty(t, f.reminders.All(ctx))
+		})
+	}
+}
+
 func TestReminderEmail_EnabledButTenantHasNoReplyToFailsLoudly(t *testing.T) {
 	f, ctx := emailFixture(t, emailSetup{provider: true, enabled: true})
 

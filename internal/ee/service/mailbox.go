@@ -46,7 +46,8 @@ type MailboxService interface {
 	// after expiredAt.
 	markGrantDisconnected(ctx context.Context, grantID string, expiredAt time.Time) error
 
-	// defaultSender is the mailbox reminders send from, or nil when they stay on the shared sender.
+	// defaultSender is the mailbox reminders send from. It is nil only under the local email provider; anywhere else
+	// with no mailbox able to send, reminders are refused rather than sent from the shared sender.
 	defaultSender(ctx context.Context) (*connection.Connection, error)
 
 	// Delete removes a mailbox and revokes its grant at Nylas unless another mailbox holds it.
@@ -194,24 +195,35 @@ func (s *mailboxService) patchMetadata(ctx context.Context, conn *connection.Con
 	})
 }
 
-// defaultSender picks the oldest sendable mailbox in the billing entity's scope. Reminders stay on the shared sender
-// while replies cannot be received (no webhook secret), without a Nylas client, and in local mode, which writes emails
-// to disk instead of sending them.
+// defaultSender picks the oldest sendable mailbox in the billing entity's scope. The local provider writes emails to
+// disk, so reminders there stay on it and need no mailbox. Anywhere else a reminder needs a mailbox whose replies can
+// be received: without one it is refused, never sent from the shared sender.
 func (s *mailboxService) defaultSender(ctx context.Context) (*connection.Connection, error) {
-	if s.client == nil || s.config.Email.Nylas.WebhookSecret == "" ||
-		s.config.Email.Provider == string(types.EmailProviderLocal) {
+	if s.config.Email.Provider == string(types.EmailProviderLocal) {
 		return nil, nil
 	}
 
-	connections, err := s.connections.ListPublishedInScope(ctx)
-	if err != nil {
-		return nil, err
+	var mailboxes []*connection.Connection
+
+	// Without a Nylas client or the webhook secret no mailbox can send, or have its replies received.
+	if s.client != nil && s.config.Email.Nylas.WebhookSecret != "" {
+		connections, err := s.connections.ListPublishedInScope(ctx)
+		if err != nil {
+			return nil, err
+		}
+
+		// A new slice, so sorting leaves the cached list as it was.
+		mailboxes = lo.Filter(connections, func(c *connection.Connection, _ int) bool {
+			return c.ProviderType == types.SecretProviderNylas && c.EncryptedSecretData.Nylas != nil && c.MailboxSendable()
+		})
 	}
 
-	// A new slice, so sorting leaves the cached list as it was.
-	mailboxes := lo.Filter(connections, func(c *connection.Connection, _ int) bool {
-		return c.ProviderType == types.SecretProviderNylas && c.EncryptedSecretData.Nylas != nil && c.MailboxSendable()
-	})
+	if len(mailboxes) == 0 {
+		return nil, ierr.NewError("no mailbox can send reminders").
+			WithHint("Connect a mailbox to send reminders. A connected mailbox that asks you to sign in again cannot send until you do.").
+			Mark(ierr.ErrInvalidOperation)
+	}
+
 	sort.SliceStable(mailboxes, func(i, j int) bool {
 		if !mailboxes[i].CreatedAt.Equal(mailboxes[j].CreatedAt) {
 			return mailboxes[i].CreatedAt.Before(mailboxes[j].CreatedAt)
@@ -219,10 +231,6 @@ func (s *mailboxService) defaultSender(ctx context.Context) (*connection.Connect
 
 		return mailboxes[i].ID < mailboxes[j].ID
 	})
-
-	if len(mailboxes) == 0 {
-		return nil, nil
-	}
 
 	return mailboxes[0], nil
 }

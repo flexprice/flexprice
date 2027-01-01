@@ -34,7 +34,7 @@ func (s *emailNotificationService) QueueReminderEmail(ctx context.Context, r ema
 	if err != nil {
 		return nil, err
 	}
-	// With a default mailbox connected, the reminder goes from it so the customer's reply comes back as a thread.
+	// The reminder goes from a connected mailbox so the customer's reply comes back as a thread; with none it is refused.
 	scopedCtx, err := NewBillingEntityService(s.ServiceParams).ScopeToInvoice(ctx, inv.ID)
 	if err != nil {
 		return nil, err
