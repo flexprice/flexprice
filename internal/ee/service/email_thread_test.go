@@ -688,40 +688,48 @@ func TestReplyIdempotencyKeyLimitCountsCharacters(t *testing.T) {
 	require.True(t, ierr.IsValidation(err), "129 characters are over it: %v", err)
 }
 
-// stalledDB never hands out a connection, as a writer pool exhausted by other work; it gives up only when ctx does.
+// stalledDB never hands out a connection, as a writer pool exhausted by other work. It records the ctx each
+// transaction waited with and fails as that ctx's deadline would.
 type stalledDB struct {
 	postgres.IClient
+	waits *[]stalledWait
 }
 
-func (stalledDB) WithTx(ctx context.Context, _ func(context.Context) error) error {
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-time.After(5 * time.Second):
-		return errors.New("still waiting for a connection")
-	}
+type stalledWait struct {
+	err         error
+	deadline    time.Time
+	hasDeadline bool
+}
+
+func (d stalledDB) WithTx(ctx context.Context, _ func(context.Context) error) error {
+	deadline, ok := ctx.Deadline()
+	*d.waits = append(*d.waits, stalledWait{err: ctx.Err(), deadline: deadline, hasDeadline: ok})
+
+	return context.DeadlineExceeded
 }
 
 // Recording a reply's outcome outlives the request, but not an exhausted writer pool: it gives up after its own
 // deadline, so the reply slot it holds is freed for the next reply.
 func TestReplyOutcomeRecordingGivesUpOnAnExhaustedPool(t *testing.T) {
-	wait := replyRecordWait
-	replyRecordWait = 50 * time.Millisecond
-
-	t.Cleanup(func() { replyRecordWait = wait })
-
-	svc := &emailThreadService{ServiceParams{DB: stalledDB{}, Logger: logger.NewNoopLogger()}}
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel() // the client went away while the reply was sending
 
 	log := &emaillog.EmailLog{ID: "elog_1", FromAddress: "ar@flex.test", AnsweredEmailLogID: lo.ToPtr("elog_0")}
-	for name, record := range map[string]func(){
-		"sent":   func() { _, _ = svc.recordSentReply(cancelled, log, "thr_1", "msg-1") },
-		"failed": func() { svc.abandonThreadReply(cancelled, log, "thr_1", true, context.Canceled) },
+	for name, record := range map[string]func(*emailThreadService){
+		"sent":   func(svc *emailThreadService) { _, _ = svc.recordSentReply(cancelled, log, "thr_1", "msg-1") },
+		"failed": func(svc *emailThreadService) { svc.abandonThreadReply(cancelled, log, "thr_1", true, context.Canceled) },
 	} {
-		start := time.Now()
-		record()
-		require.Less(t, time.Since(start), 2*time.Second, "%s: the recording waited on the pool past its deadline", name)
+		var waits []stalledWait
+		svc := &emailThreadService{ServiceParams{DB: stalledDB{waits: &waits}, Logger: logger.NewNoopLogger()}}
+
+		record(svc)
+
+		require.NotEmpty(t, waits, "%s: the outcome was not recorded", name)
+		for _, wait := range waits {
+			require.NoError(t, wait.err, "%s: the recording was cancelled with the request", name)
+			require.True(t, wait.hasDeadline, "%s: the recording waits on the pool without a deadline", name)
+			require.LessOrEqual(t, time.Until(wait.deadline), replyRecordWait, "%s: the recording waits past its deadline", name)
+		}
 	}
 }
 
@@ -821,18 +829,17 @@ func TestReplyToThread_MailboxMustBelongToTheInvoicesBillingEntity(t *testing.T)
 // slot and, if none frees up, is refused before its log exists, so the same key can be sent again.
 func TestReplyToThread_SendsAreBoundedPerProcess(t *testing.T) {
 	_, svc, ctx := replyFixture(t)
-	wait := replySendWait
-	replySendWait = time.Millisecond
-
-	t.Cleanup(func() { replySendWait = wait })
-
 	for range cap(replySendSlots) {
 		replySendSlots <- struct{}{} // every slot is taken by a reply already sending
 
 		t.Cleanup(func() { <-replySendSlots })
 	}
 
-	_, err := svc.ReplyToThread(ctx, "inv_1", "thr_1", "key-1", &dto.SendEmailThreadReplyRequest{BodyText: "We will look into it."})
+	// The request gives up waiting for a slot, as it would once replySendWait passed.
+	waiting, cancel := context.WithCancel(ctx)
+	cancel()
+
+	_, err := svc.ReplyToThread(waiting, "inv_1", "thr_1", "key-1", &dto.SendEmailThreadReplyRequest{BodyText: "We will look into it."})
 	require.True(t, ierr.IsServiceUnavailable(err), "refused for a retry: %v", err)
 
 	sum := sha256.Sum256([]byte("key-1"))
@@ -842,7 +849,6 @@ func TestReplyToThread_SendsAreBoundedPerProcess(t *testing.T) {
 
 	<-replySendSlots // one reply finishes
 
-	replySendWait = wait
 	release, err := acquireReplySendSlot(ctx)
 	require.NoError(t, err, "a freed slot is taken")
 	release()
