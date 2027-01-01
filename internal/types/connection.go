@@ -832,6 +832,10 @@ func (c *ConnectionMetadata) Validate(providerType SecretProvider) error {
 // MailboxMetaSenderStatus is the Nylas connection metadata key holding its MailboxStatus.
 const MailboxMetaSenderStatus = "sender_status"
 
+// MailboxMetaAuthorizedAt is the Nylas connection metadata key holding, as RFC 3339 whole seconds, when the merchant
+// last authorized its grant.
+const MailboxMetaAuthorizedAt = "authorized_at"
+
 // Nylas connection metadata keys: the mailbox's provider, the address and display name its grant signs in as, and the
 // hash of the grant, by which the mailbox is found without decrypting it.
 const (

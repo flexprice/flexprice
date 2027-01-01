@@ -81,6 +81,27 @@ func (h *ReminderHandler) GetReminder(c *gin.Context) {
 	c.JSON(http.StatusOK, resp)
 }
 
+// ListReminderThreads godoc
+// @Summary List email conversations for a reminder
+// @ID listReminderEmailThreads
+// @Tags Collections
+// @Produce json
+// @Security ApiKeyAuth
+// @x-scope "read"
+// @Param id path string true "Invoice ID"
+// @Success 200 {object} dto.EmailThreadsResponse
+// @Failure 403 {object} ierr.ErrorResponse "Collections is not enabled for this environment"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /collections/reminders/{id}/threads [get]
+func (h *ReminderHandler) ListReminderThreads(c *gin.Context) {
+	resp, err := h.service.ListThreads(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
 // UpdateReminder godoc
 // @Summary Update reminder
 // @ID updateReminderDraft

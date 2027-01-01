@@ -640,6 +640,7 @@ func NewRouter(
 			collectionsRoutes.GET("/board", read(types.EntityCollections, types.ActionRead), handlers.Collections.GetBoard)
 			collectionsRoutes.GET("/board/columns/:key", read(types.EntityCollections, types.ActionRead), handlers.Collections.GetBoardColumn)
 			collectionsRoutes.GET("/reminders", read(types.EntityCollections, types.ActionRead), handlers.Reminders.ListReminders)
+			collectionsRoutes.GET("/reminders/:id/threads", read(types.EntityCollections, types.ActionRead), handlers.Reminders.ListReminderThreads)
 			collectionsRoutes.GET("/reminders/:id", read(types.EntityCollections, types.ActionRead), handlers.Reminders.GetReminder)
 			collectionsRoutes.PUT("/reminders/update/:id", write(types.EntityCollections, types.ActionWrite), handlers.Reminders.UpdateReminder)
 			collectionsRoutes.PUT("/reminders/bulk-update", write(types.EntityCollections, types.ActionWrite), handlers.Reminders.BulkUpdateReminders)
@@ -1036,12 +1037,22 @@ func NewRouter(
 		webhooks.POST("/whop/:tenant_id/:environment_id", handlers.Webhook.HandleWhopWebhook)
 	}
 
-	// Email delivery events: POST /v1/webhooks/email/{provider}. One URL per deployment serves every
-	// tenant, so it has no tenant in the path and skips WebhookLoggingMiddleware (bodies hold customer emails).
-	v1Public.POST("/webhooks/email/:provider",
-		middleware.WebhookBodyLimitMiddleware(middleware.MaxWebhookBodyBytes),
-		middleware.WebhookActorMiddleware,
-		handlers.Webhook.HandleEmailWebhook)
+	// Email webhooks: one URL per deployment serves every tenant, so they have no tenant in the path and skip
+	// WebhookLoggingMiddleware (bodies hold customer emails).
+	emailWebhooks := v1Public.Group("/webhooks/email")
+	{
+		// Delivery events: POST /v1/webhooks/email/{provider}.
+		emailWebhooks.POST("/:provider",
+			middleware.WebhookBodyLimitMiddleware(middleware.MaxWebhookBodyBytes),
+			middleware.WebhookActorMiddleware,
+			handlers.Webhook.HandleEmailWebhook)
+		// Nylas mailbox notifications (customer replies to dunning emails, expired grants).
+		emailWebhooks.GET("/nylas", handlers.Webhook.VerifyNylasWebhook)
+		emailWebhooks.POST("/nylas",
+			middleware.WebhookBodyLimitMiddleware(middleware.MaxWebhookBodyBytes),
+			middleware.WebhookActorMiddleware,
+			handlers.Webhook.HandleNylasWebhook)
+	}
 
 	// Settings routes.
 	//

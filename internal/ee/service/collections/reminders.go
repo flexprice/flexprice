@@ -21,6 +21,7 @@ import (
 type ReminderService interface {
 	List(ctx context.Context, req *dto.ListRemindersRequest) (*dto.ListRemindersResponse, error)
 	Get(ctx context.Context, invoiceID string) (*dto.InvoiceReminderResponse, error)
+	ListThreads(ctx context.Context, invoiceID string) (*dto.EmailThreadsResponse, error)
 	UpdateReminder(ctx context.Context, invoiceID string, req *dto.UpdateReminderRequest) (*dto.InvoiceReminderResponse, error)
 	BulkUpdateReminders(ctx context.Context, req *dto.BulkUpdateRemindersRequest) (*dto.BulkUpdateRemindersResponse, error)
 }
@@ -75,8 +76,14 @@ func (s *reminderService) List(ctx context.Context, req *dto.ListRemindersReques
 	}
 
 	filter := collectionsdomain.InvoiceFilter{Column: types.CollectionsColumnOverdue, CustomerID: req.CustomerID}
-	if req.Status != "" {
+	switch req.Status {
+	case "":
+	case types.ReminderFilterNeedsReply:
+		filter.AwaitingReply = lo.ToPtr(true)
+	default:
+		// The tabs are exclusive: an invoice awaiting an answer is in Replies, not its status tab, until answered.
 		filter.Statuses = []types.ReminderStatus{types.ReminderStatus(req.Status)}
+		filter.AwaitingReply = lo.ToPtr(false)
 	}
 
 	query := collectionsdomain.Query{
@@ -115,13 +122,15 @@ func (s *reminderService) List(ctx context.Context, req *dto.ListRemindersReques
 	}
 
 	summaryReminder := dto.ReminderSummary{
-		OverdueTotals: dtoTotals(summary.Totals),
-		InvoiceCount:  summary.InvoiceCount,
-		CustomerCount: summary.CustomerCount,
-		ToReview:      summary.Statuses[types.ReminderStatusPending],
-		Approved:      summary.Statuses[types.ReminderStatusApproved],
-		Held:          summary.Statuses[types.ReminderStatusHeld],
-		Skipped:       summary.Statuses[types.ReminderStatusSkipped],
+		OverdueTotals:   dtoTotals(summary.Totals),
+		InvoiceCount:    summary.InvoiceCount,
+		CustomerCount:   summary.CustomerCount,
+		ToReview:        summary.Statuses[types.ReminderStatusPending],
+		Approved:        summary.Statuses[types.ReminderStatusApproved],
+		Held:            summary.Statuses[types.ReminderStatusHeld],
+		Skipped:         summary.Statuses[types.ReminderStatusSkipped],
+		Replies:         summary.Replies,
+		RepliesAnswered: summary.RepliesAnswered,
 	}
 	resp := &dto.ListRemindersResponse{
 		AsOf:                asOf,
@@ -172,6 +181,19 @@ func (s *reminderService) Get(ctx context.Context, invoiceID string) (*dto.Invoi
 	v.EmailExtras = []*dto.ReminderEmailExtras{extras}
 
 	return &v, nil
+}
+
+func (s *reminderService) ListThreads(ctx context.Context, invoiceID string) (*dto.EmailThreadsResponse, error) {
+	if err := requireCollectionsEnabled(ctx, s.ServiceParams); err != nil {
+		return nil, err
+	}
+
+	// An invoice outside the caller's tenant and environment is not found, rather than read as having no threads.
+	if _, err := s.InvoiceRepo.Get(ctx, invoiceID); err != nil {
+		return nil, err
+	}
+
+	return service.NewEmailThreadService(s.ServiceParams).ListInvoiceThreads(ctx, invoiceID)
 }
 
 func (s *reminderService) UpdateReminder(ctx context.Context, invoiceID string, req *dto.UpdateReminderRequest) (*dto.InvoiceReminderResponse, error) {
@@ -291,6 +313,10 @@ func (s *reminderService) load(ctx context.Context, ids []string) ([]collections
 
 	invoices, err := s.InvoiceReminderRepo.GetInvoicesWithReminders(ctx, rc.now, ids)
 	if err != nil {
+		return nil, nil, rc, err
+	}
+
+	if err := service.NewEmailThreadService(s.ServiceParams).AttachReplies(ctx, invoices); err != nil {
 		return nil, nil, rc, err
 	}
 
@@ -568,6 +594,8 @@ func (s *reminderService) view(r collectionsdomain.InvoiceWithReminder, c *custo
 		Amount:        r.AmountRemaining,
 		DueDate:       r.DueDate,
 		DaysOverdue:   days,
+		ReplyCount:    r.ReplyCount,
+		LastReplyAt:   r.LastReplyAt,
 		Status:        reminderStatusOf(r),
 		Tone:          mail.tone,
 		Subject:       mail.subject,

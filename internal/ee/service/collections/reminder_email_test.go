@@ -705,3 +705,15 @@ func TestReminderEmail_ReopenWhileAMailboxSendMayBeOutIsRefused(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, types.EmailDeliveryStatusQueued, got.DeliveryStatus, "left for the send to finish under its key")
 }
+
+// A single reminder read carries its invoice's customer replies, as the list does.
+func TestReminder_GetCarriesTheCustomersReplies(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	repliedAt := clock.Now().Add(-time.Hour).UTC()
+	f.customerReplied(ctx, t, "a1", repliedAt)
+
+	got, err := f.svc.Get(ctx, "a1")
+	require.NoError(t, err)
+	require.Equal(t, 1, got.ReplyCount)
+	require.True(t, repliedAt.Equal(lo.FromPtr(got.LastReplyAt)))
+}

@@ -42,6 +42,10 @@ type MailboxService interface {
 	// keyed by connection ID.
 	grantHolders(ctx context.Context, grantHash string) (map[string]*connection.Connection, error)
 
+	// markGrantDisconnected marks every mailbox holding the grant for reauthorization, except one authorized again
+	// after expiredAt.
+	markGrantDisconnected(ctx context.Context, grantID string, expiredAt time.Time) error
+
 	// defaultSender is the mailbox reminders send from, or nil when they stay on the shared sender.
 	defaultSender(ctx context.Context) (*connection.Connection, error)
 
@@ -273,7 +277,86 @@ func (s *mailboxService) grantHolders(ctx context.Context, grantHash string) (ma
 	return lo.KeyBy(conns, func(c *connection.Connection) string { return c.ID }), nil
 }
 
-// Delete marks the mailbox disconnected before revoking, since a revoke cannot roll back with the database.
+// markGrantDisconnected reads the holders under the grant's lock, so a mailbox being stored with the grant commits
+// first and is marked too. It tries every holder and returns the first failure after, so Nylas redelivers and the
+// holders already marked stay marked.
+func (s *mailboxService) markGrantDisconnected(ctx context.Context, grantID string, expiredAt time.Time) error {
+	if grantID == "" {
+		return nil
+	}
+
+	grantHash := s.encryption.Hash(grantID)
+
+	var holders map[string]*connection.Connection
+
+	err := s.db.WithTx(ctx, func(txCtx context.Context) error {
+		lock := postgres.LockRequest{Key: grantLockKeyPrefix + grantHash, Timeout: lo.ToPtr(mailboxLockWait)}
+		if err := s.db.LockWithWait(txCtx, lock); err != nil {
+			return err
+		}
+
+		var err error
+		holders, err = s.grantHolders(txCtx, grantHash)
+
+		return err
+	})
+	if err != nil {
+		return err
+	}
+
+	var firstErr error
+
+	for _, h := range holders {
+		envCtx := types.SetEnvironmentID(types.SetTenantID(ctx, h.TenantID), h.EnvironmentID)
+
+		err := s.db.WithTx(envCtx, func(txCtx context.Context) error {
+			return s.markReauthRequired(txCtx, h.ID, grantHash, expiredAt)
+		})
+		if err == nil {
+			continue
+		}
+
+		s.logger.Error(envCtx, "could not mark a mailbox of an expired grant disconnected", "error", err, "connection_id", h.ID)
+
+		if firstErr == nil {
+			firstErr = err
+		}
+	}
+
+	return firstErr
+}
+
+// markReauthRequired re-checks the grant under the mailbox's lock, so a reconnect that installed a new grant meanwhile is
+// left alone. A mailbox being removed stays marked so. Nylas keeps the grant ID through a reauthorization, so an
+// expiry delivered late or again must not undo a reauthorization made after it.
+func (s *mailboxService) markReauthRequired(ctx context.Context, id, grantHash string, expiredAt time.Time) error {
+	conn, err := s.holdsGrant(ctx, id, grantHash, true)
+	if err != nil || conn == nil {
+		return err
+	}
+
+	if conn.MailboxStatus() == types.MailboxStatusDisconnected {
+		return nil
+	}
+
+	authorizedAt, err := time.Parse(time.RFC3339, utils.MapString(conn.Metadata, types.MailboxMetaAuthorizedAt))
+	if err == nil && authorizedAt.After(expiredAt) {
+		s.logger.Info(ctx, "mailbox was authorized again after its grant expired, keeping it connected", "connection_id", id)
+		return nil
+	}
+
+	if err := s.patchMetadata(ctx, conn, map[string]interface{}{types.MailboxMetaSenderStatus: string(types.MailboxStatusReauthRequired)}, nil); err != nil {
+		return err
+	}
+
+	s.logger.Info(ctx, "mailbox grant disconnected", "connection_id", id)
+
+	return nil
+}
+
+// Delete marks the mailbox disconnected before revoking, since a revoke cannot roll back with the database: a removal
+// that stops after the revoke leaves it reading as such, and removing it again finishes. Each step rechecks, under the
+// grant's lock, that the mailbox still holds the grant it read.
 func (s *mailboxService) Delete(ctx context.Context, id string) error {
 	conn, err := s.connections.Get(ctx, id)
 	if err != nil {

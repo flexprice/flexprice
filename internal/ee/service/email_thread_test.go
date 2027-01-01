@@ -2,16 +2,26 @@ package service
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"net/http"
 	"testing"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/config"
+	collectionsdomain "github.com/flexprice/flexprice/internal/domain/collections"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/nylas"
+	"github.com/flexprice/flexprice/internal/security"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/utils"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
@@ -101,12 +111,16 @@ func TestRecordInvoiceThread_ReusesTheProviderThread(t *testing.T) {
 			threadID := record()
 			require.Equal(t, threadID, record(), "a replay reuses the thread")
 
-			listed, err := p.listThreadsOfInvoices(ctx, []string{"inv_1"})
+			p.EmailLogRepo = testutil.NewInMemoryEmailLogStore()
+			stored, err := p.EmailThreadRepo.Get(ctx, threadID)
 			require.NoError(t, err)
-			require.Len(t, listed, 1)
-			require.Equal(t, threadID, listed[0].ID)
-			require.Equal(t, "pthread-1", listed[0].ProviderThreadID)
-			require.Equal(t, tt.wantStatus, listed[0].ThreadStatus)
+			require.Equal(t, "pthread-1", stored.ProviderThreadID)
+
+			listed, err := p.ListInvoiceThreads(ctx, "inv_1")
+			require.NoError(t, err)
+			require.Len(t, listed.Threads, 1)
+			require.Equal(t, threadID, listed.Threads[0].ID)
+			require.Equal(t, string(tt.wantStatus), listed.Threads[0].Status)
 		})
 	}
 }
@@ -315,4 +329,211 @@ func TestAwaitingReplySince_CountsCustomerRepliesRecordedAfterSince(t *testing.T
 	got, err := f.p.AwaitingReplySince(other, "inv1", since)
 	require.NoError(t, err)
 	require.False(t, got, "another tenant reads none of it")
+}
+
+// Each invoice gets the count and latest sent time of its customer replies across its live threads.
+func TestAttachReplies_CountsEachInvoicesCustomerReplies(t *testing.T) {
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_a"), "env_a")
+	f := newRepliesFixture(t)
+	f.mailbox(ctx, t, "conn_1", "ar@flex.test")
+	f.thread(ctx, t, "t1", "inv1", "conn_1", true)
+	f.thread(ctx, t, "t1b", "inv1", "", false)
+	f.thread(ctx, t, "t2", "inv2", "conn_1", false)
+	f.message(ctx, t, "t1", "inv1", "ap@acme.test", f.at(3), f.at(3))
+	f.message(ctx, t, "t1b", "inv1", "ap@acme.test", f.at(7), f.at(7))
+	f.message(ctx, t, "t1", "inv1", "ar@flex.test", f.at(9), f.at(9))
+	f.message(ctx, t, "t2", "inv2", "ap@acme.test", f.at(4), f.at(4), archivedLog)
+
+	other := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_a"), "env_b")
+	f.thread(other, t, "t_iso", "inv2", "", true)
+	f.message(other, t, "t_iso", "inv2", "ap@acme.test", f.at(5), f.at(5))
+
+	rows := []collectionsdomain.InvoiceWithReminder{{InvoiceID: "inv1"}, {InvoiceID: "inv2"}, {InvoiceID: "inv3"}}
+	require.NoError(t, f.p.AttachReplies(ctx, rows))
+	require.Equal(t, 2, rows[0].ReplyCount)
+	require.Equal(t, f.at(7), lo.FromPtr(rows[0].LastReplyAt))
+	require.Zero(t, rows[1].ReplyCount, "an archived reply and another environment's thread do not count")
+	require.Nil(t, rows[1].LastReplyAt)
+	require.Zero(t, rows[2].ReplyCount)
+}
+
+// threadLookupFixture records a dunning thread with the same provider thread id in two mailboxes, each in its own
+// tenant and holding its own grant.
+func threadLookupFixture(t *testing.T) (*emailThreadService, map[string]string) {
+	t.Helper()
+	log := logger.NewNoopLogger()
+	enc, err := security.NewEncryptionService(&config.Configuration{Secrets: config.SecretsConfig{EncryptionKey: "lookup-test-key"}}, log)
+	require.NoError(t, err)
+
+	logs := testutil.NewInMemoryEmailLogStore()
+	conns := testutil.NewInMemoryConnectionStore()
+	threads := testutil.NewInMemoryEmailThreadStore(logs)
+	svc := &emailThreadService{ServiceParams{
+		Logger:            log,
+		DB:                testutil.NewMockPostgresClient(log),
+		EncryptionService: enc,
+		ConnectionRepo:    conns,
+		EmailLogRepo:      logs,
+		EmailThreadRepo:   threads,
+	}}
+	threadOf := map[string]string{}
+
+	for _, m := range []struct{ tenant, env, conn, grant, thread string }{
+		{"tenant_a", "env_a", "conn_a", "grant-a", "thread_a"},
+		{"tenant_b", "env_b", "conn_b", "grant-b", "thread_b"},
+	} {
+		ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), m.tenant), m.env)
+		require.NoError(t, conns.Create(ctx, &connection.Connection{
+			ID: m.conn, Name: m.conn, ProviderType: types.SecretProviderNylas, EnvironmentID: m.env,
+			Metadata:  map[string]interface{}{"grant_hash": svc.EncryptionService.Hash(m.grant), "email_address": m.conn + "@mail.test"},
+			BaseModel: types.GetDefaultBaseModel(ctx),
+		}))
+		require.NoError(t, threads.Create(ctx, &emailthread.EmailThread{
+			ID: m.thread, EnvironmentID: m.env, EntityType: types.SystemEntityTypeInvoice, EntityID: "inv_" + m.tenant,
+			ConnectionID: lo.ToPtr(m.conn), Provider: types.EmailProviderNylas, ProviderThreadID: "shared-provider-thread",
+			ThreadStatus: types.EmailThreadStatusOpen, BaseModel: types.GetDefaultBaseModel(ctx),
+		}))
+		threadOf[m.grant] = m.thread
+	}
+
+	return svc, threadOf
+}
+
+func TestFindNylasThreadPicksTheThreadWhoseMailboxHoldsTheGrant(t *testing.T) {
+	svc, threadOf := threadLookupFixture(t)
+	for _, grant := range []string{"grant-a", "grant-b"} {
+		match, err := svc.findNylasThread(context.Background(), grant, "shared-provider-thread")
+		require.NoError(t, err)
+		require.NotNil(t, match)
+		require.Equal(t, threadOf[grant], match.ThreadID, "the thread in the mailbox holding %s", grant)
+	}
+}
+
+func TestFindNylasThreadRefusesAThreadHeldByNoMailboxWithTheGrant(t *testing.T) {
+	svc, _ := threadLookupFixture(t)
+	match, err := svc.findNylasThread(context.Background(), "grant-unknown", "shared-provider-thread")
+	require.Nil(t, match)
+	require.Error(t, err)
+	require.True(t, ierr.IsValidation(err), "a thread no mailbox of the grant holds is a validation error, got %v", err)
+	require.ErrorIs(t, err, errThreadNotHeld)
+}
+
+// listCounting is a connection store that runs beforeList ahead of each List, numbered from 1.
+type listCounting struct {
+	connection.Repository
+	lists      int
+	beforeList func(n int)
+}
+
+func (r *listCounting) List(ctx context.Context, filter *types.ConnectionFilter) ([]*connection.Connection, error) {
+	r.lists++
+	if r.beforeList != nil {
+		r.beforeList(r.lists)
+	}
+
+	return r.Repository.List(ctx, filter)
+}
+
+func noGrantThreadWait(t *testing.T) {
+	t.Helper()
+
+	wait := grantThreadRetryWait
+	grantThreadRetryWait = 0
+
+	t.Cleanup(func() { grantThreadRetryWait = wait })
+}
+
+// A thread no mailbox of the grant holds is looked up once more, and then the message is acknowledged and ignored
+// rather than failed, so Nylas does not redeliver it for days.
+func TestRecordNylasMessage_IgnoresAThreadNotHeldByItsGrantAfterOneRetry(t *testing.T) {
+	noGrantThreadWait(t)
+	svc, _ := threadLookupFixture(t)
+	conns := &listCounting{Repository: svc.ConnectionRepo}
+	svc.ConnectionRepo = conns
+
+	msg := &nylas.Message{ID: "msg-1", GrantID: "grant-unknown", ThreadID: "shared-provider-thread"}
+	require.NoError(t, svc.recordNylasMessage(context.Background(), msg, false, false))
+	require.Equal(t, 2, conns.lists, "looked up once and retried once")
+}
+
+// A reconnect installing the grant while the message arrives is caught by the retry.
+func TestFindGrantThread_FindsTheThreadOnItsRetry(t *testing.T) {
+	noGrantThreadWait(t)
+	svc, threadOf := threadLookupFixture(t)
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_a"), "env_a")
+	conns := &listCounting{Repository: svc.ConnectionRepo}
+	conns.beforeList = func(n int) {
+		if n != 2 {
+			return
+		}
+
+		conn, err := conns.Repository.Get(ctx, "conn_a")
+		require.NoError(t, err)
+
+		conn.Metadata["grant_hash"] = svc.EncryptionService.Hash("grant-new")
+		require.NoError(t, conns.Repository.Update(ctx, conn))
+	}
+	svc.ConnectionRepo = conns
+
+	match, err := svc.findGrantThread(context.Background(), "grant-new", "shared-provider-thread")
+	require.NoError(t, err)
+	require.NotNil(t, match)
+	require.Equal(t, threadOf["grant-a"], match.ThreadID)
+}
+
+func TestFindNylasThreadIgnoresMailOutsideDunningThreads(t *testing.T) {
+	svc, _ := threadLookupFixture(t)
+	match, err := svc.findNylasThread(context.Background(), "grant-a", "unrelated-provider-thread")
+	require.NoError(t, err)
+	require.Nil(t, match)
+}
+
+func signedNylasHeader(body, secret string) http.Header {
+	mac := hmac.New(sha256.New, []byte(secret))
+	_, _ = mac.Write([]byte(body))
+
+	return http.Header{"X-Nylas-Signature": []string{hex.EncodeToString(mac.Sum(nil))}}
+}
+
+func TestHandleNylasWebhook_AGrantNotificationAsksForTheMailboxToBeReconnected(t *testing.T) {
+	log := logger.NewNoopLogger()
+	cfg := &config.Configuration{Secrets: config.SecretsConfig{EncryptionKey: "webhook-test-key"}}
+	cfg.Email.Nylas.WebhookSecret = "secret"
+	enc, err := security.NewEncryptionService(cfg, log)
+	require.NoError(t, err)
+
+	conns := testutil.NewInMemoryConnectionStore()
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_a"), "env_a")
+	require.NoError(t, conns.Create(ctx, &connection.Connection{
+		ID: "conn_1", ProviderType: types.SecretProviderNylas, EnvironmentID: "env_a",
+		Metadata:  map[string]interface{}{"grant_hash": enc.Hash("grant-1"), types.MailboxMetaSenderStatus: string(types.MailboxStatusConnected)},
+		BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+
+	db := testutil.NewMockPostgresClient(log)
+	svc := NewEmailThreadService(ServiceParams{
+		Logger:            log,
+		Config:            cfg,
+		DB:                db,
+		EncryptionService: enc,
+		ConnectionRepo:    conns,
+	})
+	status := func() string {
+		c, err := conns.Get(ctx, "conn_1")
+		require.NoError(t, err)
+
+		return utils.MapString(c.Metadata, types.MailboxMetaSenderStatus)
+	}
+
+	body := `{"type":"grant.expired","data":{"object":{"grant_id":"grant-1"}}}`
+	err = svc.HandleNylasWebhook(ctx, []byte(body), signedNylasHeader(body, "forged"))
+	require.True(t, ierr.IsPermissionDenied(err), "got %v", err)
+	require.Equal(t, "connected", status(), "an unsigned notification changes nothing")
+
+	other := `{"type":"thread.replied","data":{"object":{"grant_id":"grant-1"}}}`
+	require.NoError(t, svc.HandleNylasWebhook(ctx, []byte(other), signedNylasHeader(other, "secret")))
+	require.Equal(t, "connected", status(), "other notification types are ignored")
+
+	require.NoError(t, svc.HandleNylasWebhook(ctx, []byte(body), signedNylasHeader(body, "secret")))
+	require.Equal(t, string(types.MailboxStatusReauthRequired), status())
 }

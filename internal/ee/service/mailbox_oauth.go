@@ -136,7 +136,8 @@ func (s *mailboxService) CompleteOAuth(ctx context.Context, req *dto.CompleteMai
 			Mark(ierr.ErrPermissionDenied)
 	}
 
-	result, err := s.connectGrant(ctx, req.Code, state)
+	// Taken before the exchange, so a grant deleted or expired once it was issued is newer than its authorization.
+	result, err := s.connectGrant(ctx, req.Code, state, clock.Now())
 	if err != nil {
 		return nil, err
 	}
@@ -144,11 +145,13 @@ func (s *mailboxService) CompleteOAuth(ctx context.Context, req *dto.CompleteMai
 	return &dto.CompleteMailboxOAuthResponse{Result: result}, nil
 }
 
-func (s *mailboxService) connectGrant(ctx context.Context, code string, state mailboxOAuthState) (types.MailboxConnectResult, error) {
+func (s *mailboxService) connectGrant(ctx context.Context, code string, state mailboxOAuthState, authorizedAt time.Time) (types.MailboxConnectResult, error) {
 	client, err := requireNylasClient(s.client)
 	if err != nil {
 		return "", err
 	}
+
+	authorized := authorizedAt.UTC().Format(time.RFC3339)
 
 	grantID, err := client.ExchangeCode(ctx, s.config.Email.Nylas.ClientID, code, s.config.Email.Nylas.RedirectURL)
 	if err != nil {
@@ -164,7 +167,7 @@ func (s *mailboxService) connectGrant(ctx context.Context, code string, state ma
 			return ierr.WithError(err).WithHint("The mailbox is being updated; try connecting it again").Mark(ierr.ErrServiceUnavailable)
 		}
 
-		result, err = s.storeGrant(txCtx, client, grantID, state)
+		result, err = s.storeGrant(txCtx, client, grantID, authorized, state)
 
 		return err
 	})
@@ -203,8 +206,9 @@ func (s *mailboxService) revokeUnheldGrant(ctx context.Context, grantID string) 
 	}
 }
 
-// storeGrant stores the mailbox for a newly authorized grant, reconnecting the one already stored for it.
-func (s *mailboxService) storeGrant(ctx context.Context, client nylas.Client, grantID string, state mailboxOAuthState) (types.MailboxConnectResult, error) {
+// storeGrant stamps authorizedAt, read before the code exchange, on every authorization, the same grant's
+// included, so an expiry or deletion Nylas raised before it is ignored and any raised after it is not.
+func (s *mailboxService) storeGrant(ctx context.Context, client nylas.Client, grantID, authorizedAt string, state mailboxOAuthState) (types.MailboxConnectResult, error) {
 	mailbox, err := client.GetGrant(ctx, grantID)
 	if err != nil {
 		return "", s.nylasOAuthError(ctx, err, "Could not read the connected mailbox; try connecting it again")
@@ -233,6 +237,10 @@ func (s *mailboxService) storeGrant(ctx context.Context, client nylas.Client, gr
 		// Nylas keeps the grant ID when an expired grant is reauthorized and issues a new one after a delete, so a
 		// different grant replaces the stored one even while the mailbox still reads as connected.
 		if conn.MailboxStatus() == types.MailboxStatusConnected && utils.MapString(conn.Metadata, types.MailboxMetaGrantHash) == grantHash {
+			if err := s.patchMetadata(ctx, conn, map[string]interface{}{types.MailboxMetaAuthorizedAt: authorizedAt}, nil); err != nil {
+				return "", err
+			}
+
 			return types.MailboxAlreadyConnected, nil
 		}
 
@@ -247,6 +255,7 @@ func (s *mailboxService) storeGrant(ctx context.Context, client nylas.Client, gr
 		patch := map[string]interface{}{
 			types.MailboxMetaGrantHash:    grantHash,
 			types.MailboxMetaSenderStatus: string(types.MailboxStatusConnected),
+			types.MailboxMetaAuthorizedAt: authorizedAt,
 		}
 		if err := s.patchMetadata(ctx, conn, patch, &secret); err != nil {
 			return "", err
@@ -261,6 +270,7 @@ func (s *mailboxService) storeGrant(ctx context.Context, client nylas.Client, gr
 		types.MailboxMetaDisplayName:  mailbox.Name,
 		types.MailboxMetaSenderStatus: string(types.MailboxStatusConnected),
 		types.MailboxMetaGrantHash:    grantHash,
+		types.MailboxMetaAuthorizedAt: authorizedAt,
 	}
 
 	_, err = s.connectionService.CreateConnection(ctx, dto.CreateConnectionRequest{

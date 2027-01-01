@@ -7,15 +7,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
-	"entgo.io/ent/dialect"
-	entsql "entgo.io/ent/dialect/sql"
-	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
@@ -23,9 +19,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
 	ierr "github.com/flexprice/flexprice/internal/errors"
-	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/nylas"
-	"github.com/flexprice/flexprice/internal/postgres"
 	entrepo "github.com/flexprice/flexprice/internal/repository/ent"
 	"github.com/flexprice/flexprice/internal/security"
 	"github.com/flexprice/flexprice/internal/testutil"
@@ -47,7 +41,7 @@ type conversationFixture struct {
 
 func newConversationFixture(t *testing.T) *conversationFixture {
 	t.Helper()
-	raw, db, log := realPostgres(t)
+	raw, db, log := testutil.RealPostgres(t)
 	f := &conversationFixture{
 		raw: raw, tenantID: types.GenerateUUIDWithPrefix("tenant"), connID: types.GenerateUUIDWithPrefix("conn"),
 		p: &emailThreadService{ServiceParams{DB: db, Logger: log, EmailLogRepo: entrepo.NewEmailLogRepository(db, log), EmailThreadRepo: entrepo.NewEmailThreadRepository(db, log)}},
@@ -169,22 +163,20 @@ func TestConversationUpsertAndRecordAreIdempotent(t *testing.T) {
 		require.Equal(t, msg, dup, direction)
 	}
 
-	threads, err := f.p.listThreadsOfInvoices(f.ctx, []string{"inv_thread"})
+	threads, err := f.p.ListInvoiceThreads(f.ctx, "inv_thread")
 	require.NoError(t, err)
-	require.Len(t, threads, 1)
-	messages, err := f.p.EmailLogRepo.List(f.ctx, threadLogFilter(threads[0].ID))
-	require.NoError(t, err)
-	require.Len(t, messages, 1, "the copies were not stored")
-	listed := messages[0]
+	require.Len(t, threads.Threads, 1)
+	require.Len(t, threads.Threads[0].Messages, 1, "the copies were not stored")
+	listed := threads.Threads[0].Messages[0]
 	require.Equal(t, msg, listed.ID, "listed by its email log id")
-	require.Equal(t, types.EmailDirectionInbound, listed.Direction)
-	require.Equal(t, "Acme AP", lo.FromPtr(listed.FromName))
+	require.Equal(t, string(types.EmailDirectionInbound), listed.Direction)
+	require.Equal(t, "Acme AP", listed.FromName)
 	require.Equal(t, []string{"INV-1.pdf"}, listed.Attachments)
 	require.True(t, lo.FromPtr(listed.SentAt).Equal(base))
 
-	threads, err = f.p.listThreadsOfInvoices(f.other, []string{"inv_thread"})
+	threads, err = f.p.ListInvoiceThreads(f.other, "inv_thread")
 	require.NoError(t, err)
-	require.Empty(t, threads, "another environment sees none of the tenant's threads")
+	require.Empty(t, threads.Threads, "another environment sees none of the tenant's threads")
 }
 
 // Closing an invoice's threads closes each of them in its environment only; a later message in a closed thread does not
@@ -327,53 +319,10 @@ func TestConversationWritesByIDReportAMissingRow(t *testing.T) {
 	}
 }
 
-// realPostgres opens the migrated database named by FLEXPRICE_TEST_POSTGRES_* (the defaults match the repository's
-// other real-database tests). It skips only when none of those is set, so CI without a database is unaffected; a run
-// that names a database fails when it is unreachable or unmigrated. Test-only variables, so a shell holding the
-// service's own FLEXPRICE_POSTGRES_* settings never points these writes at that database.
-func realPostgres(t *testing.T) (*sql.DB, postgres.IClient, *logger.Logger) {
-	t.Helper()
-
-	optedIn := false
-	env := func(k, def string) string {
-		if v := os.Getenv(k); v != "" {
-			optedIn = true
-			return v
-		}
-
-		return def
-	}
-	dsn := "host=" + env("FLEXPRICE_TEST_POSTGRES_HOST", "localhost") + " port=" + env("FLEXPRICE_TEST_POSTGRES_PORT", "55432") +
-		" user=" + env("FLEXPRICE_TEST_POSTGRES_USER", "flexprice") + " password=" + env("FLEXPRICE_TEST_POSTGRES_PASSWORD", "flexprice123") +
-		" dbname=" + env("FLEXPRICE_TEST_POSTGRES_DBNAME", "flexprice") + " sslmode=" + env("FLEXPRICE_TEST_POSTGRES_SSLMODE", "disable")
-
-	if !optedIn {
-		t.Skip("skipping: set FLEXPRICE_TEST_POSTGRES_* to run against a real Postgres test database")
-	}
-
-	db, err := sql.Open("postgres", dsn)
-	require.NoError(t, err)
-
-	client := ent.NewClient(ent.Driver(entsql.OpenDB(dialect.Postgres, db)))
-
-	t.Cleanup(func() { _ = client.Close() })
-	require.NoError(t, db.Ping(), "the named test database is unreachable")
-
-	var one sql.NullString
-	if err := db.QueryRow(`SELECT email_thread_id FROM email_logs LIMIT 1`).Scan(&one); err != nil && err != sql.ErrNoRows {
-		require.NoError(t, err, "the named test database has no dunning email tables")
-	}
-
-	log, err := logger.NewLogger(&config.Configuration{Logging: config.LoggingConfig{Level: types.LogLevelInfo}})
-	require.NoError(t, err)
-
-	return db, postgres.NewClient(&postgres.EntClients{Writer: client, Reader: client}, log, nil), log
-}
-
 // A reply whose recording transaction began before the reminder was approved, and so reached the invoice's lock only
 // after it, still stops the reminder: its recorded time is taken once the lock is held, not when the transaction began.
 func TestCustomerReplyRecordedAfterTheApprovalStopsTheReminder(t *testing.T) {
-	raw, db, log := realPostgres(t)
+	raw, db, log := testutil.RealPostgres(t)
 	p := &emailThreadService{ServiceParams{DB: db, Logger: log, EmailThreadRepo: entrepo.NewEmailThreadRepository(db, log), EmailLogRepo: entrepo.NewEmailLogRepository(db, log)}}
 	tenantID := types.GenerateUUIDWithPrefix("tenant")
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), "env_lockwait")
@@ -394,10 +343,8 @@ func TestCustomerReplyRecordedAfterTheApprovalStopsTheReminder(t *testing.T) {
 		if _, err := db.Writer(txCtx).ExecContext(txCtx, `SELECT 1`); err != nil { // the reply's transaction has begun
 			return err
 		}
-		// The reminder is approved on another connection, by the database's clock, before the reply takes the lock.
-		if err := raw.QueryRow(`SELECT clock_timestamp()`).Scan(&approvedAt); err != nil {
-			return err
-		}
+		// The reminder is approved, by the app's clock that also stamps the reply, before the reply takes the lock.
+		approvedAt = time.Now()
 
 		if err := p.lockThreadInvoice(txCtx, threadID); err != nil {
 			return err
@@ -422,7 +369,7 @@ func TestCustomerReplyRecordedAfterTheApprovalStopsTheReminder(t *testing.T) {
 // A thread first recorded while a settlement holds the invoice cannot read the invoice as still owed: it waits for
 // the settlement (here, until its lock timeout), and once the payment commits it records the thread closed.
 func TestThreadRecordedDuringASettlementWaitsForIt(t *testing.T) {
-	raw, db, log := realPostgres(t)
+	raw, db, log := testutil.RealPostgres(t)
 	p := &emailThreadService{ServiceParams{DB: db, Logger: log, EmailThreadRepo: entrepo.NewEmailThreadRepository(db, log), InvoiceRepo: entrepo.NewInvoiceRepository(db, log)}}
 	tenantID, envID := types.GenerateUUIDWithPrefix("tenant"), "env_settle"
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), envID)
@@ -485,7 +432,7 @@ func TestThreadRecordedDuringASettlementWaitsForIt(t *testing.T) {
 // A customer message is stored once per thread: a second delivery to the same thread is dropped. Provider message ids
 // are unique across email_logs, so a copy in another tenant's thread is ignored without touching the first.
 func TestCustomerMessageIsStoredOncePerThread(t *testing.T) {
-	raw, db, log := realPostgres(t)
+	raw, db, log := testutil.RealPostgres(t)
 	p := &emailThreadService{ServiceParams{EmailLogRepo: entrepo.NewEmailLogRepository(db, log)}}
 	providerMessageID := types.GenerateUUIDWithPrefix("msg")
 	record := func(tenantID string) (string, bool, bool) {
@@ -570,7 +517,7 @@ func (f *recoveryFixture) mailboxes(repo connection.Repository) MailboxService {
 
 func newRecoveryFixture(t *testing.T) *recoveryFixture {
 	t.Helper()
-	raw, db, log := realPostgres(t)
+	raw, db, log := testutil.RealPostgres(t)
 	f := &recoveryFixture{raw: raw, tenantID: types.GenerateUUIDWithPrefix("tenant"), connID: types.GenerateUUIDWithPrefix("conn")}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -902,16 +849,13 @@ func TestMailboxReminderShowsInItsThreadAsWritten(t *testing.T) {
 	logID := f.emailLog(t, types.EmailDeliveryStatusQueued, map[string]string{emaillog.MetaReminderBody: "Hi Acme,\n\nPlease pay INV-1."})
 	f.recordedSend(ctx, t, logID, emailtypes.SendResult{ProviderMessageID: "msg-out", ProviderThreadID: "pthread-1"}, false,
 		"Hi Acme,\n\nPlease pay INV-1.", []string{"INV-1.pdf"})
-	threads, err := f.svc.listThreadsOfInvoices(ctx, []string{"inv_recover"})
+
+	threads, err := f.svc.ListInvoiceThreads(ctx, "inv_recover")
 	require.NoError(t, err)
-	require.Len(t, threads, 1)
-	filter := threadLogFilter(threads[0].ID)
-	filter.AnyStatus, filter.SentOnly = false, true
-	messages, err := f.svc.EmailLogRepo.List(ctx, filter)
-	require.NoError(t, err)
-	require.Len(t, messages, 1)
-	msg := messages[0]
-	require.Equal(t, "Hi Acme,\n\nPlease pay INV-1.", lo.FromPtr(msg.BodyText), "the text written, without the email's layout")
+	require.Len(t, threads.Threads, 1)
+	require.Len(t, threads.Threads[0].Messages, 1)
+	msg := threads.Threads[0].Messages[0]
+	require.Equal(t, "Hi Acme,\n\nPlease pay INV-1.", msg.BodyText, "the text written, without the email's layout")
 	require.Equal(t, []string{"INV-1.pdf"}, msg.Attachments)
 }
 
@@ -1098,11 +1042,10 @@ func TestMessageClaimingTheMailboxDoesNotStopAnApprovedReminder(t *testing.T) {
 	threadID, replied := f.threadState(t)
 	require.True(t, replied())
 
-	var (
-		invoiceID  string
-		approvedAt time.Time
-	)
-	require.NoError(t, f.raw.QueryRow(`SELECT entity_id, clock_timestamp() FROM email_threads WHERE id = $1`, threadID).Scan(&invoiceID, &approvedAt))
+	// Approved by the app's clock, which also stamps when a reply was recorded.
+	var invoiceID string
+	require.NoError(t, f.raw.QueryRow(`SELECT entity_id FROM email_threads WHERE id = $1`, threadID).Scan(&invoiceID))
+	approvedAt := time.Now()
 
 	claim := f.reply("pthread-lost")
 	claim.From, claim.To = []nylas.Address{{Email: "AR@flex.test"}}, []nylas.Address{{Email: "ap@acme.test"}}
@@ -1207,7 +1150,7 @@ func TestConnectionHoldsGrantOnlyWhilePublishedWithIt(t *testing.T) {
 // holds that grant, in its own tenant and environment.
 func TestGrantHoldersAreFoundAcrossTenantsAndLockedWhileHeld(t *testing.T) {
 	f := newRecoveryFixture(t)
-	mailboxes := f.mailboxes(entrepo.NewConnectionRepository(f.svc.DB, f.svc.Logger, nil))
+	mailboxes := f.mailboxes(entrepo.NewConnectionRepository(f.svc.DB, f.svc.Logger, testutil.NewInMemoryRedis()))
 	hash := f.svc.EncryptionService.Hash(recoveryGrant)
 
 	holders, err := mailboxes.grantHolders(context.Background(), hash)
@@ -1235,6 +1178,13 @@ func TestGrantHoldersAreFoundAcrossTenantsAndLockedWhileHeld(t *testing.T) {
 	require.True(t, locked(ctx, hash))
 	require.False(t, locked(ctx, f.svc.EncryptionService.Hash("another-grant")), "reconnected with another grant")
 	require.False(t, locked(types.SetEnvironmentID(ctx, "env_other"), hash), "another environment cannot lock it")
+
+	require.NoError(t, mailboxes.markGrantDisconnected(context.Background(), recoveryGrant, time.Now()))
+
+	var status string
+
+	require.NoError(t, f.raw.QueryRow(`SELECT COALESCE(metadata->>$1, '') FROM connections WHERE id = $2`, types.MailboxMetaSenderStatus, f.connID).Scan(&status))
+	require.Equal(t, string(types.MailboxStatusReauthRequired), status, "persisted on the mailbox")
 }
 
 // Removing a mailbox archives it only while the grant it read is still the stored one, so the grant it revokes is the

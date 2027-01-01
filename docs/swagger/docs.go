@@ -2838,6 +2838,53 @@ const docTemplate = `{
                 "x-scope": "read"
             }
         },
+        "/collections/reminders/{id}/threads": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Collections"
+                ],
+                "summary": "List email conversations for a reminder",
+                "operationId": "listReminderEmailThreads",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Invoice ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/EmailThreadsResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Collections is not enabled for this environment",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            }
+        },
         "/commitments": {
             "post": {
                 "security": [
@@ -26436,6 +26483,9 @@ const docTemplate = `{
                 "invoice_number": {
                     "type": "string"
                 },
+                "last_reply_at": {
+                    "type": "string"
+                },
                 "paid_at": {
                     "type": "string"
                 },
@@ -26447,6 +26497,9 @@ const docTemplate = `{
                 },
                 "reminder_tone": {
                     "$ref": "#/definitions/types.ReminderTone"
+                },
+                "reply_count": {
+                    "type": "integer"
                 }
             }
         },
@@ -31111,6 +31164,82 @@ const docTemplate = `{
                 }
             }
         },
+        "EmailMessageResponse": {
+            "type": "object",
+            "properties": {
+                "attachments": {
+                    "description": "Attachments names the files the email carried, such as the invoice PDF.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "body_text": {
+                    "type": "string"
+                },
+                "direction": {
+                    "type": "string"
+                },
+                "from_address": {
+                    "type": "string"
+                },
+                "from_name": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "sent_at": {
+                    "type": "string"
+                },
+                "subject": {
+                    "type": "string"
+                },
+                "to_addresses": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "EmailThreadResponse": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "last_message_at": {
+                    "type": "string"
+                },
+                "messages": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/EmailMessageResponse"
+                    }
+                },
+                "provider": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "subject": {
+                    "type": "string"
+                }
+            }
+        },
+        "EmailThreadsResponse": {
+            "type": "object",
+            "properties": {
+                "threads": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/EmailThreadResponse"
+                    }
+                }
+            }
+        },
         "EntitlementResponse": {
             "type": "object",
             "properties": {
@@ -33239,6 +33368,12 @@ const docTemplate = `{
                 },
                 "invoice_number": {
                     "type": "string"
+                },
+                "last_reply_at": {
+                    "type": "string"
+                },
+                "reply_count": {
+                    "type": "integer"
                 },
                 "status": {
                     "$ref": "#/definitions/types.ReminderStatus"
@@ -35955,6 +36090,13 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/CollectionsCurrencyTotal"
                     }
+                },
+                "replies": {
+                    "type": "integer"
+                },
+                "replies_answered": {
+                    "description": "RepliesAnswered counts the invoices whose customer replied and was answered since: Replies' progress.",
+                    "type": "integer"
                 },
                 "skipped": {
                     "type": "integer"
@@ -44789,8 +44931,8 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                604800000000000,
                 7200000000000,
+                604800000000000,
                 3600000000000
             ],
             "properties": {
@@ -44802,8 +44944,8 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "CollectionsPaidWindow",
                 "ExportWorkflowTimeout",
+                "CollectionsPaidWindow",
                 "EntitlementGrantMinDuration"
             ]
         },
@@ -50592,6 +50734,7 @@ const docTemplate = `{
                 "not_due",
                 "overdue",
                 "chasing",
+                "replied",
                 "held",
                 "paid_this_week"
             ],
@@ -50599,6 +50742,7 @@ const docTemplate = `{
                 "CollectionsColumnNotDue",
                 "CollectionsColumnOverdue",
                 "CollectionsColumnChasing",
+                "CollectionsColumnReplied",
                 "CollectionsColumnHeld",
                 "CollectionsColumnPaidThisWeek"
             ]

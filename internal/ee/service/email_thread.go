@@ -3,10 +3,14 @@ package service
 import (
 	"context"
 	"errors"
+	"net/http"
+	"sort"
 	"strings"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
+	collectionsdomain "github.com/flexprice/flexprice/internal/domain/collections"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
@@ -34,6 +38,16 @@ type EmailThreadService interface {
 
 	// AwaitingReplySince reports whether the invoice's customer wrote after since and is awaiting an answer.
 	AwaitingReplySince(ctx context.Context, invoiceID string, since time.Time) (bool, error)
+
+	// ListInvoiceThreads lists the invoice's threads with their sent messages, the newest conversation first.
+	ListInvoiceThreads(ctx context.Context, invoiceID string) (*dto.EmailThreadsResponse, error)
+
+	// AttachReplies sets each invoice's customer reply count and latest reply time.
+	AttachReplies(ctx context.Context, invoices []collectionsdomain.InvoiceWithReminder) error
+
+	// HandleNylasWebhook records a message the mailbox sent or received, or marks the mailboxes of an expired or
+	// deleted grant for reconnection.
+	HandleNylasWebhook(ctx context.Context, body []byte, header http.Header) error
 
 	// CloseInvoiceThreads closes the invoice's open threads.
 	CloseInvoiceThreads(ctx context.Context, invoiceID string) error
@@ -209,6 +223,65 @@ func (s *emailThreadService) recomputeReplyState(ctx context.Context, threadID, 
 	t.LastReplyAt = state.lastReply
 
 	return s.EmailThreadRepo.Update(ctx, t)
+}
+
+func (s *emailThreadService) ListInvoiceThreads(ctx context.Context, invoiceID string) (*dto.EmailThreadsResponse, error) {
+	threads, err := s.EmailThreadRepo.List(ctx, &types.EmailThreadFilter{
+		QueryFilter: types.NewNoLimitQueryFilter(),
+		EntityType:  types.SystemEntityTypeInvoice,
+		EntityIDs:   []string{invoiceID},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	resp := &dto.EmailThreadsResponse{Threads: make([]*dto.EmailThreadResponse, 0, len(threads))}
+	if len(threads) == 0 {
+		return resp, nil
+	}
+
+	threadsByID := make(map[string]*dto.EmailThreadResponse, len(threads))
+	for _, t := range threads {
+		thread := dto.NewEmailThreadResponse(t)
+		threadsByID[t.ID] = thread
+		resp.Threads = append(resp.Threads, thread)
+	}
+
+	filter := threadLogFilter(lo.Keys(threadsByID)...)
+	filter.AnyStatus = false
+	filter.SentOnly = true
+
+	messages, err := s.EmailLogRepo.List(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+
+	// Messages run oldest first, so each thread's last message, and its LastMessageAt, is its newest.
+	sort.SliceStable(messages, func(i, j int) bool { return writtenAfter(messages[j], messages[i]) })
+
+	newestByThread := make(map[string]*emaillog.EmailLog, len(threads))
+	for _, m := range messages {
+		threadID := lo.FromPtr(m.EmailThreadID)
+
+		thread, ok := threadsByID[threadID]
+		if !ok {
+			continue
+		}
+
+		newestByThread[threadID] = m
+		thread.LastMessageAt = m.SentAt
+		thread.Messages = append(thread.Messages, dto.NewEmailMessageResponse(m))
+	}
+
+	// The thread with the newest message comes first.
+	sort.SliceStable(resp.Threads, func(i, j int) bool {
+		a := newestByThread[resp.Threads[i].ID]
+		b := newestByThread[resp.Threads[j].ID]
+
+		return a != nil && (b == nil || writtenAfter(a, b))
+	})
+
+	return resp, nil
 }
 
 // recordThreadMessage returns the stored message's id and false for a repeat, or "" when the provider message is stored
@@ -762,6 +835,40 @@ func (s *emailThreadService) AwaitingReplySince(ctx context.Context, invoiceID s
 	return lo.ContainsBy(replies, func(e *emaillog.EmailLog) bool { return e.CreatedAt.After(since) }), nil
 }
 
+func (s *emailThreadService) AttachReplies(ctx context.Context, invoices []collectionsdomain.InvoiceWithReminder) error {
+	invoiceIDs := lo.Map(invoices, func(r collectionsdomain.InvoiceWithReminder, _ int) string { return r.InvoiceID })
+
+	threads, err := s.listThreadsOfInvoices(ctx, invoiceIDs)
+	if err != nil {
+		return err
+	}
+
+	replies, err := s.listCustomerReplies(ctx, threads)
+	if err != nil {
+		return err
+	}
+
+	invoiceOf := lo.SliceToMap(threads, func(t *emailthread.EmailThread) (string, string) { return t.ID, t.EntityID })
+	counts := map[string]int{}
+	latest := map[string]*time.Time{}
+
+	for _, e := range replies {
+		invoiceID := invoiceOf[lo.FromPtr(e.EmailThreadID)]
+
+		counts[invoiceID]++
+		if e.SentAt != nil && (latest[invoiceID] == nil || e.SentAt.After(*latest[invoiceID])) {
+			latest[invoiceID] = e.SentAt
+		}
+	}
+
+	for i := range invoices {
+		invoices[i].ReplyCount = counts[invoices[i].InvoiceID]
+		invoices[i].LastReplyAt = latest[invoices[i].InvoiceID]
+	}
+
+	return nil
+}
+
 // A Nylas notification names only the grant, so these reads go across tenants, keep only threads and emails in their
 // mailbox's tenant and environment, and read the writer since a replica may lag.
 
@@ -1225,5 +1332,38 @@ func (s *emailThreadService) afterFailedReconcile(ctx context.Context, logID str
 
 	if err := s.noteReconcile(ctx, logID, thread, func(next *emaillog.EmailLog) { next.Metadata[emailMetaReconcileFailedAt] = failedAt }); err != nil {
 		s.Logger.Error(ctx, "could not note a failed mailbox reconcile", "error", err, "email_log_id", logID)
+	}
+}
+
+func (s *emailThreadService) HandleNylasWebhook(ctx context.Context, body []byte, header http.Header) error {
+	event, err := nylas.ReadWebhook(body, header, s.Config.Email.Nylas.WebhookSecret)
+	if err != nil {
+		return err
+	}
+
+	switch {
+	case event.Type.IsMessage():
+		msg, err := nylas.DecodeWebhook[nylas.MessageWebhook](body)
+		if err != nil {
+			return err
+		}
+
+		return s.recordNylasMessage(ctx, &msg.Data.Object, event.Type.Truncated(), event.Type.Updated())
+	case event.Type.IsGrant():
+		grant, err := nylas.DecodeWebhook[nylas.GrantWebhook](body)
+		if err != nil {
+			return err
+		}
+
+		expiredAt := clock.Now()
+		if grant.Time > 0 {
+			expiredAt = time.Unix(grant.Time, 0).UTC()
+		}
+
+		return NewMailboxService(s.ServiceParams).markGrantDisconnected(ctx, grant.Data.Object.GrantID, expiredAt)
+	default:
+		// Acknowledged, so Nylas does not retry a notification the webhook was not subscribed to handle.
+		s.Logger.Info(ctx, "ignoring nylas webhook of an unhandled type", "webhook_type", event.Type)
+		return nil
 	}
 }

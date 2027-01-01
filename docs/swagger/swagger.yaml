@@ -2619,6 +2619,8 @@ definitions:
         type: string
       invoice_number:
         type: string
+      last_reply_at:
+        type: string
       paid_at:
         type: string
       reminder_status:
@@ -2627,6 +2629,8 @@ definitions:
         type: string
       reminder_tone:
         $ref: '#/definitions/types.ReminderTone'
+      reply_count:
+        type: integer
     type: object
   CollectionsRange:
     properties:
@@ -6037,6 +6041,57 @@ definitions:
       updated_by:
         type: string
     type: object
+  EmailMessageResponse:
+    properties:
+      attachments:
+        description: Attachments names the files the email carried, such as the invoice
+          PDF.
+        items:
+          type: string
+        type: array
+      body_text:
+        type: string
+      direction:
+        type: string
+      from_address:
+        type: string
+      from_name:
+        type: string
+      id:
+        type: string
+      sent_at:
+        type: string
+      subject:
+        type: string
+      to_addresses:
+        items:
+          type: string
+        type: array
+    type: object
+  EmailThreadResponse:
+    properties:
+      id:
+        type: string
+      last_message_at:
+        type: string
+      messages:
+        items:
+          $ref: '#/definitions/EmailMessageResponse'
+        type: array
+      provider:
+        type: string
+      status:
+        type: string
+      subject:
+        type: string
+    type: object
+  EmailThreadsResponse:
+    properties:
+      threads:
+        items:
+          $ref: '#/definitions/EmailThreadResponse'
+        type: array
+    type: object
   EntitlementResponse:
     properties:
       addon:
@@ -7594,6 +7649,10 @@ definitions:
         type: string
       invoice_number:
         type: string
+      last_reply_at:
+        type: string
+      reply_count:
+        type: integer
       status:
         $ref: '#/definitions/types.ReminderStatus'
       status_reason:
@@ -9521,6 +9580,12 @@ definitions:
         items:
           $ref: '#/definitions/CollectionsCurrencyTotal'
         type: array
+      replies:
+        type: integer
+      replies_answered:
+        description: 'RepliesAnswered counts the invoices whose customer replied and
+          was answered since: Replies'' progress.'
+        type: integer
       skipped:
         type: integer
       to_review:
@@ -15849,8 +15914,8 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 604800000000000
     - 7200000000000
+    - 604800000000000
     - 3600000000000
     properties:
       unit:
@@ -15859,8 +15924,8 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - CollectionsPaidWindow
     - ExportWorkflowTimeout
+    - CollectionsPaidWindow
     - EntitlementGrantMinDuration
   types.DurationUnit:
     enum:
@@ -20277,6 +20342,7 @@ definitions:
     - not_due
     - overdue
     - chasing
+    - replied
     - held
     - paid_this_week
     type: string
@@ -20284,6 +20350,7 @@ definitions:
     - CollectionsColumnNotDue
     - CollectionsColumnOverdue
     - CollectionsColumnChasing
+    - CollectionsColumnReplied
     - CollectionsColumnHeld
     - CollectionsColumnPaidThisWeek
   types.ContractChargeKind:
@@ -23862,6 +23929,36 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Get reminder draft
+      tags:
+      - Collections
+      x-scope: read
+  /collections/reminders/{id}/threads:
+    get:
+      operationId: listReminderEmailThreads
+      parameters:
+      - description: Invoice ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/EmailThreadsResponse'
+        "403":
+          description: Collections is not enabled for this environment
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List email conversations for a reminder
       tags:
       - Collections
       x-scope: read

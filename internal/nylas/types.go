@@ -119,3 +119,32 @@ type folderListResponse struct {
 	Data       []Folder `json:"data"`
 	NextCursor string   `json:"next_cursor"`
 }
+
+// WebhookEvent is read first to choose the struct the body is decoded into.
+type WebhookEvent struct {
+	Type WebhookType `json:"type"`
+}
+
+// MessageWebhook is a message notification.
+type MessageWebhook struct {
+	Data messageWebhookData `json:"data"`
+}
+
+type messageWebhookData struct {
+	Object Message `json:"object"`
+}
+
+// GrantWebhook is a grant notification.
+type GrantWebhook struct {
+	// Time is when Nylas raised the notification, in Unix seconds; a redelivery keeps it.
+	Time int64            `json:"time"`
+	Data grantWebhookData `json:"data"`
+}
+
+type grantWebhookData struct {
+	Object grantWebhookObject `json:"object"`
+}
+
+type grantWebhookObject struct {
+	GrantID string `json:"grant_id"`
+}
