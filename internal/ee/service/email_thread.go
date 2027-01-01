@@ -2197,8 +2197,9 @@ func (s *emailThreadService) sendThreadReply(ctx context.Context, client nylas.C
 
 // replySendSlots leaves the rest of the writer pool to other work. replyRecordWait bounds recording an outcome after
 // the request has gone, so a cleanup waiting on an exhausted pool still frees its slot.
-var (
-	replySendSlots  = make(chan struct{}, 3)
+var replySendSlots = make(chan struct{}, 3)
+
+const (
 	replySendWait   = 10 * time.Second
 	replyRecordWait = 30 * time.Second
 )

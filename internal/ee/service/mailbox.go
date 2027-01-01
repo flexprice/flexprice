@@ -61,7 +61,6 @@ type mailboxService struct {
 	encryption        security.EncryptionService
 	config            *config.Configuration
 	logger            *logger.Logger
-	now               func() time.Time
 }
 
 // NewMailboxService builds the mailbox service from ServiceParams; its client is nil when Nylas is not configured.
@@ -74,7 +73,6 @@ func NewMailboxService(params ServiceParams) MailboxService {
 		encryption:        params.EncryptionService,
 		config:            params.Config,
 		logger:            params.Logger,
-		now:               clock.Now,
 	}
 }
 
