@@ -512,7 +512,7 @@ func (s *emailThreadService) recordInvoiceThread(ctx context.Context, t *emailth
 	}
 
 	t.ThreadStatus = types.EmailThreadStatusOpen
-	if inv.PaidInFull() {
+	if inv.NoLongerOwed() {
 		t.ThreadStatus = types.EmailThreadStatusClosed
 	}
 

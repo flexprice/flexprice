@@ -87,18 +87,20 @@ func TestWrittenAfterEqualSecondIsIndependentOfRecordingOrder(t *testing.T) {
 func TestRecordInvoiceThread_ReusesTheProviderThread(t *testing.T) {
 	tests := []struct {
 		name       string
+		invoice    types.InvoiceStatus
 		payment    types.PaymentStatus
 		wantStatus types.EmailThreadStatus
 	}{
 		{name: "owed invoice opens the thread", payment: types.PaymentStatusPending, wantStatus: types.EmailThreadStatusOpen},
 		{name: "paid invoice records the thread closed", payment: types.PaymentStatusSucceeded, wantStatus: types.EmailThreadStatusClosed},
+		{name: "voided invoice records the thread closed", invoice: types.InvoiceStatusVoided, payment: types.PaymentStatusPending, wantStatus: types.EmailThreadStatusClosed},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_a"), "env_a")
 			invoices := testutil.NewInMemoryInvoiceStore()
 			require.NoError(t, invoices.Create(ctx, &invoice.Invoice{
-				ID: "inv_1", InvoiceStatus: types.InvoiceStatusFinalized, PaymentStatus: tt.payment,
+				ID: "inv_1", InvoiceStatus: lo.CoalesceOrEmpty(tt.invoice, types.InvoiceStatusFinalized), PaymentStatus: tt.payment,
 				EnvironmentID: "env_a", BaseModel: types.GetDefaultBaseModel(ctx),
 			}))
 
