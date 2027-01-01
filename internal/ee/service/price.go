@@ -337,7 +337,7 @@ func (s *priceService) preparePriceForCreation(ctx context.Context, req *dto.Cre
 		}
 	}
 
-	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+	settingsSvc := NewSettingsService(s.ServiceParams)
 	ccCfg, err := GetSetting[types.CustomCurrencyConfig](ctx, settingsSvc, types.SettingKeyCustomCurrencyConfig)
 	if err != nil {
 		return nil, err

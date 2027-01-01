@@ -1165,7 +1165,7 @@ func (s *entitlementService) entitlementAlertsEnabled(ctx context.Context) (bool
 	if !s.Config.UsageAlerts.Enabled || !s.Config.UsageAlerts.EntitlementAlertsEnabled {
 		return false, nil
 	}
-	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+	settingsSvc := NewSettingsService(s.ServiceParams)
 	cfg, err := GetSetting[types.AlertToggleConfig](ctx, settingsSvc, types.SettingKeyEntitlementAlertConfig)
 	if err != nil && !ierr.IsNotFound(err) {
 		return false, err

@@ -161,7 +161,7 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 			Mark(ierr.ErrValidation)
 	}
 	sub := req.ToSubscription(ctx)
-	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+	settingsSvc := NewSettingsService(s.ServiceParams)
 	ccCfg, err := GetSetting[types.CustomCurrencyConfig](ctx, settingsSvc, types.SettingKeyCustomCurrencyConfig)
 	if err != nil {
 		return nil, err
@@ -799,7 +799,7 @@ func (s *subscriptionService) CreateSubscription(ctx context.Context, req dto.Cr
 
 		if skipped || !invResp.AmountDue.GreaterThan(decimal.Zero) {
 			if !skipped {
-				settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+				settingsSvc := NewSettingsService(s.ServiceParams)
 				invoiceConfig, err := GetSetting[types.InvoiceConfig](ctx, settingsSvc, types.SettingKeyInvoiceConfig)
 				if err != nil {
 					if archErr := s.archiveDraftCheckoutSubscription(ctx, response.ID); archErr != nil {
@@ -4717,7 +4717,7 @@ func (s *subscriptionService) PauseSubscription(
 					Mark(ierr.ErrValidation)
 			}
 		} else {
-			settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+			settingsSvc := NewSettingsService(s.ServiceParams)
 			subscriptionConfig, err := GetSetting[settings.SubscriptionConfig](txCtx, settingsSvc, types.SettingKeySubscriptionConfig)
 			if err != nil {
 				return err
@@ -6030,7 +6030,7 @@ func (s *subscriptionService) ProcessOverdueSubscriptionInvoices(ctx context.Con
 		return nil
 	}
 
-	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+	settingsSvc := NewSettingsService(s.ServiceParams)
 	now := clock.Now()
 	var failures []error
 	for _, env := range envs {
@@ -6262,7 +6262,7 @@ func (s *subscriptionService) ProcessAutoCancellationSubscriptions(ctx context.C
 
 	totalCanceledCount := 0
 	totalFailedCount := 0
-	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+	settingsSvc := NewSettingsService(s.ServiceParams)
 
 	// Process each tenant x environment combination
 	for _, env := range envs {
@@ -9230,7 +9230,7 @@ func (s *subscriptionService) ListEarlyCycleEnvironments(ctx context.Context) ([
 // ListEarlyCycleSubscriptions returns the subscriptions of the environment on ctx whose cycle invoice is due early and
 // not raised yet.
 func (s *subscriptionService) ListEarlyCycleSubscriptions(ctx context.Context) ([]*subscription.Subscription, error) {
-	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+	settingsSvc := NewSettingsService(s.ServiceParams)
 	config, err := GetSetting[settings.SubscriptionConfig](ctx, settingsSvc, types.SettingKeySubscriptionConfig)
 	if err != nil {
 		return nil, err
@@ -9288,7 +9288,7 @@ func (s *subscriptionService) ListEarlyCycleSubscriptions(ctx context.Context) (
 // IsEarlyCycleDue reports whether the subscription's cycle invoice for its current period is due now, ahead of the
 // period end, under renewal_invoice_lead_days. The billing workflow checks it on fresh data before raising it.
 func (s *subscriptionService) IsEarlyCycleDue(ctx context.Context, subscriptionID string) (bool, error) {
-	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+	settingsSvc := NewSettingsService(s.ServiceParams)
 	config, err := GetSetting[settings.SubscriptionConfig](ctx, settingsSvc, types.SettingKeySubscriptionConfig)
 	if err != nil {
 		return false, err

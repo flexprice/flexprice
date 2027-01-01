@@ -241,7 +241,7 @@ func (s *walletService) CreateWallet(ctx context.Context, req *dto.CreateWalletR
 	// Convert to domain wallet model
 	w := req.ToWallet(ctx)
 
-	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+	settingsSvc := NewSettingsService(s.ServiceParams)
 	ccCfg, err := GetSetting[types.CustomCurrencyConfig](ctx, settingsSvc, types.SettingKeyCustomCurrencyConfig)
 	if err != nil {
 		return nil, err
@@ -692,7 +692,7 @@ func (s *walletService) TopUpWallet(ctx context.Context, walletID string, req *d
 	}
 
 	if req.TransactionReason == types.TransactionReasonFreeCredit {
-		settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+		settingsSvc := NewSettingsService(s.ServiceParams)
 		topupCfg, err := GetSetting[settings.WalletTopupConfig](ctx, settingsSvc, types.SettingKeyWalletTopupConfig)
 		if err != nil {
 			return nil, err
@@ -1750,7 +1750,7 @@ func (s *walletService) logCreditBalanceAlert(ctx context.Context, w *wallet.Wal
 		alertSettings = w.AlertSettings
 	} else {
 		// Fall back to tenant-level settings (GetSetting handles defaults automatically)
-		settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+		settingsSvc := NewSettingsService(s.ServiceParams)
 		walletAlertSettings, err := GetSetting[types.AlertSettings](ctx, settingsSvc, types.SettingKeyWalletBalanceAlertConfig)
 		if err != nil {
 			s.Logger.Error(ctx, "failed to get wallet alert config from tenant settings",
@@ -3360,7 +3360,7 @@ func (s *walletService) pendingCharges(ctx context.Context, w *wallet.Wallet, us
 
 	pending := usageNetOfDraftCredits(usage, resp.CurrentPeriodCreditsApplied)
 	wbCfg, err := GetSetting[settings.WalletBalanceConfig](
-		ctx, NewSettingsService(s.ServiceParams).(*settingsService), types.SettingKeyWalletBalanceConfig)
+		ctx, NewSettingsService(s.ServiceParams), types.SettingKeyWalletBalanceConfig)
 	if err != nil {
 		return decimal.Zero, nil, err
 	}

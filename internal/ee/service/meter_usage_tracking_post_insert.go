@@ -406,7 +406,7 @@ func executeCustomerOnboardingForEvent(ctx context.Context, params ServiceParams
 // effectiveUsageAlertTiming applies the tenant's usage_alert_config over the deployment defaults.
 func (s *meterUsageTrackingService) effectiveUsageAlertTiming(ctx context.Context) (delay, staleAfter time.Duration) {
 	delay, staleAfter = s.Config.UsageAlerts.ScheduleDelay, s.Config.UsageAlerts.StaleAfter
-	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+	settingsSvc := NewSettingsService(s.ServiceParams)
 
 	tenantCfg, err := GetSetting[settings.UsageAlertConfig](ctx, settingsSvc, types.SettingKeyUsageAlertConfig)
 	if err != nil {
@@ -428,7 +428,7 @@ func (s *meterUsageTrackingService) effectiveUsageAlertTiming(ctx context.Contex
 // effectiveUsageAlertFlags AND-combines the deployment-level config flags with the per-tenant setting toggles.
 // Fail-closed: any settings-read error treats that setting as disabled (matches the wallet gate's behaviour and prevents a transient DB blip from mass-firing evaluations).
 func (s *meterUsageTrackingService) effectiveUsageAlertFlags(ctx context.Context) (wallet, spend, entitlement bool) {
-	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+	settingsSvc := NewSettingsService(s.ServiceParams)
 
 	if s.Config.UsageAlerts.WalletAlertsEnabled {
 		walletCfg, err := GetSetting[types.AlertSettings](ctx, settingsSvc, types.SettingKeyWalletBalanceAlertConfig)

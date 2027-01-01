@@ -543,14 +543,12 @@ func (s *userService) InviteUser(ctx context.Context, req *dto.CreateUserRequest
 			WithReportableDetails(map[string]interface{}{"email": req.Email}).
 			Mark(ierr.ErrAlreadyExists)
 	}
-	// Enforce per-tenant user limit from add_user_config (GetSetting returns default when not set)
-	svc, ok := s.settingsService.(*settingsService)
-	if !ok || svc == nil {
+	if s.settingsService == nil {
 		return nil, nil, ierr.NewError("settings service not configured").
 			WithHint("User creation requires settings service for add_user_config.").
 			Mark(ierr.ErrValidation)
 	}
-	addUserConfig, err := GetSetting[settings.TenantConfig](ctx, svc, types.SettingKeyTenantConfig)
+	addUserConfig, err := GetSetting[settings.TenantConfig](ctx, s.settingsService, types.SettingKeyTenantConfig)
 	if err != nil {
 		return nil, nil, err
 	}
