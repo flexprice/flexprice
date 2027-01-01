@@ -5,8 +5,11 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/collections"
+	"github.com/flexprice/flexprice/internal/domain/emaillog"
+	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 )
 
@@ -329,6 +332,32 @@ type EmailMessageResponse struct {
 	SentAt      *time.Time `json:"sent_at,omitempty"`
 	// Attachments names the files the email carried, such as the invoice PDF.
 	Attachments []string `json:"attachments,omitempty"`
+}
+
+// NewEmailThreadResponse is the thread without its messages, which the caller adds.
+func NewEmailThreadResponse(t *emailthread.EmailThread) *EmailThreadResponse {
+	return &EmailThreadResponse{
+		ID:       t.ID,
+		Provider: string(t.Provider),
+		Status:   string(t.ThreadStatus),
+		Subject:  lo.FromPtr(t.Subject),
+		Messages: []*EmailMessageResponse{},
+	}
+}
+
+func NewEmailMessageResponse(e *emaillog.EmailLog) *EmailMessageResponse {
+	return &EmailMessageResponse{
+		ID:        e.ID,
+		Direction: string(e.Direction),
+		// A sent email's From may carry a display name, which the thread shows apart.
+		FromAddress: types.BareAddress(e.FromAddress),
+		FromName:    lo.FromPtr(e.FromName),
+		ToAddresses: e.ToAddresses,
+		Subject:     e.Subject,
+		BodyText:    lo.FromPtr(e.BodyText),
+		SentAt:      e.SentAt,
+		Attachments: e.Attachments,
+	}
 }
 
 // ListRemindersRequest filters the reminder draft list; every field is optional.
