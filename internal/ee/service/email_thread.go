@@ -242,13 +242,7 @@ func (s *emailThreadService) ListInvoiceThreads(ctx context.Context, invoiceID s
 
 	threadsByID := make(map[string]*dto.EmailThreadResponse, len(threads))
 	for _, t := range threads {
-		thread := &dto.EmailThreadResponse{
-			ID:       t.ID,
-			Provider: string(t.Provider),
-			Status:   string(t.ThreadStatus),
-			Subject:  lo.FromPtr(t.Subject),
-			Messages: []*dto.EmailMessageResponse{},
-		}
+		thread := dto.NewEmailThreadResponse(t)
 		threadsByID[t.ID] = thread
 		resp.Threads = append(resp.Threads, thread)
 	}
@@ -276,18 +270,7 @@ func (s *emailThreadService) ListInvoiceThreads(ctx context.Context, invoiceID s
 
 		newestByThread[threadID] = m
 		thread.LastMessageAt = m.SentAt
-		// A sent email's From may carry a display name, which the thread shows apart.
-		thread.Messages = append(thread.Messages, &dto.EmailMessageResponse{
-			ID:          m.ID,
-			Direction:   string(m.Direction),
-			FromAddress: types.BareAddress(m.FromAddress),
-			FromName:    lo.FromPtr(m.FromName),
-			ToAddresses: m.ToAddresses,
-			Subject:     m.Subject,
-			BodyText:    lo.FromPtr(m.BodyText),
-			SentAt:      m.SentAt,
-			Attachments: m.Attachments,
-		})
+		thread.Messages = append(thread.Messages, dto.NewEmailMessageResponse(m))
 	}
 
 	// The thread with the newest message comes first.
