@@ -21,6 +21,7 @@ func TestDunningThreadsConsumer_ClosesSettledInvoiceThreads(t *testing.T) {
 		name       string
 		event      types.WebhookEventName
 		invoiceID  string
+		invoice    types.InvoiceStatus
 		payment    types.PaymentStatus
 		remaining  int64
 		wantClosed bool
@@ -29,6 +30,8 @@ func TestDunningThreadsConsumer_ClosesSettledInvoiceThreads(t *testing.T) {
 		{name: "overpaid closes the thread", payment: types.PaymentStatusOverpaid, wantClosed: true},
 		{name: "succeeded with money owed keeps the thread open", payment: types.PaymentStatusSucceeded, remaining: 5},
 		{name: "partial payment keeps the thread open", payment: types.PaymentStatusPending, remaining: 5},
+		{name: "voiding closes the thread", event: types.WebhookEventInvoiceUpdateVoided, invoice: types.InvoiceStatusVoided, payment: types.PaymentStatusPending, remaining: 5, wantClosed: true},
+		{name: "a voided event for an invoice still owed keeps the thread open", event: types.WebhookEventInvoiceUpdateVoided, payment: types.PaymentStatusPending, remaining: 5},
 		{name: "another event leaves the thread open", event: types.WebhookEventInvoiceUpdateFinalized, payment: types.PaymentStatusSucceeded},
 		{name: "an invoice that is gone is acked", invoiceID: "inv_gone", payment: types.PaymentStatusSucceeded},
 	}
@@ -44,7 +47,7 @@ func TestDunningThreadsConsumer_ClosesSettledInvoiceThreads(t *testing.T) {
 			}
 			require.NoError(t, params.InvoiceRepo.Create(ctx, &invoice.Invoice{
 				ID:              "inv_paid",
-				InvoiceStatus:   types.InvoiceStatusFinalized,
+				InvoiceStatus:   lo.CoalesceOrEmpty(tt.invoice, types.InvoiceStatusFinalized),
 				PaymentStatus:   tt.payment,
 				AmountRemaining: decimal.NewFromInt(tt.remaining),
 				EnvironmentID:   "env_a",

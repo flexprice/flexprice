@@ -1101,7 +1101,8 @@ func (c *creditNoteService) RecalculateInvoiceAmountsForCreditNote(ctx context.C
 		return err
 	}
 
-	// A gateway can report SUCCEEDED while money is owed, so clearing that balance changes no status.
+	// Also when only PaidInFull changed: ReconcilePaymentStatus can leave an invoice SUCCEEDED with money owed, and
+	// clearing that balance keeps the status.
 	if inv.PaymentStatus != paymentStatusBefore || inv.PaidInFull() != paidInFullBefore {
 		publishInvoicePaymentUpdate(ctx, c.ServiceParams, inv.ID)
 	}

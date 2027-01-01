@@ -11,8 +11,8 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 )
 
-// DunningThreadsConsumer closes a settled invoice's dunning threads from the invoice.update.payment events on
-// webhook.topic. The publish is best effort: if it fails, the threads stay open until the invoice's next payment event,
+// DunningThreadsConsumer closes the dunning threads of an invoice no longer owed from the invoice.update.payment and
+// invoice.update.voided events on webhook.topic. The publish is best effort: if it fails, the threads stay open until the invoice's next payment event,
 // while its reminders still stop because the invoice is no longer owed.
 type DunningThreadsConsumer struct {
 	ServiceParams
@@ -55,7 +55,7 @@ func (c *DunningThreadsConsumer) processEvent(ctx context.Context, msg *message.
 		return nil
 	}
 
-	if event.EventName != types.WebhookEventInvoiceUpdatePayment {
+	if event.EventName != types.WebhookEventInvoiceUpdatePayment && event.EventName != types.WebhookEventInvoiceUpdateVoided {
 		return nil
 	}
 
@@ -69,12 +69,12 @@ func (c *DunningThreadsConsumer) processEvent(ctx context.Context, msg *message.
 	}
 
 	ctx = types.SetEnvironmentID(types.SetTenantID(ctx, event.TenantID), event.EnvironmentID)
-	// The payment was only just committed, so a replica may not have it yet.
+	// The change was only just committed, so a replica may not have it yet.
 	ctx = types.WithForceWriter(ctx)
 
 	inv, err := c.InvoiceRepo.Get(ctx, event.EntityID)
 	if ierr.IsNotFound(err) {
-		c.Logger.Info(ctx, "invoice of a payment event not found, nothing to close", "invoice_id", event.EntityID)
+		c.Logger.Info(ctx, "invoice of a dunning thread event not found, nothing to close", "invoice_id", event.EntityID)
 		return nil
 	}
 
@@ -82,7 +82,7 @@ func (c *DunningThreadsConsumer) processEvent(ctx context.Context, msg *message.
 		return err
 	}
 
-	if !inv.PaidInFull() {
+	if !inv.NoLongerOwed() {
 		return nil
 	}
 

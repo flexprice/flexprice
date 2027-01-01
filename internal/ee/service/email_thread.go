@@ -275,13 +275,7 @@ func (s *emailThreadService) ListInvoiceThreads(ctx context.Context, invoiceID s
 
 	threadsByID := make(map[string]*dto.EmailThreadResponse, len(threads))
 	for _, t := range threads {
-		thread := &dto.EmailThreadResponse{
-			ID:       t.ID,
-			Provider: string(t.Provider),
-			Status:   string(t.ThreadStatus),
-			Subject:  lo.FromPtr(t.Subject),
-			Messages: []*dto.EmailMessageResponse{},
-		}
+		thread := dto.NewEmailThreadResponse(t)
 		threadsByID[t.ID] = thread
 		resp.Threads = append(resp.Threads, thread)
 	}
@@ -309,18 +303,7 @@ func (s *emailThreadService) ListInvoiceThreads(ctx context.Context, invoiceID s
 
 		newestByThread[threadID] = m
 		thread.LastMessageAt = m.SentAt
-		// A sent email's From may carry a display name, which the thread shows apart.
-		thread.Messages = append(thread.Messages, &dto.EmailMessageResponse{
-			ID:          m.ID,
-			Direction:   string(m.Direction),
-			FromAddress: types.BareAddress(m.FromAddress),
-			FromName:    lo.FromPtr(m.FromName),
-			ToAddresses: m.ToAddresses,
-			Subject:     m.Subject,
-			BodyText:    lo.FromPtr(m.BodyText),
-			SentAt:      m.SentAt,
-			Attachments: m.Attachments,
-		})
+		thread.Messages = append(thread.Messages, dto.NewEmailMessageResponse(m))
 	}
 
 	// The thread with the newest message comes first.
@@ -529,7 +512,7 @@ func (s *emailThreadService) recordInvoiceThread(ctx context.Context, t *emailth
 	}
 
 	t.ThreadStatus = types.EmailThreadStatusOpen
-	if inv.PaidInFull() {
+	if inv.NoLongerOwed() {
 		t.ThreadStatus = types.EmailThreadStatusClosed
 	}
 
@@ -1938,7 +1921,7 @@ func (s *emailThreadService) recordSentReply(ctx context.Context, log *emaillog.
 			Mark(ierr.ErrInternal)
 	}
 
-	return replyResponse(sent), nil
+	return dto.NewEmailMessageResponse(sent), nil
 }
 
 // replyMailbox is the thread's mailbox and its grant, refused unless the mailbox is in the billing entity scope of ctx,
@@ -1956,19 +1939,6 @@ func (s *emailThreadService) replyMailbox(ctx context.Context, connectionID stri
 	}
 
 	return conn, grantID, nil
-}
-
-func replyResponse(log *emaillog.EmailLog) *dto.EmailMessageResponse {
-	return &dto.EmailMessageResponse{
-		ID:          log.ID,
-		Direction:   string(types.EmailDirectionOutbound),
-		FromAddress: log.FromAddress,
-		FromName:    lo.FromPtr(log.FromName),
-		ToAddresses: log.ToAddresses,
-		Subject:     log.Subject,
-		BodyText:    lo.FromPtr(log.BodyText),
-		SentAt:      log.SentAt,
-	}
 }
 
 func (s *emailThreadService) reserveThreadReply(ctx context.Context, invoiceID string, log *emaillog.EmailLog) (*dto.EmailMessageResponse, error) {
@@ -2013,7 +1983,7 @@ func (s *emailThreadService) replayThreadReply(ctx context.Context, invoiceID, k
 			Mark(ierr.ErrVersionConflict)
 	}
 
-	return replyResponse(existing), nil
+	return dto.NewEmailMessageResponse(existing), nil
 }
 
 type replyThread struct {
@@ -2227,8 +2197,9 @@ func (s *emailThreadService) sendThreadReply(ctx context.Context, client nylas.C
 
 // replySendSlots leaves the rest of the writer pool to other work. replyRecordWait bounds recording an outcome after
 // the request has gone, so a cleanup waiting on an exhausted pool still frees its slot.
-var (
-	replySendSlots  = make(chan struct{}, 3)
+var replySendSlots = make(chan struct{}, 3)
+
+const (
 	replySendWait   = 10 * time.Second
 	replyRecordWait = 30 * time.Second
 )
