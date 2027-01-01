@@ -127,7 +127,7 @@ func setupChargebeeWebhookHandler(t *testing.T, webhookUsername, webhookPassword
 		nil, // refundService
 		nil, // db
 		nil, // webhookService
-		service.NewBillingEntityService(service.ServiceParams{SettingsRepo: testutil.NewInMemorySettingsStore()}),
+		service.NewBillingEntityService(service.ServiceParams{SettingsRepo: testutil.NewInMemorySettingsStore(), ConnectionRepo: connRepo}),
 		nil, // emailNotificationService
 		nil, // webhookPublisher
 	)

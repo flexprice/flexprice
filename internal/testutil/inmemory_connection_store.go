@@ -43,23 +43,11 @@ func (s *InMemoryConnectionStore) Get(ctx context.Context, id string) (*connecti
 }
 
 func (s *InMemoryConnectionStore) GetByProvider(ctx context.Context, provider types.SecretProvider) (*connection.Connection, error) {
-	notFound := ierr.NewError("connection not found").
-		WithHintf("Connection with provider %s was not found in this environment", provider).
-		WithReportableDetails(map[string]any{
-			"provider_type": provider,
-			"tenant_id":     types.GetTenantID(ctx),
-		}).
-		Mark(ierr.ErrNotFound)
-
-	connections, err := s.ListPublishedInScope(ctx)
+	connections, err := s.ListAllPublished(ctx)
 	if err != nil {
 		return nil, err
 	}
-	c, ok := lo.Find(connections, func(c *connection.Connection) bool { return c.ProviderType == provider })
-	if !ok {
-		return nil, notFound
-	}
-	return c, nil
+	return connection.ForProvider(ctx, connections, provider)
 }
 
 func (s *InMemoryConnectionStore) ListPublishedByProvider(ctx context.Context, provider types.SecretProvider) ([]*connection.Connection, error) {

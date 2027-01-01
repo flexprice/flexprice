@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
@@ -83,4 +84,52 @@ func TestInScope(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestForProvider(t *testing.T) {
+	conn := func(id string, provider types.SecretProvider, entityID string) *Connection {
+		c := &Connection{ID: id, ProviderType: provider}
+		if entityID != "" {
+			c.BillingEntityID = &entityID
+		}
+		return c
+	}
+	stripeA := conn("conn_stripe_a", types.SecretProviderStripe, "")
+	stripeB := conn("conn_stripe_b", types.SecretProviderStripe, "")
+	ownedStripeA := conn("conn_stripe_owned_a", types.SecretProviderStripe, "be_a")
+	ownedStripeB := conn("conn_stripe_owned_b", types.SecretProviderStripe, "be_b")
+	hubspot := conn("conn_hubspot", types.SecretProviderHubSpot, "")
+
+	named := func(c *Connection) context.Context {
+		return WithNamed(context.Background(), c)
+	}
+
+	tests := []struct {
+		name     string
+		ctx      context.Context
+		conns    []*Connection
+		provider types.SecretProvider
+		want     string
+		wantErr  func(error) bool
+	}{
+		{name: "single_connection_in_scope", ctx: context.Background(), conns: []*Connection{hubspot, stripeA}, provider: types.SecretProviderStripe, want: "conn_stripe_a"},
+		{name: "unnamed_keeps_first_in_scope", ctx: context.Background(), conns: []*Connection{stripeA, stripeB}, provider: types.SecretProviderStripe, want: "conn_stripe_a"},
+		{name: "named_wins_over_first", ctx: named(stripeB), conns: []*Connection{stripeA, stripeB}, provider: types.SecretProviderStripe, want: "conn_stripe_b"},
+		{name: "named_owned_wins_across_entities", ctx: named(ownedStripeB), conns: []*Connection{ownedStripeA, ownedStripeB}, provider: types.SecretProviderStripe, want: "conn_stripe_owned_b"},
+		{name: "named_no_longer_published", ctx: named(stripeB), conns: []*Connection{stripeA}, provider: types.SecretProviderStripe, wantErr: ierr.IsNotFound},
+		{name: "named_another_provider_keeps_scope", ctx: named(stripeA), conns: []*Connection{stripeA, hubspot}, provider: types.SecretProviderHubSpot, want: "conn_hubspot"},
+		{name: "none_for_provider", ctx: context.Background(), conns: []*Connection{hubspot}, provider: types.SecretProviderStripe, wantErr: ierr.IsNotFound},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := ForProvider(tt.ctx, tt.conns, tt.provider)
+			if tt.wantErr != nil {
+				require.True(t, tt.wantErr(err), "unexpected error: %v", err)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tt.want, got.ID)
+		})
+	}
 }
