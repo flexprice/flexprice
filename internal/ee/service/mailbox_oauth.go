@@ -136,7 +136,8 @@ func (s *mailboxService) CompleteOAuth(ctx context.Context, req *dto.CompleteMai
 			Mark(ierr.ErrPermissionDenied)
 	}
 
-	result, err := s.connectGrant(ctx, req.Code, state)
+	// Taken before the exchange, so a grant deleted or expired once it was issued is newer than its authorization.
+	result, err := s.connectGrant(ctx, req.Code, state, clock.Now())
 	if err != nil {
 		return nil, err
 	}
@@ -144,14 +145,13 @@ func (s *mailboxService) CompleteOAuth(ctx context.Context, req *dto.CompleteMai
 	return &dto.CompleteMailboxOAuthResponse{Result: result}, nil
 }
 
-func (s *mailboxService) connectGrant(ctx context.Context, code string, state mailboxOAuthState) (types.MailboxConnectResult, error) {
+func (s *mailboxService) connectGrant(ctx context.Context, code string, state mailboxOAuthState, authorizedAt time.Time) (types.MailboxConnectResult, error) {
 	client, err := requireNylasClient(s.client)
 	if err != nil {
 		return "", err
 	}
 
-	// Taken before the exchange, so a grant deleted or expired once it was issued is newer than its authorization.
-	authorizedAt := s.now().UTC().Format(time.RFC3339)
+	authorized := authorizedAt.UTC().Format(time.RFC3339)
 
 	grantID, err := client.ExchangeCode(ctx, s.config.Email.Nylas.ClientID, code, s.config.Email.Nylas.RedirectURL)
 	if err != nil {
@@ -167,7 +167,7 @@ func (s *mailboxService) connectGrant(ctx context.Context, code string, state ma
 			return ierr.WithError(err).WithHint("The mailbox is being updated; try connecting it again").Mark(ierr.ErrServiceUnavailable)
 		}
 
-		result, err = s.storeGrant(txCtx, client, grantID, authorizedAt, state)
+		result, err = s.storeGrant(txCtx, client, grantID, authorized, state)
 
 		return err
 	})
