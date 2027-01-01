@@ -118,49 +118,9 @@ func NextBillingDate(p *NextBillingDateParams) (time.Time, error) {
 // nextBillingDateCore is the internal positional-arg implementation used by NextBillingDate
 // and other helpers in this file. Callers must pass times already in the desired location.
 func nextBillingDateCore(currentPeriodStart, billingAnchor time.Time, unit int, period BillingPeriod, subscriptionEndDate *time.Time, tz string) (time.Time, error) {
-	grid, err := NewBillingPeriodGrid(billingAnchor, period, unit, tz)
+	grid, err := NewBillingPeriodGrid(billingAnchor.Truncate(time.Second), period, unit, tz)
 	if err != nil {
 		return currentPeriodStart, err
-	}
-
-	// For daily and weekly periods, we can use simple addition
-	switch period {
-	case BILLING_PERIOD_DAILY:
-		// Use the anchor's time component (hour, min, sec) for calendar-aligned billing
-		// For calendar billing, anchor is at 00:00:00, so next date will be at midnight
-		// For anniversary billing, anchor has the same time as subscription start
-		anchorHour, anchorMin, anchorSec := billingAnchor.Clock()
-		nextDate := time.Date(
-			currentPeriodStart.Year(), currentPeriodStart.Month(), currentPeriodStart.Day()+unit,
-			anchorHour, anchorMin, anchorSec, 0, currentPeriodStart.Location(),
-		)
-		if subscriptionEndDate != nil && nextDate.After(*subscriptionEndDate) {
-			return *subscriptionEndDate, nil
-		}
-		return nextDate, nil
-	case BILLING_PERIOD_WEEKLY:
-		anchorWeekday := billingAnchor.Weekday()
-		currentWeekday := currentPeriodStart.Weekday()
-
-		daysToAdd := int(anchorWeekday - currentWeekday)
-		if daysToAdd < 0 {
-			daysToAdd += 7
-		}
-		daysToAdd += (unit - 1) * 7
-		if anchorWeekday == currentWeekday {
-			daysToAdd = unit * 7
-		}
-
-		// will be 00:00:00 for calendar-aligned billing
-		// otherwise it will be the start time of the first billing period
-		anchorHour, anchorMin, anchorSec := billingAnchor.Clock()
-		nextDate := time.Date(currentPeriodStart.Year(), currentPeriodStart.Month(),
-			currentPeriodStart.Day()+daysToAdd,
-			anchorHour, anchorMin, anchorSec, 0, currentPeriodStart.Location())
-		if subscriptionEndDate != nil && nextDate.After(*subscriptionEndDate) {
-			return *subscriptionEndDate, nil
-		}
-		return nextDate, nil
 	}
 
 	// index of the first billing date after start

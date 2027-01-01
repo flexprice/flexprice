@@ -25,7 +25,7 @@ func TestNextBillingDate_AnchorEqualToStartVsAnchorAfterStart(t *testing.T) {
 		anchor  time.Time
 		want    time.Time
 	}{
-		// DAILY: next calendar day at anchor clock; “same” uses matching clock on start day.
+		// DAILY: the next anchor-grid point strictly after the start.
 		{
 			name:    "daily_same_anchor_as_start_advances_one_day",
 			period:  BILLING_PERIOD_DAILY,
@@ -34,14 +34,14 @@ func TestNextBillingDate_AnchorEqualToStartVsAnchorAfterStart(t *testing.T) {
 			want:    time.Date(2024, 3, 11, 10, 0, 0, 0, loc),
 		},
 		{
-			name:    "daily_anchor_clock_after_start_same_calendar_day_uses_anchor_clock_next_day",
+			name:    "daily_anchor_clock_after_start_same_calendar_day_ends_same_day",
 			period:  BILLING_PERIOD_DAILY,
 			current: time.Date(2024, 3, 10, 8, 0, 0, 0, loc),
 			anchor:  time.Date(2024, 1, 1, 14, 30, 0, 0, loc),
-			want:    time.Date(2024, 3, 11, 14, 30, 0, 0, loc),
+			want:    time.Date(2024, 3, 10, 14, 30, 0, 0, loc),
 		},
 
-		// WEEKLY: anchor weekday + clock; same weekday as start adds unit weeks.
+		// WEEKLY: the next anchor weekday and clock on the cadence grid.
 		{
 			name:    "weekly_same_anchor_as_start_advances_one_week",
 			period:  BILLING_PERIOD_WEEKLY,
