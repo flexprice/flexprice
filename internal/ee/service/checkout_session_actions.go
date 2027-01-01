@@ -290,7 +290,7 @@ func (s *checkoutSessionService) resolveMaxMandateLimit(
 	cfg types.CheckoutPaymentProviderConfig,
 	currency string,
 ) (*decimal.Decimal, error) {
-	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+	settingsSvc := NewSettingsService(s.ServiceParams)
 	limits, err := GetSetting[settings.PaymentMandateLimits](ctx, settingsSvc, types.SettingKeyPaymentMandateLimits)
 	if err != nil {
 		return nil, err

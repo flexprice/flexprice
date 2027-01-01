@@ -1530,7 +1530,7 @@ func (s *subscriptionService) billOutgoingPeriod(ctx context.Context, r *planCha
 		return nil, err
 	}
 
-	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+	settingsSvc := NewSettingsService(s.ServiceParams)
 	invoiceConfig, err := GetSetting[types.InvoiceConfig](ctx, settingsSvc, types.SettingKeyInvoiceConfig)
 	if err != nil {
 		return nil, err

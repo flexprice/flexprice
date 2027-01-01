@@ -2551,7 +2551,7 @@ func (s *billingService) CreateInvoiceRequestForCharges(
 	description := params.Description
 	metadata := params.Metadata
 	// Get invoice config for tenant
-	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+	settingsSvc := NewSettingsService(s.ServiceParams)
 	invoiceConfig, err := GetSetting[types.InvoiceConfig](
 		ctx,
 		settingsSvc,

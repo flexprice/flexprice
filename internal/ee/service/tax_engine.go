@@ -91,7 +91,7 @@ func newTaxEngineForProvider(ctx context.Context, params ServiceParams, provider
 // taxConfig reads the tenant and environment's tax setting. Its zero value is the native
 // engine, so a tenant that has never held the setting reads as native rather than failing.
 func taxConfig(ctx context.Context, params ServiceParams) (types.TaxConfig, error) {
-	settingsSvc := NewSettingsService(params).(*settingsService)
+	settingsSvc := NewSettingsService(params)
 
 	cfg, err := GetSetting[types.TaxConfig](ctx, settingsSvc, types.SettingKeyTaxConfig)
 	if err != nil {

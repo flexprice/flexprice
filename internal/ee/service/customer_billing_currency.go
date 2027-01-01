@@ -35,7 +35,7 @@ func (s *customerService) validateBillingCurrency(ctx context.Context, customerI
 	}
 	target := strings.ToLower(*billingCurrency)
 
-	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+	settingsSvc := NewSettingsService(s.ServiceParams)
 	ccCfg, err := GetSetting[types.CustomCurrencyConfig](ctx, settingsSvc, types.SettingKeyCustomCurrencyConfig)
 	if err != nil {
 		return err
