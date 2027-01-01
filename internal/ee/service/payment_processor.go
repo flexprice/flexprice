@@ -1078,7 +1078,8 @@ func (p *paymentProcessor) handleInvoicePostProcessing(ctx context.Context, paym
 		return err
 	}
 
-	// A gateway can report SUCCEEDED while money is owed, so clearing that balance changes no status.
+	// Also when only PaidInFull changed: ReconcilePaymentStatus can leave an invoice SUCCEEDED with money owed, and
+	// clearing that balance keeps the status.
 	if invoice.PaymentStatus != paymentStatusBefore || invoice.PaidInFull() != paidInFullBefore {
 		publishInvoicePaymentUpdate(ctx, p.ServiceParams, invoice.ID)
 	}
