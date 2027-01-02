@@ -46,6 +46,7 @@ func (s *meterUsageTrackingService) recordExpandedUsage(ctx context.Context, rec
 			return
 		}
 	}
+
 	zones := expandedUsageTimezones(ctx, s.ServiceParams, records)
 	rows := make([]usageanalytics.ExpandedUsage, 0, len(records))
 	for _, m := range records {
@@ -66,6 +67,7 @@ func (s *meterUsageTrackingService) recordExpandedUsage(ctx context.Context, rec
 		}
 		rows = append(rows, row)
 	}
+
 	if len(rows) == 0 {
 		return
 	}
@@ -89,18 +91,22 @@ func expandedUsageTimezones(ctx context.Context, s ServiceParams, records []*eve
 			missing = append(missing, id)
 		}
 	}
+
 	if len(missing) > 0 {
 		filter := types.NewNoLimitCustomerFilter()
 		filter.ExternalIDs = missing
 		// Historical usage can belong to customers archived since ingestion.
 		filter.Filters = []*types.FilterCondition{{
-			Field: lo.ToPtr("status"), Operator: lo.ToPtr(types.IN), DataType: lo.ToPtr(types.DataTypeArray),
-			Value: &types.Value{Array: []string{string(types.StatusPublished), string(types.StatusArchived)}},
+			Field:    lo.ToPtr("status"),
+			Operator: lo.ToPtr(types.IN),
+			DataType: lo.ToPtr(types.DataTypeArray),
+			Value:    &types.Value{Array: []string{string(types.StatusPublished), string(types.StatusArchived)}},
 		}}
 		customers, err := s.CustomerRepo.ListAll(ctx, filter)
 		if err != nil {
 			s.Logger.Error(ctx, "expanded usage customer lookup failed", "error", err, "customer_count", len(missing))
 		}
+
 		// External IDs can be reused after archival. Prefer the published customer,
 		// falling back to the most recently created archived customer.
 		byExternalID := make(map[string]*customer.Customer, len(customers))
@@ -111,6 +117,7 @@ func expandedUsageTimezones(ctx context.Context, s ServiceParams, records []*eve
 				byExternalID[c.ExternalID] = c
 			}
 		}
+
 		for _, c := range byExternalID {
 			zone := c.Timezone
 			if zone == "" {
@@ -133,6 +140,7 @@ func expandUsage(m *events.MeterUsage, cfg *usageanalytics.RollupConfig, zone st
 	if err != nil {
 		return usageanalytics.ExpandedUsage{}, err
 	}
+
 	loc := types.LoadTimezone(zone)
 	local := m.Timestamp.In(loc)
 	day := usageanalytics.DateStart(local.Year(), local.Month(), local.Day(), loc)
