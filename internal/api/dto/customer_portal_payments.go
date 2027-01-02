@@ -17,8 +17,9 @@ type PortalCheckoutParams struct {
 	RedirectionParams
 	PaymentProvider *types.PaymentGatewayType `json:"payment_provider,omitempty"`
 	// Authorisation for this one payment, given while the customer is present.
-	// Deliberately not persisted. Falls back to a link when no usable saved
-	// method exists or the charge declines — read payment_action, not the URL.
+	// Deliberately not persisted. When false, checkout uses a payment link
+	// (send_invoice). When true, the customer must already have a chargeable
+	// saved method; a declined charge still surfaces a link via payment_action.
 	UseSavedMethod        bool                   `json:"use_saved_method,omitempty"`
 	IdempotencyKey        *string                `json:"idempotency_key,omitempty"`
 	Metadata              map[string]string      `json:"metadata,omitempty"`

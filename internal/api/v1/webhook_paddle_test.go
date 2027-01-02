@@ -85,6 +85,7 @@ func setupPaddleWebhookHandler(t *testing.T, connRepo connection.Repository) *We
 		service.NewBillingEntityService(service.ServiceParams{SettingsRepo: testutil.NewInMemorySettingsStore()}),
 		nil,
 		nil,
+		nil,
 	)
 }
 

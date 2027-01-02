@@ -1,13 +1,12 @@
 package stripe
 
-// Tests for the paths of EnsureCustomerSyncedToStripe that resolve an already-linked
-// Stripe customer and therefore return before any Stripe API call. Creating a customer
-// needs a real *Client built from the connection repo, so it is out of unit-test reach;
-// the cases below cover the race that stranded saved cards on a duplicate Stripe customer.
-
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -151,6 +150,31 @@ func (stubConnectionRepo) GetByProvider(_ context.Context, provider types.Secret
 	return &connection.Connection{ID: "conn_test", ProviderType: provider}, nil
 }
 
+type stubStripeAPI struct {
+	status   int
+	body     string
+	requests []string
+}
+
+func (a *stubStripeAPI) RoundTrip(req *http.Request) (*http.Response, error) {
+	a.requests = append(a.requests, req.Method+" "+req.URL.Path)
+	return &http.Response{
+		StatusCode: a.status,
+		Header:     http.Header{"Content-Type": []string{"application/json"}},
+		Body:       io.NopCloser(strings.NewReader(a.body)),
+		Request:    req,
+	}, nil
+}
+
+func stubStripe(t *testing.T, status int, body string) *stubStripeAPI {
+	t.Helper()
+	api := &stubStripeAPI{status: status, body: body}
+	original := http.DefaultTransport
+	http.DefaultTransport = api
+	t.Cleanup(func() { http.DefaultTransport = original })
+	return api
+}
+
 func testClient() *Client {
 	return NewClient(stubConnectionRepo{}, nil, logger.NewNoopLogger())
 }
@@ -257,6 +281,7 @@ func TestEnsureCustomerSyncedToStripe(t *testing.T) {
 			mappingRepo := &syncTestMappingRepo{mappings: tt.mappings}
 			locker := &syncTestLocker{acquiredOnCall: tt.lockAcquiredOnCall}
 
+			stubStripe(t, http.StatusOK, fmt.Sprintf(`{"id":%q,"object":"customer"}`, tt.wantStripeID))
 			svc := NewCustomerService(testClient(), nil, mappingRepo, locker, logger.NewNoopLogger())
 
 			resp, err := svc.EnsureCustomerSyncedToStripe(testContext(), customerID, customerSvc)
@@ -577,4 +602,36 @@ func TestCreateCustomerFromStripe_FailuresAndRepeatDelivery(t *testing.T) {
 			assert.ElementsMatch(t, tt.wantMappedTo, mappedTo)
 		})
 	}
+}
+
+func TestEnsureCustomerSyncedToStripe_CreatesOnceAndSavesBoth(t *testing.T) {
+	api := stubStripe(t, http.StatusOK, `{"id":"cus_new","object":"customer"}`)
+	customerSvc := &syncTestCustomerService{customer: &customer.Customer{ID: "cust_test001", Email: "billing@acme.test"}}
+	repo := &syncTestMappingRepo{}
+	svc := NewCustomerService(testClient(), nil, repo, &syncTestLocker{acquiredOnCall: 1}, logger.NewNoopLogger())
+
+	resp, err := svc.EnsureCustomerSyncedToStripe(testContext(), "cust_test001", customerSvc)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"POST /v1/customers"}, api.requests)
+	assert.Equal(t, "cus_new", resp.Customer.Metadata["stripe_customer_id"])
+	require.Len(t, repo.created, 1)
+	assert.Equal(t, "cus_new", repo.created[0].ProviderEntityID)
+}
+
+func TestListCustomerPaymentMethods_UnlinkedCustomerIsNotCreatedInStripe(t *testing.T) {
+	api := stubStripe(t, http.StatusOK, `{"id":"cus_new","object":"customer"}`)
+	customerSvc := &syncTestCustomerService{customer: &customer.Customer{ID: "cust_test001"}}
+	client := testClient()
+	svc := &PaymentService{
+		client:      client,
+		customerSvc: NewCustomerService(client, nil, &syncTestMappingRepo{}, &syncTestLocker{acquiredOnCall: 1}, logger.NewNoopLogger()),
+		logger:      logger.NewNoopLogger(),
+	}
+
+	resp, err := svc.ListCustomerPaymentMethods(testContext(), "cust_test001", &dto.ListPaymentMethodsRequest{}, customerSvc)
+
+	require.NoError(t, err)
+	assert.Empty(t, resp.Stripe)
+	assert.Empty(t, api.requests)
 }

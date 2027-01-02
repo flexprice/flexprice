@@ -19,8 +19,8 @@ type billingSQL struct {
 	Where          []string
 	// Dimension expressions differing from name.
 	DimExprs map[string]string
-	// Replaces Table with a derived source over the reports database.
-	From func(db string) string
+	// Replaces Table with a derived source over the reports database; window is the time predicate on TimeCol.
+	From func(db, window string) string
 	// Replaces the generic builder.
 	Build func(buildInput) (*reportQuery, error)
 }
@@ -99,7 +99,7 @@ func attemptError(key string) string {
 
 // attemptsFrom labels each attempt with its gateway failure reason and source, and its payment's
 // currency, gateway, method, final outcome and whether a checkout session started it.
-func attemptsFrom(db string) string {
+func attemptsFrom(db, _ string) string {
 	return "SELECT a.*, " +
 		"coalesce(" + attemptError("reason") + ", " + attemptError("code") + ", 'unknown') AS failure_reason, " +
 		"lower(coalesce(" + attemptError("source") + ", 'unknown')) AS failure_source, " +
@@ -113,7 +113,7 @@ func attemptsFrom(db string) string {
 // paymentsFrom labels each payment with its status group, flow and channel.
 // Invoices in any status count, so a payment on a deleted invoice keeps its purpose; one with no invoice is left out.
 // collected_at falls back to created_at for older payments without succeeded_at.
-func paymentsFrom(db string) string {
+func paymentsFrom(db, _ string) string {
 	return "SELECT p.*, " +
 		paymentStatusGroupExpr + " AS payment_status_group, " +
 		paymentFlowExpr + " AS payment_flow, " +
@@ -121,6 +121,21 @@ func paymentsFrom(db string) string {
 		"ifNull(nullIf(p.succeeded_at, " + chEpoch + "), p.created_at) AS collected_at " +
 		"FROM (" + latestRows(db, "payments") + ") AS p " +
 		"INNER JOIN (SELECT id, billing_reason, metadata FROM (" + latestRows(db, "invoices") + ") WHERE _peerdb_is_deleted = 0) AS i ON i.id = p.destination_id"
+}
+
+// invoiceLinesFrom returns the lines of invoices finalized and issued in the window, each with its net amount.
+// Reading only those invoices' lines keeps the scan off the tenant's whole line history.
+func invoiceLinesFrom(db, window string) string {
+	invoices := "SELECT id, issue_date FROM (" + latestRows(db, "invoices") + ")" +
+		" WHERE _peerdb_is_deleted = 0 AND status = '" + string(types.StatusPublished) + "'" +
+		" AND invoice_status = '" + string(types.InvoiceStatusFinalized) + "' AND " + window
+	lines := "SELECT * FROM " + db + ".invoice_line_items" +
+		" WHERE tenant_id = {tenant_id:String} AND environment_id = {environment_id:String}" +
+		" AND invoice_id IN (SELECT id FROM (" + invoices + "))" +
+		" ORDER BY id, _peerdb_version DESC LIMIT 1 BY id"
+	return "SELECT li.*, i.issue_date AS issue_date, " +
+		"li.amount - ifNull(li.line_item_discount, 0) - ifNull(li.invoice_level_discount, 0) AS net_amount " +
+		"FROM (" + lines + ") AS li INNER JOIN (" + invoices + ") AS i ON i.id = li.invoice_id"
 }
 
 func checkoutConversionIf(cond string) string {
@@ -232,18 +247,26 @@ var billingSQLs = map[types.Metric]*billingSQL{
 			"transaction_reason IN (" + quotedList(types.CreditTopupReasons) + ")",
 		},
 	},
-	types.MetricInvoiceTotal:    invoiceTotalSQL("issue_date"),
+	types.MetricInvoiceTotal: invoiceTotalSQL("issue_date"),
+	types.MetricProductBilling: {
+		From:     invoiceLinesFrom,
+		TimeCol:  "issue_date",
+		Measure:  "sum(net_amount)",
+		Agg:      "sum",
+		Arg:      "net_amount",
+		DimExprs: map[string]string{"product_id": "ifNull(product_id, '')"},
+	},
 	types.MetricNetBilling:      netBillingSQL(types.MetricNetBilling, invoiceIssueTime),
 	types.MetricActiveCustomers: {Build: buildActiveCustomers},
 	types.MetricCheckoutSessions: {
-		From:     func(db string) string { return latestRows(db, "checkout_sessions") },
+		From:     func(db, _ string) string { return latestRows(db, "checkout_sessions") },
 		TimeCol:  "created_at",
 		Measure:  "count()",
 		Agg:      "count",
 		DimExprs: map[string]string{"checkout_outcome": checkoutOutcomeExpr, "checkout_action": checkoutActionExpr},
 	},
 	types.MetricCheckoutConversion: {
-		From:           func(db string) string { return latestRows(db, "checkout_sessions") },
+		From:           func(db, _ string) string { return latestRows(db, "checkout_sessions") },
 		TimeCol:        "created_at",
 		Measure:        "if(count() = 0, NULL, countIf(" + checkoutPaid + ") / count())",
 		CompareMeasure: checkoutConversionIf,
@@ -280,7 +303,7 @@ var billingSQLs = map[types.Metric]*billingSQL{
 		Where:   []string{"payment_status = '" + string(types.PaymentStatusFailed) + "'"},
 	},
 	types.MetricRefunds: {
-		From:    func(db string) string { return latestRows(db, "refunds") },
+		From:    func(db, _ string) string { return latestRows(db, "refunds") },
 		TimeCol: "succeeded_at",
 		Measure: "sum(" + refundedAmount + ")",
 		Agg:     "sum",

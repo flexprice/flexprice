@@ -28,6 +28,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/creditnote"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
+	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	"github.com/flexprice/flexprice/internal/domain/entitlement"
 	"github.com/flexprice/flexprice/internal/domain/entitlementgrant"
 	"github.com/flexprice/flexprice/internal/domain/entityintegrationmapping"
@@ -111,6 +112,7 @@ type Stores struct {
 	FXRateRepo                   fxrate.Repository
 	HostedInvoiceTokenRepo       hostedinvoicetoken.Repository
 	EmailLogRepo                 emaillog.Repository
+	EmailThreadRepo              emailthread.Repository
 	TaxAppliedRepo               taxapplied.Repository
 	TaxAssociationRepo           taxassociation.Repository
 	CouponRepo                   coupon.Repository
@@ -265,6 +267,7 @@ func (s *BaseServiceTestSuite) setupStores() {
 	addonAssociationStore := subStore.addonAssociations
 	addonPriceSyncStore := NewInMemoryAddonPriceSyncStore(priceStore, subStore, lineItemStore, addonAssociationStore)
 	couponStore := NewInMemoryCouponStore()
+	emailLogStore := NewInMemoryEmailLogStore()
 	tenantStore := NewInMemoryTenantStore()
 	selfBillingStore := NewInMemorySelfBillingStore(tenantStore)
 	paymentStore := NewInMemoryPaymentStore()
@@ -303,7 +306,8 @@ func (s *BaseServiceTestSuite) setupStores() {
 		TaxRateRepo:                  NewInMemoryTaxRateStore(),
 		FXRateRepo:                   NewInMemoryFXRateStore(),
 		HostedInvoiceTokenRepo:       NewInMemoryHostedInvoiceTokenStore(),
-		EmailLogRepo:                 NewInMemoryEmailLogStore(),
+		EmailLogRepo:                 emailLogStore,
+		EmailThreadRepo:              NewInMemoryEmailThreadStore(emailLogStore),
 		TaxAppliedRepo:               NewInMemoryTaxAppliedStore(),
 		TaxAssociationRepo:           NewInMemoryTaxAssociationStore(),
 		CouponRepo:                   couponStore,
@@ -386,6 +390,7 @@ func (s *BaseServiceTestSuite) clearStores() {
 	s.stores.FXRateRepo.(*InMemoryFXRateStore).Clear()
 	s.stores.HostedInvoiceTokenRepo.(*InMemoryHostedInvoiceTokenStore).Clear()
 	s.stores.EmailLogRepo.(*InMemoryEmailLogStore).Clear()
+	s.stores.EmailThreadRepo.(*InMemoryEmailThreadStore).Clear()
 	s.stores.TaxAppliedRepo.(*InMemoryTaxAppliedStore).Clear()
 	s.stores.TaxAssociationRepo.(*InMemoryTaxAssociationStore).Clear()
 	s.stores.CouponRepo.(*InMemoryCouponStore).Clear()

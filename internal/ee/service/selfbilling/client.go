@@ -55,7 +55,7 @@ type billingClient interface {
 	// PortalSession opens a short-lived customer portal session.
 	PortalSession(ctx context.Context, extID string) (*portalSession, error)
 
-	// Summary returns the customer's subscription, recent invoices and usage.
+	// Summary returns the customer's subscription, recent finalized invoices and usage.
 	Summary(ctx context.Context, extID string) (*remoteSummary, error)
 
 	// IngestBulk sends usage events; a re-sent event ID replaces the stored event instead of adding to it.

@@ -1,0 +1,719 @@
+package collections
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/cockroachdb/errors"
+	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/config"
+	"github.com/flexprice/flexprice/internal/domain/connection"
+	"github.com/flexprice/flexprice/internal/domain/customer"
+	"github.com/flexprice/flexprice/internal/domain/emaillog"
+	"github.com/flexprice/flexprice/internal/domain/emailthread"
+	"github.com/flexprice/flexprice/internal/domain/hostedinvoicetoken"
+	"github.com/flexprice/flexprice/internal/domain/invoice"
+	"github.com/flexprice/flexprice/internal/domain/settings"
+	"github.com/flexprice/flexprice/internal/domain/tenant"
+	"github.com/flexprice/flexprice/internal/ee/service"
+	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/nylas"
+	"github.com/flexprice/flexprice/internal/security"
+	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
+	"github.com/stretchr/testify/require"
+)
+
+// emailSetup says which of the gates in front of a reminder email are open.
+type emailSetup struct {
+	provider, enabled, attachPDF bool
+	replyTo                      string
+}
+
+var emailsOn = emailSetup{provider: true, enabled: true, replyTo: "billing@flex.test"}
+
+// withEmail opens or closes the gates in front of the reminder email and rebuilds the service.
+func (f *reminderFixture) withEmail(t *testing.T, ctx context.Context, o emailSetup) {
+	t.Helper()
+
+	f.emailOn = o.provider
+	require.NoError(t, f.tenants.Update(ctx, &tenant.Tenant{ID: types.GetTenantID(ctx), Name: "Flex", BillingDetails: tenant.TenantBillingDetails{Email: o.replyTo}}))
+	_ = f.settings.DeleteByKey(ctx, types.SettingKeyEmailNotificationConfig)
+	require.NoError(t, f.settings.Create(ctx, &settings.Setting{
+		ID: types.GenerateUUIDWithPrefix("setting"), Key: types.SettingKeyEmailNotificationConfig, Value: map[string]interface{}{"enabled": o.enabled, "attach_invoice_pdf": o.attachPDF},
+		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+	f.svc = f.serviceWith(f.reminders)
+}
+
+func (f *reminderFixture) emails(t *testing.T, ctx context.Context, invoiceID string) []*emaillog.EmailLog {
+	t.Helper()
+
+	filter := types.NewEmailLogFilter()
+	filter.EntityIDs = []string{invoiceID}
+	logs, err := f.logs.List(ctx, filter)
+	require.NoError(t, err)
+
+	return logs
+}
+
+// customerReplied records a customer reply to the invoice, received at, that its thread still awaits an answer to.
+func (f *reminderFixture) customerReplied(ctx context.Context, t *testing.T, invoiceID string, at time.Time) {
+	t.Helper()
+
+	threadID := types.GenerateUUIDWithPrefix(types.UUIDPrefixEmailThread)
+	require.NoError(t, f.threads.Create(ctx, &emailthread.EmailThread{
+		ID: threadID, EntityType: types.SystemEntityTypeInvoice, EntityID: invoiceID, Provider: types.EmailProviderNylas,
+		ProviderThreadID: "pthread-" + threadID, AwaitingReply: true, ReplyCount: 1, LastReplyAt: &at, BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+	reply := &emaillog.EmailLog{
+		ID:                types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_LOG),
+		EnvironmentID:     types.GetEnvironmentID(ctx),
+		EntityType:        types.SystemEntityTypeInvoice,
+		EntityID:          invoiceID,
+		CustomerID:        "cust_1",
+		TemplateKey:       types.EmailTemplateCustomerReply,
+		Trigger:           types.EmailTriggerInbound,
+		Direction:         types.EmailDirectionInbound,
+		FromAddress:       "ap@acme.test",
+		ReplyTo:           "ap@acme.test",
+		ToAddresses:       []string{"ar@flex.test"},
+		Subject:           "Re: Invoice",
+		Provider:          types.EmailProviderNylas,
+		ProviderMessageID: lo.ToPtr("msg-" + threadID),
+		DeliveryStatus:    types.EmailDeliveryStatusReceived,
+		SentAt:            &at,
+		EmailThreadID:     &threadID,
+		Metadata:          types.Metadata{},
+		BaseModel:         types.GetDefaultBaseModel(ctx),
+	}
+	reply.CreatedAt, reply.UpdatedAt = at, at
+	require.NoError(t, f.logs.Create(ctx, reply))
+}
+
+func emailFixture(t *testing.T, o emailSetup) (*reminderFixture, context.Context) {
+	ctx := reminderCtxFor("tenant_a", "env_a")
+	f := newReminderFixture(t, ctx)
+	f.customer(t, ctx, "cust_1", "Acme", "ap@acme.test")
+	f.customer(t, ctx, "cust_noemail", "No Mail", "")
+	f.overdue(t, ctx, "a1", "cust_1", 100, 5)
+	f.withEmail(t, ctx, o)
+
+	return f, ctx
+}
+
+// dispatch runs the email dispatcher once, as the Temporal cron does.
+func (f *reminderFixture) dispatch(ctx context.Context, t *testing.T) *service.EmailDispatchResult {
+	t.Helper()
+
+	res, err := service.NewEmailNotificationService(f.params(f.reminders)).DispatchEmails(ctx)
+	require.NoError(t, err)
+
+	return res
+}
+
+func TestReminderEmail_ApproveOnlyQueuesTheFrozenText(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	_, err := f.svc.UpdateReminder(ctx, "a1", &dto.UpdateReminderRequest{Subject: lo.ToPtr("Custom subject"), Body: lo.ToPtr("Custom body")})
+	require.NoError(t, err)
+	require.Empty(t, f.emails(t, ctx, "a1"), "editing a reminder sends nothing")
+
+	approved, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
+	require.NoError(t, err)
+	require.Empty(t, f.sent.all(), "approving never calls the provider")
+	logs := f.emails(t, ctx, "a1")
+	require.Len(t, logs, 1)
+	e := logs[0]
+	require.Equal(t, types.EmailTemplateInvoicePaymentReminder, e.TemplateKey)
+	require.Equal(t, types.EmailTriggerManual, e.Trigger)
+	require.Equal(t, types.SystemEntityTypeInvoice, e.EntityType)
+	require.Equal(t, "cust_1", e.CustomerID)
+	require.Equal(t, []string{"ap@acme.test"}, e.ToAddresses)
+	require.Equal(t, "billing@flex.test", e.ReplyTo)
+	require.Equal(t, types.EmailDeliveryStatusQueued, e.DeliveryStatus)
+	require.Equal(t, "Custom subject", e.Subject)
+	require.Equal(t, "Custom body", e.Metadata[emaillog.MetaReminderBody])
+	require.Equal(t, emaillog.ReminderEmailKey("a1", f.reminders.All(ctx)[0].ID, *approved.ApprovedAt), lo.FromPtr(e.IdempotencyKey))
+	require.Equal(t, &dto.ReminderEmailStatus{Status: types.EmailDeliveryStatusQueued, To: []string{"ap@acme.test"}}, approved.Email)
+
+	_, err = f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
+	requireKind(t, err, ierr.ErrVersionConflict)
+	_, err = f.svc.UpdateReminder(ctx, "a1", &dto.UpdateReminderRequest{Body: lo.ToPtr("Changed after approval")})
+	requireKind(t, err, ierr.ErrVersionConflict)
+	require.Len(t, f.emails(t, ctx, "a1"), 1, "a repeated approval makes no second email")
+	require.Empty(t, f.sent.all())
+
+	res := f.dispatch(ctx, t)
+	require.Equal(t, 1, res.Sent, "the dispatcher sends it")
+
+	sent := f.sent.all()
+	require.Len(t, sent, 1)
+	require.Equal(t, []string{"ap@acme.test"}, sent[0].To)
+	require.Equal(t, "Custom subject", sent[0].Subject)
+	require.Contains(t, sent[0].Text, "Custom body")
+
+	got, err := f.svc.Get(ctx, "a1")
+	require.NoError(t, err)
+	require.Equal(t, types.EmailDeliveryStatusSent, got.Email.Status, "the reminder shows what the dispatcher did")
+	require.NotNil(t, got.Email.SentAt)
+	require.Equal(t, 0, f.dispatch(ctx, t).Sent, "and sends it once")
+}
+
+func TestReminderEmail_ProviderOutageKeepsTheEmailQueuedForTheNextRun(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
+	require.NoError(t, err)
+
+	f.sent.down = true
+	require.Equal(t, 1, f.dispatch(ctx, t).Deferred)
+	got, err := f.svc.Get(ctx, "a1")
+	require.NoError(t, err)
+	require.Equal(t, types.EmailDeliveryStatusQueued, got.Email.Status)
+
+	f.sent.down = false
+	require.Equal(t, 1, f.dispatch(ctx, t).Sent)
+}
+
+func TestReminderEmail_ReopenCancelsAQueuedEmailAndApprovingAgainMakesANewOne(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
+	require.NoError(t, err)
+
+	reopened, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusPending, ""))
+	require.NoError(t, err)
+	require.Equal(t, types.ReminderStatusPending, reopened.Status)
+	require.Nil(t, reopened.Email, "a reminder that is not approved carries no email")
+	logs := f.emails(t, ctx, "a1")
+	require.Len(t, logs, 1)
+	require.Equal(t, types.EmailDeliveryStatusSkipped, logs[0].DeliveryStatus)
+	require.Contains(t, lo.FromPtr(logs[0].StatusReason), "reopened")
+	require.Equal(t, 0, f.dispatch(ctx, t).Sent, "a cancelled email is never sent")
+
+	_, err = f.svc.UpdateReminder(ctx, "a1", &dto.UpdateReminderRequest{Body: lo.ToPtr("Second round")})
+	require.NoError(t, err)
+	second, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
+	require.NoError(t, err)
+	statuses := lo.Map(f.emails(t, ctx, "a1"), func(e *emaillog.EmailLog, _ int) types.EmailDeliveryStatus { return e.DeliveryStatus })
+	require.ElementsMatch(t, []types.EmailDeliveryStatus{types.EmailDeliveryStatusSkipped, types.EmailDeliveryStatusQueued}, statuses)
+	require.Equal(t, types.EmailDeliveryStatusQueued, second.Email.Status, "the response shows the new email, not the cancelled one")
+}
+
+func TestReminderEmail_ReopenAfterTheEmailWentOutIsRefused(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
+	require.NoError(t, err)
+	require.Equal(t, 1, f.dispatch(ctx, t).Sent)
+
+	_, err = f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusPending, ""))
+	requireKind(t, err, ierr.ErrVersionConflict)
+	got, err := f.svc.Get(ctx, "a1")
+	require.NoError(t, err)
+	require.Equal(t, types.ReminderStatusApproved, got.Status, "the reminder stays approved")
+}
+
+func TestReminderEmail_DeliveryEventsReachTheReminder(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
+	require.NoError(t, err)
+	f.dispatch(ctx, t)
+
+	e := f.emails(t, ctx, "a1")[0]
+	// As the provider's webhook leaves it (TestApplyDeliveryEvent).
+	e.DeliveryStatus, e.StatusReason = types.EmailDeliveryStatusBounced, lo.ToPtr("mailbox full")
+	require.NoError(t, f.logs.Update(ctx, e))
+	got, err := f.svc.Get(ctx, "a1")
+	require.NoError(t, err)
+	require.Equal(t, types.EmailDeliveryStatusBounced, got.Email.Status, "a webhook event moves the status the reminder shows")
+	require.Equal(t, "mailbox full", got.Email.StatusReason)
+}
+
+func TestReminderEmail_CustomerWithoutAddressCannotBeApproved(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	f.overdue(t, ctx, "a2", "cust_noemail", 100, 5)
+
+	_, err := f.svc.UpdateReminder(ctx, "a2", setStatus(types.ReminderStatusApproved, ""))
+	requireKind(t, err, ierr.ErrValidation)
+	require.Equal(t, "This customer has no email address. Add one, or a contact person receiving invoice_payment_reminder emails, before approving.", errors.FlattenHints(err))
+
+	got, err := f.svc.Get(ctx, "a2")
+	require.NoError(t, err)
+	require.Equal(t, types.ReminderStatusPending, got.Status, "the approval is not recorded")
+	require.Empty(t, got.CustomerEmail, "the response shows the missing address so a UI can ask for it")
+	require.Empty(t, f.emails(t, ctx, "a2"), "no email row, not even a skipped one")
+	require.Empty(t, f.reminders.All(ctx), "and no reminder row")
+}
+
+func TestReminderEmail_ApprovingFailsLoudlyWhereEmailsCannotBeSent(t *testing.T) {
+	tests := []struct {
+		name  string
+		setup emailSetup
+		kind  error
+		hint  string
+	}{
+		{"deployment has no email provider", emailSetup{provider: false, enabled: true, replyTo: "billing@flex.test"}, ierr.ErrServiceUnavailable, "Emails are not available in this deployment"},
+		{"environment emails switched off behind Collections", emailSetup{provider: true, enabled: false, replyTo: "billing@flex.test"}, ierr.ErrInvalidOperation, "Enable emails in this environment's settings to send them"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f, ctx := emailFixture(t, tt.setup)
+
+			_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
+			requireKind(t, err, tt.kind)
+			require.Equal(t, tt.hint, errors.FlattenHints(err))
+
+			got, err := f.svc.Get(ctx, "a1")
+			require.NoError(t, err)
+			require.Equal(t, types.ReminderStatusPending, got.Status, "nothing is stored")
+			require.Empty(t, f.emails(t, ctx, "a1"))
+			require.Empty(t, f.reminders.All(ctx))
+		})
+	}
+}
+
+func TestReminderEmail_EnabledButTenantHasNoReplyToFailsLoudly(t *testing.T) {
+	f, ctx := emailFixture(t, emailSetup{provider: true, enabled: true})
+
+	_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
+	requireKind(t, err, ierr.ErrInvalidOperation)
+
+	got, err := f.svc.Get(ctx, "a1")
+	require.NoError(t, err)
+	require.Equal(t, types.ReminderStatusPending, got.Status, "the approval rolls back with the email")
+	require.Empty(t, f.emails(t, ctx, "a1"))
+}
+
+func TestReminderEmail_BulkApproveFailsForACustomerWithoutAddress(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	f.overdue(t, ctx, "a2", "cust_noemail", 100, 5)
+	f.overdue(t, ctx, "a3", "cust_1", 100, 5)
+
+	_, err := f.svc.BulkUpdateReminders(ctx, bulkStatus(types.ReminderStatusApproved, []string{"a2", "a1", "a3"}))
+	requireKind(t, err, ierr.ErrValidation)
+	require.Empty(t, f.queued(t, ctx), "no email is queued when the request fails")
+}
+
+func TestReminderEmail_BulkApproveQueuesOneEmailPerInvoice(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	f.overdue(t, ctx, "a2", "cust_1", 100, 5)
+	f.overdue(t, ctx, "a3", "cust_1", 100, 5)
+	_, err := f.svc.UpdateReminder(ctx, "a3", setStatus(types.ReminderStatusHeld, "wait"))
+	require.NoError(t, err)
+
+	out, err := f.svc.BulkUpdateReminders(ctx, bulkStatus(types.ReminderStatusApproved, []string{"a1", "a2", "a3"}))
+	require.NoError(t, err)
+	require.Len(t, out.Drafts, 3)
+
+	for _, d := range out.Drafts {
+		require.NotNil(t, d.Email, d.ID)
+		require.Equal(t, types.EmailDeliveryStatusQueued, d.Email.Status, d.ID)
+	}
+
+	require.Empty(t, f.sent.all(), "bulk approving never calls the provider")
+	_, err = f.svc.BulkUpdateReminders(ctx, bulkStatus(types.ReminderStatusApproved, []string{"a1", "a2", "a3"}))
+	requireKind(t, err, ierr.ErrVersionConflict)
+
+	require.Equal(t, 3, f.dispatch(ctx, t).Sent, "one run sends them all, once each")
+	require.Len(t, f.sent.all(), 3)
+	_, err = f.svc.BulkUpdateReminders(ctx, bulkStatus(types.ReminderStatusPending, []string{"a1", "a2", "a3"}))
+	requireKind(t, err, ierr.ErrVersionConflict)
+}
+
+func TestReminderEmail_BulkReopenCancelsQueuedEmails(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	f.overdue(t, ctx, "a2", "cust_1", 100, 5)
+	_, err := f.svc.BulkUpdateReminders(ctx, bulkStatus(types.ReminderStatusApproved, []string{"a1", "a2"}))
+	require.NoError(t, err)
+	back, err := f.svc.BulkUpdateReminders(ctx, bulkStatus(types.ReminderStatusPending, []string{"a1", "a2"}))
+	require.NoError(t, err)
+	require.Len(t, back.Drafts, 2)
+
+	for _, id := range []string{"a1", "a2"} {
+		require.Equal(t, types.EmailDeliveryStatusSkipped, f.emails(t, ctx, id)[0].DeliveryStatus, id)
+	}
+
+	require.Equal(t, 0, f.dispatch(ctx, t).Sent)
+}
+
+func TestReminderEmail_ListCarriesTheEmailOfApprovedRemindersInOneQuery(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	for _, id := range []string{"a2", "a3", "a4"} {
+		f.overdue(t, ctx, id, "cust_1", 100, 5)
+	}
+
+	_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
+	require.NoError(t, err)
+	f.dispatch(ctx, t)
+	_, err = f.svc.UpdateReminder(ctx, "a2", setStatus(types.ReminderStatusApproved, ""))
+	require.NoError(t, err)
+	_, err = f.svc.UpdateReminder(ctx, "a3", setStatus(types.ReminderStatusHeld, "wait"))
+	require.NoError(t, err)
+
+	f.lists = 0
+	resp, err := f.svc.List(ctx, &dto.ListRemindersRequest{})
+	require.NoError(t, err)
+	require.Equal(t, 1, f.lists, "one email query for the whole page")
+
+	byID := lo.KeyBy(resp.Drafts, func(d dto.InvoiceReminderResponse) string { return d.ID })
+	require.Equal(t, types.EmailDeliveryStatusSent, byID["a1"].Email.Status)
+	require.Equal(t, types.EmailDeliveryStatusQueued, byID["a2"].Email.Status)
+	require.Nil(t, byID["a3"].Email, "a held reminder has no email")
+	require.Nil(t, byID["a4"].Email, "neither has a reminder nobody acted on")
+}
+
+func TestReminderEmail_PDFThatCannotBeProducedNeverHoldsTheEmail(t *testing.T) {
+	ctx := reminderCtxFor("tenant_a", "env_a")
+	f := newReminderFixture(t, ctx)
+	f.customer(t, ctx, "cust_1", "Acme", "ap@acme.test")
+	f.overdue(t, ctx, "a1", "cust_1", 100, 5)
+	f.withEmail(t, ctx, emailSetup{provider: true, enabled: true, attachPDF: true, replyTo: "billing@flex.test"})
+
+	_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
+	require.NoError(t, err)
+	res := f.dispatch(ctx, t)
+	require.Equal(t, 1, res.Sent, "no PDF, and the dispatcher still sends on its first run")
+	require.Zero(t, res.Deferred)
+	require.Len(t, f.sent.all(), 1)
+	require.Empty(t, f.sent.all()[0].Attachments)
+	e := f.emails(t, ctx, "a1")[0]
+	require.Equal(t, service.EmailPDFUnavailable, e.Metadata[service.EmailMetaPDF])
+	require.Empty(t, f.queued(t, ctx), "nothing is left queued")
+}
+
+func TestReminderEmail_WithoutObjectStorageThePDFIsRenderedIntoTheEmail(t *testing.T) {
+	ctx := reminderCtxFor("tenant_a", "env_a")
+	f := newReminderFixture(t, ctx)
+	f.pdf = []byte("%PDF-a1")
+	f.customer(t, ctx, "cust_1", "Acme", "ap@acme.test")
+	f.overdue(t, ctx, "a1", "cust_1", 100, 5)
+	f.withEmail(t, ctx, emailSetup{provider: true, enabled: true, attachPDF: true, replyTo: "billing@flex.test"})
+
+	got, err := f.svc.Get(ctx, "a1")
+	require.NoError(t, err)
+	require.Equal(t, []*dto.ReminderEmailExtras{{InvoiceID: "a1", AttachPDF: true}}, got.EmailExtras, "no hosted invoice page here, only the PDF")
+
+	_, err = f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
+	require.NoError(t, err)
+	f.dispatch(ctx, t)
+	require.Len(t, f.sent.all(), 1)
+	sent := f.sent.all()[0]
+	require.Len(t, sent.Attachments, 1)
+	require.Equal(t, "INV-a1.pdf", sent.Attachments[0].Filename)
+	require.Equal(t, f.pdf, sent.Attachments[0].Content)
+	require.Contains(t, sent.Text, "The invoice PDF is attached.")
+	require.Equal(t, service.EmailPDFAttached, f.emails(t, ctx, "a1")[0].Metadata[service.EmailMetaPDF])
+}
+
+func TestReminderEmail_PDFLinkStillAccompaniesTheEmail(t *testing.T) {
+	ctx := reminderCtxFor("tenant_a", "env_a")
+	f := newReminderFixture(t, ctx)
+	f.customer(t, ctx, "cust_1", "Acme", "ap@acme.test")
+	f.invoice(t, ctx, "a1", func(i *invoice.Invoice) {
+		due := clock.Now().Add(-5 * day)
+		i.CustomerID, i.DueDate, i.InvoicePDFURL = "cust_1", &due, lo.ToPtr("https://files.test/a1.pdf")
+	})
+	f.withEmail(t, ctx, emailSetup{provider: true, enabled: true, attachPDF: true, replyTo: "billing@flex.test"})
+
+	_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
+	require.NoError(t, err)
+	f.dispatch(ctx, t)
+	e := f.emails(t, ctx, "a1")[0]
+	require.Equal(t, types.EmailDeliveryStatusSent, e.DeliveryStatus)
+	require.Equal(t, service.EmailPDFInvoiceLink, e.Metadata[service.EmailMetaPDF], "a PDF that can be linked is still linked")
+	require.Contains(t, f.sent.all()[0].Text, "https://files.test/a1.pdf")
+}
+
+func TestReminderEmail_AlwaysLinksTheHostedInvoiceAsViewInvoice(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	f.hostedURL = "https://pay.test"
+	require.NoError(t, f.tokens.Create(ctx, &hostedinvoicetoken.HostedInvoiceToken{
+		ID: "hit_1", InvoiceID: "a1", EnvironmentID: types.GetEnvironmentID(ctx),
+		ExpiresAt: clock.Now().Add(30 * day), BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+	require.NoError(t, f.conns.Create(ctx, &connection.Connection{
+		ID: "conn_stripe", ProviderType: types.SecretProviderStripe,
+		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+	f.withEmail(t, ctx, emailsOn)
+
+	got, err := f.svc.Get(ctx, "a1")
+	require.NoError(t, err)
+	require.Len(t, got.EmailExtras, 1)
+
+	extras := got.EmailExtras[0]
+	require.Equal(t, "a1", extras.InvoiceID)
+	require.True(t, strings.HasPrefix(extras.InvoiceURL, "https://pay.test/hit_1."), extras.InvoiceURL)
+
+	_, err = f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
+	require.NoError(t, err)
+	f.dispatch(ctx, t)
+	require.Len(t, f.sent.all(), 1)
+
+	text := f.sent.all()[0].Text
+	require.Contains(t, text, "View invoice: https://pay.test/hit_1.", "a payable invoice still says View invoice")
+	require.NotContains(t, text, "Pay invoice")
+}
+
+func TestReminderEmail_WithoutThePDFSettingNothingIsRecordedAboutIt(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
+	require.NoError(t, err)
+	f.dispatch(ctx, t)
+	require.Equal(t, service.EmailPDFDisabled, f.emails(t, ctx, "a1")[0].Metadata[service.EmailMetaPDF])
+}
+
+// queued lists the emails still waiting for the dispatcher.
+func (f *reminderFixture) queued(t *testing.T, ctx context.Context) []*emaillog.EmailLog {
+	t.Helper()
+
+	filter := types.NewEmailLogFilter()
+	filter.DeliveryStatuses = []types.EmailDeliveryStatus{types.EmailDeliveryStatusQueued}
+	logs, err := f.logs.List(ctx, filter)
+	require.NoError(t, err)
+
+	return logs
+}
+
+// cancelsOnRead cancels the reminder email right after DeliverEmail first reads it as queued: a reopen that lands
+// before the send but after the dispatcher looked.
+type cancelsOnRead struct {
+	emaillog.Repository
+	cancel func()
+	once   bool
+}
+
+func (c *cancelsOnRead) Get(ctx context.Context, id string) (*emaillog.EmailLog, error) {
+	e, err := c.Repository.Get(ctx, id)
+	if err == nil && !c.once {
+		c.once = true
+		c.cancel()
+	}
+
+	return e, err
+}
+
+func TestReminderEmail_ReopenBetweenTheReadAndTheSendIsNotEmailed(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
+	require.NoError(t, err)
+	queued := f.queued(t, ctx)
+	require.Len(t, queued, 1)
+
+	params := f.params(f.reminders)
+	svc := service.NewEmailNotificationService(params)
+	params.EmailLogRepo = &cancelsOnRead{Repository: params.EmailLogRepo, cancel: func() {
+		require.NoError(t, svc.CancelReminderEmail(ctx, lo.FromPtr(queued[0].IdempotencyKey)))
+	}}
+	require.NoError(t, service.NewEmailNotificationService(params).DeliverEmail(ctx, queued[0].ID, false))
+
+	require.Empty(t, f.sent.all(), "the reopened reminder is not emailed")
+	logs := f.emails(t, ctx, "a1")
+	require.Len(t, logs, 1)
+	require.Equal(t, types.EmailDeliveryStatusSkipped, logs[0].DeliveryStatus, "and the log says why it was not sent")
+}
+
+func TestReminderEmail_ApproveSendsToReminderContactsWithoutCustomerEmail(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	reminderTypes := []types.EmailType{types.EmailTypeInvoicePaymentReminder}
+	require.NoError(t, f.customers.Create(ctx, &customer.Customer{
+		ID: "cust_contacts", Name: "Contacts", BaseModel: types.GetDefaultBaseModel(ctx),
+		ContactPersons: []*customer.ContactPerson{
+			{ID: "p1", Email: "ar@acme.test", EmailTypes: reminderTypes},
+			{ID: "p2", Email: "cfo@acme.test", EmailTypes: reminderTypes},
+			{ID: "p3", Email: "invoices@acme.test", EmailTypes: []types.EmailType{types.EmailTypeInvoice}},
+		},
+	}))
+	f.overdue(t, ctx, "a2", "cust_contacts", 100, 5)
+
+	approved, err := f.svc.UpdateReminder(ctx, "a2", setStatus(types.ReminderStatusApproved, ""))
+	require.NoError(t, err)
+
+	want := []string{"ar@acme.test", "cfo@acme.test"}
+	require.Equal(t, want, approved.Email.To)
+
+	f.dispatch(ctx, t)
+	sent := f.sent.all()
+	require.Len(t, sent, 1)
+	require.Equal(t, want, sent[0].To)
+}
+
+// queueForMailbox approves a1 and stores its queued email as if a connected mailbox had been the default. The row is
+// seeded directly: Update never changes a queued email's sender.
+func queueForMailbox(ctx context.Context, t *testing.T, f *reminderFixture) *emaillog.EmailLog {
+	t.Helper()
+
+	_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
+	require.NoError(t, err)
+	e := f.queued(t, ctx)[0]
+	e.Provider = types.EmailProviderNylas
+	e.FromAddress = "Flex AR <ar@flex.test>"
+	e.ReplyTo = "ar@flex.test"
+	e.ConnectionID = lo.ToPtr("conn_gone")
+	require.NoError(t, f.logs.InMemoryStore.Update(ctx, e.ID, e))
+
+	return e
+}
+
+// A queued email keeps the sender it was queued with: a lost mailbox fails it rather than moving it to another sender.
+func TestReminderEmail_DisconnectedMailboxFailsTheQueuedEmail(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	e := queueForMailbox(ctx, t, f)
+
+	f.dispatch(ctx, t)
+	require.Empty(t, f.sent.all(), "nothing goes out from another sender")
+	got, err := f.logs.Get(ctx, e.ID)
+	require.NoError(t, err)
+	require.Equal(t, types.EmailDeliveryStatusFailed, got.DeliveryStatus)
+	require.NotEmpty(t, lo.FromPtr(got.StatusReason))
+	require.Equal(t, types.EmailProviderNylas, got.Provider)
+	require.Equal(t, e.FromAddress, got.FromAddress)
+	require.Equal(t, "conn_gone", lo.FromPtr(got.ConnectionID))
+}
+
+// liveMailbox stores the mailbox as connected with the grant, as the locked send reads it.
+func liveMailbox(ctx context.Context, t *testing.T, f *reminderFixture, enc security.EncryptionService, id, grant string) *connection.Connection {
+	t.Helper()
+
+	conn := &connection.Connection{
+		ID: id, Name: "AR mailbox", ProviderType: types.SecretProviderNylas, EnvironmentID: types.GetEnvironmentID(ctx),
+		Metadata: map[string]interface{}{"grant_hash": enc.Hash(grant)}, BaseModel: types.GetDefaultBaseModel(ctx),
+	}
+	require.NoError(t, f.conns.Create(ctx, conn))
+
+	return conn
+}
+
+func TestReminderEmail_MailboxLostDuringARateLimitWaitFailsAtOnce(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	e := queueForMailbox(ctx, t, f)
+	e.NextAttemptAt = lo.ToPtr(time.Now().Add(2 * time.Hour).UTC())
+	require.NoError(t, f.logs.Update(ctx, e))
+
+	f.dispatch(ctx, t)
+	require.Empty(t, f.sent.all())
+	got, err := f.logs.Get(ctx, e.ID)
+	require.NoError(t, err)
+	require.Equal(t, types.EmailDeliveryStatusFailed, got.DeliveryStatus, "the lost mailbox's rate limit is not waited out")
+}
+
+func TestReminderEmail_ReplyBetweenApprovalAndQueueingStopsTheReminder(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
+	require.NoError(t, err)
+	e := f.emails(t, ctx, "a1")[0]
+	require.NotEmpty(t, e.Metadata[emaillog.MetaApprovedAt], "the approval time travels with the email")
+	// Widen the gap between approval and queueing so the reply lands inside it.
+	e.Metadata[emaillog.MetaApprovedAt] = e.CreatedAt.Add(-time.Minute).UTC().Format(time.RFC3339Nano)
+	require.NoError(t, f.logs.Update(ctx, e))
+	f.customerReplied(ctx, t, "a1", e.CreatedAt.Add(-30*time.Second))
+
+	f.dispatch(ctx, t)
+	require.Empty(t, f.sent.all(), "the reply came after the approval, even though before the email was queued")
+}
+
+func TestReminderEmail_CustomerReplyAfterApprovalStopsTheReminder(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
+	require.NoError(t, err)
+	e := f.emails(t, ctx, "a1")[0]
+	f.customerReplied(ctx, t, "a1", e.CreatedAt.Add(time.Minute))
+
+	f.dispatch(ctx, t)
+	require.Empty(t, f.sent.all(), "the reminder would talk past the customer's reply")
+	got, err := f.logs.Get(ctx, e.ID)
+	require.NoError(t, err)
+	require.Equal(t, types.EmailDeliveryStatusFailed, got.DeliveryStatus)
+	require.Contains(t, lo.FromPtr(got.StatusReason), "replied after this reminder was approved")
+}
+
+func TestReminderEmail_ReminderApprovedAfterTheReplyStillGoes(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
+	require.NoError(t, err)
+	e := f.emails(t, ctx, "a1")[0]
+	f.customerReplied(ctx, t, "a1", e.CreatedAt.Add(-time.Minute))
+
+	require.Equal(t, 1, f.dispatch(ctx, t).Sent, "approving after reading the reply is a deliberate choice")
+}
+
+// stampedMailboxReminder queues a1 for a connected mailbox served by a fake Nylas that accepts every send, with its
+// key stamped by an earlier attempt that may be out.
+func stampedMailboxReminder(ctx context.Context, t *testing.T, f *reminderFixture) (service.ServiceParams, *emaillog.EmailLog) {
+	t.Helper()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"data":{"id":"msg-out","thread_id":"pthread-1"}}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	params := f.params(f.reminders)
+	params.Config.Email.Nylas = config.NylasEmailConfig{APIKey: "key", BaseURL: srv.URL, WebhookSecret: "secret"}
+	params.NylasClient = nylas.NewClient(params.Config, logger.NewNoopLogger())
+	enc := params.EncryptionService
+
+	encGrant, err := enc.Encrypt("grant")
+	require.NoError(t, err)
+	require.NoError(t, f.conns.Create(ctx, &connection.Connection{
+		ID: "conn_gone", Name: "AR mailbox", ProviderType: types.SecretProviderNylas, EnvironmentID: types.GetEnvironmentID(ctx),
+		EncryptedSecretData: types.ConnectionMetadata{Nylas: &types.NylasConnectionMetadata{GrantID: encGrant}},
+		Metadata: map[string]interface{}{
+			types.MailboxMetaSenderStatus: string(types.MailboxStatusConnected), "grant_hash": enc.Hash("grant"), "email_address": "ar@flex.test",
+		},
+		BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+
+	e := queueForMailbox(ctx, t, f)
+	e.Metadata[types.EmailMetaKeyFirstUsed] = time.Now().UTC().Format(time.RFC3339)
+	e.Metadata[types.EmailMetaKeyGrant] = enc.Hash("grant")
+	require.NoError(t, f.logs.Update(ctx, e))
+
+	return params, e
+}
+
+// A mailbox reminder whose earlier attempt may be out is finished under its key even after the invoice is paid:
+// Nylas answers the same key with the email it accepted, so it is recorded as sent rather than failed.
+func TestReminderEmail_PaidAfterAMailboxSendThatMayBeOutIsRecordedAsSent(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	params, e := stampedMailboxReminder(ctx, t, f)
+
+	inv, err := f.invoices.Get(ctx, "a1")
+	require.NoError(t, err)
+	inv.PaymentStatus, inv.AmountRemaining = types.PaymentStatusSucceeded, decimal.Zero
+	require.NoError(t, f.invoices.Update(ctx, inv))
+
+	require.NoError(t, service.NewEmailNotificationService(params).DeliverEmail(ctx, e.ID, true))
+	got, err := f.logs.Get(ctx, e.ID)
+	require.NoError(t, err)
+	require.Equal(t, types.EmailDeliveryStatusSent, got.DeliveryStatus, "status reason: %s", lo.FromPtr(got.StatusReason))
+	require.Equal(t, "msg-out", lo.FromPtr(got.ProviderMessageID))
+}
+
+// Reopening a reminder whose mailbox attempt may be out is refused: the email may already be with the customer.
+func TestReminderEmail_ReopenWhileAMailboxSendMayBeOutIsRefused(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	_, e := stampedMailboxReminder(ctx, t, f)
+
+	_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusPending, ""))
+	requireKind(t, err, ierr.ErrVersionConflict)
+	got, err := f.logs.Get(ctx, e.ID)
+	require.NoError(t, err)
+	require.Equal(t, types.EmailDeliveryStatusQueued, got.DeliveryStatus, "left for the send to finish under its key")
+}
+
+// A single reminder read carries its invoice's customer replies, as the list does.
+func TestReminder_GetCarriesTheCustomersReplies(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	repliedAt := clock.Now().Add(-time.Hour).UTC()
+	f.customerReplied(ctx, t, "a1", repliedAt)
+
+	got, err := f.svc.Get(ctx, "a1")
+	require.NoError(t, err)
+	require.Equal(t, 1, got.ReplyCount)
+	require.True(t, repliedAt.Equal(lo.FromPtr(got.LastReplyAt)))
+}

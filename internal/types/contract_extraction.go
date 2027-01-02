@@ -45,18 +45,9 @@ var ContractReviewStages = []ContractReviewStep{
 	ContractReviewStepOverview, ContractReviewStepProducts, ContractReviewStepInvoicing, ContractReviewStepRevenue,
 }
 
-// TODO(FLE-3155): remove these old steps once the portal saves the four stages above.
-const (
-	ContractReviewStepCustomer ContractReviewStep = "customer"
-	ContractReviewStepCharges  ContractReviewStep = "charges"
-	ContractReviewStepPromises ContractReviewStep = "promises"
-	ContractReviewStepTerms    ContractReviewStep = "terms"
-)
-
 func (s ContractReviewStep) Validate() error {
 	switch s {
-	case ContractReviewStepOverview, ContractReviewStepProducts, ContractReviewStepInvoicing, ContractReviewStepRevenue,
-		ContractReviewStepCustomer, ContractReviewStepCharges, ContractReviewStepPromises, ContractReviewStepTerms:
+	case ContractReviewStepOverview, ContractReviewStepProducts, ContractReviewStepInvoicing, ContractReviewStepRevenue:
 		return nil
 	}
 	return ierr.NewError("unknown review step").

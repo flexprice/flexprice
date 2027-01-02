@@ -226,6 +226,12 @@ func emailLogMatchesConversation(e *emaillog.EmailLog, f *types.EmailLogFilter) 
 	if (f.HasPendingProviderThread || len(f.PendingProviderThreadIDs) > 0) && e.PendingProviderThreadID == nil {
 		return false
 	}
+	if f.RetryWaitingAt != nil && (e.NextAttemptAt == nil || !e.NextAttemptAt.After(*f.RetryWaitingAt)) {
+		return false
+	}
+	if e.ConnectionID != nil && lo.Contains(f.ExcludeConnectionIDs, *e.ConnectionID) {
+		return false
+	}
 	for _, key := range f.MetadataTrue {
 		if e.Metadata[key] != "true" {
 			return false

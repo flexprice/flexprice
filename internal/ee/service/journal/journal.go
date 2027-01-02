@@ -59,6 +59,8 @@ func (s *journalService) Post(ctx context.Context, filter *journalRepo.Filter, e
 		return err
 	}
 
+	// Oldest first, so runs posting at the same time create missing periods in one order and cannot deadlock.
+	entries = slices.SortedStableFunc(slices.Values(entries), func(a, b *domainJournal.Entry) int { return a.BusinessDate().Compare(b.BusinessDate()) })
 	desired := make([]*domainJournal.Entry, 0, len(entries))
 	for _, e := range entries {
 		if len(e.Lines()) == 0 {

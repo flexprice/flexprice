@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	domainAccounting "github.com/flexprice/flexprice/internal/domain/accounting"
+	"github.com/flexprice/flexprice/internal/domain/invoice"
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
 	accountingperiodsvc "github.com/flexprice/flexprice/internal/ee/service/accountingperiod"
 	journalsvc "github.com/flexprice/flexprice/internal/ee/service/journal"
@@ -72,6 +73,14 @@ func (b billingStub) EventsSince(context.Context, time.Time, domainJournal.Scope
 	return changed, nil
 }
 
+func (b billingStub) RevenueDocuments(context.Context, domainJournal.Scope) ([]domainAccounting.Invoice, []domainAccounting.CreditNote, error) {
+	return nil, nil, nil
+}
+
+func (b billingStub) StandaloneInvoices(context.Context, ...*types.InvoiceFilter) ([]*invoice.Invoice, error) {
+	return nil, nil
+}
+
 type revenueStub struct {
 	revrecsvc.RevenueRecognitionService
 	runs []revrecsvc.RecognitionRunRequest
@@ -111,12 +120,12 @@ func TestHandleEvents(t *testing.T) {
 
 	invoice := func(id string, amount int64, voidedOn time.Time) domainAccounting.Invoice {
 		return domainAccounting.Invoice{ID: id, CustomerID: "cust_1", ContractID: "contract_1", Currency: "usd", FinalizedOn: day(2), VoidedOn: voidedOn,
-			Total: d(amount), EarnedOverTimeLines: []*domainJournal.Line{seats(amount, "")}}
+			Total: d(amount), EarnedOverTimeLines: []domainAccounting.Line{{POBID: "pob_seats", Amount: d(amount)}}}
 	}
 	standalone := domainAccounting.Invoice{ID: "inv_3", CustomerID: "cust_1", Currency: "usd", FinalizedOn: day(2), Total: d(50),
-		EarnedOverTimeLines: []*domainJournal.Line{domainJournal.NewLineBuilder(nil).WithNet(d(50)).WithInvoiceLineItemID("l_3").Build()}}
+		EarnedOverTimeLines: []domainAccounting.Line{{InvoiceLineItemID: "l_3", Amount: d(50)}}}
 	oneOff := domainAccounting.Invoice{ID: "inv_4", CustomerID: "cust_1", Currency: "usd", FinalizedOn: day(2), Total: d(20),
-		EarnedWhenBilledLines: []*domainJournal.Line{domainJournal.NewLineBuilder(nil).WithNet(d(20)).Build()}}
+		EarnedWhenBilledLines: []domainAccounting.Line{{Amount: d(20)}}}
 	billing := billingStub{invoice("inv_1", 500, day(3)), invoice("inv_2", 100, time.Time{}), standalone, oneOff}
 	revenue := &revenueStub{}
 	svc := NewAccountingService(testutil.NewMockPostgresClient(nil), journal, billing, revenue)
@@ -188,9 +197,9 @@ func TestHandleEventsUnbalancedDocument(t *testing.T) {
 	ctx := testutil.SetupContext()
 	periods := testutil.NewInMemoryAccountingPeriodStore()
 	journal := journalsvc.NewJournalService(testutil.NewInMemoryJournalStore(periods), accountingperiodsvc.NewAccountingPeriodService(periods))
-	line := domainJournal.NewLineBuilder(nil).WithNet(decimal.NewFromInt(500)).WithPOBID("pob_seats").Build()
+	line := domainAccounting.Line{POBID: "pob_seats", Amount: decimal.NewFromInt(500)}
 	billing := billingStub{domainAccounting.Invoice{ID: "inv_1", CustomerID: "cust_1", ContractID: "contract_1", Currency: "usd",
-		FinalizedOn: time.Date(2026, time.January, 2, 0, 0, 0, 0, time.UTC), Total: decimal.NewFromInt(1), EarnedOverTimeLines: []*domainJournal.Line{line}}}
+		FinalizedOn: time.Date(2026, time.January, 2, 0, 0, 0, 0, time.UTC), Total: decimal.NewFromInt(1), EarnedOverTimeLines: []domainAccounting.Line{line}}}
 	revenue := &revenueStub{}
 	svc := NewAccountingService(testutil.NewMockPostgresClient(nil), journal, billing, revenue)
 
@@ -206,7 +215,7 @@ func TestHandleEventsWithScope(t *testing.T) {
 	invoice := func(id string) domainAccounting.Invoice {
 		return domainAccounting.Invoice{ID: id, CustomerID: "cust_1", ContractID: "contract_1", Currency: "usd",
 			FinalizedOn: time.Date(2026, time.January, 2, 0, 0, 0, 0, time.UTC), Total: decimal.NewFromInt(100),
-			EarnedOverTimeLines: []*domainJournal.Line{domainJournal.NewLineBuilder(nil).WithNet(decimal.NewFromInt(100)).WithPOBID("pob_seats").Build()}}
+			EarnedOverTimeLines: []domainAccounting.Line{{POBID: "pob_seats", Amount: decimal.NewFromInt(100)}}}
 	}
 	finalized := func(ids ...string) []domainAccounting.Event {
 		var events []domainAccounting.Event

@@ -41,8 +41,8 @@ func createMailbox(ctx context.Context, t *testing.T, repo domainConnection.Repo
 	return c
 }
 
-// The grant-hash filter counts a holder in another tenant only with the cross-tenant flag, and never an excluded or
-// archived one. List never reads another tenant.
+// The grant-hash filter sees a holder in another tenant only with the cross-tenant flag, and never an excluded or
+// archived connection.
 func TestConnectionListByGrantHash(t *testing.T) {
 	f, repo := connectionFixture(t)
 	hash := "hash-" + f.run
@@ -70,8 +70,8 @@ func TestConnectionListByGrantHash(t *testing.T) {
 	require.Zero(t, n, "without the flag only the tenant in ctx is read")
 	holders, err := repo.List(f.ctx, &types.ConnectionFilter{GrantHash: hash, AcrossTenants: true})
 	require.NoError(t, err)
-	require.Equal(t, []string{mine.ID}, lo.Map(holders, func(c *domainConnection.Connection, _ int) string { return c.ID }),
-		"List stays in the tenant in ctx even with the flag")
+	require.ElementsMatch(t, []string{mine.ID, theirs.ID}, lo.Map(holders, func(c *domainConnection.Connection, _ int) string { return c.ID }),
+		"routing a Nylas notification lists the grant's holders in every tenant")
 
 	require.NoError(t, repo.Delete(f.other, theirs))
 	n, err = repo.Count(f.ctx, elsewhere)
@@ -98,4 +98,33 @@ func TestConnectionLockingReads(t *testing.T) {
 	archived, err := repo.GetForUpdate(f.ctx, mailbox.ID)
 	require.NoError(t, err)
 	require.Equal(t, types.StatusArchived, archived.Status)
+}
+
+// An empty status list is no status condition: Postgres skips it, so List and Count keep only published connections.
+func TestConnectionEmptyStatusListKeepsThePublishedDefault(t *testing.T) {
+	f, repo := connectionFixture(t)
+	live := createMailbox(f.ctx, t, repo, "live-"+f.run+"@flex.test", "hash-live-"+f.run)
+	gone := createMailbox(f.ctx, t, repo, "gone-"+f.run+"@flex.test", "hash-gone-"+f.run)
+	require.NoError(t, repo.Delete(f.ctx, gone))
+
+	filter := types.NewNoLimitConnectionFilter()
+	filter.ConnectionIDs = []string{live.ID, gone.ID}
+	for _, cond := range []*types.FilterCondition{
+		types.ConnectionStatusIn(),
+		{Field: lo.ToPtr("status"), Operator: lo.ToPtr(types.NOT_IN), DataType: lo.ToPtr(types.DataTypeArray), Value: &types.Value{Array: []string{}}},
+	} {
+		filter.Filters = []*types.FilterCondition{cond}
+		conns, err := repo.List(f.ctx, filter)
+		require.NoError(t, err)
+		require.Equal(t, []string{live.ID}, lo.Map(conns, func(c *domainConnection.Connection, _ int) string { return c.ID }), lo.FromPtr(cond.Operator))
+
+		n, err := repo.Count(f.ctx, filter)
+		require.NoError(t, err)
+		require.Equal(t, 1, n, lo.FromPtr(cond.Operator))
+	}
+
+	filter.Filters = []*types.FilterCondition{types.ConnectionStatusIn(types.StatusPublished, types.StatusArchived)}
+	conns, err := repo.List(f.ctx, filter)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{live.ID, gone.ID}, lo.Map(conns, func(c *domainConnection.Connection, _ int) string { return c.ID }))
 }

@@ -91,12 +91,6 @@ func (s *InMemoryConnectionStore) ListPublishedInScope(ctx context.Context) ([]*
 }
 
 func (s *InMemoryConnectionStore) List(ctx context.Context, filter *types.ConnectionFilter) ([]*connection.Connection, error) {
-	// Like Postgres, List is always scoped: AcrossTenants applies to Count alone.
-	if filter != nil && filter.AcrossTenants {
-		scoped := *filter
-		scoped.AcrossTenants = false
-		filter = &scoped
-	}
 	items, err := s.store.List(ctx, filter, connectionFilterFn, connectionSortFn)
 	if err != nil {
 		return nil, err
@@ -159,12 +153,11 @@ func connectionFilterFn(ctx context.Context, c *connection.Connection, filter in
 	if !connectionMatchesConditions(c, f.Filters) {
 		return false
 	}
-	if hash, _ := c.Metadata["grant_hash"].(string); f.GrantHash != "" && hash != f.GrantHash {
+	if hash, _ := c.Metadata[types.MailboxMetaGrantHash].(string); f.GrantHash != "" && hash != f.GrantHash {
 		return false
 	}
 
-	// Apply published status filter - only return published connections
-	if c.Status != types.StatusPublished {
+	if !f.FiltersStatus() && c.Status != types.StatusPublished {
 		return false
 	}
 
@@ -298,19 +291,36 @@ func (s *InMemoryConnectionStore) GetForUpdate(ctx context.Context, id string) (
 	return copyConnection(item), nil
 }
 
-// connectionMatchesConditions applies the id conditions services use: in and not_in.
+// connectionMatchesConditions applies the id and status conditions services use: eq, in and not_in. An in with no
+// values is skipped, as Postgres skips it.
 func connectionMatchesConditions(c *connection.Connection, conditions []*types.FilterCondition) bool {
 	for _, cond := range conditions {
-		if cond == nil || lo.FromPtr(cond.Field) != "id" || cond.Value == nil {
+		if cond == nil || cond.Value == nil {
 			continue
 		}
+
+		var value string
+
+		switch lo.FromPtr(cond.Field) {
+		case "id":
+			value = c.ID
+		case "status":
+			value = string(c.Status)
+		default:
+			continue
+		}
+
 		switch lo.FromPtr(cond.Operator) {
+		case types.EQUAL:
+			if lo.FromPtr(cond.Value.String) != value {
+				return false
+			}
 		case types.IN:
-			if !lo.Contains(cond.Value.Array, c.ID) {
+			if len(cond.Value.Array) > 0 && !lo.Contains(cond.Value.Array, value) {
 				return false
 			}
 		case types.NOT_IN:
-			if lo.Contains(cond.Value.Array, c.ID) {
+			if lo.Contains(cond.Value.Array, value) {
 				return false
 			}
 		}

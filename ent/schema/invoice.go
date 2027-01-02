@@ -326,7 +326,7 @@ func (Invoice) Indexes() []ent.Index {
 			Annotations(
 				entsql.DescColumns("paid_at"),
 				entsql.IndexAnnotation{
-					Where:          "(((status)::text = 'published'::text) AND ((invoice_status)::text = 'FINALIZED'::text) AND ((payment_status)::text = ANY ((ARRAY['SUCCEEDED'::character varying, 'OVERPAID'::character varying])::text[])))",
+					Where:          "(((status)::text = 'published'::text) AND ((invoice_status)::text = 'FINALIZED'::text) AND ((payment_status)::text = ANY (ARRAY[('SUCCEEDED'::character varying)::text, ('OVERPAID'::character varying)::text])))",
 					IncludeColumns: []string{"id", "customer_id", "currency", "amount_due", "invoice_number"},
 				},
 			),

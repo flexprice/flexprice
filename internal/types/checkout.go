@@ -64,6 +64,7 @@ const (
 	CheckoutActionWalletTopup        CheckoutAction = "wallet_topup"
 	CheckoutActionAddAddon           CheckoutAction = "add_addon"
 	CheckoutActionPayInvoice         CheckoutAction = "pay_invoice"
+	CheckoutActionChangePlan         CheckoutAction = "change_plan"
 )
 
 func (a CheckoutAction) String() string { return string(a) }
@@ -75,10 +76,11 @@ func (a CheckoutAction) Validate() error {
 		CheckoutActionWalletTopup,
 		CheckoutActionAddAddon,
 		CheckoutActionPayInvoice,
+		CheckoutActionChangePlan,
 	}
 	if a != "" && !lo.Contains(allowed, a) {
 		return ierr.NewError("invalid checkout action").
-			WithHint("Allowed values: create_subscription, modify_subscription, wallet_topup, add_addon, pay_invoice").
+			WithHint("Allowed values: create_subscription, modify_subscription, wallet_topup, add_addon, pay_invoice, change_plan").
 			WithReportableDetails(map[string]any{"allowed_values": allowed}).
 			Mark(ierr.ErrValidation)
 	}

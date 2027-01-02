@@ -71,11 +71,10 @@ func newEmailThreadFixture(t *testing.T) *emailThreadFixture {
 // thread creates a live thread of the fixture's mailbox about invoiceID.
 func (f *emailThreadFixture) thread(ctx context.Context, t *testing.T, invoiceID, providerThreadID string) *emailthread.EmailThread {
 	t.Helper()
-	at := time.Now().UTC().Truncate(time.Microsecond)
 	thr := &emailthread.EmailThread{
 		ID: types.GenerateUUIDWithPrefix(types.UUIDPrefixEmailThread), EntityType: types.SystemEntityTypeInvoice, EntityID: invoiceID,
 		ConnectionID: lo.ToPtr(f.connID), Provider: types.EmailProviderNylas, ProviderThreadID: providerThreadID,
-		Subject: lo.ToPtr("Invoice INV-1"), ThreadStatus: types.EmailThreadStatusOpen, LastMessageAt: &at,
+		Subject: lo.ToPtr("Invoice INV-1"), ThreadStatus: types.EmailThreadStatusOpen,
 		BaseModel: types.GetDefaultBaseModel(ctx),
 	}
 	require.NoError(t, f.repo.Create(ctx, thr))
@@ -120,21 +119,19 @@ func TestEmailThreadCreateGetUpdate(t *testing.T) {
 	require.True(t, ierr.IsNotFound(err))
 	require.True(t, ierr.IsNotFound(f.repo.Update(f.other, thr)))
 
-	exchange := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
-	thr.ThreadStatus, thr.AwaitingReply, thr.LastExchangeAt, thr.Subject = types.EmailThreadStatusClosed, true, &exchange, nil
+	thr.ThreadStatus, thr.AwaitingReply, thr.Subject = types.EmailThreadStatusClosed, true, nil
 	require.NoError(t, f.repo.Update(f.ctx, thr))
 	got, err := f.repo.Get(f.ctx, thr.ID)
 	require.NoError(t, err)
 	require.Equal(t, types.EmailThreadStatusClosed, got.ThreadStatus)
 	require.True(t, got.AwaitingReply)
-	require.True(t, exchange.Equal(lo.FromPtr(got.LastExchangeAt)))
 	require.Nil(t, got.Subject, "a nil subject is cleared")
 
-	got.LastExchangeAt, got.Status = nil, types.StatusArchived
+	got.AwaitingReply, got.Status = false, types.StatusArchived
 	require.NoError(t, f.repo.Update(f.ctx, got))
 	locked, err := f.repo.GetForUpdate(f.ctx, thr.ID)
 	require.NoError(t, err, "an archived thread is still read by id")
-	require.Nil(t, locked.LastExchangeAt)
+	require.False(t, locked.AwaitingReply)
 	require.NoError(t, f.repo.Create(f.ctx, &dup), "an archived thread frees its provider thread")
 	_, err = f.repo.GetForUpdate(f.other, thr.ID)
 	require.True(t, ierr.IsNotFound(err))

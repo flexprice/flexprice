@@ -84,6 +84,7 @@ func (s *CreditGrantServiceTestSuite) setupServices() {
 		WalletRepo:                 s.GetStores().WalletRepo,
 		TenantRepo:                 s.GetStores().TenantRepo,
 		InvoiceRepo:                s.GetStores().InvoiceRepo,
+		EmailThreadRepo:            s.GetStores().EmailThreadRepo,
 		HostedInvoiceTokenRepo:     s.GetStores().HostedInvoiceTokenRepo,
 		FeatureRepo:                s.GetStores().FeatureRepo,
 		EntitlementRepo:            s.GetStores().EntitlementRepo,
@@ -3042,6 +3043,7 @@ func (s *CreditGrantProrationSuite) SetupTest() {
 		MeterRepo:                    st.MeterRepo,
 		CustomerRepo:                 st.CustomerRepo,
 		InvoiceRepo:                  st.InvoiceRepo,
+		EmailThreadRepo:              st.EmailThreadRepo,
 		HostedInvoiceTokenRepo:       st.HostedInvoiceTokenRepo,
 		InvoiceLineItemRepo:          st.InvoiceLineItemRepo,
 		EntitlementRepo:              st.EntitlementRepo,
@@ -3294,6 +3296,8 @@ func (s *CreditGrantProrationSuite) pvgCreateSub(spec pvgSubSpec) *subscription.
 		BillingAnchor:      spec.billingAnchor,
 		TrialPeriodDays:    spec.trialDays,
 		EndDate:            spec.endDate,
+		// Lets the fixed start dates lie in the past.
+		Workflow: lo.ToPtr(types.TemporalSubscriptionCreationWorkflow),
 	})
 	s.Require().NoError(err)
 	sub, _, err := s.GetStores().SubscriptionRepo.GetWithLineItems(ctx, resp.ID)

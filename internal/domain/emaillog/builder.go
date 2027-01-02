@@ -56,12 +56,29 @@ func (b *emailLogBuilder) WithMetadata(key, value string) *emailLogBuilder {
 	return b
 }
 
-// WithThreadMessage places a sent email in its dunning thread with what the thread shows of it.
-func (b *emailLogBuilder) WithThreadMessage(threadID, fromName, bodyText string, attachments []string) *emailLogBuilder {
+// WithThread places a sent email in its dunning thread.
+func (b *emailLogBuilder) WithThread(threadID string) *emailLogBuilder {
 	b.e.EmailThreadID = lo.ToPtr(threadID)
+	return b
+}
+
+// WithThreadMessage records what the email's dunning thread shows of it.
+func (b *emailLogBuilder) WithThreadMessage(fromName, bodyText string, attachments []string) *emailLogBuilder {
 	b.e.FromName = lo.EmptyableToPtr(fromName)
 	b.e.BodyText = lo.EmptyableToPtr(bodyText)
 	b.e.Attachments = attachments
+	return b
+}
+
+// WithAttachments records the file names the email carried.
+func (b *emailLogBuilder) WithAttachments(names []string) *emailLogBuilder {
+	b.e.Attachments = names
+	return b
+}
+
+// WithPendingProviderThread marks a sent email whose provider thread is not yet fully recorded.
+func (b *emailLogBuilder) WithPendingProviderThread(providerThreadID string) *emailLogBuilder {
+	b.e.PendingProviderThreadID = lo.ToPtr(providerThreadID)
 	return b
 }
 
