@@ -10,7 +10,9 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 )
 
-type meterUsageExpandedRepository struct{ store *clickhouse.ClickHouseStore }
+type meterUsageExpandedRepository struct {
+	store *clickhouse.ClickHouseStore
+}
 
 func NewMeterUsageExpandedRepository(store *clickhouse.ClickHouseStore) usageanalytics.MeterUsageExpandedRepository {
 	return &meterUsageExpandedRepository{store: store}
@@ -20,8 +22,10 @@ func (r *meterUsageExpandedRepository) BulkInsert(ctx context.Context, rows []us
 	if len(rows) == 0 {
 		return nil
 	}
+
 	span := StartRepositorySpan(ctx, "meter_usage_expanded", "bulk_insert", map[string]any{"record_count": len(rows)})
 	defer FinishSpan(span)
+
 	tenant, env := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
 	batch, err := r.store.GetConn().PrepareBatch(ctx, `INSERT INTO meter_usage_expanded
  (tenant_id,environment_id,external_customer_id,timestamp,meter_id,id,ingested_at,
@@ -35,6 +39,7 @@ func (r *meterUsageExpandedRepository) BulkInsert(ctx context.Context, rows []us
 			_ = batch.Abort()
 		}
 	}()
+
 	for _, row := range rows {
 		m := row.Record
 		if tenant == "" || env == "" || tenant != m.TenantID || env != m.EnvironmentID {
@@ -42,10 +47,12 @@ func (r *meterUsageExpandedRepository) BulkInsert(ctx context.Context, rows []us
 			SetSpanError(span, err)
 			return err
 		}
+
 		var backfill uint8
 		if row.IsBackfill {
 			backfill = 1
 		}
+
 		propertyValues := row.Slots
 		err = batch.Append(tenant, env, m.ExternalCustomerID, m.Timestamp, m.MeterID, m.ID, m.IngestedAt,
 			row.LocalDayStart, m.QtyTotal, backfill,

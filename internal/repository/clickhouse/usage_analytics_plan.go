@@ -21,11 +21,13 @@ func (b *breakdownSQLBuilder) usageReads() []usageRead {
 	if b.params.Rollup == nil {
 		return []usageRead{{table: "meter_usage", slices: slices}}
 	}
+
 	// Daily aggregates have already discarded event IDs. Only expanded rows can
 	// apply FINAL to redeliveries, including those inside complete days.
 	if b.query.Deduplicate {
 		return []usageRead{{table: "meter_usage_expanded", slices: slices}}
 	}
+
 	daily := usageRead{table: dailyUsageTable}
 	expanded := usageRead{table: "meter_usage_expanded"}
 	month := false
@@ -34,10 +36,12 @@ func (b *breakdownSQLBuilder) usageReads() []usageRead {
 			month = true
 		}
 	}
+
 	for _, sl := range slices {
 		zone := b.params.Rollup.Zones[sl.customer]
 		b.splitDays(sl, zone, month, &daily, &expanded)
 	}
+
 	var reads []usageRead
 	for _, read := range []usageRead{daily, expanded} {
 		if len(read.slices) > 0 {
@@ -59,12 +63,14 @@ func (b *breakdownSQLBuilder) splitDays(sl lineSlice, zone *time.Location, month
 		if end.Before(until) {
 			until = end
 		}
+
 		dest := expanded
 		if start.Equal(midnight) && until.Equal(next) && b.fitsWindow(start, until, month) {
 			dest = daily
 		}
 		piece := sl
 		piece.start, piece.end = start.Unix(), until.Unix()
+
 		// Merge adjacent days only within this line slice. Preserve coincident lines.
 		n := len(dest.slices)
 		if previous == dest {

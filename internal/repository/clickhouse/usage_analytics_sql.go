@@ -165,7 +165,12 @@ func lineSlices(q *usageanalytics.Query, lines []usageanalytics.LineWindow) []li
 			if _, ok := groups[key]; !ok {
 				keys = append(keys, key)
 			}
-			groups[key] = append(groups[key], lineSlice{line: l, customer: c, start: l.Start.Unix(), end: l.End.Unix()})
+			groups[key] = append(groups[key], lineSlice{
+				line:     l,
+				customer: c,
+				start:    l.Start.Unix(),
+				end:      l.End.Unix(),
+			})
 		}
 	}
 
@@ -190,7 +195,13 @@ func lineSlices(q *usageanalytics.Query, lines []usageanalytics.LineWindow) []li
 				}
 				coveredByLowerLine := lo.ContainsBy(windows[:i], func(e lineSlice) bool { return e.start <= from && e.end >= to })
 				primary := q.CountsPerLine() || !coveredByLowerLine
-				out = append(out, lineSlice{line: w.line, customer: w.customer, start: from, end: to, primary: primary})
+				out = append(out, lineSlice{
+					line:     w.line,
+					customer: w.customer,
+					start:    from,
+					end:      to,
+					primary:  primary,
+				})
 			}
 		}
 	}

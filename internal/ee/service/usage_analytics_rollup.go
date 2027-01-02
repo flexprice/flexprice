@@ -18,6 +18,7 @@ func (s *usageAnalyticsService) planRollup(ctx context.Context, q *usageanalytic
 	if cfg == nil || cfg.Status != types.StatusPublished || !cfg.BackfillComplete || cfg.LiveIngestionFrom == nil {
 		return nil, nil
 	}
+
 	read := &usageanalytics.RollupRead{
 		Slots: make(map[string]int),
 		Zones: make(map[string]*time.Location),
@@ -25,6 +26,7 @@ func (s *usageAnalyticsService) planRollup(ctx context.Context, q *usageanalytic
 	for _, mapping := range cfg.PropertyMappings {
 		read.Slots[mapping.EventProperty] = rollupColumnNumber(mapping.Column)
 	}
+
 	for _, k := range q.Keys() {
 		switch k.Kind {
 		case usageanalytics.KeySource:
@@ -58,6 +60,7 @@ func (s *usageAnalyticsService) validateRollupMeters(ctx context.Context, q *usa
 			missing = append(missing, id)
 		}
 	}
+
 	if len(missing) > 0 {
 		meters, err := s.MeterRepo.ListByIDs(ctx, missing)
 		if err != nil {
@@ -67,6 +70,7 @@ func (s *usageAnalyticsService) validateRollupMeters(ctx context.Context, q *usa
 			in.meterByID[m.ID] = m
 		}
 	}
+
 	for id, m := range in.meterByID {
 		if isRequestedMeter(requested, id) && q.KeepsMeter(id) && (!isSupportedMeter(m) || in.excluded[id] == excludedUnsupportedMeter) {
 			return ierr.Validationf("meter %s uses an unsupported aggregation for usage rollups", id)
