@@ -183,6 +183,10 @@ func (s *paymentService) CreatePayment(ctx context.Context, req *dto.CreatePayme
 				return nil, err
 			}
 
+			if err := s.requireWalletOwnedByPayer(ctx, selectedWallet, p); err != nil {
+				return nil, err
+			}
+
 			if selectedWallet.WalletType != types.WalletTypePostPaid {
 				return nil, ierr.NewError("credits require a postpaid wallet").
 					WithHintf(
@@ -404,6 +408,32 @@ func (s *paymentService) getExistingPaymentLinkResponse(ctx context.Context, inv
 
 	// Return response with payment URL (will be extracted from gateway_metadata)
 	return dto.NewPaymentResponse(minimalPayment)
+}
+
+// requireWalletOwnedByPayer rejects a credits payment whose wallet belongs to a customer other than the one
+// the payment settles for, so one customer's credits can never pay another customer's invoice.
+func (s *paymentService) requireWalletOwnedByPayer(ctx context.Context, w *wallet.Wallet, p *payment.Payment) error {
+	payerID := p.DestinationID
+	if p.DestinationType == types.PaymentDestinationTypeInvoice {
+		inv, err := s.InvoiceRepo.Get(ctx, p.DestinationID)
+		if err != nil {
+			return err
+		}
+		payerID = inv.CustomerID
+	}
+
+	if w.CustomerID == payerID {
+		return nil
+	}
+
+	return ierr.NewError("wallet does not belong to the paying customer").
+		WithHint("Credits can only pay for the customer that owns the wallet").
+		WithReportableDetails(map[string]interface{}{
+			"wallet_id":        w.ID,
+			"destination_type": p.DestinationType,
+			"destination_id":   p.DestinationID,
+		}).
+		Mark(ierr.ErrValidation)
 }
 
 func (s *paymentService) selectWalletForPayment(ctx context.Context, invoice *invoice.Invoice, p *dto.CreatePaymentRequest) (*wallet.Wallet, error) {
