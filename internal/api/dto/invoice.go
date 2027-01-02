@@ -12,6 +12,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 
+	"github.com/flexprice/flexprice/internal/domain/coupon_association"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
@@ -23,6 +24,9 @@ import (
 type InvoiceCoupon struct {
 	CouponID            string  `json:"coupon_id" validate:"required"`
 	CouponAssociationID *string `json:"coupon_association_id,omitempty"`
+
+	// Association is the attached coupon behind this entry; nil on a one-off invoice.
+	Association *coupon_association.CouponAssociation `json:"-" validate:"-" swaggerignore:"true"`
 }
 
 // InvoiceLineItemCoupon represents a coupon applied to a specific invoice line item.
@@ -32,6 +36,10 @@ type InvoiceLineItemCoupon struct {
 	SubscriptionLineItemID *string `json:"subscription_line_item_id,omitempty"`
 	CouponID               string  `json:"coupon_id" validate:"required"`
 	CouponAssociationID    *string `json:"coupon_association_id,omitempty"`
+
+	// Association is the attached coupon behind this entry; its dates decide which charges are
+	// discounted. Nil on a one-off invoice.
+	Association *coupon_association.CouponAssociation `json:"-" validate:"-" swaggerignore:"true"`
 }
 
 // InvoiceStateChangeSourceType names the kind of caller behind a guarded state change.
@@ -822,12 +830,6 @@ func (r *ApplyCouponsToInvoiceRequest) Validate() error {
 	}
 
 	return nil
-}
-
-// DiscountResult holds the result of applying a discount
-type DiscountResult struct {
-	Discount   decimal.Decimal // The discount amount applied
-	FinalPrice decimal.Decimal // The final price after discount
 }
 
 // CreateInvoiceLineItemRequest represents a single line item in an invoice creation request

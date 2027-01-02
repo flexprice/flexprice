@@ -11,6 +11,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/coupon"
 	"github.com/flexprice/flexprice/internal/domain/coupon_application"
+	"github.com/flexprice/flexprice/internal/domain/coupon_association"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
@@ -115,31 +116,46 @@ func (s *couponApplicationService) GetCouponApplication(ctx context.Context, id 
 	}, nil
 }
 
-func resolveInvoiceLineItemToBeDiscounted(
-	lineItemCoupon dto.InvoiceLineItemCoupon,
-	subsLineItemIdMap map[string]*invoice.InvoiceLineItem,
-	priceIdMap map[string]*invoice.InvoiceLineItem,
-) (*invoice.InvoiceLineItem, bool) {
-	if sliID := lo.FromPtr(lineItemCoupon.SubscriptionLineItemID); sliID != "" {
-		if target, ok := subsLineItemIdMap[sliID]; ok {
-			return target, ok
+// discountedLineItems returns the charges a line coupon discounts: those of its line that its dates
+// cover, or only the first covered period's when it applies once.
+// e.g. a monthly line billed quarterly with a coupon from 1 Feb → the Feb and Mar charges.
+func discountedLineItems(inv *invoice.Invoice, lineItemCoupon dto.InvoiceLineItemCoupon, c *coupon.Coupon) []*invoice.InvoiceLineItem {
+	association := lineItemCoupon.Association
+
+	var covered []*invoice.InvoiceLineItem
+	for _, li := range inv.LineItems {
+		// One-off charges and old drafts carry no subscription line, so they match by price.
+		sameLine := lo.FromPtr(li.PriceID) == lineItemCoupon.LineItemID
+		if li.SubscriptionLineItemID != nil && lineItemCoupon.SubscriptionLineItemID != nil {
+			sameLine = *li.SubscriptionLineItemID == *lineItemCoupon.SubscriptionLineItemID
+		}
+		if !sameLine || !li.Amount.IsPositive() {
+			continue
+		}
+		if association == nil || association.Overlaps(*li.PeriodStart, *li.PeriodEnd) {
+			covered = append(covered, li)
 		}
 	}
 
-	target, ok := priceIdMap[lineItemCoupon.LineItemID]
-	return target, ok
+	// A one-off invoice's coupon has no dates and discounts a single charge.
+	if association == nil {
+		return covered[max(len(covered)-1, 0):]
+	}
+	if c.Cadence != types.CouponCadenceOnce || len(covered) == 0 {
+		return covered
+	}
+	first := lo.MinBy(covered, func(a, b *invoice.InvoiceLineItem) bool { return a.PeriodStart.Before(*b.PeriodStart) })
+	return lo.Filter(covered, func(li *invoice.InvoiceLineItem, _ int) bool { return li.PeriodStart.Equal(*first.PeriodStart) })
 }
 
 // couponPreparation is the outcome of the pure computation phase: the totals,
 // the entities that would be persisted, and the coupons keyed by id (needed by
 // the persistence phase for redemption limits).
 type couponPreparation struct {
-	appliedCoupons                 []*dto.CouponApplicationResponse
-	lineItemCouponApplications     []*coupon_application.CouponApplication
-	invoiceLevelCouponApplications []*coupon_application.CouponApplication
-	couponsMap                     map[string]*coupon.Coupon
-	totalLineItemDiscount          decimal.Decimal
-	totalInvoiceLevelDiscount      decimal.Decimal
+	appliedCoupons            []*dto.CouponApplicationResponse
+	couponsByID               map[string]*coupon.Coupon
+	totalLineItemDiscount     decimal.Decimal
+	totalInvoiceLevelDiscount decimal.Decimal
 }
 
 // CalculateCouponsForInvoice computes the discounts without writing anything.
@@ -172,9 +188,7 @@ func (s *couponApplicationService) prepareCouponApplications(ctx context.Context
 
 	if len(invoiceCoupons) == 0 && len(lineItemCoupons) == 0 {
 		return &couponPreparation{
-			couponsMap:                make(map[string]*coupon.Coupon),
-			totalLineItemDiscount:     decimal.Zero,
-			totalInvoiceLevelDiscount: decimal.Zero,
+			couponsByID: make(map[string]*coupon.Coupon),
 		}, nil
 	}
 
@@ -184,230 +198,171 @@ func (s *couponApplicationService) prepareCouponApplications(ctx context.Context
 		"line_item_coupon_count", len(lineItemCoupons),
 		"original_total", inv.Total)
 
-	// Step 1: Fetch all coupons upfront before transaction (fail fast if any missing)
-	couponIDs := make([]string, 0, len(invoiceCoupons)+len(lineItemCoupons))
-	for _, ic := range invoiceCoupons {
-		couponIDs = append(couponIDs, ic.CouponID)
-	}
-	for _, lic := range lineItemCoupons {
-		couponIDs = append(couponIDs, lic.CouponID)
-	}
-
-	couponsMap := make(map[string]*coupon.Coupon)
-	couponFilter := types.NewNoLimitCouponFilter()
-	couponFilter.CouponIDs = couponIDs
-	coupons, err := s.CouponRepo.List(ctx, couponFilter)
-	if err != nil {
-		return nil, ierr.WithError(err).
-			WithHint("Failed to fetch coupons").
-			Mark(ierr.ErrDatabase)
-	}
-
-	for _, c := range coupons {
-		couponsMap[c.ID] = c
-	}
-
-	// Validate all coupons exist - fail fast if any missing
-	for _, couponID := range couponIDs {
-		if _, exists := couponsMap[couponID]; !exists {
-			return nil, ierr.NewError("one or more coupons not found").
-				WithHint("Coupons must exist before applying to invoice").
-				WithReportableDetails(map[string]interface{}{
-					"missing_coupon_id": couponID,
-				}).
-				Mark(ierr.ErrNotFound)
-		}
-	}
-
-	// Step 2: Prepare all data outside transaction (calculations, validations, entity building)
-	// This is a pure function - we do NOT mutate inv or inv.LineItems
-	couponService := NewCouponService(s.ServiceParams)
-	totalLineItemDiscount := decimal.Zero
-	totalInvoiceLevelDiscount := decimal.Zero
-	appliedCoupons := make([]*dto.CouponApplicationResponse, 0)
-	lineItemCouponApplications := make([]*coupon_application.CouponApplication, 0)
-	invoiceLevelCouponApplications := make([]*coupon_application.CouponApplication, 0)
-
-	subsLineItemIdMap := make(map[string]*invoice.InvoiceLineItem)
-	priceIdMap := make(map[string]*invoice.InvoiceLineItem)
-	for _, li := range inv.LineItems {
-		if li.SubscriptionLineItemID != nil {
-			subsLineItemIdMap[lo.FromPtr(li.SubscriptionLineItemID)] = li
-		}
-		if li.PriceID != nil {
-			priceIdMap[lo.FromPtr(li.PriceID)] = li
-		}
-	}
-
-	// Process line item coupons (mutate line items directly since we'll persist them in DB)
+	prep := &couponPreparation{couponsByID: make(map[string]*coupon.Coupon)}
 	for _, lineItemCoupon := range lineItemCoupons {
-		targetLineItem, exists := resolveInvoiceLineItemToBeDiscounted(lineItemCoupon, subsLineItemIdMap, priceIdMap)
-		if !exists {
-			s.Logger.Info(ctx, "line item not found for coupon, skipping",
-				"subscription_line_item_id", lo.FromPtr(lineItemCoupon.SubscriptionLineItemID),
-				"price_id", lineItemCoupon.LineItemID,
-				"coupon_id", lineItemCoupon.CouponID)
-			continue
-		}
-
-		// Coupon already validated to exist in map
-		coupon := couponsMap[lineItemCoupon.CouponID]
-
-		// Use correct ApplyDiscount signature
-		discountResult, err := couponService.ApplyDiscount(ctx, dto.ApplyDiscountRequest{
-			CouponID:      lineItemCoupon.CouponID,
-			OriginalPrice: targetLineItem.Amount,
-			Currency:      inv.Currency,
-		})
+		c, err := s.usableCoupon(ctx, inv, lineItemCoupon.CouponID, lineItemCoupon.Association)
 		if err != nil {
-			s.Logger.Info(ctx, "failed to apply line item coupon, skipping",
-				"coupon_id", lineItemCoupon.CouponID,
-				"error", err)
-			continue
+			return nil, err
 		}
-
-		// Mutate line item directly since we'll persist it in DB anyway
-		targetLineItem.LineItemDiscount = targetLineItem.LineItemDiscount.Add(discountResult.Discount)
-		totalLineItemDiscount = totalLineItemDiscount.Add(discountResult.Discount)
-
-		// Build coupon application entity (for persistence by caller)
-		couponAssociationID := ""
-		if lineItemCoupon.CouponAssociationID != nil {
-			couponAssociationID = *lineItemCoupon.CouponAssociationID
+		if c != nil {
+			prep.couponsByID[c.ID] = c
+			s.prepareLineItemCoupon(ctx, inv, lineItemCoupon, c, prep)
 		}
-		ca := &coupon_application.CouponApplication{
-			ID:                  types.GenerateUUIDWithPrefix(types.UUID_PREFIX_COUPON_APPLICATION),
-			CouponID:            lineItemCoupon.CouponID,
-			CouponAssociationID: couponAssociationID,
-			InvoiceID:           inv.ID,
-			InvoiceLineItemID:   &targetLineItem.ID,
-			SubscriptionID:      lo.CoalesceOrEmpty(targetLineItem.SubscriptionID, inv.SubscriptionID),
-			AppliedAt:           clock.Now(),
-			OriginalPrice:       targetLineItem.Amount,
-			FinalPrice:          discountResult.FinalPrice,
-			DiscountedAmount:    discountResult.Discount,
-			DiscountType:        coupon.Type,
-			DiscountPercentage:  coupon.PercentageOff,
-			Currency:            inv.Currency,
-			CouponSnapshot: map[string]interface{}{
-				"type":           coupon.Type,
-				"amount_off":     coupon.AmountOff,
-				"percentage_off": coupon.PercentageOff,
-				"applied_to":     "line_item",
-				"line_item_id":   targetLineItem.ID,
-				"price_id":       lineItemCoupon.LineItemID,
-			},
-			BaseModel:     types.GetDefaultBaseModel(ctx),
-			EnvironmentID: types.GetEnvironmentID(ctx),
-		}
-
-		lineItemCouponApplications = append(lineItemCouponApplications, ca)
-		appliedCoupons = append(appliedCoupons, &dto.CouponApplicationResponse{
-			CouponApplication: ca,
-		})
-
-		s.Logger.Debug(ctx, "prepared line item coupon application",
-			"line_item_id", targetLineItem.ID,
-			"price_id", lineItemCoupon.LineItemID,
-			"coupon_id", lineItemCoupon.CouponID,
-			"original_amount", targetLineItem.Amount,
-			"discount", discountResult.Discount,
-			"accumulated_discount", targetLineItem.LineItemDiscount,
-			"final_price", discountResult.FinalPrice)
 	}
 
-	// Calculate subtotal after line item discounts
-	// This is the base for invoice-level discounts
-	subtotalAfterLineItemDiscounts := decimal.Zero
-	for _, lineItem := range inv.LineItems {
-		amountAfterLineItemDiscount := lineItem.Amount.Sub(lineItem.LineItemDiscount)
-		subtotalAfterLineItemDiscounts = subtotalAfterLineItemDiscounts.Add(amountAfterLineItemDiscount)
+	// Whole-invoice coupons apply one after another to what the line coupons left.
+	// e.g. 10% then ₹50 off ₹1,000 → ₹900 → ₹850.
+	remaining := decimal.Zero
+	for _, li := range inv.LineItems {
+		remaining = remaining.Add(li.Amount.Sub(li.LineItemDiscount))
 	}
-
-	// Process invoice-level coupons (pure computation - no mutations)
-	// Apply sequentially to subtotal after line item discounts
-	runningSubTotal := subtotalAfterLineItemDiscounts
 	for _, invoiceCoupon := range invoiceCoupons {
-		// Skip if running subtotal is zero or negative (nothing to discount)
-		if runningSubTotal.LessThanOrEqual(decimal.Zero) {
-			s.Logger.Info(ctx, "running subtotal is zero or negative, skipping remaining invoice coupons",
-				"running_subtotal", runningSubTotal,
-				"coupon_id", invoiceCoupon.CouponID)
+		if !remaining.IsPositive() {
 			break
 		}
-
-		// Coupon already validated to exist in map
-		coupon := couponsMap[invoiceCoupon.CouponID]
-
-		// Use correct ApplyDiscount signature
-		discountResult, err := couponService.ApplyDiscount(ctx, dto.ApplyDiscountRequest{
-			CouponID:      invoiceCoupon.CouponID,
-			OriginalPrice: runningSubTotal,
-			Currency:      inv.Currency,
-		})
+		c, err := s.usableCoupon(ctx, inv, invoiceCoupon.CouponID, invoiceCoupon.Association)
 		if err != nil {
-			s.Logger.Info(ctx, "failed to apply invoice coupon, skipping",
-				"coupon_id", invoiceCoupon.CouponID,
-				"error", err)
+			return nil, err
+		}
+		if c == nil {
+			continue
+		}
+		prep.couponsByID[c.ID] = c
+		discount := c.ApplyDiscount(remaining, inv.Currency).Discount
+		prep.totalInvoiceLevelDiscount = prep.totalInvoiceLevelDiscount.Add(discount)
+		prep.appliedCoupons = append(prep.appliedCoupons, newCouponApplication(ctx, inv, nil, c, invoiceCoupon.CouponAssociationID, remaining, discount))
+		remaining = remaining.Sub(discount)
+	}
+	return prep, nil
+}
+
+// usableCoupon returns the coupon if it still applies to inv, nil otherwise. An attached coupon was
+// checked when it was attached, so only whether a once coupon was already used is checked here.
+func (s *couponApplicationService) usableCoupon(
+	ctx context.Context, inv *invoice.Invoice, couponID string, association *coupon_association.CouponAssociation,
+) (*coupon.Coupon, error) {
+	var c *coupon.Coupon
+	if association != nil {
+		c = association.Coupon
+	}
+	if c == nil {
+		var err error
+		c, err = s.CouponRepo.Get(ctx, couponID)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	if association == nil {
+		if !c.IsValid() {
+			return nil, nil
+		}
+		return c, nil
+	}
+	if c.Cadence != types.CouponCadenceOnce {
+		return c, nil
+	}
+	used, err := s.usedOnAnotherInvoice(ctx, inv, association)
+	if err != nil || used {
+		return nil, err
+	}
+	return c, nil
+}
+
+// usedOnAnotherInvoice reports whether an attached coupon already gave a discount on another invoice.
+// A voided invoice gives its coupon back, so the invoice replacing it gets the discount again.
+func (s *couponApplicationService) usedOnAnotherInvoice(
+	ctx context.Context, inv *invoice.Invoice, association *coupon_association.CouponAssociation,
+) (bool, error) {
+	filter := types.NewNoLimitCouponApplicationFilter()
+	filter.SubscriptionIDs = []string{association.SubscriptionID}
+	filter.CouponIDs = []string{association.CouponID}
+	filter.CouponAssociationIDs = []string{association.ID}
+	applications, err := s.CouponApplicationRepo.List(ctx, filter)
+	if err != nil {
+		return false, err
+	}
+
+	invoiceFilter := types.NewNoLimitInvoiceFilter()
+	invoiceFilter.InvoiceStatus = []types.InvoiceStatus{types.InvoiceStatusDraft, types.InvoiceStatusFinalized}
+	for _, a := range applications {
+		if a.InvoiceID != inv.ID && a.DiscountedAmount.IsPositive() {
+			invoiceFilter.InvoiceIDs = append(invoiceFilter.InvoiceIDs, a.InvoiceID)
+		}
+	}
+	if len(invoiceFilter.InvoiceIDs) == 0 {
+		return false, nil
+	}
+	count, err := s.InvoiceRepo.Count(ctx, invoiceFilter)
+	return count > 0, err
+}
+
+// prepareLineItemCoupon adds one line coupon's discount to each charge it covers.
+func (s *couponApplicationService) prepareLineItemCoupon(
+	ctx context.Context, inv *invoice.Invoice,
+	lineItemCoupon dto.InvoiceLineItemCoupon, c *coupon.Coupon, prep *couponPreparation,
+) {
+	givenByPeriod := make(map[int64]decimal.Decimal)
+	for _, li := range discountedLineItems(inv, lineItemCoupon, c) {
+		discount := c.ApplyDiscount(li.Amount, inv.Currency).Discount
+
+		// Usage and its overage are two charges of one period, and a fixed amount is given once a period.
+		// e.g. ₹100 off ₹60 of usage and ₹90 of overage → ₹60, then ₹40.
+		if c.Type == types.CouponTypeFixed {
+			period := lo.FromPtr(li.PeriodStart).Unix()
+			amountOff := types.RoundToCurrencyPrecision(*c.AmountOff, inv.Currency)
+			discount = decimal.Min(discount, amountOff.Sub(givenByPeriod[period]))
+			givenByPeriod[period] = givenByPeriod[period].Add(discount)
+		}
+		if !discount.IsPositive() {
 			continue
 		}
 
-		totalInvoiceLevelDiscount = totalInvoiceLevelDiscount.Add(discountResult.Discount)
-		runningSubTotal = discountResult.FinalPrice
-
-		// Build coupon application entity (for persistence by caller)
-		couponAssociationID := ""
-		if invoiceCoupon.CouponAssociationID != nil {
-			couponAssociationID = *invoiceCoupon.CouponAssociationID
-		}
-		ca := &coupon_application.CouponApplication{
-			ID:                  types.GenerateUUIDWithPrefix(types.UUID_PREFIX_COUPON_APPLICATION),
-			CouponID:            invoiceCoupon.CouponID,
-			CouponAssociationID: couponAssociationID,
-			InvoiceID:           inv.ID,
-			SubscriptionID:      inv.SubscriptionID,
-			AppliedAt:           clock.Now(),
-			OriginalPrice:       runningSubTotal.Add(discountResult.Discount), // Original before this discount
-			FinalPrice:          discountResult.FinalPrice,
-			DiscountedAmount:    discountResult.Discount,
-			DiscountType:        coupon.Type,
-			DiscountPercentage:  coupon.PercentageOff,
-			Currency:            inv.Currency,
-			CouponSnapshot: map[string]interface{}{
-				"type":           coupon.Type,
-				"amount_off":     coupon.AmountOff,
-				"percentage_off": coupon.PercentageOff,
-				"applied_to":     "invoice",
-			},
-			BaseModel:     types.GetDefaultBaseModel(ctx),
-			EnvironmentID: types.GetEnvironmentID(ctx),
-		}
-
-		invoiceLevelCouponApplications = append(invoiceLevelCouponApplications, ca)
-		appliedCoupons = append(appliedCoupons, &dto.CouponApplicationResponse{
-			CouponApplication: ca,
-		})
-
-		s.Logger.Debug(ctx, "prepared invoice coupon application",
-			"coupon_id", invoiceCoupon.CouponID,
-			"original_subtotal", runningSubTotal.Add(discountResult.Discount),
-			"discount", discountResult.Discount,
-			"final_subtotal", discountResult.FinalPrice)
+		li.LineItemDiscount = li.LineItemDiscount.Add(discount)
+		prep.totalLineItemDiscount = prep.totalLineItemDiscount.Add(discount)
+		prep.appliedCoupons = append(prep.appliedCoupons, newCouponApplication(ctx, inv, li, c, lineItemCoupon.CouponAssociationID, li.Amount, discount))
 	}
+}
 
-	return &couponPreparation{
-		appliedCoupons:                 appliedCoupons,
-		lineItemCouponApplications:     lineItemCouponApplications,
-		invoiceLevelCouponApplications: invoiceLevelCouponApplications,
-		couponsMap:                     couponsMap,
-		totalLineItemDiscount:          totalLineItemDiscount,
-		totalInvoiceLevelDiscount:      totalInvoiceLevelDiscount,
-	}, nil
+// newCouponApplication records discount off price, on li or on the whole invoice when li is nil.
+func newCouponApplication(
+	ctx context.Context, inv *invoice.Invoice, li *invoice.InvoiceLineItem,
+	c *coupon.Coupon, associationID *string, price, discount decimal.Decimal,
+) *dto.CouponApplicationResponse {
+	application := &coupon_application.CouponApplication{
+		ID:                  types.GenerateUUIDWithPrefix(types.UUID_PREFIX_COUPON_APPLICATION),
+		CouponID:            c.ID,
+		CouponAssociationID: lo.FromPtr(associationID),
+		InvoiceID:           inv.ID,
+		SubscriptionID:      inv.SubscriptionID,
+		AppliedAt:           clock.Now(),
+		OriginalPrice:       price,
+		FinalPrice:          price.Sub(discount),
+		DiscountedAmount:    discount,
+		DiscountType:        c.Type,
+		DiscountPercentage:  c.PercentageOff,
+		Currency:            inv.Currency,
+		CouponSnapshot: map[string]interface{}{
+			"type":           c.Type,
+			"amount_off":     c.AmountOff,
+			"percentage_off": c.PercentageOff,
+			"applied_to":     "invoice",
+		},
+		BaseModel:     types.GetDefaultBaseModel(ctx),
+		EnvironmentID: types.GetEnvironmentID(ctx),
+	}
+	if li != nil {
+		application.InvoiceLineItemID = &li.ID
+		application.SubscriptionID = lo.CoalesceOrEmpty(li.SubscriptionID, inv.SubscriptionID)
+		application.CouponSnapshot["applied_to"] = "line_item"
+		application.CouponSnapshot["line_item_id"] = li.ID
+		application.CouponSnapshot["price_id"] = lo.FromPtr(li.PriceID)
+	}
+	return &dto.CouponApplicationResponse{CouponApplication: application}
 }
 
 // ApplyCouponsToInvoice applies both invoice-level and line item-level coupons to an invoice.
 // This is the unified method that handles all coupon application logic.
-// CouponService.ApplyDiscount() handles all validation and calculation.
 func (s *couponApplicationService) ApplyCouponsToInvoice(ctx context.Context, req dto.ApplyCouponsToInvoiceRequest) (*CouponCalculationResult, error) {
 	prep, err := s.prepareCouponApplications(ctx, req)
 	if err != nil {
@@ -416,7 +371,7 @@ func (s *couponApplicationService) ApplyCouponsToInvoice(ctx context.Context, re
 
 	inv := req.Invoice
 	appliedCoupons := prep.appliedCoupons
-	couponsMap := prep.couponsMap
+	couponsByID := prep.couponsByID
 	totalLineItemDiscount := prep.totalLineItemDiscount
 	totalInvoiceLevelDiscount := prep.totalInvoiceLevelDiscount
 
@@ -465,7 +420,7 @@ func (s *couponApplicationService) ApplyCouponsToInvoice(ctx context.Context, re
 			if ca.CouponApplication.CouponAssociationID != "" {
 				continue
 			}
-			if err := s.CouponRepo.IncrementRedemptions(txCtx, couponID, couponsMap[couponID].MaxRedemptions); err != nil {
+			if err := s.CouponRepo.IncrementRedemptions(txCtx, couponID, couponsByID[couponID].MaxRedemptions); err != nil {
 				s.Logger.Error(txCtx, "failed to increment coupon redemptions",
 					"error", err,
 					"invoice_id", inv.ID,

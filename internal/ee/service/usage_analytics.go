@@ -434,9 +434,6 @@ func (d *lineDiscounts) factor(lineID string) decimal.Decimal {
 func (s *usageAnalyticsService) periodDiscounts(ctx context.Context, owner *subscription.Subscription, seg usageanalytics.BillingPeriodSegment, in *queryInputs) (*lineDiscounts, error) {
 	sel, err := selectSubscriptionCoupons(ctx, s.ServiceParams, []*subscription.Subscription{owner}, seg.PeriodStart, seg.PeriodEnd,
 		func(c *coupon.Coupon, _ *ca.CouponAssociation) bool {
-			if !c.IsValid() {
-				return false
-			}
 			// Only a recurring percentage can be spread over events; others are reported as not applied.
 			spreadable := c.Type == types.CouponTypePercentage && c.PercentageOff != nil &&
 				(c.Cadence == types.CouponCadenceForever || c.Cadence == types.CouponCadenceRepeated)

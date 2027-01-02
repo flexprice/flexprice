@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
-	"github.com/flexprice/flexprice/internal/domain/coupon"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -18,7 +17,6 @@ type CouponService interface {
 	UpdateCoupon(ctx context.Context, id string, req dto.UpdateCouponRequest) (*dto.CouponResponse, error)
 	DeleteCoupon(ctx context.Context, id string) error
 	ListCoupons(ctx context.Context, filter *types.CouponFilter) (*dto.ListCouponsResponse, error)
-	ApplyDiscount(ctx context.Context, req dto.ApplyDiscountRequest) (*dto.DiscountResult, error)
 }
 
 type couponService struct {
@@ -148,44 +146,4 @@ func (s *couponService) ListCoupons(ctx context.Context, filter *types.CouponFil
 
 	listResponse := types.NewListResponse(responses, total, filter.GetLimit(), filter.GetOffset())
 	return &listResponse, nil
-}
-
-// ApplyDiscount calculates the discount amount for a given coupon and price.
-// The discount is rounded to currency precision immediately at the source.
-func (s *couponService) ApplyDiscount(ctx context.Context, req dto.ApplyDiscountRequest) (*dto.DiscountResult, error) {
-	if err := req.Validate(); err != nil {
-		return nil, err
-	}
-
-	// Fetch the coupon
-	var c *coupon.Coupon
-	c, err := s.CouponRepo.Get(ctx, req.CouponID)
-	if err != nil {
-		return nil, err
-	}
-
-	s.Logger.Debug(ctx, "calculating discount for coupon",
-		"coupon_id", c.ID,
-		"original_price", req.OriginalPrice,
-		"currency", req.Currency)
-
-	// Validate coupon is valid for redemption
-	if !c.IsValid() {
-		return nil, ierr.NewError("coupon is not valid for redemption").
-			WithHint("Coupon may be expired, have reached maximum redemptions, or not yet available for redemption").
-			WithReportableDetails(map[string]interface{}{
-				"coupon_id":         c.ID,
-				"redeem_after":      c.RedeemAfter,
-				"redeem_before":     c.RedeemBefore,
-				"total_redemptions": c.TotalRedemptions,
-				"max_redemptions":   c.MaxRedemptions,
-			}).
-			Mark(ierr.ErrValidation)
-	}
-
-	result := c.ApplyDiscount(req.OriginalPrice, req.Currency)
-	return &dto.DiscountResult{
-		Discount:   result.Discount,
-		FinalPrice: result.FinalPrice,
-	}, nil
 }

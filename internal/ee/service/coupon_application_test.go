@@ -2,9 +2,11 @@ package service
 
 import (
 	"testing"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	coupon_domain "github.com/flexprice/flexprice/internal/domain/coupon"
+	"github.com/flexprice/flexprice/internal/domain/coupon_association"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	invoice_domain "github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/settings"
@@ -410,8 +412,7 @@ func (s *CouponApplicationServiceSuite) TestApplyCouponsToInvoice_NoSubscription
 }
 
 // TestApplyCouponsToInvoice_UnmatchedSubLineItemID_KeepsLegacyPriceBehaviour guards against a
-// regression on invoices predating subscription_line_item_id: when a coupon names a subscription
-// line item the invoice does not carry, resolution must fall through to price matching and keep
+// regression on invoices predating subscription_line_item_id: when the invoice's charges carry none, resolution must fall through to price matching and keep
 // its historical last-wins result. Refusing to resolve here would strip a discount that used to
 // apply. Ambiguity is fixed by stamping subscription_line_item_id, not by dropping the discount.
 func (s *CouponApplicationServiceSuite) TestApplyCouponsToInvoice_UnmatchedSubLineItemID_KeepsLegacyPriceBehaviour() {
@@ -420,7 +421,10 @@ func (s *CouponApplicationServiceSuite) TestApplyCouponsToInvoice_UnmatchedSubLi
 	c := s.createPublishedCoupon("legacy fallback", nil)
 
 	priceID := types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE)
-	inv, _, sliB := s.createInvoiceWithTwoLineItemsSharingPrice(priceID, decimal.NewFromInt(200), decimal.NewFromInt(300))
+	inv, _, _ := s.createInvoiceWithTwoLineItemsSharingPrice(priceID, decimal.NewFromInt(200), decimal.NewFromInt(300))
+	for _, li := range inv.LineItems {
+		li.SubscriptionLineItemID = nil
+	}
 
 	unknownSLI := types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM)
 	res, err := s.service.ApplyCouponsToInvoice(ctx, dto.ApplyCouponsToInvoiceRequest{
@@ -435,7 +439,7 @@ func (s *CouponApplicationServiceSuite) TestApplyCouponsToInvoice_UnmatchedSubLi
 	s.True(decimal.NewFromInt(30).Equal(res.TotalDiscountAmount),
 		"unmatched subscription line item must fall back to price matching, got %s", res.TotalDiscountAmount)
 	for _, li := range inv.LineItems {
-		if lo.FromPtr(li.SubscriptionLineItemID) == sliB {
+		if li.Amount.Equal(decimal.NewFromInt(300)) {
 			s.True(decimal.NewFromInt(30).Equal(li.LineItemDiscount),
 				"last line item sharing the price takes the discount, got %s", li.LineItemDiscount)
 			continue
@@ -558,4 +562,61 @@ func (s *CouponApplicationServiceSuite) TestCreateCoupon_PercentageCouponUnrestr
 	})
 	s.NoError(err)
 	s.Empty(resp.Currency)
+}
+
+// TestAttachedCouponPicksItsOwnCharges covers the charges one subscription line, or its neighbours, put
+// on an invoice. Every row has the same price.
+func (s *CouponApplicationServiceSuite) TestAttachedCouponPicksItsOwnCharges() {
+	day := func(month time.Month, d int) *time.Time {
+		return lo.ToPtr(time.Date(2026, month, d, 0, 0, 0, 0, time.UTC))
+	}
+	row := func(subID, lineID, amount string, start, end *time.Time) *invoice_domain.InvoiceLineItem {
+		return &invoice_domain.InvoiceLineItem{
+			ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE_LINE_ITEM), SubscriptionID: &subID,
+			SubscriptionLineItemID: &lineID, PriceID: lo.ToPtr("price_shared"),
+			Amount: dec(amount), PeriodStart: start, PeriodEnd: end,
+		}
+	}
+	half := coupon_domain.Coupon{ID: "half", Type: types.CouponTypePercentage, PercentageOff: lo.ToPtr(dec("50")), Cadence: types.CouponCadenceForever}
+	ten := coupon_domain.Coupon{ID: "ten", Type: types.CouponTypePercentage, PercentageOff: lo.ToPtr(dec("10")), Cadence: types.CouponCadenceForever}
+	hundredOff := coupon_domain.Coupon{ID: "hundred", Type: types.CouponTypeFixed, AmountOff: lo.ToPtr(dec("100")), Cadence: types.CouponCadenceForever}
+
+	for _, tc := range []struct {
+		name    string
+		coupons []coupon_domain.Coupon
+		start   *time.Time
+		rows    []*invoice_domain.InvoiceLineItem
+		want    []string
+	}{
+		{"add-on started mid-month", []coupon_domain.Coupon{half}, day(2, 15), []*invoice_domain.InvoiceLineItem{
+			row("sub_1", "line_1", "50", day(2, 15), day(3, 1)), row("sub_1", "line_1", "100", day(3, 1), day(4, 1)),
+		}, []string{"25", "50"}},
+		{"fixed amount is shared by usage and overage of one month", []coupon_domain.Coupon{hundredOff}, day(1, 1), []*invoice_domain.InvoiceLineItem{
+			row("sub_1", "line_1", "60", day(1, 1), day(2, 1)), row("sub_1", "line_1", "90", day(1, 1), day(2, 1)),
+		}, []string{"60", "40"}},
+		{"two coupons each take their share of the full charge", []coupon_domain.Coupon{half, ten}, day(1, 1), []*invoice_domain.InvoiceLineItem{
+			row("sub_1", "line_1", "100", day(1, 1), day(2, 1)),
+		}, []string{"60"}},
+		{"another child subscription with the same price is left alone", []coupon_domain.Coupon{half}, day(1, 1), []*invoice_domain.InvoiceLineItem{
+			row("sub_2", "line_2", "100", day(1, 1), day(2, 1)),
+		}, []string{"0"}},
+		{"a line not covered does not pass its coupon to another with the same price", []coupon_domain.Coupon{half}, day(2, 1), []*invoice_domain.InvoiceLineItem{
+			row("sub_1", "line_1", "100", day(1, 1), day(2, 1)), row("sub_1", "line_2", "100", day(2, 1), day(3, 1)),
+		}, []string{"0", "0"}},
+	} {
+		s.Run(tc.name, func() {
+			req := dto.ApplyCouponsToInvoiceRequest{Invoice: &invoice_domain.Invoice{ID: "inv", Currency: "inr", SubscriptionID: lo.ToPtr("sub_1"), LineItems: tc.rows}}
+			for i := range tc.coupons {
+				req.LineItemCoupons = append(req.LineItemCoupons, newInvoiceLineItemCoupon("price_shared", &coupon_association.CouponAssociation{
+					ID: tc.coupons[i].ID, CouponID: tc.coupons[i].ID, Coupon: &tc.coupons[i],
+					SubscriptionID: "sub_1", SubscriptionLineItemID: lo.ToPtr("line_1"), StartDate: *tc.start,
+				}))
+			}
+			_, err := s.service.CalculateCouponsForInvoice(s.GetContext(), req)
+			s.Require().NoError(err)
+
+			got := lo.Map(tc.rows, func(li *invoice_domain.InvoiceLineItem, _ int) string { return li.LineItemDiscount.String() })
+			s.Equal(tc.want, got)
+		})
+	}
 }

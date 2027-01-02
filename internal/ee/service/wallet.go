@@ -18,8 +18,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/cache"
 	"github.com/flexprice/flexprice/internal/domain/checkout"
-	"github.com/flexprice/flexprice/internal/domain/coupon"
-	"github.com/flexprice/flexprice/internal/domain/coupon_association"
+	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/domain/wallet"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -3398,34 +3397,39 @@ func (s *walletService) usageCouponDiscount(ctx context.Context, sub *subscripti
 	}
 	charges = applyLineItemGrouping(sub, &dto.BillingCalculationResult{UsageCharges: charges}).UsageCharges
 
-	// Same coupons the invoice picks (ValidateCoupon), minus fixed amounts: the wallet sees only usage,
-	// and a percentage gives usage the same share it gets on the full invoice, a fixed amount doesn't.
-	validation := NewCouponValidationService(s.ServiceParams)
-	filter := func(c *coupon.Coupon, _ *coupon_association.CouponAssociation) bool {
-		return c.Type == types.CouponTypePercentage && validation.ValidateCoupon(ctx, *c, sub) == nil
+	// The coming invoice also bills the next cycle's advance fees, which these usage charges don't show.
+	// e.g. "for 1" on a monthly subscription is used by January's fee, so January's usage gets none.
+	billsNextCycle := false
+	for _, li := range sub.LineItems {
+		advanceFee := li.PriceType == types.PRICE_TYPE_FIXED && li.InvoiceCadence == types.InvoiceCadenceAdvance &&
+			li.BillingPeriod != types.BILLING_PERIOD_ONETIME
+		if advanceFee && (li.EndDate.IsZero() || li.EndDate.After(periodEnd)) {
+			billsNextCycle = !sub.CancelAtPeriodEnd
+			break
+		}
 	}
-	sel, err := selectSubscriptionCoupons(ctx, s.ServiceParams, []*subscription.Subscription{sub}, periodStart, periodEnd, filter)
+	subscriptionCoupons, lineItemCoupons, err := selectInvoiceCoupons(ctx, s.ServiceParams, []*subscription.Subscription{sub}, periodStart, periodEnd, billsNextCycle)
 	if err != nil {
 		return decimal.Zero, err
 	}
-	subscriptionCoupons, lineItemCoupons := invoiceCouponsFromSelection(sel, charges)
+
+	// The wallet sees only usage: a percentage gives usage the same share it gets on the full invoice, a
+	// fixed amount doesn't.
+	subscriptionCoupons = lo.Filter(subscriptionCoupons, func(c dto.InvoiceCoupon, _ int) bool {
+		return c.Association.Coupon.Type == types.CouponTypePercentage
+	})
+	lineItemCoupons = lo.Filter(lineItemCoupons, func(c dto.InvoiceLineItemCoupon, _ int) bool {
+		return c.Association.Coupon.Type == types.CouponTypePercentage
+	})
 	if len(subscriptionCoupons) == 0 && len(lineItemCoupons) == 0 {
 		return decimal.Zero, nil
 	}
 
-	draft := &dto.CreateInvoiceRequest{
-		CustomerID:     sub.GetInvoicingCustomerID(),
-		SubscriptionID: lo.ToPtr(sub.ID),
-		InvoiceType:    types.InvoiceTypeSubscription,
-		Currency:       sub.Currency,
-		PeriodStart:    &periodStart,
-		PeriodEnd:      &periodEnd,
-		LineItems:      charges,
+	inv := &invoice.Invoice{SubscriptionID: &sub.ID, Currency: sub.Currency, PeriodStart: &periodStart, PeriodEnd: &periodEnd}
+	for _, charge := range charges {
+		inv.LineItems = append(inv.LineItems, charge.ToInvoiceLineItem(ctx, inv))
 	}
-	inv, err := draft.ToInvoice(ctx)
-	if err != nil {
-		return decimal.Zero, err
-	}
+
 	result, err := NewCouponApplicationService(s.ServiceParams).CalculateCouponsForInvoice(ctx, dto.ApplyCouponsToInvoiceRequest{
 		Invoice:         inv,
 		InvoiceCoupons:  subscriptionCoupons,
