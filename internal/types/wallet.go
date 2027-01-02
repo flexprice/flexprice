@@ -392,6 +392,11 @@ func (a *AutoTopup) Validate() error {
 			WithHint("Amount is required").
 			Mark(ierr.ErrValidation)
 	}
+	if !a.Amount.IsPositive() {
+		return ierr.NewError("amount must be greater than zero").
+			WithHint("Amount must be greater than zero").
+			Mark(ierr.ErrValidation)
+	}
 	if a.Invoicing == nil {
 		return ierr.NewError("invoicing boolean is required").
 			WithHint("Invoicing boolean is required").
