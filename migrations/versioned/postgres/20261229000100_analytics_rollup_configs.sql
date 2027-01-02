@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS analytics_rollup_configs (
     id varchar(50) PRIMARY KEY,
     tenant_id varchar(50) NOT NULL,
     environment_id varchar(50) DEFAULT '',
-    property_slots jsonb NOT NULL,
+    property_mappings jsonb NOT NULL,
     live_ingestion_from timestamptz,
     backfill_complete boolean NOT NULL DEFAULT false,
     version bigint NOT NULL DEFAULT 1,
