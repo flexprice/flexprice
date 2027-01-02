@@ -27,8 +27,8 @@ const (
 	FieldUpdatedBy = "updated_by"
 	// FieldEnvironmentID holds the string denoting the environment_id field in the database.
 	FieldEnvironmentID = "environment_id"
-	// FieldPropertySlots holds the string denoting the property_slots field in the database.
-	FieldPropertySlots = "property_slots"
+	// FieldPropertyMappings holds the string denoting the property_mappings field in the database.
+	FieldPropertyMappings = "property_mappings"
 	// FieldLiveIngestionFrom holds the string denoting the live_ingestion_from field in the database.
 	FieldLiveIngestionFrom = "live_ingestion_from"
 	// FieldBackfillComplete holds the string denoting the backfill_complete field in the database.
@@ -49,7 +49,7 @@ var Columns = []string{
 	FieldCreatedBy,
 	FieldUpdatedBy,
 	FieldEnvironmentID,
-	FieldPropertySlots,
+	FieldPropertyMappings,
 	FieldLiveIngestionFrom,
 	FieldBackfillComplete,
 	FieldVersion,
