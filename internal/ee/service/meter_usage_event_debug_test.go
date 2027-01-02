@@ -54,7 +54,7 @@ func (s *MeterUsageServiceSuite) TestDebugEvent_ListsAllRawEventsNewestFirst() {
 			MeterID:  s.meterAPI.ID,
 			QtyTotal: decimal.Zero,
 		},
-	}))
+	}, 0))
 
 	resp, err := s.svc.DebugEvent(ctx, s.customer.ExternalID, eventID, windowAround(ts))
 	s.Require().NoError(err)
@@ -169,7 +169,7 @@ func (s *MeterUsageServiceSuite) TestDebugEvent_ReportsActiveMeterAfterMeterSwap
 	s.NoError(s.meterUsageRepo.BulkInsertMeterUsage(ctx, []*events.MeterUsage{
 		{Event: fx.event, MeterID: fx.oldMeter, QtyTotal: decimal.RequireFromString("1.1")},
 		{Event: fx.event, MeterID: fx.newMeter, QtyTotal: decimal.NewFromInt(2)},
-	}))
+	}, 0))
 
 	resp, err := s.svc.DebugEvent(ctx, s.customer.ExternalID, fx.event.ID, windowAround(fx.event.Timestamp))
 	s.Require().NoError(err)
@@ -233,7 +233,7 @@ func (s *MeterUsageServiceSuite) TestDebugEvent_ShowsLatestVersionPerMeter() {
 	s.NoError(s.meterUsageRepo.BulkInsertMeterUsage(ctx, []*events.MeterUsage{
 		{Event: older, MeterID: fx.newMeter, QtyTotal: decimal.NewFromInt(7)},
 		{Event: fx.event, MeterID: fx.newMeter, QtyTotal: decimal.NewFromInt(2)},
-	}))
+	}, 0))
 
 	resp, err := s.svc.DebugEvent(ctx, s.customer.ExternalID, fx.event.ID, windowAround(fx.event.Timestamp))
 	s.Require().NoError(err)

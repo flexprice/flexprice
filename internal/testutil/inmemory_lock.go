@@ -106,15 +106,16 @@ func (l *inMemoryRedisLock) Release(ctx context.Context) error {
 	return nil
 }
 
-func (r *inMemoryRedisLocker) KeyExists(_ context.Context, key string) (bool, error) {
+func (r *inMemoryRedisLocker) KeysExist(_ context.Context, keys ...string) ([]bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	entry, ok := r.values[key]
-	if !ok {
-		return false, nil
+	exists := make([]bool, len(keys))
+	for i, key := range keys {
+		entry, ok := r.values[key]
+		exists[i] = ok && (entry.expiration.IsZero() || time.Now().Before(entry.expiration))
 	}
-	return entry.expiration.IsZero() || time.Now().Before(entry.expiration), nil
+	return exists, nil
 }
 
 func (r *inMemoryRedisLocker) MarkKeys(_ context.Context, ttl time.Duration, keys ...string) error {

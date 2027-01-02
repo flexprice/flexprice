@@ -247,7 +247,7 @@ func (s *SubscriptionTimezoneE2ETestSuite) insertEventsForCustomer(c *customer.C
 			UniqueHash: fmt.Sprintf("%s:%s", s.meter.EventName, id),
 		})
 	}
-	s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, muRecords))
+	s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, muRecords, 0))
 }
 
 // mustLocation loads an IANA location and fails the test if unavailable in

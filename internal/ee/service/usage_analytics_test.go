@@ -211,7 +211,7 @@ func (s *UsageAnalyticsSuite) usage(meterID, customerID string, ts time.Time, qt
 			ExternalCustomerID: customerID, Timestamp: ts, IngestedAt: ts, Properties: props, Source: "api",
 		},
 		MeterID: meterID, QtyTotal: decimal.RequireFromString(qty), UniqueHash: fmt.Sprintf("%s:%s", meterID, id),
-	}}))
+	}}, 0))
 }
 
 // supportedMeters are the fixture's flat-priced meters; an unfiltered request omits m_tiered.

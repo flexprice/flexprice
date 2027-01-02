@@ -3,8 +3,9 @@ package revenue
 import (
 	"context"
 	"fmt"
-	"github.com/flexprice/flexprice/internal/ee/service"
 	"time"
+
+	"github.com/flexprice/flexprice/internal/ee/service"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/events"
@@ -81,7 +82,7 @@ func (s *RevenueRollupSuite) TestE2E_RevenueFactsLifecycle() {
 			UniqueHash: fmt.Sprintf("e2e_extra:%s", id),
 		})
 	}
-	s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, extra))
+	s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, extra, 0))
 
 	s.NoError(s.svc.RollupSubscription(ctx, s.sub.ID))
 	secondRows := provisionalRows()
@@ -172,7 +173,7 @@ func (s *RevenueRollupSuite) TestE2E_RevenueFactsLifecycle() {
 	late.ID = s.GetUUID()
 	late.UniqueHash = "e2e_late:" + late.ID
 	late.Timestamp = s.periodStart.AddDate(0, 0, 25)
-	s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, []*events.MeterUsage{late}))
+	s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, []*events.MeterUsage{late}, 0))
 	s.NoError(s.svc.RollupSubscription(ctx, s.sub.ID))
 
 	incremental := s.exportAll(ctx, watermark)

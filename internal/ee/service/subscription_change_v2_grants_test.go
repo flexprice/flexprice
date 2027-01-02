@@ -608,7 +608,7 @@ func (s *SubscriptionChangeV2Suite) TestExecute_PlanChangeDoesNotCountPreChangeU
 	s.Require().NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, []*events.MeterUsage{
 		{Event: events.Event{ID: types.GenerateUUID(), TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx), ExternalCustomerID: s.td.customer.ExternalID, Timestamp: at.Add(-time.Hour)}, MeterID: f.MeterID, QtyTotal: decimal.NewFromInt(300)},
 		{Event: events.Event{ID: types.GenerateUUID(), TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx), ExternalCustomerID: s.td.customer.ExternalID, Timestamp: at.Add(time.Second)}, MeterID: f.MeterID, QtyTotal: decimal.NewFromInt(800)},
-	}))
+	}, 0))
 	current, err := s.GetStores().SubscriptionRepo.Get(ctx, s.td.sub.ID)
 	s.Require().NoError(err)
 	grantSvc := NewEntitlementGrantService(s.serviceParams())

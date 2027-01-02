@@ -312,7 +312,7 @@ func (s *EntitlementQuantityTestSuite) fireMeterUsage(qty int64) {
 			UniqueHash: fmt.Sprintf("%s:%s", s.testData.meter.EventName, id),
 		})
 	}
-	s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, records))
+	s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, records, 0))
 }
 
 // findUsageLineItem returns the first line item in inv whose MeterID matches the test meter,

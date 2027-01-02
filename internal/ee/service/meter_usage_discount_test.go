@@ -185,7 +185,7 @@ func (s *MeterUsageDiscountSuite) insertUsageWithSource(ctx context.Context, ts 
 			MeterID:  s.meterAPI.ID,
 			QtyTotal: decimal.NewFromFloat(qty),
 		},
-	}))
+	}, 0))
 }
 
 // createLineItemDiscount creates and stores a subscription line item.
@@ -345,7 +345,7 @@ func (s *MeterUsageDiscountSuite) insertUsageForMeter(ctx context.Context, meter
 			MeterID:  meterID,
 			QtyTotal: decimal.NewFromFloat(qty),
 		},
-	}))
+	}, 0))
 }
 
 // queryAnalytics is a convenience wrapper around GetDetailedAnalytics.

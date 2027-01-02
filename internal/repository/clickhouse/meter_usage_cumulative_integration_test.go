@@ -187,7 +187,7 @@ func TestGetUsageByRanges_Integration(t *testing.T) {
 		row(meterA, time.Hour, 2), row(meterA, time.Hour+30*time.Second, 3), row(meterA, 2*time.Hour, 5),
 		row(meterB, time.Hour+30*time.Second, 7), row(meterB, 4*time.Hour, 11),
 		row(meterC, time.Hour+15*time.Minute, 1), row(meterC, time.Hour+16*time.Minute, 1),
-	}))
+	}, 0))
 
 	edge := base.Add(time.Hour + 30*time.Second + 400*time.Millisecond)
 	sums, err := repo.GetUsageByRanges(ctx, &events.MeterUsageQueryParams{TenantID: tenantID, EnvironmentID: envID,

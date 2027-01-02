@@ -1093,7 +1093,7 @@ func (s *SubscriptionChangeServiceTestSuite) TestPlanChangeInvoicesCancelUsageAn
 			UniqueHash: fmt.Sprintf("%s:%s", m.EventName, id),
 		})
 	}
-	require.NoError(s.T(), s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, records))
+	require.NoError(s.T(), s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, records, 0))
 
 	req := s.createSubscriptionChangeRequest(targetPlan.ID, types.ProrationBehaviorNone)
 	execResp, err := s.subscriptionChangeService.ExecuteSubscriptionChange(ctx, sub.ID, req)
