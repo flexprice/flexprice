@@ -116,9 +116,11 @@ func (r *taxrateRepository) Get(ctx context.Context, id string) (*domainTaxRate.
 	})
 	defer FinishSpan(span)
 
-	// get from cache if exists
-	if taxrate := r.GetCache(ctx, id); taxrate != nil {
-		return taxrate, nil
+	inTx := r.client.TxFromContext(ctx) != nil
+	if !inTx {
+		if taxrate := r.GetCache(ctx, id); taxrate != nil {
+			return taxrate, nil
+		}
 	}
 
 	client := r.client.Reader(ctx)
@@ -152,7 +154,9 @@ func (r *taxrateRepository) Get(ctx context.Context, id string) (*domainTaxRate.
 	}
 
 	taxrate := domainTaxRate.FromEnt(taxrateEnt)
-	r.SetCache(ctx, taxrate)
+	if !inTx {
+		r.SetCache(ctx, taxrate)
+	}
 
 	return taxrate, nil
 }
@@ -333,7 +337,7 @@ func (r *taxrateRepository) Delete(ctx context.Context, t *domainTaxRate.TaxRate
 	}
 
 	SetSpanSuccess(span)
-	r.DeleteCache(ctx, t)
+	afterCommit(ctx, func() { r.DeleteCache(ctx, t) })
 	return nil
 }
 
@@ -371,7 +375,9 @@ func (r *taxrateRepository) GetByCode(ctx context.Context, code string) (*domain
 	}
 
 	taxrate := domainTaxRate.FromEnt(taxrateEnt)
-	r.SetCache(ctx, taxrate)
+	if r.client.TxFromContext(ctx) == nil {
+		r.SetCache(ctx, taxrate)
+	}
 	return taxrate, nil
 }
 
