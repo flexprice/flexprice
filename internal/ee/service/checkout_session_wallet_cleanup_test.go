@@ -1,10 +1,12 @@
 package service
 
 import (
+	"context"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	domainCheckout "github.com/flexprice/flexprice/internal/domain/checkout"
+	"github.com/flexprice/flexprice/internal/domain/wallet"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/metrics/metricstest"
 	"github.com/flexprice/flexprice/internal/types"
@@ -285,6 +287,43 @@ func (s *WalletServiceSuite) TestFailedTopupTransaction_UnblocksAutoTopup() {
 	s.Require().NotNil(last)
 	s.Equal(txID, last.ID)
 	s.NotEqual(types.TransactionStatusPending, last.TxStatus, "guard must no longer block")
+}
+
+// leavingWalletRepo ends the caller's context at the first read after the purchase commits.
+type leavingWalletRepo struct {
+	wallet.Repository
+	leave context.CancelFunc
+}
+
+func (r *leavingWalletRepo) GetTransactionByID(ctx context.Context, id string) (*wallet.Transaction, error) {
+	r.leave()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return r.Repository.GetTransactionByID(ctx, id)
+}
+
+// A purchase left pending without a checkout session has nothing to settle it, so it would block auto top-up for good.
+// The provider is not connected here, so a checkout that runs to the end fails the purchase.
+func (s *WalletServiceSuite) TestTopUpWallet_CallerLeavesAfterPurchase_CheckoutStillSettles() {
+	s.seedAutoComplete(false)
+	ctx, leave := context.WithCancel(s.GetContext())
+	defer leave()
+	s.service.(*walletService).WalletRepo = &leavingWalletRepo{Repository: s.GetStores().WalletRepo, leave: leave}
+
+	_, err := s.service.TopUpWallet(ctx, s.testData.wallet.ID, &dto.TopUpWalletRequest{
+		CreditsToAdd:      decimal.NewFromInt(100),
+		TransactionReason: types.TransactionReasonPurchasedCreditInvoiced,
+		Checkout:          s.checkoutParamsRazorpay(),
+		Metadata:          types.Metadata{types.WalletMetadataKeyAutoTopup: "true"},
+	})
+	s.Require().Error(err)
+	s.Require().Error(ctx.Err(), "the caller must have left")
+
+	last, err := s.GetStores().WalletRepo.GetLastAutoTopupTransactionForWallet(s.GetContext(), s.testData.wallet.ID)
+	s.Require().NoError(err)
+	s.Require().NotNil(last)
+	s.Equal(types.TransactionStatusFailed, last.TxStatus)
 }
 
 // A voided invoice will never be paid, so its pending purchased-credit transaction

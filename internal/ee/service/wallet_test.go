@@ -3,12 +3,16 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/flexprice/flexprice/ent"
+	"github.com/flexprice/flexprice/internal/activity"
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/cache"
 	"github.com/flexprice/flexprice/internal/domain/connection"
@@ -1066,6 +1070,234 @@ func (s *WalletServiceSuite) TestTopUpWallet_EffectiveDate_DoesNotChangeDerivedI
 	})
 	s.NoError(err)
 	s.Equal(a.WalletTransaction.IdempotencyKey, b.WalletTransaction.IdempotencyKey)
+}
+
+// A credit inside a caller's transaction holds its webhooks and alert check for the commit: a query failing in
+// the check would abort that transaction and lose the credit.
+func (s *WalletServiceSuite) TestTopUpWallet_InTransaction_NotifiesAfterCommit() {
+	tests := []struct {
+		name     string
+		finish   func(ctx context.Context)
+		notified int
+	}{
+		{name: "a commit notifies once, off the finished transaction", finish: types.RunPostCommitHooks, notified: 1},
+		{name: "a rollback notifies nobody", finish: types.DiscardPostCommitHooks, notified: 0},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.freshWallet()
+			w := s.testData.wallet
+			w.AlertSettings = &types.AlertSettings{
+				AlertEnabled: lo.ToPtr(true),
+				Critical:     &types.AlertThreshold{Threshold: decimal.NewFromInt(5000), Condition: types.AlertConditionBelow},
+			}
+			s.Require().NoError(s.GetStores().WalletRepo.UpdateWallet(s.GetContext(), w.ID, w))
+
+			balanceChecks := 0
+			s.installCompute(func(ctx context.Context, w *wallet.Wallet) (*dto.WalletBalanceResponse, error) {
+				balanceChecks++
+				s.Nil(ctx.Value(types.CtxDBTransaction), "the balance check must not use the caller's transaction")
+				return &dto.WalletBalanceResponse{
+					Wallet:                w,
+					RealTimeBalance:       lo.ToPtr(w.Balance),
+					RealTimeCreditBalance: lo.ToPtr(w.CreditBalance),
+				}, nil
+			})
+			publisher := s.GetWebhookPublisher().(*testutil.InMemoryWebhookPublisher)
+			publisher.Reset()
+
+			txCtx := types.WithPostCommitHooks(context.WithValue(s.GetContext(), types.CtxDBTransaction, "tx"))
+			_, err := s.service.TopUpWallet(txCtx, w.ID, &dto.TopUpWalletRequest{
+				CreditsToAdd:      decimal.NewFromInt(100),
+				TransactionReason: types.TransactionReasonFreeCredit,
+				IdempotencyKey:    lo.ToPtr("in_transaction_" + tt.name),
+			})
+			s.Require().NoError(err)
+			s.Zero(balanceChecks, "no balance check before the transaction ends")
+			s.Empty(publisher.Events(), "no webhook before the transaction ends")
+
+			tt.finish(txCtx)
+
+			created := lo.CountBy(publisher.Events(), func(e *types.WebhookEvent) bool {
+				return e.EventName == types.WebhookEventWalletTransactionCreated
+			})
+			s.Equal(tt.notified, created, "transaction webhooks")
+			s.Equal(tt.notified, balanceChecks, "balance checks")
+		})
+	}
+}
+
+// refusingLocker reports each refused lock, and fails every request when err is set.
+type refusingLocker struct {
+	cache.Locker
+	refused chan struct{}
+	err     error
+}
+
+func (l *refusingLocker) AcquireLock(ctx context.Context, key string, ttl time.Duration) (cache.Lock, error) {
+	if l.err != nil {
+		return nil, l.err
+	}
+	lock, err := l.Locker.AcquireLock(ctx, key, ttl)
+	if err == nil && !lock.AcquiredSuccessfully() {
+		select {
+		case l.refused <- struct{}{}:
+		default:
+		}
+	}
+	return lock, err
+}
+
+// boundedTopupRepo fails the test when an auto top-up is written without a deadline inside the lock's lifetime.
+type boundedTopupRepo struct {
+	wallet.Repository
+	s *WalletServiceSuite
+}
+
+func (r *boundedTopupRepo) CreateTransaction(ctx context.Context, tx *wallet.Transaction) error {
+	if tx.Metadata[types.WalletMetadataKeyAutoTopup] == "true" {
+		deadline, ok := ctx.Deadline()
+		r.s.True(ok && time.Until(deadline) < autoTopupLockTTL, "a top-up must end before its lock expires")
+	}
+	return r.Repository.CreateTransaction(ctx, tx)
+}
+
+// Two debits that commit together each check the balance afterwards. The second check runs in the middle of the first:
+// unless it waits for the first top-up, both find the wallet low and both buy credits. The client disconnects once
+// both have committed, which must not stop either check.
+func (s *WalletServiceSuite) TestDebitWallet_InTransaction_AutoTopupTakesTurns() {
+	tests := []struct {
+		name    string
+		lockErr error
+		// noLocker is a server whose Redis settings are invalid.
+		noLocker bool
+		topups   int
+		checks   int32
+	}{
+		// The third check is the one that follows the top-up itself.
+		{name: "overlapping checks both run and top up once", topups: 1, checks: 3},
+		{name: "no lock, no top-up", lockErr: errors.New("redis is down"), topups: 0, checks: 0},
+		{name: "no locker, no top-up", noLocker: true, topups: 0, checks: 0},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			ctx, disconnect := context.WithCancel(s.GetContext())
+			defer disconnect()
+			s.freshWallet()
+			s.resetWalletAndSeed(s.service, 100)
+			w := s.testData.wallet
+			w.AutoTopup = &types.AutoTopup{
+				Enabled:   lo.ToPtr(true),
+				Threshold: lo.ToPtr(decimal.NewFromInt(100)),
+				Amount:    lo.ToPtr(decimal.NewFromInt(500)),
+				Invoicing: lo.ToPtr(false),
+			}
+			s.Require().NoError(s.GetStores().WalletRepo.UpdateWallet(ctx, w.ID, w))
+			s.service.(*walletService).WalletRepo = &boundedTopupRepo{Repository: s.GetStores().WalletRepo, s: s}
+			locker := &refusingLocker{Locker: s.GetLocker(), refused: make(chan struct{}, 1), err: tt.lockErr}
+			s.service.(*walletService).Locker = locker
+			if tt.noLocker {
+				s.service.(*walletService).Locker = nil
+			}
+
+			debit := func() context.Context {
+				txCtx := types.WithPostCommitHooks(context.WithValue(ctx, types.CtxDBTransaction, "tx"))
+				s.Require().NoError(s.service.DebitWallet(txCtx, &wallet.WalletOperation{
+					WalletID:          w.ID,
+					Type:              types.TransactionTypeDebit,
+					CreditAmount:      decimal.NewFromInt(1),
+					TransactionReason: types.TransactionReasonInvoicePayment,
+				}))
+				return txCtx
+			}
+			first, second := debit(), debit()
+			disconnect()
+
+			secondDone := make(chan struct{})
+			runSecond := sync.OnceFunc(func() {
+				go func() {
+					defer close(secondDone)
+					types.RunPostCommitHooks(second)
+				}()
+			})
+			var checks atomic.Int32
+			s.installCompute(func(_ context.Context, w *wallet.Wallet) (*dto.WalletBalanceResponse, error) {
+				resp := &dto.WalletBalanceResponse{
+					Wallet:                w,
+					RealTimeBalance:       lo.ToPtr(w.Balance),
+					RealTimeCreditBalance: lo.ToPtr(w.CreditBalance),
+				}
+				if checks.Add(1) == 1 {
+					runSecond()
+					select {
+					case <-secondDone:
+					case <-locker.refused:
+					}
+				}
+				return resp, nil
+			})
+
+			types.RunPostCommitHooks(first)
+			runSecond()
+			<-secondDone
+
+			topups := lo.CountBy(s.ledger(), func(tx *wallet.Transaction) bool {
+				return tx.Metadata[types.WalletMetadataKeyAutoTopup] == "true"
+			})
+			s.Equal(tt.topups, topups, "auto top-ups")
+			s.Equal(tt.checks, checks.Load(), "balance checks")
+		})
+	}
+}
+
+// Another operation can commit and send its own alert before this one's after-commit work runs. The older balance,
+// which the cache still holds, must not become the wallet's latest alert.
+func (s *WalletServiceSuite) TestDebitWallet_InTransaction_AlertsOnCurrentBalance() {
+	tests := []struct {
+		name     string
+		refilled bool
+		status   types.AlertState
+	}{
+		{name: "still empty, so it alerts", status: types.AlertStateInAlarm},
+		{name: "refilled before the alert ran, so nothing to report", refilled: true},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			ctx := s.GetContext()
+			s.freshWallet()
+			s.service.(*walletService).WalletRepo = &cachedWalletRepo{Repository: s.GetStores().WalletRepo, recacheStale: true}
+			s.GetStores().AlertLogsRepo.(*testutil.InMemoryAlertLogsStore).Clear()
+			w := s.testData.wallet
+			w.AlertSettings = &types.AlertSettings{
+				AlertEnabled: lo.ToPtr(true),
+				Critical:     &types.AlertThreshold{Threshold: decimal.NewFromInt(50), Condition: types.AlertConditionBelow},
+			}
+			s.Require().NoError(s.GetStores().WalletRepo.UpdateWallet(ctx, w.ID, w))
+			s.resetWalletAndSeed(s.service, 100)
+
+			txCtx := types.WithPostCommitHooks(context.WithValue(ctx, types.CtxDBTransaction, "tx"))
+			s.Require().NoError(s.service.DebitWallet(txCtx, &wallet.WalletOperation{
+				WalletID:          w.ID,
+				Type:              types.TransactionTypeDebit,
+				CreditAmount:      decimal.NewFromInt(100),
+				TransactionReason: types.TransactionReasonInvoicePayment,
+			}))
+			if tt.refilled {
+				s.Require().NoError(s.service.CreditWallet(ctx, &wallet.WalletOperation{
+					WalletID:          w.ID,
+					Type:              types.TransactionTypeCredit,
+					CreditAmount:      decimal.NewFromInt(100),
+					TransactionReason: types.TransactionReasonFreeCredit,
+				}))
+			}
+			types.RunPostCommitHooks(txCtx)
+
+			alert, err := s.GetStores().AlertLogsRepo.GetLatestAlert(ctx, types.AlertEntityTypeWallet, w.ID,
+				lo.ToPtr(types.AlertTypeLowCreditBalance), nil, nil, nil, nil)
+			s.Require().NoError(err)
+			s.Equal(tt.status, lo.FromPtr(alert).AlertStatus)
+		})
+	}
 }
 
 func (s *WalletServiceSuite) TestTopUpWallet_ForceSyncInvoice_AttemptsMoyasarSyncAfterCommit() {
@@ -3253,6 +3485,47 @@ func (s *WalletAutoTopupDirectSuite) TestDirect_NoCooldown_BurstsUntilAboveThres
 	s.GreaterOrEqual(s.countCompletedAutoTopupTxns(), 5, "expected multiple direct auto-topup credits without cooloff")
 }
 
+// The cache still holds the wallet as it was before a change. No path may top up by that old copy.
+func (s *WalletAutoTopupDirectSuite) TestDirect_ChangedSinceRead_NoTopup() {
+	afterWait := func(ctx context.Context, before, _ *wallet.Wallet) { s.svc().evaluateAlertsInTurn(ctx, before) }
+	onUsage := func(ctx context.Context, _, listed *wallet.Wallet) {
+		s.NoError(s.svc().EvaluateAlertsForWallet(ctx, listed, NewAlertLogsService(s.svc().ServiceParams), ""))
+	}
+	turnOff := func(w *wallet.Wallet) { w.AutoTopup.Enabled = lo.ToPtr(false) }
+	lowerThreshold := func(w *wallet.Wallet) { w.AutoTopup.Threshold = lo.ToPtr(decimal.NewFromInt(1)) }
+	addCredits := func(w *wallet.Wallet) { w.Balance, w.CreditBalance = decimal.NewFromInt(100), decimal.NewFromInt(100) }
+
+	tests := []struct {
+		name     string
+		change   func(w *wallet.Wallet)
+		evaluate func(ctx context.Context, before, listed *wallet.Wallet)
+	}{
+		{name: "turned off during the wait", change: turnOff, evaluate: afterWait},
+		{name: "threshold lowered during the wait", change: lowerThreshold, evaluate: afterWait},
+		{name: "topped up during the wait", change: addCredits, evaluate: afterWait},
+		{name: "threshold lowered before a usage check", change: lowerThreshold, evaluate: onUsage},
+	}
+	store, original := s.GetStores().WalletRepo, *s.wallet
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			ctx := s.GetContext()
+			before, changed, cfg := original, original, *original.AutoTopup
+			changed.AutoTopup = &cfg
+			tt.change(&changed)
+			s.Require().NoError(store.UpdateWallet(ctx, original.ID, &wallet.Wallet{AutoTopup: changed.AutoTopup}))
+			s.Require().NoError(store.UpdateWalletBalance(ctx, original.ID, changed.Balance, changed.CreditBalance))
+			cached := before
+			s.svc().WalletRepo = &cachedWalletRepo{Repository: store, cached: &cached}
+
+			topups := s.countCompletedAutoTopupTxns()
+
+			tt.evaluate(ctx, &before, &changed)
+
+			s.Equal(topups, s.countCompletedAutoTopupTxns())
+		})
+	}
+}
+
 func (s *WalletAutoTopupDirectSuite) TestUpdateWallet_CooldownZeroClears() {
 	ctx := s.GetContext()
 	s.wallet.AutoTopup.Cooldown = &types.Duration{Value: 1, Unit: types.DurationUnitDay}
@@ -3650,6 +3923,101 @@ func (s *CheckWalletBalanceAlertSuite) TestWalletAlerts_AbsoluteThresholdUsesCur
 // ---------------------------------------------------------------------------
 // Test 6 – both wallet alerts and auto top-up enabled → both fire independently
 // ---------------------------------------------------------------------------
+
+// Closing a wallet empties it, which must not count as a low balance that buys credits for the closed wallet.
+func (s *CheckWalletBalanceAlertSuite) TestTerminateWallet_DoesNotAutoTopup() {
+	tests := []struct {
+		name     string
+		invoiced bool
+	}{
+		{name: "direct"},
+		{name: "invoiced", invoiced: true},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			ctx := s.GetContext()
+			autoTopup := s.autoTopupCfg(decimal.NewFromInt(10), decimal.NewFromInt(50))
+			autoTopup.Invoicing = lo.ToPtr(tt.invoiced)
+			// Without a cooldown a direct top-up of a closed wallet never raises its balance, so it repeats forever.
+			autoTopup.Cooldown = &types.Duration{Value: 1, Unit: types.DurationUnitDay}
+			w := s.makeWallet("wallet_terminate_"+tt.name, decimal.Zero, nil, autoTopup)
+			s.Require().NoError(s.service.CreditWallet(ctx, &wallet.WalletOperation{
+				WalletID:          w.ID,
+				Type:              types.TransactionTypeCredit,
+				CreditAmount:      decimal.NewFromInt(100),
+				TransactionReason: types.TransactionReasonFreeCredit,
+			}))
+
+			txCtx := types.WithPostCommitHooks(context.WithValue(ctx, types.CtxDBTransaction, "tx"))
+			s.Require().NoError(s.service.TerminateWallet(txCtx, w.ID))
+			types.RunPostCommitHooks(txCtx)
+
+			closed, err := s.GetStores().WalletRepo.GetWalletByID(ctx, w.ID)
+			s.Require().NoError(err)
+			s.Equal(types.WalletStatusClosed, closed.WalletStatus)
+			s.True(closed.CreditBalance.IsZero(), "a closed wallet keeps no credits, got %s", closed.CreditBalance)
+			s.Zero(s.countAutoTopupInvoices(), "no invoice for a closed wallet")
+		})
+	}
+}
+
+// loggedWallets passes the status and alert-state writes through the activity hook and keeps the logged actions.
+type loggedWallets struct {
+	wallet.Repository
+	actions []activity.Action
+}
+
+func (r *loggedWallets) Publish(b activity.Batch) {
+	for _, e := range b.Entries {
+		r.actions = append(r.actions, e.Action)
+	}
+}
+
+func (r *loggedWallets) log(ctx context.Context, id string) error {
+	next := ent.MutateFunc(func(context.Context, ent.Mutation) (ent.Value, error) {
+		return &ent.Wallet{ID: id, TenantID: types.GetTenantID(ctx)}, nil
+	})
+	_, err := activity.Hook(activity.Registrations(), r)(next).Mutate(ctx, ent.NewClient().Wallet.UpdateOneID(id).Mutation())
+	return err
+}
+
+// GetWalletByID returns a copy, as the database does: the alert log edits the wallet it reads.
+func (r *loggedWallets) GetWalletByID(ctx context.Context, id string) (*wallet.Wallet, error) {
+	w, err := r.Repository.GetWalletByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	c := *w
+	return &c, nil
+}
+
+func (r *loggedWallets) UpdateWallet(ctx context.Context, id string, w *wallet.Wallet) error {
+	return errors.Join(r.Repository.UpdateWallet(ctx, id, w), r.log(ctx, id))
+}
+
+func (r *loggedWallets) UpdateWalletStatus(ctx context.Context, id string, status types.WalletStatus) error {
+	return errors.Join(r.Repository.UpdateWalletStatus(ctx, id, status), r.log(ctx, id))
+}
+
+// The alert raised by an emptied wallet is saved after the closure commits, so it must not be logged as a second closure.
+func (s *CheckWalletBalanceAlertSuite) TestTerminateWallet_LoggedAsOneClosure() {
+	ctx := s.GetContext()
+	w := s.makeWallet("wallet_terminate_logged", decimal.Zero, s.enabledAlertSettings(decimal.NewFromInt(50)), nil)
+	s.Require().NoError(s.service.CreditWallet(ctx, &wallet.WalletOperation{
+		WalletID:          w.ID,
+		Type:              types.TransactionTypeCredit,
+		CreditAmount:      decimal.NewFromInt(100),
+		TransactionReason: types.TransactionReasonFreeCredit,
+	}))
+	logged := &loggedWallets{Repository: s.GetStores().WalletRepo}
+	s.service.(*walletService).WalletRepo = logged
+
+	txCtx := types.WithPostCommitHooks(context.WithValue(ctx, types.CtxDBTransaction, "tx"))
+	s.Require().NoError(s.service.TerminateWallet(txCtx, w.ID))
+	types.RunPostCommitHooks(txCtx)
+
+	s.Equal([]activity.Action{activity.WalletTerminated, "wallet.updated"}, logged.actions)
+}
 
 func (s *CheckWalletBalanceAlertSuite) TestAlertsAndAutoTopup_BothFireIndependently() {
 	// balance=20: below critical=50 (in_alarm) AND below topup threshold=30 (fires)
@@ -4986,6 +5354,9 @@ type cachedWalletRepo struct {
 }
 
 func (r *cachedWalletRepo) GetWalletByID(ctx context.Context, id string) (*wallet.Wallet, error) {
+	if types.ShouldForceWriter(ctx) {
+		return r.Repository.GetWalletByID(ctx, id)
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.cached != nil {

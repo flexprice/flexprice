@@ -19,6 +19,11 @@ func WithAction(ctx context.Context, entityID string, action Action) context.Con
 	return context.WithValue(ctx, declarationsKey{}, next)
 }
 
+// WithoutActions drops the declared actions, for follow-up writes that are not part of the declared operation.
+func WithoutActions(ctx context.Context) context.Context {
+	return context.WithValue(ctx, declarationsKey{}, nil)
+}
+
 // declaredAction returns the highest-priority declared action of reg for entityID.
 func declaredAction(ctx context.Context, reg *Registration, entityID string) (Action, bool) {
 	declared, _ := ctx.Value(declarationsKey{}).([]declaration)

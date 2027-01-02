@@ -148,6 +148,8 @@ const (
 	PrefixStripeCustomerSyncLock = "stripe:customer_sync:"
 	// PrefixCreditGrantApplyLock serializes credit grant application per customer.
 	PrefixCreditGrantApplyLock = "credit_grant:apply:"
+	// PrefixWalletAutoTopupLock serializes the auto top-up check that follows a wallet operation, per wallet.
+	PrefixWalletAutoTopupLock = "wallet:auto_topup:"
 	// PrefixCheckoutPollLock debounces gateway reconciliation on the checkout read
 	// (used with the payment ID). Acquired and never released — TTL expiry is the window.
 	PrefixCheckoutPollLock       = "checkout:poll:"

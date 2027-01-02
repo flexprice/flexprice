@@ -166,6 +166,19 @@ type WalletService interface {
 // timeout as the original error.
 const walletBalanceComputeTimeout = 8 * time.Second
 
+const (
+	autoTopupLockTTL           = time.Minute
+	autoTopupLockAttempts      = 60
+	autoTopupLockRetryInterval = 500 * time.Millisecond
+
+	// autoTopupTimeout is shorter than autoTopupLockTTL, so a purchase still uncommitted by then rolls back before
+	// another check can start one. A committed one is pending or already credited, so that check skips.
+	autoTopupTimeout = 50 * time.Second
+
+	// walletAfterCommitTimeout leaves room for the wait on the lock and the top-up.
+	walletAfterCommitTimeout = 2 * time.Minute
+)
+
 type walletService struct {
 	ServiceParams
 	idempGen *idempotency.Generator
@@ -773,6 +786,10 @@ func (s *walletService) TopUpWallet(ctx context.Context, walletID string, req *d
 		if err != nil {
 			return nil, err
 		}
+
+		// The purchase is committed. Without a checkout session nothing can settle it, and while pending it blocks
+		// auto top-up, so finish the checkout even if the caller has gone or run out of time.
+		ctx = context.WithoutCancel(ctx)
 
 		s.Logger.Debug(ctx, "created pending credit purchase with invoice",
 			"wallet_id", walletID,
@@ -2632,29 +2649,99 @@ func (s *walletService) processWalletOperation(ctx context.Context, req *wallet.
 		return err
 	}
 
-	// Publish webhook event after transaction commits
-	s.publishInternalTransactionWebhookEvent(ctx, types.WebhookEventWalletTransactionCreated, tx.ID)
+	// A caller's transaction is still open here. A query failing in the balance check would abort it and lose this
+	// operation, so notifications wait for its commit and run off it. What they write is not part of the declared action.
+	notifyCtx := activity.WithoutActions(types.WithoutDBTransaction(ctx))
+	deferred := types.RegisterPostCommit(ctx, func() {
+		s.notifyAfterCommit(notifyCtx, w, tx.ID)
+	})
+	if !deferred {
+		s.publishInternalTransactionWebhookEvent(notifyCtx, types.WebhookEventWalletTransactionCreated, tx.ID)
+		s.alertOnCreditBalance(notifyCtx, w, newCreditBalance)
+		s.evaluateAlerts(notifyCtx, w)
+	}
 
-	// Log credit balance alert after wallet operation
+	return nil
+}
+
+// notifyAfterCommit sends what a wallet operation held back for its caller's commit. The operation stands even if that
+// caller has gone, so this does not stop with it.
+func (s *walletService) notifyAfterCommit(ctx context.Context, w *wallet.Wallet, transactionID string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), walletAfterCommitTimeout)
+	defer cancel()
+
+	s.publishInternalTransactionWebhookEvent(ctx, types.WebhookEventWalletTransactionCreated, transactionID)
+
+	// Another operation may have changed the balance and sent its alert since the commit, so alert on the balance now.
+	current, err := s.WalletRepo.GetWalletByID(types.WithForceWriter(ctx), w.ID)
+	if err != nil {
+		s.Logger.Error(ctx, "failed to reload wallet after commit, skipping wallet alerts", "error", err, "wallet_id", w.ID)
+		return
+	}
+	s.alertOnCreditBalance(ctx, current, current.CreditBalance)
+	s.evaluateAlertsInTurn(ctx, current)
+}
+
+// alertOnCreditBalance only logs a failure, as the wallet operation already stands.
+func (s *walletService) alertOnCreditBalance(ctx context.Context, w *wallet.Wallet, newCreditBalance decimal.Decimal) {
 	if err := s.logCreditBalanceAlert(ctx, w, newCreditBalance); err != nil {
-		// Don't fail the transaction if alert logging fails
 		s.Logger.Error(ctx, "failed to log credit balance alert after wallet operation",
 			"error", err,
 			"wallet_id", w.ID,
 		)
 	}
+}
 
+// evaluateAlertsInTurn evaluates alerts once no other operation is doing so for the wallet. The caller's commit has
+// released the wallet lock, so two operations could otherwise both find the wallet low and both top it up. Without the
+// lock it skips: a later evaluation can still top up, but a second charge cannot be taken back.
+func (s *walletService) evaluateAlertsInTurn(ctx context.Context, w *wallet.Wallet) {
+	if w.AutoTopup == nil || !lo.FromPtr(w.AutoTopup.Enabled) {
+		s.evaluateAlerts(ctx, w)
+		return
+	}
+
+	lockKey := cache.GenerateKey(ctx, cache.PrefixWalletAutoTopupLock, w.ID)
+	lock, err := cache.AcquireLockWithRetry(ctx, s.Locker, lockKey,
+		autoTopupLockTTL, autoTopupLockAttempts, autoTopupLockRetryInterval)
+	if err != nil {
+		s.Logger.Error(ctx, "failed to acquire auto top-up lock, skipping wallet alerts", "error", err, "wallet_id", w.ID)
+		return
+	}
+	if lock == nil || !lock.AcquiredSuccessfully() {
+		s.Logger.Info(ctx, "auto top-up lock not available, skipping wallet alerts", "wallet_id", w.ID)
+		return
+	}
+	defer func() {
+		if err := lock.Release(ctx); err != nil {
+			s.Logger.Error(ctx, "failed to release auto top-up lock", "error", err, "wallet_id", w.ID)
+		}
+	}()
+
+	ctx, cancel := context.WithTimeout(ctx, autoTopupTimeout)
+	defer cancel()
+
+	// Another operation may have topped the wallet up during the wait, or its settings may have changed. The cache and
+	// the replica can both still hold the old wallet, so read from the writer.
+	ctx = types.WithForceWriter(ctx)
+	current, err := s.WalletRepo.GetWalletByID(ctx, w.ID)
+	if err != nil {
+		s.Logger.Error(ctx, "failed to reload wallet, skipping wallet alerts", "error", err, "wallet_id", w.ID)
+		return
+	}
+	s.evaluateAlerts(ctx, current)
+}
+
+func (s *walletService) evaluateAlerts(ctx context.Context, w *wallet.Wallet) {
 	// Only the wallet we just changed can have moved its alert state, so drive
 	// the per-wallet path directly instead of fanning out to every customer wallet.
 	if err := s.EvaluateAlertsForWallet(ctx, w, NewAlertLogsService(s.ServiceParams), ""); err != nil {
 		s.Logger.Error(ctx, "failed to evaluate wallet alerts after wallet operation",
 			"error", err,
-			"wallet_id", req.WalletID,
+			"wallet_id", w.ID,
 			"customer_id", w.CustomerID,
 		)
 	}
-
-	return nil
 }
 
 // ExpireCredits expires credits for a given transaction
@@ -3748,7 +3835,8 @@ func (s *walletService) EvaluateAlertsForWallet(ctx context.Context, w *wallet.W
 		}
 	}
 
-	if autoTopupEnabled {
+	// w may have been closed since it was read. A closed wallet always reads as empty, so it would top up forever.
+	if autoTopupEnabled && balance.WalletStatus == types.WalletStatusActive {
 		autoTopupKey := ""
 		if autoTopupIdempotencySeed != "" {
 			autoTopupKey = autoTopupIdempotencySeed + "-topup-" + w.ID
