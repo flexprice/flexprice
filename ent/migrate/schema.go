@@ -1445,7 +1445,7 @@ var (
 				Unique:  true,
 				Columns: []*schema.Column{CustomerDeletionRequestsColumns[1], CustomerDeletionRequestsColumns[7], CustomerDeletionRequestsColumns[8]},
 				Annotation: &entsql.IndexAnnotation{
-					Where: "((state)::text = ANY (ARRAY['pending_suppression'::text, 'suppressed'::text, 'redacting'::text]) AND (status)::text = 'published'::text)",
+					Where: "(((state)::text = ANY (ARRAY['pending_suppression'::text, 'suppressed'::text, 'redacting'::text])) AND ((status)::text = 'published'::text))",
 				},
 			},
 			{
@@ -1592,9 +1592,9 @@ var (
 		{Name: "provider_thread_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(255)"}},
 		{Name: "subject", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
 		{Name: "thread_status", Type: field.TypeString, Default: "open", SchemaType: map[string]string{"postgres": "varchar(30)"}},
-		{Name: "last_message_at", Type: field.TypeTime, Nullable: true},
 		{Name: "awaiting_reply", Type: field.TypeBool, Default: false},
-		{Name: "last_exchange_at", Type: field.TypeTime, Nullable: true},
+		{Name: "reply_count", Type: field.TypeInt, Default: 0},
+		{Name: "last_reply_at", Type: field.TypeTime, Nullable: true},
 	}
 	// EmailThreadsTable holds the schema information for the "email_threads" table.
 	EmailThreadsTable = &schema.Table{
@@ -1612,7 +1612,7 @@ var (
 				Unique:  true,
 				Columns: []*schema.Column{EmailThreadsColumns[1], EmailThreadsColumns[7], EmailThreadsColumns[10], EmailThreadsColumns[12]},
 				Annotation: &entsql.IndexAnnotation{
-					Where: "connection_id IS NOT NULL AND ((status)::text = 'published'::text)",
+					Where: "((connection_id IS NOT NULL) AND ((status)::text = 'published'::text))",
 				},
 			},
 		},
@@ -2232,7 +2232,7 @@ var (
 
 						InvoicesColumns[42].Name,
 					},
-					Where: "(((status)::text = 'published'::text) AND ((invoice_status)::text = 'FINALIZED'::text) AND ((payment_status)::text = ANY ((ARRAY['SUCCEEDED'::character varying, 'OVERPAID'::character varying])::text[])))",
+					Where: "(((status)::text = 'published'::text) AND ((invoice_status)::text = 'FINALIZED'::text) AND ((payment_status)::text = ANY (ARRAY[('SUCCEEDED'::character varying)::text, ('OVERPAID'::character varying)::text])))",
 				},
 			},
 			{
@@ -2451,9 +2451,9 @@ var (
 				},
 			},
 			{
-				Name:    "idx_journal_entry_source",
+				Name:    "idx_journal_entry_source_id",
 				Unique:  false,
-				Columns: []*schema.Column{JournalEntriesColumns[1], JournalEntriesColumns[7], JournalEntriesColumns[9], JournalEntriesColumns[10]},
+				Columns: []*schema.Column{JournalEntriesColumns[1], JournalEntriesColumns[7], JournalEntriesColumns[10], JournalEntriesColumns[9]},
 			},
 			{
 				Name:    "idx_journal_entry_period",
@@ -2469,6 +2469,14 @@ var (
 				Name:    "idx_journal_entry_status",
 				Unique:  false,
 				Columns: []*schema.Column{JournalEntriesColumns[1], JournalEntriesColumns[7], JournalEntriesColumns[18]},
+			},
+			{
+				Name:    "idx_journal_entry_contract",
+				Unique:  false,
+				Columns: []*schema.Column{JournalEntriesColumns[1], JournalEntriesColumns[7], JournalEntriesColumns[15]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "(contract_id IS NOT NULL)",
+				},
 			},
 		},
 	}
@@ -3824,7 +3832,7 @@ var (
 				Unique:  false,
 				Columns: []*schema.Column{TasksColumns[3]},
 				Annotation: &entsql.IndexAnnotation{
-					Where: "task_type = 'EXPORT' AND task_status IN ('PENDING','PROCESSING') AND status = 'published'",
+					Where: "(((task_type)::text = 'EXPORT'::text) AND ((task_status)::text = ANY ((ARRAY['PENDING'::character varying, 'PROCESSING'::character varying])::text[])) AND ((status)::text = 'published'::text))",
 				},
 			},
 		},

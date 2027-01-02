@@ -16,18 +16,20 @@ type Invoice struct {
 	CustomerID string
 	ContractID string
 	Currency   string
-	// Days in the customer's timezone; VoidedOn is zero when not voided.
+	// Timezone is the subscription's, or the customer's for a one-off invoice; the days below are days in it.
+	Timezone *time.Location
+	// VoidedOn is zero when not voided.
 	FinalizedOn time.Time
 	VoidedOn    time.Time
 
 	Total             decimal.Decimal
 	WalletCreditsUsed decimal.Decimal
 	Tax               decimal.Decimal
-	// EarnedOverTimeLines are subscription charges: one line per POB on a contract, one per invoice line outside one.
-	EarnedOverTimeLines []*journal.Line
+	// EarnedOverTimeLines are subscription charges, one per invoice line.
+	EarnedOverTimeLines []Line
 	// EarnedWhenBilledLines are one-off lines, and credit lines outside a contract.
-	EarnedWhenBilledLines []*journal.Line
-	WalletTopUpLines      []*journal.Line
+	EarnedWhenBilledLines []Line
+	WalletTopUpLines      []Line
 }
 
 func (inv Invoice) Entries() []*journal.Entry {
@@ -53,7 +55,7 @@ func (inv Invoice) finalized() []*journal.Line {
 		debit(types.LedgerAccountReceivable, inv.Total),
 		debit(types.LedgerAccountCustomerCredit, inv.WalletCreditsUsed),
 		credit(types.LedgerAccountTaxPayable, inv.Tax),
-		creditLines(types.LedgerAccountDeferredRevenue, inv.EarnedOverTimeLines),
+		creditLines(types.LedgerAccountDeferredRevenue, sumByPOB(inv.EarnedOverTimeLines)),
 		creditLines(types.LedgerAccountRevenue, inv.EarnedWhenBilledLines),
 		creditLines(types.LedgerAccountCustomerCredit, inv.WalletTopUpLines),
 	)
@@ -64,8 +66,34 @@ func (inv Invoice) voided() []*journal.Line {
 	return slices.Concat(
 		credit(types.LedgerAccountReceivable, inv.Total.Add(inv.WalletCreditsUsed)),
 		debit(types.LedgerAccountTaxPayable, inv.Tax),
-		debitLines(types.LedgerAccountDeferredRevenue, inv.EarnedOverTimeLines),
+		debitLines(types.LedgerAccountDeferredRevenue, sumByPOB(inv.EarnedOverTimeLines)),
 		debitLines(types.LedgerAccountRevenue, inv.EarnedWhenBilledLines),
 		debitLines(types.LedgerAccountCustomerCredit, inv.WalletTopUpLines),
 	)
+}
+
+// Earned moves what the invoice's lines earned in the month ending on day out of deferred, where billing left it. Each
+// line holds the month's change; a void or a credit note makes it negative.
+// e.g. a $1,200 annual invoice billed Jan 1, on Jan 31: Dr deferred 101.92 / Cr revenue 101.92.
+func (inv Invoice) Earned(day time.Time, status types.JournalEntryStatus, lines []Line) []*journal.Entry {
+	var postings []journal.Posting
+	for _, line := range lines {
+		postings = append(postings,
+			journal.Posting{Account: types.LedgerAccountDeferredRevenue, Amount: line.Amount.Neg(), ProductID: line.ProductID, InvoiceLineItemID: line.InvoiceLineItemID},
+			journal.Posting{Account: types.LedgerAccountRevenue, Amount: line.Amount, ProductID: line.ProductID, InvoiceLineItemID: line.InvoiceLineItemID},
+		)
+	}
+	earned := journal.LinesFrom(postings)
+	if len(earned) == 0 {
+		return nil
+	}
+	return []*journal.Entry{journal.NewBuilder(nil).
+		WithEventType(types.JournalEventRevenueEarned).
+		WithSource(types.RevRecEntityTypeInvoice, inv.ID).
+		WithBusinessDate(day).
+		WithCustomerID(inv.CustomerID).
+		WithCurrency(inv.Currency).
+		WithEntryStatus(status).
+		WithLines(earned).
+		Build()}
 }

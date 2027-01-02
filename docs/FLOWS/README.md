@@ -13,3 +13,5 @@ Narratives for critical paths through the codebase. Maintain these when observab
 | Inbound PSP + outbound Svix pipelines | [webhook-processing.md](webhook-processing.md) |
 | Watermill retry/DLQ stack | [retry-handling.md](retry-handling.md) |
 | Commitments (v2) and billing terms | [commitments.md](commitments.md) |
+
+These pages say how a path runs. For what a change to a subscription, line item, price or invoice reaches, see the [billing map](../map/README.md).

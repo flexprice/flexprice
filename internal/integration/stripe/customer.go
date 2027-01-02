@@ -362,33 +362,11 @@ func (s *CustomerService) CreateCustomerInStripe(ctx context.Context, ourCustome
 	if err != nil {
 		return dto.EmptyCustomerResponse(), err
 	}
-	// Create entity mapping if repository is available
-	if s.entityIntegrationMappingRepo != nil {
-		mapping := &entityintegrationmapping.EntityIntegrationMapping{
-			ID:               types.GenerateUUIDWithPrefix(types.UUID_PREFIX_ENTITY_INTEGRATION_MAPPING),
-			EntityID:         ourCustomer.ID,
-			EntityType:       types.IntegrationEntityTypeCustomer,
-			ProviderType:     string(types.SecretProviderStripe),
-			ProviderEntityID: stripeCustomer.ID,
-			Metadata: map[string]interface{}{
-				"created_via":           "flexprice_to_provider",
-				"stripe_customer_email": ourCustomer.Email,
-				"stripe_customer_name":  ourCustomer.Name,
-				"synced_at":             clock.Now().Format(time.RFC3339),
-			},
-			EnvironmentID: types.GetEnvironmentID(ctx),
-			ConnectionID:  lo.ToPtr(conn.ID),
-			BaseModel:     types.GetDefaultBaseModel(ctx),
-		}
-
-		err = s.entityIntegrationMappingRepo.Create(ctx, mapping)
-		if err != nil {
-			s.logger.Info(ctx, "failed to create entity mapping for customer",
-				"error", err,
-				"customer_id", ourCustomer.ID,
-				"stripe_customer_id", stripeCustomer.ID)
-			// Don't fail the entire operation if entity mapping creation fails
-		}
+	if err := s.createStripeCustomerMapping(ctx, ourCustomer.ID, stripeCustomer, "flexprice_to_provider"); err != nil {
+		s.logger.Info(ctx, "failed to create entity mapping for customer",
+			"error", err,
+			"customer_id", ourCustomer.ID,
+			"stripe_customer_id", stripeCustomer.ID)
 	}
 
 	return updatedCustomerResp, nil
@@ -451,7 +429,7 @@ func (s *CustomerService) CreateCustomerFromStripe(ctx context.Context, stripeCu
 		return err
 	}
 
-	return s.createStripeCustomerMapping(ctx, customerResp.ID, stripeCustomer)
+	return s.createStripeCustomerMapping(ctx, customerResp.ID, stripeCustomer, "provider_to_flexprice")
 }
 
 // linkExistingCustomerToStripe maps an existing FlexPrice customer to the Stripe customer unless already mapped.
@@ -487,16 +465,7 @@ func (s *CustomerService) linkExistingCustomerToStripe(ctx context.Context, exis
 		return nil
 	}
 
-	return s.createStripeCustomerMapping(ctx, existing.ID, stripeCustomer)
-}
-
-// createStripeCustomerMapping treats a mapping that already exists for the customer as done.
-func (s *CustomerService) createStripeCustomerMapping(ctx context.Context, customerID string, stripeCustomer *stripe.Customer) error {
-	err := s.createEntityIntegrationMapping(ctx, customerID, stripeCustomer)
-	if ierr.IsAlreadyExists(err) {
-		return nil
-	}
-	return err
+	return s.createStripeCustomerMapping(ctx, existing.ID, stripeCustomer, "provider_to_flexprice")
 }
 
 // GetDefaultPaymentMethod gets the default payment method for a customer
@@ -591,8 +560,8 @@ func (s *CustomerService) mergeCustomerMetadata(existingMetadata map[string]stri
 	return merged
 }
 
-// createEntityIntegrationMapping creates an entity integration mapping for a customer
-func (s *CustomerService) createEntityIntegrationMapping(ctx context.Context, customerID string, stripeCustomer *stripe.Customer) error {
+// createStripeCustomerMapping treats a mapping that already exists for the customer as done.
+func (s *CustomerService) createStripeCustomerMapping(ctx context.Context, customerID string, stripeCustomer *stripe.Customer, createdVia string) error {
 	if s.entityIntegrationMappingRepo == nil {
 		return nil
 	}
@@ -602,14 +571,14 @@ func (s *CustomerService) createEntityIntegrationMapping(ctx context.Context, cu
 		return err
 	}
 
-	mapping := &entityintegrationmapping.EntityIntegrationMapping{
+	err = s.entityIntegrationMappingRepo.Create(ctx, &entityintegrationmapping.EntityIntegrationMapping{
 		ID:               types.GenerateUUIDWithPrefix(types.UUID_PREFIX_ENTITY_INTEGRATION_MAPPING),
 		EntityID:         customerID,
 		EntityType:       types.IntegrationEntityTypeCustomer,
 		ProviderType:     string(types.SecretProviderStripe),
 		ProviderEntityID: stripeCustomer.ID,
 		Metadata: map[string]interface{}{
-			"created_via":           "provider_to_flexprice",
+			"created_via":           createdVia,
 			"stripe_customer_email": stripeCustomer.Email,
 			"stripe_customer_name":  stripeCustomer.Name,
 			"synced_at":             clock.Now().Format(time.RFC3339),
@@ -617,119 +586,11 @@ func (s *CustomerService) createEntityIntegrationMapping(ctx context.Context, cu
 		EnvironmentID: types.GetEnvironmentID(ctx),
 		ConnectionID:  lo.ToPtr(conn.ID),
 		BaseModel:     types.GetDefaultBaseModel(ctx),
+	})
+	if ierr.IsAlreadyExists(err) {
+		return nil
 	}
-
-	err = s.entityIntegrationMappingRepo.Create(ctx, mapping)
-	if err != nil {
-		s.logger.Info(ctx, "failed to create entity mapping for customer",
-			"error", err,
-			"customer_id", customerID,
-			"stripe_customer_id", stripeCustomer.ID)
-		return err
-	}
-
-	s.logger.Info(ctx, "Created entity integration mapping",
-		"flexprice_customer_id", customerID,
-		"stripe_customer_id", stripeCustomer.ID)
-
-	return nil
-}
-
-// findStripeCustomerByEmail finds a Stripe customer by email
-func (s *CustomerService) findStripeCustomerByEmail(ctx context.Context, email string) (*stripe.Customer, error) {
-	stripeClient, _, err := s.client.GetStripeClient(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	// Search for customer by email
-	params := &stripe.CustomerSearchParams{}
-	params.Query = "email:'" + email + "'"
-	params.Limit = stripe.Int64(1)
-
-	iter := stripeClient.V1Customers.Search(ctx, params)
-	for customer, err := range iter {
-		if err != nil {
-			return nil, err
-		}
-		return customer, nil
-	}
-
-	return nil, ierr.NewError("customer not found").Mark(ierr.ErrNotFound)
-}
-
-// SyncCustomerToStripe syncs a customer to Stripe
-func (s *CustomerService) SyncCustomerToStripe(ctx context.Context, customer *customer.Customer, customerService interfaces.CustomerService) (string, map[string]interface{}, error) {
-	// Check if customer with same email already exists in Stripe
-	if customer.Email != "" {
-		existingStripeCustomer, err := s.findStripeCustomerByEmail(ctx, customer.Email)
-		if err == nil && existingStripeCustomer != nil {
-			s.logger.Info(ctx, "customer with same email already exists in Stripe",
-				"customer_id", customer.ID,
-				"email", customer.Email,
-				"stripe_customer_id", existingStripeCustomer.ID)
-			return existingStripeCustomer.ID, map[string]interface{}{
-				"stripe_customer_email": customer.Email,
-				"sync_direction":        "flexprice_to_provider",
-				"created_via":           "api",
-				"found_existing":        true,
-			}, nil
-		}
-	}
-
-	// Create customer in Stripe
-	updatedCustomerResp, err := s.CreateCustomerInStripe(ctx, customer, customerService)
-	if err != nil {
-		return "", nil, err
-	}
-
-	stripeID := updatedCustomerResp.Customer.Metadata[stripeCustomerIDMetadataKey]
-	if stripeID == "" {
-		return "", nil, ierr.NewError("failed to get Stripe customer ID").
-			WithHint("Stripe customer ID not found in metadata").
-			Mark(ierr.ErrInternal)
-	}
-
-	return stripeID, map[string]interface{}{
-		"stripe_customer_email": customer.Email,
-		"stripe_customer_name":  customer.Name,
-		"sync_direction":        "flexprice_to_provider",
-		"created_via":           "api",
-		"synced_at":             clock.Now().Format(time.RFC3339),
-	}, nil
-}
-
-// UpdateStripeCustomerMetadata updates the Stripe customer metadata with FlexPrice information
-func (s *CustomerService) UpdateStripeCustomerMetadata(ctx context.Context, stripeCustomerID string, cust *customer.Customer) error {
-	// Get Stripe client
-	stripeClient, _, err := s.client.GetStripeClient(ctx)
-	if err != nil {
-		return err
-	}
-
-	// Create update parameters
-	params := &stripe.CustomerUpdateParams{}
-	params.AddMetadata("flexprice_customer_id", cust.ID)
-	params.AddMetadata("flexprice_environment", cust.EnvironmentID)
-	params.AddMetadata("external_id", cust.ExternalID)
-
-	// Update the Stripe customer
-	_, err = stripeClient.V1Customers.Update(ctx, stripeCustomerID, params)
-	if err != nil {
-		s.logger.Error(ctx, "failed to update Stripe customer metadata",
-			"stripe_customer_id", stripeCustomerID,
-			"flexprice_customer_id", cust.ID,
-			"error", err)
-		return ierr.WithError(err).
-			WithHint("Failed to update Stripe customer metadata").
-			Mark(ierr.ErrInternal)
-	}
-
-	s.logger.Info(ctx, "successfully updated Stripe customer metadata",
-		"stripe_customer_id", stripeCustomerID,
-		"flexprice_customer_id", cust.ID)
-
-	return nil
+	return err
 }
 
 // UpdateCustomerInStripe pushes the customer's name, email and address to its linked Stripe

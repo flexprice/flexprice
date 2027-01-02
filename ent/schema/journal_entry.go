@@ -126,13 +126,16 @@ func (JournalEntry) Indexes() []ent.Index {
 			Unique().
 			StorageKey(JournalEntryIdempotencyKeyConstraint).
 			Annotations(entsql.IndexWhere("(idempotency_key IS NOT NULL)")),
-		index.Fields("tenant_id", "environment_id", "source_entity_type", "source_entity_id").
-			StorageKey("idx_journal_entry_source"),
+		index.Fields("tenant_id", "environment_id", "source_entity_id", "source_entity_type").
+			StorageKey("idx_journal_entry_source_id"),
 		index.Fields("tenant_id", "environment_id", "accounting_period_id").
 			StorageKey("idx_journal_entry_period"),
 		index.Fields("tenant_id", "environment_id", "customer_id").
 			StorageKey("idx_journal_entry_customer"),
 		index.Fields("tenant_id", "environment_id", "entry_status").
 			StorageKey("idx_journal_entry_status"),
+		index.Fields("tenant_id", "environment_id", "contract_id").
+			StorageKey("idx_journal_entry_contract").
+			Annotations(entsql.IndexWhere("(contract_id IS NOT NULL)")),
 	}
 }

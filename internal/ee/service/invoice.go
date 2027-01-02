@@ -340,8 +340,8 @@ func (s *invoiceService) CreateEmptyDraftInvoice(ctx context.Context, req dto.Cr
 
 		// Entities bill in the custom currency, invoices in fiat. Amounts live in
 		// custom_currency; the fiat columns are projected from it.
-		settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-		ccCfg, err := GetSetting[types.CustomCurrencyConfig](settingsSvc, txCtx, types.SettingKeyCustomCurrencyConfig)
+		settingsSvc := NewSettingsService(s.ServiceParams)
+		ccCfg, err := GetSetting[types.CustomCurrencyConfig](txCtx, settingsSvc, types.SettingKeyCustomCurrencyConfig)
 		if err != nil {
 			return err
 		}
@@ -1268,8 +1268,8 @@ func issueSubscriptionInvoice(ctx context.Context, params ServiceParams, inv *in
 	if err != nil {
 		return err
 	}
-	settingsSvc := NewSettingsService(params).(*settingsService)
-	invoiceConfig, err := GetSetting[types.InvoiceConfig](settingsSvc, ctx, types.SettingKeyInvoiceConfig)
+	settingsSvc := NewSettingsService(params)
+	invoiceConfig, err := GetSetting[types.InvoiceConfig](ctx, settingsSvc, types.SettingKeyInvoiceConfig)
 	if err != nil {
 		return ierr.WithError(err).WithHint("Failed to get invoice configuration").Mark(ierr.ErrValidation)
 	}
@@ -1323,8 +1323,8 @@ func (s *invoiceService) performFinalizeInvoiceActions(ctx context.Context, inv 
 
 		// Freeze the rate first so every fiat column below uses the sealed rate.
 		if cc := lockedInv.CustomCurrency; cc != nil {
-			settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-			ccCfg, err := GetSetting[types.CustomCurrencyConfig](settingsSvc, txCtx, types.SettingKeyCustomCurrencyConfig)
+			settingsSvc := NewSettingsService(s.ServiceParams)
+			ccCfg, err := GetSetting[types.CustomCurrencyConfig](txCtx, settingsSvc, types.SettingKeyCustomCurrencyConfig)
 			if err != nil {
 				return err
 			}
@@ -1414,8 +1414,8 @@ func (s *invoiceService) performFinalizeInvoiceActions(ctx context.Context, inv 
 
 		// Assign invoice number if not already assigned (idempotent)
 		if lockedInv.InvoiceNumber == nil || *lockedInv.InvoiceNumber == "" {
-			settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-			invoiceConfig, err := GetSetting[types.InvoiceConfig](settingsSvc, txCtx, types.SettingKeyInvoiceConfig)
+			settingsSvc := NewSettingsService(s.ServiceParams)
+			invoiceConfig, err := GetSetting[types.InvoiceConfig](txCtx, settingsSvc, types.SettingKeyInvoiceConfig)
 			if err != nil {
 				return ierr.WithError(err).WithHint("Failed to get invoice configuration").Mark(ierr.ErrValidation)
 			}
@@ -1498,8 +1498,8 @@ func (s *invoiceService) performFinalizeInvoiceActions(ctx context.Context, inv 
 }
 
 func (s *invoiceService) getInvoiceConfig(ctx context.Context) (types.InvoiceConfig, error) {
-	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-	config, err := GetSetting[types.InvoiceConfig](settingsSvc, ctx, types.SettingKeyInvoiceConfig)
+	settingsSvc := NewSettingsService(s.ServiceParams)
+	config, err := GetSetting[types.InvoiceConfig](ctx, settingsSvc, types.SettingKeyInvoiceConfig)
 	if err != nil {
 		return config, ierr.WithError(err).WithHint("failed to load invoice config").Mark(ierr.ErrDatabase)
 	}
@@ -1914,8 +1914,8 @@ func (s *invoiceService) ProcessDraftInvoice(ctx context.Context, id string, pay
 
 	// Without auto finalization a subscription invoice stays a draft for the user to finalize.
 	if inv.InvoiceType == types.InvoiceTypeSubscription {
-		settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-		invoiceConfig, err := GetSetting[types.InvoiceConfig](settingsSvc, ctx, types.SettingKeyInvoiceConfig)
+		settingsSvc := NewSettingsService(s.ServiceParams)
+		invoiceConfig, err := GetSetting[types.InvoiceConfig](ctx, settingsSvc, types.SettingKeyInvoiceConfig)
 		if err != nil {
 			return err
 		}
@@ -2035,11 +2035,7 @@ func (s *invoiceService) SyncInvoiceToStripeIfEnabled(ctx context.Context, invoi
 	customerService := NewCustomerService(s.ServiceParams)
 	customerResp, err := stripeIntegration.CustomerSvc.EnsureCustomerSyncedToStripe(ctx, inv.CustomerID, customerService)
 	if err != nil {
-		s.Logger.Error(ctx, "failed to ensure customer is synced to Stripe, skipping invoice sync",
-			"invoice_id", inv.ID,
-			"customer_id", inv.CustomerID,
-			"error", err)
-		return nil // Don't fail the entire process, just skip invoice sync
+		return err
 	}
 
 	s.Logger.Info(ctx, "customer synced to Stripe, proceeding with invoice sync",
@@ -2554,7 +2550,7 @@ func (s *invoiceService) SyncInvoiceToMoyasarIfEnabled(ctx context.Context, inv 
 
 // withInvoicePaid declares invoice.paid for id when status settles the invoice.
 func withInvoicePaid(ctx context.Context, id string, status types.PaymentStatus) context.Context {
-	if status == types.PaymentStatusSucceeded || status == types.PaymentStatusOverpaid {
+	if status.SettlesInvoice() {
 		return activity.WithAction(ctx, id, activity.InvoicePaid)
 	}
 	return ctx
@@ -2650,6 +2646,7 @@ func (s *invoiceService) UpdatePaymentStatus(ctx context.Context, id string, sta
 		if err := s.InvoiceRepo.Update(txCtx, inv); err != nil {
 			return err
 		}
+		closeSettledInvoiceThreads(txCtx, s.ServiceParams, inv)
 		return nil
 	})
 	if err != nil {
@@ -2786,6 +2783,7 @@ func (s *invoiceService) ReconcilePaymentStatus(ctx context.Context, req dto.Rec
 	if err := s.InvoiceRepo.Update(ctx, inv); err != nil {
 		return err
 	}
+	closeSettledInvoiceThreads(ctx, s.ServiceParams, inv)
 
 	if req.PaymentStatus == types.PaymentStatusSucceeded || req.PaymentStatus == types.PaymentStatusOverpaid {
 		if err := s.HandleIncompleteSubscriptionPayment(ctx, inv); err != nil {
@@ -3906,10 +3904,10 @@ func (s *invoiceService) renderStoredInvoicePDF(ctx context.Context, invoiceID s
 
 // invoicePDFData gathers everything the PDF shows except the issuer's images.
 func (s *invoiceService) invoicePDFData(ctx context.Context, invoiceID string) (*pdf.InvoiceData, types.TemplateName, *invoice.Invoice, error) {
-	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+	settingsSvc := NewSettingsService(s.ServiceParams)
 	pdfConfig, err := GetSetting[settings.InvoicePDFConfig](
-		settingsSvc,
 		ctx,
+		settingsSvc,
 		types.SettingKeyInvoicePDFConfig,
 	)
 	if err != nil {
@@ -5041,8 +5039,8 @@ func (s *invoiceService) RecalculateInvoice(ctx context.Context, id string) (*dt
 // projectPreviewToFiat restates a preview invoice the way a real one is stored: fiat
 // currency with the custom-currency denomination alongside.
 func (s *invoiceService) projectPreviewToFiat(ctx context.Context, inv *invoice.Invoice) error {
-	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-	ccCfg, err := GetSetting[types.CustomCurrencyConfig](settingsSvc, ctx, types.SettingKeyCustomCurrencyConfig)
+	settingsSvc := NewSettingsService(s.ServiceParams)
+	ccCfg, err := GetSetting[types.CustomCurrencyConfig](ctx, settingsSvc, types.SettingKeyCustomCurrencyConfig)
 	if err != nil {
 		return err
 	}
@@ -6597,4 +6595,28 @@ func (s *invoiceService) shouldAllowToPayInvoice(ctx context.Context, inv *dto.I
 			"subscription_status": sub.SubscriptionStatus,
 		}).
 		Mark(ierr.ErrInvalidOperation)
+}
+
+// closeSettledInvoiceThreads closes a settled invoice's dunning threads in its own transaction once the invoice update
+// commits. A failure is logged and never rolls back the settlement: the payment is already recorded, and a thread
+// left open on a paid invoice sends nothing, since reminders stop once the invoice is no longer owed.
+func closeSettledInvoiceThreads(ctx context.Context, p ServiceParams, inv *invoice.Invoice) {
+	if !inv.PaidInFull() {
+		return
+	}
+
+	settled := *inv
+	runCtx := types.WithoutDBTransaction(ctx)
+	run := func() {
+		err := p.DB.WithTx(runCtx, func(txCtx context.Context) error {
+			return NewEmailThreadService(p).CloseInvoiceThreads(txCtx, settled.ID)
+		})
+		if err != nil {
+			p.Logger.Error(runCtx, "could not close a settled invoice's dunning threads", "error", err, "invoice_id", settled.ID)
+		}
+	}
+
+	if !types.RegisterPostCommit(ctx, run) {
+		run()
+	}
 }

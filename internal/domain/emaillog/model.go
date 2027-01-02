@@ -8,9 +8,6 @@ import (
 	"github.com/samber/lo"
 )
 
-// MetaSendUncertain marks a mailbox send an earlier attempt may have completed; the console reply queries read it.
-const MetaSendUncertain = "nylas_send_uncertain"
-
 // MetaHeldForConsoleReply marks a mailbox answer recorded while a console reply held the thread's reply state; the
 // state leaves it out until a settlement releases it.
 const MetaHeldForConsoleReply = "held_for_console_reply"

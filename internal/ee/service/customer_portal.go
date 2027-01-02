@@ -72,6 +72,11 @@ type CustomerPortalService interface {
 	// Invoices
 	PayInvoice(ctx context.Context, invoiceID string, req *dto.PortalPayInvoiceRequest) (*dto.PortalPayInvoiceResponse, error)
 
+	ListPlanOptions(ctx context.Context, subscriptionID string) (*dto.PortalPlanOptionsResponse, error)
+	PreviewPlanChange(ctx context.Context, subscriptionID string, req *dto.PortalPlanChangeRequest) (*dto.PortalPlanChangeResponse, error)
+	ChangePlan(ctx context.Context, subscriptionID string, req *dto.PortalPlanChangeRequest) (*dto.PortalPlanChangeResponse, error)
+	CancelScheduledPlanChange(ctx context.Context, subscriptionID string) error
+
 	// Payment methods
 	ListPaymentMethods(ctx context.Context, req *dto.ListSavedPaymentMethodsRequest) (*dto.SavedPaymentMethodsResponse, error)
 	AddPaymentMethod(ctx context.Context, req *dto.PortalAddPaymentMethodRequest) (*dto.AddPaymentMethodResponse, error)
@@ -630,7 +635,7 @@ func (s *customerPortalService) validatePropertyKeys(ctx context.Context, req dt
 
 // usageProperties returns the tenant's portal usage-property config, or nil when unset.
 func (s *customerPortalService) usageProperties(ctx context.Context) (*domainSettings.CustomerPortalUsageProperties, error) {
-	cfg, err := GetSetting[domainSettings.CustomerPortalConfig](&settingsService{ServiceParams: s.ServiceParams}, ctx, types.SettingKeyCustomerPortalConfig)
+	cfg, err := GetSetting[domainSettings.CustomerPortalConfig](ctx, &settingsService{ServiceParams: s.ServiceParams}, types.SettingKeyCustomerPortalConfig)
 	if err != nil {
 		return nil, err
 	}

@@ -29,6 +29,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/customerdeletion"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
+	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	"github.com/flexprice/flexprice/internal/domain/entitlement"
 	"github.com/flexprice/flexprice/internal/domain/entitlementgrant"
 	"github.com/flexprice/flexprice/internal/domain/entityintegrationmapping"
@@ -73,11 +74,11 @@ import (
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
 	revrecsvc "github.com/flexprice/flexprice/internal/ee/service/revrec"
 	"github.com/flexprice/flexprice/internal/email"
-	"github.com/flexprice/flexprice/internal/email/nylas"
 	"github.com/flexprice/flexprice/internal/httpclient"
 	"github.com/flexprice/flexprice/internal/integration"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/nylas"
 	"github.com/flexprice/flexprice/internal/pdf"
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/publisher"
@@ -102,7 +103,7 @@ type ServiceParams struct {
 	PDFGenerator  pdf.Generator
 	EmailProvider email.Provider
 	// NylasClient serves connected mailboxes; nil when Nylas is not configured.
-	NylasClient   *nylas.Client
+	NylasClient   nylas.Client
 	TracingSvc    *tracing.Service
 	InMemoryCache cache.InMemoryCache
 	RedisCache    cache.RedisCache
@@ -151,6 +152,7 @@ type ServiceParams struct {
 	FXRateRepo                   fxrate.Repository
 	HostedInvoiceTokenRepo       hostedinvoicetoken.Repository
 	EmailLogRepo                 emaillog.Repository
+	EmailThreadRepo              emailthread.Repository
 	TaxAssociationRepo           taxassociation.Repository
 	TaxAppliedRepo               taxapplied.Repository
 	CouponRepo                   coupon.Repository
@@ -246,7 +248,7 @@ func NewServiceParams(
 	db postgres.IClient,
 	pdfGenerator pdf.Generator,
 	emailProvider email.Provider,
-	nylasClient *nylas.Client,
+	nylasClient nylas.Client,
 	tracingSvc *tracing.Service,
 	inMemoryCache cache.InMemoryCache,
 	redisCache cache.RedisCache,
@@ -294,6 +296,7 @@ func NewServiceParams(
 	fxRateRepo fxrate.Repository,
 	hostedInvoiceTokenRepo hostedinvoicetoken.Repository,
 	emailLogRepo emaillog.Repository,
+	emailThreadRepo emailthread.Repository,
 	couponRepo coupon.Repository,
 	couponAssociationRepo coupon_association.Repository,
 	couponApplicationRepo coupon_application.Repository,
@@ -403,6 +406,7 @@ func NewServiceParams(
 		FXRateRepo:                   fxRateRepo,
 		HostedInvoiceTokenRepo:       hostedInvoiceTokenRepo,
 		EmailLogRepo:                 emailLogRepo,
+		EmailThreadRepo:              emailThreadRepo,
 		TaxAssociationRepo:           taxConfigRepo,
 		TaxAppliedRepo:               taxAppliedRepo,
 		EventPublisher:               eventPublisher,

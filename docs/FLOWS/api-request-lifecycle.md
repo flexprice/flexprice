@@ -2,24 +2,24 @@
 
 ## Trigger
 
-- HTTP client issues request to **`/health`**, **`/v1/...`** (public or authenticated branches), cron triggers under **`/v1/cron/...`** (internal ops pattern).
+- HTTP client issues request to **`/health`** or **`/v1/...`** (public or authenticated branches). Scheduled jobs are Temporal schedules and have no HTTP routes.
 
 ## Execution path
 
 1. **Router construction** [`internal/api/NewRouter`](../../internal/api/router.go)
-   - `gin.New()` + custom middleware ordering (recovery → request id → structured logging → CORS → Sentry → Pyroscope).
+   - `gin.New()` + custom middleware ordering (recovery → request id → structured logging → CORS → tracing → Pyroscope).
    - Dynamic swagger host shim.
 2. Route groups:
    - `/health`
    - `public/` using `GuestAuthenticateMiddleware`
-   - `private/` using `AuthenticateMiddleware` + `EnvAccessMiddleware` + Sentry tenant context middleware
+   - `private/` using `AuthenticateMiddleware` + `TenantStatusMiddleware` + `EnvAccessMiddleware` + `TenantContextMiddleware`
    - Subgroup `v1Private` attaches standardized `middleware.ErrorHandler()`.
 3. Handler executes service call with context carrying tenant/environment/user identifiers.
 4. DTO marshaller returns JSON responses; centralized error handler translates errors when configured.
 
 ## Modules touched
 
-- `internal/api/v1/*.go`, `internal/api/cron/*.go`, `internal/api/dto/**`
+- `internal/api/v1/*.go`, `internal/api/dto/**`
 - `internal/ee/service/**`
 - Middleware: `internal/rest/middleware/**`
 
@@ -29,7 +29,7 @@
 
 ## External systems
 
-- Optional Sentry profiling hooks (HTTP middleware emits breadcrumbs / transactions).
+- An OpenTelemetry collector, when tracing is on. Pyroscope, when profiling is on.
 
 ## Async operations
 

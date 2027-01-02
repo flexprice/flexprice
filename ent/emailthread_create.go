@@ -180,20 +180,6 @@ func (_c *EmailThreadCreate) SetNillableThreadStatus(v *types.EmailThreadStatus)
 	return _c
 }
 
-// SetLastMessageAt sets the "last_message_at" field.
-func (_c *EmailThreadCreate) SetLastMessageAt(v time.Time) *EmailThreadCreate {
-	_c.mutation.SetLastMessageAt(v)
-	return _c
-}
-
-// SetNillableLastMessageAt sets the "last_message_at" field if the given value is not nil.
-func (_c *EmailThreadCreate) SetNillableLastMessageAt(v *time.Time) *EmailThreadCreate {
-	if v != nil {
-		_c.SetLastMessageAt(*v)
-	}
-	return _c
-}
-
 // SetAwaitingReply sets the "awaiting_reply" field.
 func (_c *EmailThreadCreate) SetAwaitingReply(v bool) *EmailThreadCreate {
 	_c.mutation.SetAwaitingReply(v)
@@ -208,16 +194,30 @@ func (_c *EmailThreadCreate) SetNillableAwaitingReply(v *bool) *EmailThreadCreat
 	return _c
 }
 
-// SetLastExchangeAt sets the "last_exchange_at" field.
-func (_c *EmailThreadCreate) SetLastExchangeAt(v time.Time) *EmailThreadCreate {
-	_c.mutation.SetLastExchangeAt(v)
+// SetReplyCount sets the "reply_count" field.
+func (_c *EmailThreadCreate) SetReplyCount(v int) *EmailThreadCreate {
+	_c.mutation.SetReplyCount(v)
 	return _c
 }
 
-// SetNillableLastExchangeAt sets the "last_exchange_at" field if the given value is not nil.
-func (_c *EmailThreadCreate) SetNillableLastExchangeAt(v *time.Time) *EmailThreadCreate {
+// SetNillableReplyCount sets the "reply_count" field if the given value is not nil.
+func (_c *EmailThreadCreate) SetNillableReplyCount(v *int) *EmailThreadCreate {
 	if v != nil {
-		_c.SetLastExchangeAt(*v)
+		_c.SetReplyCount(*v)
+	}
+	return _c
+}
+
+// SetLastReplyAt sets the "last_reply_at" field.
+func (_c *EmailThreadCreate) SetLastReplyAt(v time.Time) *EmailThreadCreate {
+	_c.mutation.SetLastReplyAt(v)
+	return _c
+}
+
+// SetNillableLastReplyAt sets the "last_reply_at" field if the given value is not nil.
+func (_c *EmailThreadCreate) SetNillableLastReplyAt(v *time.Time) *EmailThreadCreate {
+	if v != nil {
+		_c.SetLastReplyAt(*v)
 	}
 	return _c
 }
@@ -287,6 +287,10 @@ func (_c *EmailThreadCreate) defaults() {
 		v := emailthread.DefaultAwaitingReply
 		_c.mutation.SetAwaitingReply(v)
 	}
+	if _, ok := _c.mutation.ReplyCount(); !ok {
+		v := emailthread.DefaultReplyCount
+		_c.mutation.SetReplyCount(v)
+	}
 }
 
 // check runs all checks and user-defined validators on the builder.
@@ -350,6 +354,9 @@ func (_c *EmailThreadCreate) check() error {
 	}
 	if _, ok := _c.mutation.AwaitingReply(); !ok {
 		return &ValidationError{Name: "awaiting_reply", err: errors.New(`ent: missing required field "EmailThread.awaiting_reply"`)}
+	}
+	if _, ok := _c.mutation.ReplyCount(); !ok {
+		return &ValidationError{Name: "reply_count", err: errors.New(`ent: missing required field "EmailThread.reply_count"`)}
 	}
 	return nil
 }
@@ -443,17 +450,17 @@ func (_c *EmailThreadCreate) createSpec() (*EmailThread, *sqlgraph.CreateSpec) {
 		_spec.SetField(emailthread.FieldThreadStatus, field.TypeString, value)
 		_node.ThreadStatus = value
 	}
-	if value, ok := _c.mutation.LastMessageAt(); ok {
-		_spec.SetField(emailthread.FieldLastMessageAt, field.TypeTime, value)
-		_node.LastMessageAt = &value
-	}
 	if value, ok := _c.mutation.AwaitingReply(); ok {
 		_spec.SetField(emailthread.FieldAwaitingReply, field.TypeBool, value)
 		_node.AwaitingReply = value
 	}
-	if value, ok := _c.mutation.LastExchangeAt(); ok {
-		_spec.SetField(emailthread.FieldLastExchangeAt, field.TypeTime, value)
-		_node.LastExchangeAt = &value
+	if value, ok := _c.mutation.ReplyCount(); ok {
+		_spec.SetField(emailthread.FieldReplyCount, field.TypeInt, value)
+		_node.ReplyCount = value
+	}
+	if value, ok := _c.mutation.LastReplyAt(); ok {
+		_spec.SetField(emailthread.FieldLastReplyAt, field.TypeTime, value)
+		_node.LastReplyAt = &value
 	}
 	return _node, _spec
 }
@@ -621,24 +628,6 @@ func (u *EmailThreadUpsert) UpdateThreadStatus() *EmailThreadUpsert {
 	return u
 }
 
-// SetLastMessageAt sets the "last_message_at" field.
-func (u *EmailThreadUpsert) SetLastMessageAt(v time.Time) *EmailThreadUpsert {
-	u.Set(emailthread.FieldLastMessageAt, v)
-	return u
-}
-
-// UpdateLastMessageAt sets the "last_message_at" field to the value that was provided on create.
-func (u *EmailThreadUpsert) UpdateLastMessageAt() *EmailThreadUpsert {
-	u.SetExcluded(emailthread.FieldLastMessageAt)
-	return u
-}
-
-// ClearLastMessageAt clears the value of the "last_message_at" field.
-func (u *EmailThreadUpsert) ClearLastMessageAt() *EmailThreadUpsert {
-	u.SetNull(emailthread.FieldLastMessageAt)
-	return u
-}
-
 // SetAwaitingReply sets the "awaiting_reply" field.
 func (u *EmailThreadUpsert) SetAwaitingReply(v bool) *EmailThreadUpsert {
 	u.Set(emailthread.FieldAwaitingReply, v)
@@ -651,21 +640,39 @@ func (u *EmailThreadUpsert) UpdateAwaitingReply() *EmailThreadUpsert {
 	return u
 }
 
-// SetLastExchangeAt sets the "last_exchange_at" field.
-func (u *EmailThreadUpsert) SetLastExchangeAt(v time.Time) *EmailThreadUpsert {
-	u.Set(emailthread.FieldLastExchangeAt, v)
+// SetReplyCount sets the "reply_count" field.
+func (u *EmailThreadUpsert) SetReplyCount(v int) *EmailThreadUpsert {
+	u.Set(emailthread.FieldReplyCount, v)
 	return u
 }
 
-// UpdateLastExchangeAt sets the "last_exchange_at" field to the value that was provided on create.
-func (u *EmailThreadUpsert) UpdateLastExchangeAt() *EmailThreadUpsert {
-	u.SetExcluded(emailthread.FieldLastExchangeAt)
+// UpdateReplyCount sets the "reply_count" field to the value that was provided on create.
+func (u *EmailThreadUpsert) UpdateReplyCount() *EmailThreadUpsert {
+	u.SetExcluded(emailthread.FieldReplyCount)
 	return u
 }
 
-// ClearLastExchangeAt clears the value of the "last_exchange_at" field.
-func (u *EmailThreadUpsert) ClearLastExchangeAt() *EmailThreadUpsert {
-	u.SetNull(emailthread.FieldLastExchangeAt)
+// AddReplyCount adds v to the "reply_count" field.
+func (u *EmailThreadUpsert) AddReplyCount(v int) *EmailThreadUpsert {
+	u.Add(emailthread.FieldReplyCount, v)
+	return u
+}
+
+// SetLastReplyAt sets the "last_reply_at" field.
+func (u *EmailThreadUpsert) SetLastReplyAt(v time.Time) *EmailThreadUpsert {
+	u.Set(emailthread.FieldLastReplyAt, v)
+	return u
+}
+
+// UpdateLastReplyAt sets the "last_reply_at" field to the value that was provided on create.
+func (u *EmailThreadUpsert) UpdateLastReplyAt() *EmailThreadUpsert {
+	u.SetExcluded(emailthread.FieldLastReplyAt)
+	return u
+}
+
+// ClearLastReplyAt clears the value of the "last_reply_at" field.
+func (u *EmailThreadUpsert) ClearLastReplyAt() *EmailThreadUpsert {
+	u.SetNull(emailthread.FieldLastReplyAt)
 	return u
 }
 
@@ -868,27 +875,6 @@ func (u *EmailThreadUpsertOne) UpdateThreadStatus() *EmailThreadUpsertOne {
 	})
 }
 
-// SetLastMessageAt sets the "last_message_at" field.
-func (u *EmailThreadUpsertOne) SetLastMessageAt(v time.Time) *EmailThreadUpsertOne {
-	return u.Update(func(s *EmailThreadUpsert) {
-		s.SetLastMessageAt(v)
-	})
-}
-
-// UpdateLastMessageAt sets the "last_message_at" field to the value that was provided on create.
-func (u *EmailThreadUpsertOne) UpdateLastMessageAt() *EmailThreadUpsertOne {
-	return u.Update(func(s *EmailThreadUpsert) {
-		s.UpdateLastMessageAt()
-	})
-}
-
-// ClearLastMessageAt clears the value of the "last_message_at" field.
-func (u *EmailThreadUpsertOne) ClearLastMessageAt() *EmailThreadUpsertOne {
-	return u.Update(func(s *EmailThreadUpsert) {
-		s.ClearLastMessageAt()
-	})
-}
-
 // SetAwaitingReply sets the "awaiting_reply" field.
 func (u *EmailThreadUpsertOne) SetAwaitingReply(v bool) *EmailThreadUpsertOne {
 	return u.Update(func(s *EmailThreadUpsert) {
@@ -903,24 +889,45 @@ func (u *EmailThreadUpsertOne) UpdateAwaitingReply() *EmailThreadUpsertOne {
 	})
 }
 
-// SetLastExchangeAt sets the "last_exchange_at" field.
-func (u *EmailThreadUpsertOne) SetLastExchangeAt(v time.Time) *EmailThreadUpsertOne {
+// SetReplyCount sets the "reply_count" field.
+func (u *EmailThreadUpsertOne) SetReplyCount(v int) *EmailThreadUpsertOne {
 	return u.Update(func(s *EmailThreadUpsert) {
-		s.SetLastExchangeAt(v)
+		s.SetReplyCount(v)
 	})
 }
 
-// UpdateLastExchangeAt sets the "last_exchange_at" field to the value that was provided on create.
-func (u *EmailThreadUpsertOne) UpdateLastExchangeAt() *EmailThreadUpsertOne {
+// AddReplyCount adds v to the "reply_count" field.
+func (u *EmailThreadUpsertOne) AddReplyCount(v int) *EmailThreadUpsertOne {
 	return u.Update(func(s *EmailThreadUpsert) {
-		s.UpdateLastExchangeAt()
+		s.AddReplyCount(v)
 	})
 }
 
-// ClearLastExchangeAt clears the value of the "last_exchange_at" field.
-func (u *EmailThreadUpsertOne) ClearLastExchangeAt() *EmailThreadUpsertOne {
+// UpdateReplyCount sets the "reply_count" field to the value that was provided on create.
+func (u *EmailThreadUpsertOne) UpdateReplyCount() *EmailThreadUpsertOne {
 	return u.Update(func(s *EmailThreadUpsert) {
-		s.ClearLastExchangeAt()
+		s.UpdateReplyCount()
+	})
+}
+
+// SetLastReplyAt sets the "last_reply_at" field.
+func (u *EmailThreadUpsertOne) SetLastReplyAt(v time.Time) *EmailThreadUpsertOne {
+	return u.Update(func(s *EmailThreadUpsert) {
+		s.SetLastReplyAt(v)
+	})
+}
+
+// UpdateLastReplyAt sets the "last_reply_at" field to the value that was provided on create.
+func (u *EmailThreadUpsertOne) UpdateLastReplyAt() *EmailThreadUpsertOne {
+	return u.Update(func(s *EmailThreadUpsert) {
+		s.UpdateLastReplyAt()
+	})
+}
+
+// ClearLastReplyAt clears the value of the "last_reply_at" field.
+func (u *EmailThreadUpsertOne) ClearLastReplyAt() *EmailThreadUpsertOne {
+	return u.Update(func(s *EmailThreadUpsert) {
+		s.ClearLastReplyAt()
 	})
 }
 
@@ -1290,27 +1297,6 @@ func (u *EmailThreadUpsertBulk) UpdateThreadStatus() *EmailThreadUpsertBulk {
 	})
 }
 
-// SetLastMessageAt sets the "last_message_at" field.
-func (u *EmailThreadUpsertBulk) SetLastMessageAt(v time.Time) *EmailThreadUpsertBulk {
-	return u.Update(func(s *EmailThreadUpsert) {
-		s.SetLastMessageAt(v)
-	})
-}
-
-// UpdateLastMessageAt sets the "last_message_at" field to the value that was provided on create.
-func (u *EmailThreadUpsertBulk) UpdateLastMessageAt() *EmailThreadUpsertBulk {
-	return u.Update(func(s *EmailThreadUpsert) {
-		s.UpdateLastMessageAt()
-	})
-}
-
-// ClearLastMessageAt clears the value of the "last_message_at" field.
-func (u *EmailThreadUpsertBulk) ClearLastMessageAt() *EmailThreadUpsertBulk {
-	return u.Update(func(s *EmailThreadUpsert) {
-		s.ClearLastMessageAt()
-	})
-}
-
 // SetAwaitingReply sets the "awaiting_reply" field.
 func (u *EmailThreadUpsertBulk) SetAwaitingReply(v bool) *EmailThreadUpsertBulk {
 	return u.Update(func(s *EmailThreadUpsert) {
@@ -1325,24 +1311,45 @@ func (u *EmailThreadUpsertBulk) UpdateAwaitingReply() *EmailThreadUpsertBulk {
 	})
 }
 
-// SetLastExchangeAt sets the "last_exchange_at" field.
-func (u *EmailThreadUpsertBulk) SetLastExchangeAt(v time.Time) *EmailThreadUpsertBulk {
+// SetReplyCount sets the "reply_count" field.
+func (u *EmailThreadUpsertBulk) SetReplyCount(v int) *EmailThreadUpsertBulk {
 	return u.Update(func(s *EmailThreadUpsert) {
-		s.SetLastExchangeAt(v)
+		s.SetReplyCount(v)
 	})
 }
 
-// UpdateLastExchangeAt sets the "last_exchange_at" field to the value that was provided on create.
-func (u *EmailThreadUpsertBulk) UpdateLastExchangeAt() *EmailThreadUpsertBulk {
+// AddReplyCount adds v to the "reply_count" field.
+func (u *EmailThreadUpsertBulk) AddReplyCount(v int) *EmailThreadUpsertBulk {
 	return u.Update(func(s *EmailThreadUpsert) {
-		s.UpdateLastExchangeAt()
+		s.AddReplyCount(v)
 	})
 }
 
-// ClearLastExchangeAt clears the value of the "last_exchange_at" field.
-func (u *EmailThreadUpsertBulk) ClearLastExchangeAt() *EmailThreadUpsertBulk {
+// UpdateReplyCount sets the "reply_count" field to the value that was provided on create.
+func (u *EmailThreadUpsertBulk) UpdateReplyCount() *EmailThreadUpsertBulk {
 	return u.Update(func(s *EmailThreadUpsert) {
-		s.ClearLastExchangeAt()
+		s.UpdateReplyCount()
+	})
+}
+
+// SetLastReplyAt sets the "last_reply_at" field.
+func (u *EmailThreadUpsertBulk) SetLastReplyAt(v time.Time) *EmailThreadUpsertBulk {
+	return u.Update(func(s *EmailThreadUpsert) {
+		s.SetLastReplyAt(v)
+	})
+}
+
+// UpdateLastReplyAt sets the "last_reply_at" field to the value that was provided on create.
+func (u *EmailThreadUpsertBulk) UpdateLastReplyAt() *EmailThreadUpsertBulk {
+	return u.Update(func(s *EmailThreadUpsert) {
+		s.UpdateLastReplyAt()
+	})
+}
+
+// ClearLastReplyAt clears the value of the "last_reply_at" field.
+func (u *EmailThreadUpsertBulk) ClearLastReplyAt() *EmailThreadUpsertBulk {
+	return u.Update(func(s *EmailThreadUpsert) {
+		s.ClearLastReplyAt()
 	})
 }
 

@@ -16,7 +16,8 @@ import (
 
 // InvoiceSuggestionService suggests which open invoices a payment pays, by rules only: invoice numbers in the
 // narration when the payment fits them, one invoice with the exact amount, one exact set of invoices, else the
-// named invoices and then the oldest first.
+// named invoices and then the oldest first. "Oldest" is the earliest due date, so the most overdue invoice comes
+// first. When several invoices or sets fit equally, the most overdue one is still suggested, marked ambiguous.
 type InvoiceSuggestionService struct{}
 
 func NewInvoiceSuggestionService() suggestion.SuggestionService[*InvoiceRequest] {
@@ -48,7 +49,18 @@ func (s *InvoiceSuggestionService) suggest(q *InvoiceQuery) *suggestiondomain.Su
 
 	referenced, digitsOnly, ambiguous := s.byReference(open, q.Narration)
 	if ambiguous {
-		return s.none(q, SignalAmbiguous, "More than one invoice has the number in the narration")
+		named := lo.Filter(referenced, func(inv *InvoiceRecord, _ int) bool { return strings.EqualFold(inv.Currency, q.Currency) })
+		// The invoice the payment pays in full goes before an older one it would only part-pay.
+		owesExactly := lo.Filter(named, func(inv *InvoiceRecord, _ int) bool { return inv.Remaining.Equal(q.Amount) })
+		if len(owesExactly) == 1 {
+			return s.split(q, owesExactly, confidenceAmbiguous, "More than one invoice has the number in the narration; %s owes exactly the payment", SignalAmbiguous)
+		}
+		if len(owesExactly) > 1 {
+			named = owesExactly
+		}
+		if len(named) > 0 {
+			return s.split(q, named[:1], confidenceAmbiguous, "More than one invoice has the number in the narration; %s is the most overdue", SignalAmbiguous)
+		}
 	}
 	if lo.SomeBy(referenced, func(inv *InvoiceRecord) bool { return !strings.EqualFold(inv.Currency, q.Currency) }) {
 		return s.none(q, SignalCurrencyMismatch, "The invoice in the narration is in another currency")
@@ -72,7 +84,7 @@ func (s *InvoiceSuggestionService) suggest(q *InvoiceQuery) *suggestiondomain.Su
 	case len(exact) == 1:
 		return s.split(q, exact, confidenceExactAmount, numbers(exact)+" owes exactly the payment", SignalExactAmount)
 	case len(exact) > 1:
-		return s.none(q, SignalAmbiguous, "More than one open invoice has the exact amount")
+		return s.split(q, exact[:1], confidenceAmbiguous, "More than one open invoice has the exact amount; %s is the most overdue", SignalAmbiguous)
 	}
 	if len(inCurrency) == 0 {
 		return s.none(q, SignalCurrencyMismatch, "No open invoice in "+strings.ToUpper(q.Currency))
@@ -82,7 +94,7 @@ func (s *InvoiceSuggestionService) suggest(q *InvoiceQuery) *suggestiondomain.Su
 		case len(subsets) == 1:
 			return s.split(q, subsets[0], confidenceExactSubset, numbers(subsets[0])+" add up to the payment", SignalExactSubset)
 		case len(subsets) > 1:
-			return s.none(q, SignalAmbiguous, "More than one set of invoices adds up to the payment")
+			return s.split(q, subsets[0], confidenceAmbiguous, "More than one set of invoices adds up to the payment; %s are the most overdue", SignalAmbiguous)
 		}
 	}
 
@@ -136,9 +148,9 @@ func (s *InvoiceSuggestionService) none(q *InvoiceQuery, signal, reason string) 
 	}}
 }
 
-// byReference returns the invoices whose numbers the narration names, ignoring separators, a letter prefix and
-// leading zeros. Matches with letters win over matches by digits only; two invoices named by the same text are
-// ambiguous.
+// byReference returns the invoices whose numbers the narration names, oldest first, ignoring separators, a letter
+// prefix and leading zeros. Matches with letters win over matches by digits only; two invoices named by the same
+// text are ambiguous, and are still returned.
 func (s *InvoiceSuggestionService) byReference(open []*InvoiceRecord, narration string) ([]*InvoiceRecord, bool, bool) {
 	tokens := s.referenceTokens(narration)
 	if len(tokens) == 0 {
@@ -158,11 +170,9 @@ func (s *InvoiceSuggestionService) byReference(open []*InvoiceRecord, narration 
 	if lo.SomeBy(hits, func(h hit) bool { return h.letters }) {
 		hits = lo.Filter(hits, func(h hit, _ int) bool { return h.letters })
 	}
-	if len(lo.UniqBy(hits, func(h hit) string { return h.needle })) < len(hits) {
-		return nil, false, true
-	}
 	referenced := lo.Map(hits, func(h hit, _ int) *InvoiceRecord { return h.invoice })
-	return referenced, len(hits) > 0 && !hits[0].letters, false
+	ambiguous := len(lo.UniqBy(hits, func(h hit) string { return h.needle })) < len(hits)
+	return referenced, len(hits) > 0 && !hits[0].letters, ambiguous
 }
 
 // mentions finds the number's tokens in the narration, whole or without a letter prefix. Dropping a prefix that
