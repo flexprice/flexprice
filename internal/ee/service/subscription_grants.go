@@ -307,6 +307,7 @@ func creditGrantRequestsFromAddon(
 			PeriodCount:            cg.PeriodCount,
 			ConversionRate:         cg.ConversionRate,
 			TopupConversionRate:    cg.TopupConversionRate,
+			FromTemplate:           true,
 		}
 	})
 }
