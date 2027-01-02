@@ -3296,6 +3296,8 @@ func (s *CreditGrantProrationSuite) pvgCreateSub(spec pvgSubSpec) *subscription.
 		BillingAnchor:      spec.billingAnchor,
 		TrialPeriodDays:    spec.trialDays,
 		EndDate:            spec.endDate,
+		// Lets the fixed start dates lie in the past.
+		Workflow: lo.ToPtr(types.TemporalSubscriptionCreationWorkflow),
 	})
 	s.Require().NoError(err)
 	sub, _, err := s.GetStores().SubscriptionRepo.GetWithLineItems(ctx, resp.ID)
