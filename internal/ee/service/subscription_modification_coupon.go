@@ -9,7 +9,7 @@ import (
 	"github.com/samber/lo"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
-	coupon_association "github.com/flexprice/flexprice/internal/domain/coupon_association"
+	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -22,7 +22,7 @@ func (s *subscriptionModificationService) executeCouponModification(
 	effectiveDate := clock.Now()
 	switch params.Action {
 	case dto.SubModifyCouponActionAdd:
-		return s.executeAddCoupon(ctx, subscriptionID, params, lo.FromPtrOr(params.StartDate, effectiveDate))
+		return s.executeAddCoupon(ctx, subscriptionID, params)
 	case dto.SubModifyCouponActionRemove:
 		return s.executeRemoveCoupon(ctx, subscriptionID, *params.CouponAssociationID, lo.FromPtrOr(params.EndDate, effectiveDate))
 	default:
@@ -35,106 +35,13 @@ func (s *subscriptionModificationService) executeAddCoupon(
 	ctx context.Context,
 	subscriptionID string,
 	params *dto.SubModifyCouponParams,
-	effectiveDate time.Time,
 ) (*dto.SubscriptionModifyResponse, error) {
-	sp := s.serviceParams
-
-	// Validate subscription exists before any mutation.
-	sub, err := sp.SubRepo.Get(ctx, subscriptionID)
+	sub, couponReq, err := s.resolveAddCoupon(ctx, subscriptionID, params)
 	if err != nil {
 		return nil, err
 	}
 
-	// Resolve coupon by coupon_code only.
-	c, err := sp.CouponRepo.GetByCode(ctx, *params.CouponCode)
-	if err != nil {
-		return nil, ierr.NewError("coupon not found").
-			WithHintf("No published coupon with code '%s'", *params.CouponCode).
-			Mark(ierr.ErrValidation)
-	}
-	if c.Status != types.StatusPublished {
-		return nil, ierr.NewError("coupon not found or inactive").
-			WithHint("Ensure the coupon is in 'published' status").
-			Mark(ierr.ErrValidation)
-	}
-	couponID := c.ID
-
-	// Enforce coupon redemption rules (max_redemptions, redeem_after,
-	// redeem_before, currency/cadence) before creating the association. Without
-	// this, the modify/execute path bypasses every restriction the create path
-	// enforces (VAPT: coupon limits/validity not enforced at redemption time).
-	validationService := NewCouponValidationService(sp)
-	if err := validationService.ValidateCoupon(ctx, *c, sub); err != nil {
-		// ValidateCoupon returns a raw *CouponValidationError; mark it as
-		// ErrValidation (mirroring ApplyCouponsToSubscription) so the REST layer
-		// maps it to 400, not 500.
-		return nil, ierr.WithError(err).
-			WithHint("Coupon validation failed").
-			WithReportableDetails(map[string]interface{}{
-				"coupon_id":       couponID,
-				"subscription_id": subscriptionID,
-			}).
-			Mark(ierr.ErrValidation)
-	}
-
-	if err := s.validateCouponTarget(ctx, subscriptionID, sub.PricingMode, params); err != nil {
-		return nil, err
-	}
-	lineItemID := params.SubscriptionLineItemID
-
-	startDate := effectiveDate
-	if params.StartDate != nil {
-		startDate = params.StartDate.UTC()
-	}
-
-	filter := &types.CouponAssociationFilter{
-		QueryFilter:     types.NewNoLimitQueryFilter(),
-		SubscriptionIDs: []string{subscriptionID},
-		CouponIDs:       []string{couponID},
-		ActiveOnly:      true,
-		PeriodStart:     &effectiveDate,
-		PeriodEnd:       &effectiveDate,
-	}
-	existing, err := sp.CouponAssociationRepo.List(ctx, filter)
-	if err != nil {
-		return nil, err
-	}
-	if len(existing) > 0 {
-		return nil, ierr.NewError("coupon already active on this subscription for the given date range").
-			WithHint("Remove the existing coupon association before adding it again, or use a different start_date").
-			WithReportableDetails(map[string]interface{}{
-				"coupon_id":       couponID,
-				"subscription_id": subscriptionID,
-				"checked_at":      effectiveDate,
-			}).
-			Mark(ierr.ErrValidation)
-	}
-
-	assoc := &coupon_association.CouponAssociation{
-		ID:                     types.GenerateUUIDWithPrefix(types.UUID_PREFIX_COUPON_ASSOCIATION),
-		CouponID:               couponID,
-		SubscriptionID:         subscriptionID,
-		SubscriptionLineItemID: lineItemID,
-		StartDate:              startDate,
-		EndDate:                params.EndDate,
-		EnvironmentID:          types.GetEnvironmentID(ctx),
-		BaseModel:              types.GetDefaultBaseModel(ctx),
-	}
-	if err := sp.DB.WithTx(ctx, func(txCtx context.Context) error {
-		if err := sp.CouponAssociationRepo.Create(txCtx, assoc); err != nil {
-			return err
-		}
-		// Atomically increment total_redemptions within the same transaction.
-		// The DB-level CAS in IncrementRedemptions (WHERE total_redemptions <
-		// max_redemptions) is the real limit guard — it closes the TOCTOU between
-		// the ValidateCoupon read above and this insert, and keeps the counter in
-		// sync so the create path's limit stays enforced too. c.MaxRedemptions is
-		// immutable coupon config, safe to reuse from the earlier read.
-		if err := sp.CouponRepo.IncrementRedemptions(txCtx, couponID, c.MaxRedemptions); err != nil {
-			return err
-		}
-		return nil
-	}); err != nil {
+	if err := NewCouponAssociationService(s.serviceParams).ApplyCouponsToSubscription(ctx, sub, []dto.SubscriptionCouponRequest{*couponReq}); err != nil {
 		return nil, err
 	}
 
@@ -143,6 +50,69 @@ func (s *subscriptionModificationService) executeAddCoupon(
 	return &dto.SubscriptionModifyResponse{
 		Subscription:     &dto.SubscriptionResponse{Subscription: sub},
 		ChangedResources: dto.ChangedResources{},
+	}, nil
+}
+
+// resolveAddCoupon turns an add request into the coupon request every attach path takes, after checking
+// its target and that the coupon isn't already there. Preview and execute both go through it.
+func (s *subscriptionModificationService) resolveAddCoupon(
+	ctx context.Context,
+	subscriptionID string,
+	params *dto.SubModifyCouponParams,
+) (*subscription.Subscription, *dto.SubscriptionCouponRequest, error) {
+	sp := s.serviceParams
+
+	sub, err := sp.SubRepo.Get(ctx, subscriptionID)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	// Resolve coupon by coupon_code only.
+	c, err := sp.CouponRepo.GetByCode(ctx, *params.CouponCode)
+	if err != nil {
+		return nil, nil, ierr.NewError("coupon not found").
+			WithHintf("No published coupon with code '%s'", *params.CouponCode).
+			Mark(ierr.ErrValidation)
+	}
+
+	if err := s.validateCouponTarget(ctx, subscriptionID, sub.PricingMode, params); err != nil {
+		return nil, nil, err
+	}
+
+	startDate := lo.FromPtrOr(params.StartDate, clock.Now()).UTC()
+	existing, err := sp.CouponAssociationRepo.List(ctx, &types.CouponAssociationFilter{
+		QueryFilter:     types.NewNoLimitQueryFilter(),
+		SubscriptionIDs: []string{subscriptionID},
+		CouponIDs:       []string{c.ID},
+		ActiveOnly:      true,
+		PeriodStart:     &startDate,
+		PeriodEnd:       &startDate,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, a := range existing {
+		// The same coupon may sit on two charges, not twice on one.
+		onAnotherLine := a.SubscriptionLineItemID != nil && params.SubscriptionLineItemID != nil &&
+			*a.SubscriptionLineItemID != *params.SubscriptionLineItemID
+		if onAnotherLine {
+			continue
+		}
+		return nil, nil, ierr.NewError("coupon already active on this subscription for the given date range").
+			WithHint("Remove the existing coupon association before adding it again, or use a different start_date").
+			WithReportableDetails(map[string]interface{}{
+				"coupon_id":       c.ID,
+				"subscription_id": subscriptionID,
+				"checked_at":      startDate,
+			}).
+			Mark(ierr.ErrValidation)
+	}
+
+	return sub, &dto.SubscriptionCouponRequest{
+		CouponID:   c.ID,
+		LineItemID: params.SubscriptionLineItemID,
+		StartDate:  startDate,
+		EndDate:    params.EndDate,
 	}, nil
 }
 
@@ -220,7 +190,7 @@ func (s *subscriptionModificationService) previewCouponModification(
 	effectiveDate := clock.Now()
 	switch params.Action {
 	case dto.SubModifyCouponActionAdd:
-		return s.previewAddCoupon(ctx, subscriptionID, params, effectiveDate)
+		return s.previewAddCoupon(ctx, subscriptionID, params)
 	case dto.SubModifyCouponActionRemove:
 		return s.previewRemoveCoupon(ctx, subscriptionID, *params.CouponAssociationID, effectiveDate)
 	default:
@@ -264,53 +234,13 @@ func (s *subscriptionModificationService) previewAddCoupon(
 	ctx context.Context,
 	subscriptionID string,
 	params *dto.SubModifyCouponParams,
-	effectiveDate time.Time,
 ) (*dto.SubscriptionModifyResponse, error) {
-	sp := s.serviceParams
-
-	// Resolve coupon by coupon_code only.
-	c, err := sp.CouponRepo.GetByCode(ctx, *params.CouponCode)
-	if err != nil {
-		return nil, ierr.NewError("coupon not found").
-			WithHintf("No published coupon with code '%s'", *params.CouponCode).
-			Mark(ierr.ErrValidation)
-	}
-	if c.Status != types.StatusPublished {
-		return nil, ierr.NewError("coupon not found or inactive").
-			WithHint("Ensure the coupon is in 'published' status").
-			Mark(ierr.ErrValidation)
-	}
-	couponID := c.ID
-
-	sub, err := sp.SubRepo.Get(ctx, subscriptionID)
+	sub, couponReq, err := s.resolveAddCoupon(ctx, subscriptionID, params)
 	if err != nil {
 		return nil, err
 	}
-
-	if err := s.validateCouponTarget(ctx, subscriptionID, sub.PricingMode, params); err != nil {
+	if _, err := NewCouponAssociationService(s.serviceParams).ResolveCoupon(ctx, sub, *couponReq); err != nil {
 		return nil, err
-	}
-
-	filter := &types.CouponAssociationFilter{
-		QueryFilter:     types.NewNoLimitQueryFilter(),
-		SubscriptionIDs: []string{subscriptionID},
-		CouponIDs:       []string{couponID},
-		ActiveOnly:      true,
-		PeriodStart:     &effectiveDate,
-		PeriodEnd:       &effectiveDate,
-	}
-	existing, err := sp.CouponAssociationRepo.List(ctx, filter)
-	if err != nil {
-		return nil, err
-	}
-	if len(existing) > 0 {
-		return nil, ierr.NewError("coupon already active on this subscription for the given date range").
-			WithReportableDetails(map[string]interface{}{
-				"coupon_id":       couponID,
-				"subscription_id": subscriptionID,
-				"effective_date":  effectiveDate,
-			}).
-			Mark(ierr.ErrValidation)
 	}
 
 	return &dto.SubscriptionModifyResponse{

@@ -675,3 +675,97 @@ func (s *SubscriptionModificationServiceSuite) TestCouponRedemptionEnforcement()
 		s.Equal(1, updated.TotalRedemptions, "total_redemptions must be incremented on redemption")
 	})
 }
+
+// addLineCoupon adds a percentage coupon to the line through modify and returns its association.
+func (s *SubscriptionModificationServiceSuite) addLineCoupon(subID, lineID string, c *coupon_domain.Coupon, start time.Time, end *time.Time) (*coupon_association.CouponAssociation, error) {
+	ctx := s.GetContext()
+	req := dto.ExecuteSubscriptionModifyRequest{
+		Type: dto.SubscriptionModifyTypeCoupon,
+		CouponParams: &dto.SubModifyCouponParams{
+			Action: dto.SubModifyCouponActionAdd, CouponCode: c.CouponCode,
+			SubscriptionLineItemID: &lineID, StartDate: &start, EndDate: end,
+		},
+	}
+	_, previewErr := s.service.Preview(ctx, subID, req)
+	_, err := s.service.Execute(ctx, subID, req)
+	s.Equal(err == nil, previewErr == nil, "preview and execute must agree: %v, %v", previewErr, err)
+	if err != nil {
+		return nil, err
+	}
+
+	associations, err := s.GetStores().CouponAssociationRepo.List(ctx, &types.CouponAssociationFilter{
+		QueryFilter: types.NewNoLimitQueryFilter(), SubscriptionIDs: []string{subID},
+		CouponIDs: []string{c.ID}, SubscriptionLineItemIDs: []string{lineID},
+	})
+	s.Require().NoError(err)
+	s.Require().Len(associations, 1)
+	return associations[0], nil
+}
+
+func (s *SubscriptionModificationServiceSuite) TestLinePercentagesStayWithin100() {
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	mar1 := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+
+	for _, tc := range []struct {
+		name                 string
+		first, second        int64
+		firstEnd, secondEnd  *time.Time
+		firstStart, secStart time.Time
+		wantErr              bool
+	}{
+		{name: "exactly 100", first: 60, second: 40, firstStart: start, secStart: start},
+		{name: "110 together", first: 60, second: 50, firstStart: start, secStart: start, wantErr: true},
+		{name: "110 from the later start", first: 60, second: 50, firstStart: mar1, secStart: start, wantErr: true},
+		{name: "110 on separate dates", first: 60, second: 50, firstStart: start, firstEnd: &mar1, secStart: mar1},
+	} {
+		s.Run(tc.name, func() {
+			cust := s.createCustomer("coup-pct-" + tc.name)
+			sub := s.createActiveSub(cust.ID)
+			li := s.createFixedLineItem(sub.ID, cust.ID, decimal.NewFromInt(1), types.InvoiceCadenceAdvance)
+			a, b := s.createCoupon(), s.createCoupon()
+			a.PercentageOff, b.PercentageOff = lo.ToPtr(decimal.NewFromInt(tc.first)), lo.ToPtr(decimal.NewFromInt(tc.second))
+			s.Require().NoError(s.GetStores().CouponRepo.Update(s.GetContext(), a))
+			s.Require().NoError(s.GetStores().CouponRepo.Update(s.GetContext(), b))
+
+			_, err := s.addLineCoupon(sub.ID, li.ID, a, tc.firstStart, tc.firstEnd)
+			s.Require().NoError(err)
+			_, err = s.addLineCoupon(sub.ID, li.ID, b, tc.secStart, tc.secondEnd)
+			s.Equal(tc.wantErr, err != nil, "%v", err)
+		})
+	}
+}
+
+func (s *SubscriptionModificationServiceSuite) TestSameCouponOnTwoLines() {
+	cust := s.createCustomer("coup-two-lines")
+	sub := s.createActiveSub(cust.ID)
+	first := s.createFixedLineItem(sub.ID, cust.ID, decimal.NewFromInt(1), types.InvoiceCadenceAdvance)
+	second := s.createFixedLineItem(sub.ID, cust.ID, decimal.NewFromInt(1), types.InvoiceCadenceAdvance)
+	c := s.createCoupon()
+
+	_, err := s.addLineCoupon(sub.ID, first.ID, c, s.GetNow(), nil)
+	s.Require().NoError(err)
+	_, err = s.addLineCoupon(sub.ID, second.ID, c, s.GetNow(), nil)
+	s.Require().NoError(err)
+	_, err = s.addLineCoupon(sub.ID, first.ID, c, s.GetNow(), nil)
+	s.Require().Error(err, "already on this line")
+}
+
+func (s *SubscriptionModificationServiceSuite) TestRepeatedCouponEndsAfterTheLinesPeriods() {
+	ctx := s.GetContext()
+	cust := s.createCustomer("coup-repeated")
+	sub := s.createActiveSub(cust.ID)
+	jan1 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	sub.BillingPeriod, sub.BillingPeriodCount, sub.BillingAnchor, sub.StartDate = types.BILLING_PERIOD_QUARTER, 1, jan1, jan1
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+	li := s.createFixedLineItem(sub.ID, cust.ID, decimal.NewFromInt(1), types.InvoiceCadenceAdvance)
+	li.BillingPeriod, li.BillingPeriodCount, li.StartDate = types.BILLING_PERIOD_MONTHLY, 1, jan1
+	s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Update(ctx, li))
+	c := s.createCoupon()
+	c.Cadence, c.DurationInPeriods = types.CouponCadenceRepeated, lo.ToPtr(2)
+	s.Require().NoError(s.GetStores().CouponRepo.Update(ctx, c))
+
+	a, err := s.addLineCoupon(sub.ID, li.ID, c, jan1, nil)
+	s.Require().NoError(err)
+	s.Require().NotNil(a.EndDate)
+	s.Equal(time.Date(2026, 2, 28, 23, 59, 59, 0, time.UTC), a.EndDate.UTC())
+}

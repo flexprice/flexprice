@@ -323,9 +323,9 @@ func (s *subscriptionModificationService) buildLineItemChangeRequest(
 		if mod == nil {
 			continue
 		}
-		// The old item's price only anchors the fan-out; coupons land on the new item.
+		// The old item only anchors the fan-out and the periods; coupons land on the new item.
 		mod.coupons, err = NewCouponAssociationService(s.serviceParams).ResolveCouponRefs(
-			ctx, sub, change.Coupons, effectiveDate, []string{mod.getOldLineItem().PriceID})
+			ctx, sub, change.Coupons, effectiveDate, []*subscription.SubscriptionLineItem{mod.getOldLineItem()})
 		if err != nil {
 			return nil, err
 		}
@@ -687,12 +687,7 @@ func (s *subscriptionModificationService) quoteLineItemChange(
 		}
 
 		coupons := lo.Map(mod.getCoupons(), func(ref types.CouponRef, _ int) dto.InvoiceLineItemCoupon {
-			return dto.InvoiceLineItemCoupon{
-				LineItemID:             oldLineItem.PriceID,
-				SubscriptionLineItemID: lo.ToPtr(oldLineItem.ID),
-				CouponID:               ref.CouponID,
-				CouponAssociationID:    lo.ToPtr(ref.AssociationID),
-			}
+			return newInvoiceLineItemCoupon(oldLineItem.PriceID, couponRefAssociation(ref, oldLineItem))
 		})
 
 		effectiveDate := mod.getEffectiveDate()
