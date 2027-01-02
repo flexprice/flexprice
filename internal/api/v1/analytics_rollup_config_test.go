@@ -32,13 +32,28 @@ func TestAnalyticsRollupConfigHTTP(t *testing.T) {
 		require.Equal(t, want, w.Code, w.Body.String())
 		return w.Body.String()
 	}
-	request("prod", "POST", `{"tenant_id":"other","environment_id":"test","property_slots":{"property_1":"project"}}`, 201)
-	const mapping = `{"property_slots":{"property_1":"project"}}`
+
+	const mapping = `{"property_mappings":[{"column":"property_1","event_property":"project"}]}`
+	request("prod", "POST", `{"property_mappings":{"property_1":"project"}}`, 400)
+	request("prod", "POST", `{"property_mappings":[
+   {"column":"property_1","event_property":"project"},
+   {"column":"property_1","event_property":"team"}
+ ]}`, 400)
+
+	request("prod", "POST", `{"tenant_id":"other","environment_id":"test","property_mappings":[
+   {"column":"property_1","event_property":"project"}
+ ]}`, 201)
 	request("prod", "POST", mapping, 200)
 	request("test", "GET", "", 404)
-	require.Contains(t, request("prod", "GET", "", 200), `"environment_id":"prod"`)
-	request("prod", "PUT", `{"version":1,"property_slots":{"property_1":"project"}}`, 404)
-	request("prod", "POST", `{"property_slots":{"property_1":"project","property_2":"team"}}`, 409)
+	body := request("prod", "GET", "", 200)
+	require.Contains(t, body, `"environment_id":"prod"`)
+	require.Contains(t, body, `"property_mappings":[{"column":"property_1","event_property":"project"}]`)
+
+	request("prod", "PUT", mapping, 404)
+	request("prod", "POST", `{"property_mappings":[
+   {"column":"property_1","event_property":"project"},
+   {"column":"property_2","event_property":"team"}
+ ]}`, 409)
 	request("prod", "DELETE", "", 204)
 	request("prod", "GET", "", 404)
 	request("prod", "POST", mapping, 200)

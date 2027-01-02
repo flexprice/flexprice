@@ -18,9 +18,12 @@ func (s *usageAnalyticsService) planRollup(ctx context.Context, q *usageanalytic
 	if cfg == nil || cfg.Status != types.StatusPublished || !cfg.BackfillComplete || cfg.LiveIngestionFrom == nil {
 		return nil, nil
 	}
-	read := &usageanalytics.RollupRead{Slots: make(map[string]int), Zones: make(map[string]*time.Location)}
-	for slot, key := range cfg.PropertySlots {
-		read.Slots[key] = rollupSlotNumber(slot)
+	read := &usageanalytics.RollupRead{
+		Slots: make(map[string]int),
+		Zones: make(map[string]*time.Location),
+	}
+	for _, mapping := range cfg.PropertyMappings {
+		read.Slots[mapping.EventProperty] = rollupColumnNumber(mapping.Column)
 	}
 	for _, k := range q.Keys() {
 		switch k.Kind {

@@ -2,7 +2,7 @@ package testutil
 
 import (
 	"context"
-	"maps"
+	"slices"
 	"sync"
 
 	"github.com/flexprice/flexprice/internal/clock"
@@ -25,7 +25,7 @@ func cloneRollup(c *usageanalytics.RollupConfig) *usageanalytics.RollupConfig {
 		return nil
 	}
 	out := *c
-	out.PropertySlots = maps.Clone(c.PropertySlots)
+	out.PropertyMappings = slices.Clone(c.PropertyMappings)
 	return &out
 }
 
