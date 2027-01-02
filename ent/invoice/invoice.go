@@ -84,6 +84,8 @@ const (
 	FieldIssueDate = "issue_date"
 	// FieldLastComputedAt holds the string denoting the last_computed_at field in the database.
 	FieldLastComputedAt = "last_computed_at"
+	// FieldOverdueAt holds the string denoting the overdue_at field in the database.
+	FieldOverdueAt = "overdue_at"
 	// FieldBillingPeriod holds the string denoting the billing_period field in the database.
 	FieldBillingPeriod = "billing_period"
 	// FieldPeriodStart holds the string denoting the period_start field in the database.
@@ -173,6 +175,7 @@ var Columns = []string{
 	FieldFinalizedAt,
 	FieldIssueDate,
 	FieldLastComputedAt,
+	FieldOverdueAt,
 	FieldBillingPeriod,
 	FieldPeriodStart,
 	FieldPeriodEnd,
@@ -410,6 +413,11 @@ func ByIssueDate(opts ...sql.OrderTermOption) OrderOption {
 // ByLastComputedAt orders the results by the last_computed_at field.
 func ByLastComputedAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldLastComputedAt, opts...).ToFunc()
+}
+
+// ByOverdueAt orders the results by the overdue_at field.
+func ByOverdueAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldOverdueAt, opts...).ToFunc()
 }
 
 // ByBillingPeriod orders the results by the billing_period field.

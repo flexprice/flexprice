@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"entgo.io/ent/dialect/sql"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 const (
@@ -33,6 +34,14 @@ const (
 	FieldName = "name"
 	// FieldCurrentVersionID holds the string denoting the current_version_id field in the database.
 	FieldCurrentVersionID = "current_version_id"
+	// FieldWorkflowUseCase holds the string denoting the workflow_use_case field in the database.
+	FieldWorkflowUseCase = "workflow_use_case"
+	// FieldPosition holds the string denoting the position field in the database.
+	FieldPosition = "position"
+	// FieldIsDefault holds the string denoting the is_default field in the database.
+	FieldIsDefault = "is_default"
+	// FieldEnabled holds the string denoting the enabled field in the database.
+	FieldEnabled = "enabled"
 	// Table holds the table name of the workflowdefinition in the database.
 	Table = "workflow_definitions"
 )
@@ -50,6 +59,10 @@ var Columns = []string{
 	FieldLookupKey,
 	FieldName,
 	FieldCurrentVersionID,
+	FieldWorkflowUseCase,
+	FieldPosition,
+	FieldIsDefault,
+	FieldEnabled,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -81,6 +94,14 @@ var (
 	NameValidator func(string) error
 	// CurrentVersionIDValidator is a validator for the "current_version_id" field. It is called by the builders before save.
 	CurrentVersionIDValidator func(string) error
+	// DefaultWorkflowUseCase holds the default value on creation for the "workflow_use_case" field.
+	DefaultWorkflowUseCase types.WorkflowUseCase
+	// DefaultPosition holds the default value on creation for the "position" field.
+	DefaultPosition int
+	// DefaultIsDefault holds the default value on creation for the "is_default" field.
+	DefaultIsDefault bool
+	// DefaultEnabled holds the default value on creation for the "enabled" field.
+	DefaultEnabled bool
 )
 
 // OrderOption defines the ordering options for the WorkflowDefinition queries.
@@ -139,4 +160,24 @@ func ByName(opts ...sql.OrderTermOption) OrderOption {
 // ByCurrentVersionID orders the results by the current_version_id field.
 func ByCurrentVersionID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldCurrentVersionID, opts...).ToFunc()
+}
+
+// ByWorkflowUseCase orders the results by the workflow_use_case field.
+func ByWorkflowUseCase(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldWorkflowUseCase, opts...).ToFunc()
+}
+
+// ByPosition orders the results by the position field.
+func ByPosition(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldPosition, opts...).ToFunc()
+}
+
+// ByIsDefault orders the results by the is_default field.
+func ByIsDefault(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldIsDefault, opts...).ToFunc()
+}
+
+// ByEnabled orders the results by the enabled field.
+func ByEnabled(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldEnabled, opts...).ToFunc()
 }
