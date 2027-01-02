@@ -8,14 +8,15 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/flexprice/flexprice/internal/domain/journal"
+	"github.com/flexprice/flexprice/internal/domain/pob"
 	"github.com/flexprice/flexprice/internal/types"
 )
 
 func TestEntries(t *testing.T) {
 	day := time.Date(2026, 1, 10, 0, 0, 0, 0, time.UTC)
 	amount := decimal.NewFromInt
-	line := func(net int64) []*journal.Line {
-		return []*journal.Line{journal.NewLineBuilder(nil).WithNet(amount(net)).Build()}
+	line := func(net int64) []Line {
+		return []Line{{Amount: amount(net)}}
 	}
 	invoice := Invoice{
 		FinalizedOn: day, Total: amount(100), WalletCreditsUsed: amount(20), Tax: amount(10),
@@ -96,6 +97,47 @@ func TestEntries(t *testing.T) {
 			}
 			require.Equal(t, tt.want, got)
 			require.True(t, total.IsZero(), "debits equal credits")
+		})
+	}
+}
+
+// TestObligationEarned: the month posts what the journal is missing, and moves out of deferred what is billed and earned.
+func TestObligationEarned(t *testing.T) {
+	d := decimal.NewFromInt
+	tests := []struct {
+		name                       string
+		billed, recognized, offset int64
+		earned                     int64
+		wantRevenue, wantDeferred  int64
+		wantEvents                 []types.JournalEventType
+	}{
+		{"example 1, Feb 1 run for January: one entry", 1200, 0, 0, 100, 100, -100, []types.JournalEventType{types.JournalEventRevenueEarned}},
+		{"example 1, Feb 2 rerun", 1200, 100, 100, 100, 0, 0, nil},
+		{"example 1, Mar 1 run for February", 1200, 100, 100, 200, 100, -100, []types.JournalEventType{types.JournalEventRevenueEarned}},
+		{"example 1, backdated cut of January to 90", 1200, 100, 100, 90, -10, 10, []types.JournalEventType{types.JournalEventRevenueEarned}},
+		{"example 2, January: nothing billed by Jan 31", 0, 0, 0, 300, 300, 0, []types.JournalEventType{types.JournalEventRevenueEarned}},
+		{"example 2, February: 300 billed by Feb 28", 300, 300, 0, 550, 250, -300, []types.JournalEventType{types.JournalEventRevenueEarned, types.JournalEventRevenueOffset}},
+		{"a void after the offset gives it back", 0, 100, 100, 100, 0, 100, []types.JournalEventType{types.JournalEventRevenueOffset}},
+		{"a void moved to unbilled leaves nothing to post", 0, 300, 0, 300, 0, 0, nil},
+		{"its replacement invoice clears unbilled", 300, 300, 0, 300, 0, -300, []types.JournalEventType{types.JournalEventRevenueOffset}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			entries := pob.NewBuilder(nil).WithID("pob_1").Build().Earned(nil, time.Time{}, "", d(tt.earned), d(tt.billed), d(tt.recognized), d(tt.offset))
+
+			var events []types.JournalEventType
+			net := map[types.LedgerAccountKey]decimal.Decimal{}
+			for _, e := range entries {
+				require.NoError(t, journal.ValidateEntry(e.Lines()))
+				events = append(events, e.EventType())
+				for _, l := range e.Lines() {
+					net[l.Account()] = net[l.Account()].Add(l.Net())
+				}
+			}
+			require.Equal(t, tt.wantEvents, events)
+			require.Equal(t, d(tt.wantRevenue).String(), net[types.LedgerAccountRevenue].String(), "revenue")
+			require.Equal(t, d(tt.wantDeferred).String(), net[types.LedgerAccountDeferredRevenue].String(), "deferred")
+			require.Equal(t, d(tt.wantRevenue+tt.wantDeferred).Neg().String(), net[types.LedgerAccountUnbilledReceivable].String(), "unbilled takes the difference")
 		})
 	}
 }

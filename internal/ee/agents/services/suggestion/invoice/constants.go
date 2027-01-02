@@ -6,8 +6,9 @@ const (
 	SignalExactAmount     = "exact_amount"
 	SignalExactSubset     = "exact_subset"
 	SignalOldestFirst     = "oldest_first"
-	// SignalAmbiguous and SignalCurrencyMismatch say why there is no pick.
-	SignalAmbiguous        = "ambiguous"
+	// SignalAmbiguous marks a pick of the most overdue of several invoices or sets that fit equally.
+	SignalAmbiguous = "ambiguous"
+	// SignalCurrencyMismatch says why there is no pick.
 	SignalCurrencyMismatch = "currency_mismatch"
 )
 
@@ -17,6 +18,7 @@ const (
 	confidenceExactSubset     = 75
 	confidenceExactAmount     = 70
 	confidenceOldestFirst     = 50
+	confidenceAmbiguous       = 40
 
 	// minReferenceLength is the shortest invoice number, or digits of one, matched inside a narration.
 	minReferenceLength = 4

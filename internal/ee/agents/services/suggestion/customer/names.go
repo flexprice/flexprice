@@ -56,11 +56,38 @@ func NormalizeName(name string) string {
 	return strings.Join(words, " ")
 }
 
-// AliasKey is the one key a name is matched under: as an alias, by exact name, and against customer names. It is the
-// normalized name, less leading payment-rail prefixes on a bank payment; a lone rail word is kept.
+// AliasKey is the last form a name is matched under: the normalized name, less leading payment-rail prefixes of one or
+// two whole words on a bank payment; a lone rail is kept.
 func AliasKey(name string, subject types.SuggestionSubject) string {
+	forms := aliasKeyForms(name, subject)
+	return forms[len(forms)-1]
+}
+
+// aliasKeyForms is the normalized name, then each shorter form stripping rail prefixes passes through, ending with the
+// AliasKey. A name is matched in this order, so its full form wins: a confirmed bank payer is stored in full, and an
+// alias stored less a rail prefix still resolves.
+func aliasKeyForms(name string, subject types.SuggestionSubject) []string {
 	words := strings.Fields(NormalizeName(name))
-	for subject == types.SuggestionSubjectBankPayment && len(words) > 1 && lo.Contains(bankPrefixes, strings.ToUpper(words[0])) {
+	forms := []string{strings.Join(words, " ")}
+	for subject == types.SuggestionSubjectBankPayment && len(words) > 1 {
+		switch {
+		case len(words) > 2 && lo.Contains(bankPrefixes, strings.ToUpper(words[0]+" "+words[1])):
+			words = words[2:]
+		case lo.Contains(bankPrefixes, strings.ToUpper(words[0])):
+			words = words[1:]
+		default:
+			return forms
+		}
+		forms = append(forms, strings.Join(words, " "))
+	}
+	return forms
+}
+
+// PayerAliasKey is the key a confirmed bank payer is stored under, the one confirmations have always written: the
+// normalized name less leading storedRailPrefixes. aliasKeyForms always passes through it, so lookup finds it.
+func PayerAliasKey(name string) string {
+	words := strings.Fields(NormalizeName(name))
+	for len(words) > 1 && lo.Contains(storedRailPrefixes, strings.ToUpper(words[0])) {
 		words = words[1:]
 	}
 	return strings.Join(words, " ")

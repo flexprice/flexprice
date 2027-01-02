@@ -46,6 +46,7 @@ func TestGetReviewSchedules(t *testing.T) {
 		charges      []extraction.Charge
 		change       func(r *extraction.Result)
 		timezone     string
+		asInvoiced   string                   // the charge the reviewer set to as invoiced
 		amortization types.AmortizationMethod // of the POBs the contract already has
 		invoices     []string                 // the first and last when there are more than five
 		months       []string                 // likewise
@@ -73,6 +74,14 @@ func TestGetReviewSchedules(t *testing.T) {
 			invoices: []string{"2026-09-01:3000", "2026-12-01:3000", "2027-03-01:3000", "2027-06-01:3000"},
 			months:   []string{"2026-06:0/1000/12000", "2027-06:3000/0/0"},
 			counts:   [2]int{4, 13}, totals: "12000/12000",
+		},
+		{
+			name:     "as invoiced, each invoice is its month's revenue, the one after the term too",
+			charges:  []extraction.Charge{yearly("Platform", "12000", "QUARTERLY", "arrears"), yearly("Support", "1200", "MONTHLY", "advance")},
+			change:   func(r *extraction.Result) { r.Term.EffectiveDate, r.Term.TermMonths = term("2026-06-01"), term("3") },
+			invoices: []string{"2026-06-01:100", "2026-07-01:100", "2026-08-01:100", "2026-09-01:3000"}, asInvoiced: "charges[0]",
+			months: []string{"2026-06:100/100/13200", "2026-07:100/100/13200", "2026-08:100/100/13200", "2026-09:3000/3000/0"},
+			counts: [2]int{4, 4}, totals: "3300/3300",
 		},
 		{
 			name: "quarterly beside monthly and a one-time product on delivery",
@@ -154,13 +163,19 @@ func TestGetReviewSchedules(t *testing.T) {
 				require.NoError(t, pobStore.Create(ctx, domainPOB.NewBuilder(nil).WithID("pob_1").WithContractID(c.ID()).
 					WithAmortizationMethod(tt.amortization).WithStatus(types.StatusPublished).Build()))
 			}
-			pobs := pobsvc.NewPerformanceObligationService(pobStore, contracts, nil, nil, nil, nil, nil, nil, journalsvc.NewJournalService(testutil.NewInMemoryJournalStore(testutil.NewInMemoryAccountingPeriodStore()), nil))
+			pobs := pobsvc.NewPerformanceObligationService(pobStore, contracts, nil, nil, journalsvc.NewJournalService(testutil.NewInMemoryJournalStore(testutil.NewInMemoryAccountingPeriodStore()), nil))
 			ingest := contractsvc.NewContractIngestService(contracts, nil, nil, contractsvc.NewContractService(contracts), pobs, nil, nil, nil, nil,
 				testutil.NewStoreCustomerService(customers), noProducts{}, nil, nil, logger.NewNoopLogger())
 			if tt.timezone != "" {
 				require.NoError(t, customers.Create(ctx, &customer.Customer{ID: "cust_1", Name: "Harbor", Timezone: tt.timezone, EnvironmentID: "env_schedules", BaseModel: types.GetDefaultBaseModel(ctx)}))
 				_, err := ingest.SaveReviewStep(ctx, c.ID(), types.ContractReviewStepOverview, &dto.SaveContractReviewRequest{
 					Customer: &dto.ContractReviewCustomer{Choice: types.ContractReviewChoiceExisting, CustomerID: "cust_1"}})
+				require.NoError(t, err)
+			}
+
+			if tt.asInvoiced != "" {
+				_, err := ingest.SaveReviewStep(ctx, c.ID(), types.ContractReviewStepRevenue, &dto.SaveContractReviewRequest{
+					Promises: []dto.ContractReviewPromise{{Source: tt.asInvoiced, Recognition: types.RecognitionMethodAsInvoiced}}})
 				require.NoError(t, err)
 			}
 

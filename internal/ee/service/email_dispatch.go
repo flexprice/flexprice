@@ -53,6 +53,9 @@ const (
 // turn. An email that cannot be sent now stays queued for the next run.
 func (s *emailNotificationService) DispatchEmails(ctx context.Context) (*EmailDispatchResult, error) {
 	res := &EmailDispatchResult{}
+	// Mailbox threads not read yet; none for most runs.
+	NewEmailThreadService(s.ServiceParams).ReconcileMarkedMailboxEmails(ctx)
+
 	if !s.Config.Email.IsProviderConfigured() {
 		return res, nil
 	}
@@ -63,7 +66,7 @@ func (s *emailNotificationService) DispatchEmails(ctx context.Context) (*EmailDi
 	}
 	queues := make([][]*emaillog.EmailLog, 0, len(envs))
 	for _, env := range envs {
-		queued, err := s.EmailLogRepo.ListQueued(types.WithForceWriter(envContext(ctx, env.TenantID, env.EnvironmentID)), emailDispatchBatchSize)
+		queued, err := s.queuedForDispatch(types.WithForceWriter(envContext(ctx, env.TenantID, env.EnvironmentID)), emailDispatchBatchSize)
 		if err != nil {
 			return nil, err
 		}
@@ -104,7 +107,7 @@ func (s *emailNotificationService) DispatchEmails(ctx context.Context) (*EmailDi
 // dispatchOne sends one queued email, skips it once the environment has turned emails off, gives up on
 // it past the send deadline, or leaves it queued.
 func (s *emailNotificationService) dispatchOne(ctx context.Context, e *emaillog.EmailLog) deliveryOutcome {
-	cfg, err := GetSetting[settings.EmailNotificationConfig](NewSettingsService(s.ServiceParams).(*settingsService), ctx, types.SettingKeyEmailNotificationConfig)
+	cfg, err := GetSetting[settings.EmailNotificationConfig](ctx, NewSettingsService(s.ServiceParams).(*settingsService), types.SettingKeyEmailNotificationConfig)
 	if err != nil {
 		s.Logger.Error(ctx, "failed to read email settings", "error", err, "email_log_id", e.ID)
 		return deliveryDeferred
@@ -128,7 +131,7 @@ func (s *emailNotificationService) dispatchOne(ctx context.Context, e *emaillog.
 
 	err = s.DeliverEmail(ctx, e.ID, age >= emailAttachmentWait)
 	outcome := classifyDelivery(err)
-	if outcome == deliveryDeferred {
+	if outcome == deliveryDeferred && !errors.Is(err, errMailboxBackoff) && !errors.Is(err, errMailboxChanged) {
 		s.Logger.Error(ctx, "email delivery deferred", "error", err, "email_log_id", e.ID)
 	}
 	return outcome
@@ -154,7 +157,7 @@ func classifyDelivery(err error) deliveryOutcome {
 		return deliverySent
 	case ierr.IsValidation(err):
 		return deliveryFailed
-	case errors.Is(err, errAttachmentUnavailable):
+	case errors.Is(err, errAttachmentUnavailable), errors.Is(err, errMailboxBackoff), errors.Is(err, errMailboxChanged):
 		return deliveryDeferred
 	case ierr.IsTooManyRequests(err):
 		return deliveryRateLimited

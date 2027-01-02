@@ -306,7 +306,7 @@ func (s *subscriptionModificationService) previewTrialEnd(
 
 	// For inherited children, show them as preview-updated too.
 	if sub.SubscriptionType == types.SubscriptionTypeParent {
-		children, err := s.getInheritedSubscriptions(ctx, sub.ID)
+		children, err := s.subscriptionService.getInheritedSubscriptionsIncludingPaused(ctx, sub.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -337,7 +337,7 @@ func (s *subscriptionModificationService) cascadeTrialEndModifyToInherited(ctx c
 	if parentSub.SubscriptionType != types.SubscriptionTypeParent {
 		return nil
 	}
-	children, err := s.getInheritedSubscriptions(ctx, parentSub.ID)
+	children, err := s.subscriptionService.getInheritedSubscriptionsIncludingPaused(ctx, parentSub.ID)
 	if err != nil {
 		return err
 	}

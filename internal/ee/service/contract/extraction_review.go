@@ -25,7 +25,6 @@ const (
 	addressStatePath      = customerPrefix + "address_state"
 	addressPostalCodePath = customerPrefix + "address_postal_code"
 	addressCountryPath    = customerPrefix + "address_country"
-	billingAddressPath    = customerPrefix + "billing_address"
 	primaryContactPath    = customerPrefix + "primary_contact"
 	billingEmailPath      = customerPrefix + "billing_email"
 
@@ -59,7 +58,7 @@ func (c *contractIngestService) stepFor(path string) types.ContractReviewStep {
 		return types.ContractReviewStepOverview
 	case paymentTermsPath:
 		return types.ContractReviewStepInvoicing
-	case billingAddressPath, primaryContactPath:
+	case primaryContactPath:
 		return ""
 	}
 	if strings.HasPrefix(path, customerPrefix) {
@@ -81,30 +80,6 @@ func (c *contractIngestService) stepFor(path string) types.ContractReviewStep {
 	return ""
 }
 
-// oldStepFor is stepFor for the steps the portal saves today: overview, customer, charges, promises and terms.
-// TODO(FLE-3155): remove once the portal saves the four new steps.
-func (c *contractIngestService) oldStepFor(path string) types.ContractReviewStep {
-	switch {
-	case path == "term.notice_days", path == "term.renewal_price_change", path == "term.auto_renew",
-		path == "term.renewal_term_months", path == "term.end_date", path == "billing.structure":
-		return ""
-	case strings.HasSuffix(path, "."+serviceStartField), strings.HasSuffix(path, "."+serviceEndField), strings.HasSuffix(path, "."+deliveryDateField),
-		strings.HasSuffix(path, "."+serviceMonthsField), strings.HasSuffix(path, ".promise_name"):
-		return ""
-	case path == contractTypePath, path == contractNamePath, path == contractValuePath, path == currencyPath:
-		return types.ContractReviewStepOverview
-	case strings.HasPrefix(path, customerPrefix):
-		return types.ContractReviewStepCustomer
-	case strings.HasPrefix(path, "term."), strings.HasPrefix(path, "billing."):
-		return types.ContractReviewStepTerms
-	case strings.HasPrefix(path, "charges["), strings.HasPrefix(path, "commitments["),
-		strings.HasPrefix(path, "credits["):
-		return types.ContractReviewStepCharges
-	default:
-		return ""
-	}
-}
-
 // eachTerm calls fn for every extracted term with its JSON path, e.g. "customer.legal_name" or "charges[0].billing_period".
 func (c *contractIngestService) eachTerm(r *extraction.Result, fn func(path string, t *extraction.Term)) {
 	fn(contractTypePath, &r.ContractType)
@@ -118,7 +93,6 @@ func (c *contractIngestService) eachTerm(r *extraction.Result, fn func(path stri
 	fn("customer.address_state", &r.Customer.State)
 	fn("customer.address_postal_code", &r.Customer.PostalCode)
 	fn("customer.address_country", &r.Customer.Country)
-	fn(billingAddressPath, &r.Customer.BillingAddress)
 	fn(primaryContactPath, &r.Customer.PrimaryContact)
 	fn(billingEmailPath, &r.Customer.BillingEmail)
 
