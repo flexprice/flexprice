@@ -168,6 +168,10 @@ func (s *subscriptionService) resolvePlanChange(
 		return nil, err
 	}
 
+	if err := s.validatePlanChangeGrantWindows(ctx, r); err != nil {
+		return nil, err
+	}
+
 	return r, nil
 }
 
@@ -227,6 +231,47 @@ func (s *subscriptionService) validatePlanChangeSubscriptionEntitlementGrant(ctx
 		}
 	}
 	return grants.validateChange(ctx, r.currentSub, change)
+}
+
+// validatePlanChangeGrantWindows refuses a target plan whose quota resets apart from one the
+// subscription keeps.
+func (s *subscriptionService) validatePlanChangeGrantWindows(ctx context.Context, r *planChangeRequest) error {
+	ecsByFeature, err := newSubscriptionGrantService(s.ServiceParams).GetSubscriptionGrantECsByFeature(ctx, r.updatedSub)
+	if err != nil {
+		return err
+	}
+
+	// Counted, since an addon can be attached twice and the change may drop one of them.
+	leaving := make(map[string]int)
+	for _, change := range r.changes {
+		if change.EntityType == types.SubscriptionChangeEntityTypeAddonAssociation && change.Behaviour == types.EntityChangeBehaviourDrop {
+			leaving[change.ReferenceID]++
+		}
+	}
+	for _, override := range r.closingEntitlementOverrides {
+		leaving[override.ID]++
+	}
+
+	for _, ecs := range ecsByFeature {
+		dropped := make(map[string]int, len(ecs))
+		staying := make([]*entitlement.Entitlement, 0, len(ecs))
+		for _, ec := range ecs {
+			if leaving[ec.ID] > 0 || leaving[ec.EntityID] > dropped[ec.ID] {
+				dropped[ec.ID]++
+				continue
+			}
+			staying = append(staying, ec)
+		}
+
+		for i, ec := range staying {
+			for _, other := range staying[:i] {
+				if resetApart(r.updatedSub, other, ec, r.effectiveAt) {
+					return grantWindowConflictError(ctx, s.FeatureRepo, r.currentSub.ID, other, ec)
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // resolveCreditGrantMigration works out which grants leave with the old plan and which

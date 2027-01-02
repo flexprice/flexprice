@@ -46623,14 +46623,14 @@
           }
         },
         "enum": [
-          "7200000000000",
           "604800000000000",
-          "3600000000000"
+          "3600000000000",
+          "7200000000000"
         ],
         "x-enum-varnames": [
-          "ExportWorkflowTimeout",
           "CollectionsPaidWindow",
-          "EntitlementGrantMinDuration"
+          "EntitlementGrantMinDuration",
+          "ExportWorkflowTimeout"
         ],
         "x-speakeasy-name-override": "Duration"
       },
@@ -46927,12 +46927,14 @@
           "hour",
           "day",
           "week",
+          "month",
           "subscription_period"
         ],
         "x-enum-varnames": [
           "EntitlementGrantDurationUnitHour",
           "EntitlementGrantDurationUnitDay",
           "EntitlementGrantDurationUnitWeek",
+          "EntitlementGrantDurationUnitMonth",
           "EntitlementGrantDurationUnitSubscriptionPeriod"
         ],
         "x-speakeasy-name-override": "EntitlementGrantDurationUnit"

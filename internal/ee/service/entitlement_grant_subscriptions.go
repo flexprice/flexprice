@@ -250,7 +250,7 @@ func (s *entitlementService) CreateSubscriptionEntitlementGrant(ctx context.Cont
 
 	var created *entitlement.Entitlement
 	if err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		if err := s.validateSubscriptionEntitlementGrantSiblings(txCtx, e); err != nil {
+		if err := s.validateSubscriptionEntitlementGrantSiblings(txCtx, sub, e); err != nil {
 			return err
 		}
 		if err := (&entitlementGrantService{ServiceParams: s.ServiceParams}).validateChange(txCtx, sub, subscriptionEntitlementGrantChange{}); err != nil {
@@ -273,7 +273,7 @@ func (s *entitlementService) CreateSubscriptionEntitlementGrant(ctx context.Cont
 
 // validateSubscriptionEntitlementGrantSiblings keeps one mode per subscription, and one window length when the
 // grants pool additively.
-func (s *entitlementService) validateSubscriptionEntitlementGrantSiblings(ctx context.Context, e *entitlement.Entitlement) error {
+func (s *entitlementService) validateSubscriptionEntitlementGrantSiblings(ctx context.Context, sub *subscription.Subscription, e *entitlement.Entitlement) error {
 	siblings, err := s.EntitlementRepo.List(ctx, subscriptionEntitlementGrantConfigFilter(e.EntityID))
 	if err != nil {
 		return err
@@ -288,7 +288,8 @@ func (s *entitlementService) validateSubscriptionEntitlementGrantSiblings(ctx co
 				WithReportableDetails(map[string]any{"subscription_id": e.EntityID, "existing_entitlement_id": other.ID}).
 				Mark(ierr.ErrValidation)
 		}
-		if defaultedMode(e.AggregationMode) == types.EntitlementAggregationModeAdditive && !sameGrantWindow(other, e) {
+		if defaultedMode(e.AggregationMode) == types.EntitlementAggregationModeAdditive &&
+			(resetApart(sub, other, e, clock.Now()) || other.GrantAllocationBehavior != e.GrantAllocationBehavior) {
 			return ierr.NewError("additive subscription entitlement grants must share one window length").
 				WithHint("Give every additive subscription entitlement grant on the subscription the same grant duration.").
 				WithReportableDetails(map[string]any{"subscription_id": e.EntityID, "existing_entitlement_id": other.ID}).
@@ -296,12 +297,6 @@ func (s *entitlementService) validateSubscriptionEntitlementGrantSiblings(ctx co
 		}
 	}
 	return nil
-}
-
-func sameGrantWindow(a, b *entitlement.Entitlement) bool {
-	return a.GrantDurationUnit == b.GrantDurationUnit &&
-		lo.FromPtr(a.GrantDurationValue) == lo.FromPtr(b.GrantDurationValue) &&
-		a.GrantAllocationBehavior == b.GrantAllocationBehavior
 }
 
 // Restrict the owner query before loading grant configurations in batches.
@@ -320,13 +315,7 @@ func (s *entitlementGrantService) subscriptionsWithSubscriptionScopedEntitlement
 
 	subFilter := types.NewNoLimitSubscriptionFilter()
 	subFilter.HasSubscriptionGrant = true
-	subFilter.SubscriptionStatus = []types.SubscriptionStatus{
-		types.SubscriptionStatusActive,
-		types.SubscriptionStatusTrialing,
-		types.SubscriptionStatusDraft,
-		types.SubscriptionStatusIncomplete,
-		types.SubscriptionStatusPaused,
-	}
+	subFilter.SubscriptionStatus = types.GrantHoldingSubscriptionStatuses()
 	switch entityType {
 	case types.ENTITLEMENT_ENTITY_TYPE_PLAN:
 		subFilter.PlanID = entityID

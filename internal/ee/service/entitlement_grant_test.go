@@ -8,6 +8,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/addon"
+	"github.com/flexprice/flexprice/internal/domain/addonassociation"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/entitlement"
 	"github.com/flexprice/flexprice/internal/domain/entitlementgrant"
@@ -17,6 +18,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/plan"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -1234,18 +1236,140 @@ func (s *EntitlementGrantSuite) TestCreateEntitlement_RejectsMeasureMismatchOnFe
 	s.Contains(err.Error(), "grant_measure")
 }
 
-func (s *EntitlementGrantSuite) TestCreateEntitlement_RejectsAdditiveDurationMismatch() {
-	// Additive quotas sum into one window, so durations must match.
-	m := s.simpleMeter("meter-durmix")
-	f := s.simpleFeature("feat-durmix", m.ID)
-	p := s.simplePlan("plan-durmix")
+// Additive quotas sum into one window per subscription, so two reset cadences clash only where one
+// subscription holds both.
+func (s *EntitlementGrantSuite) TestCreateEntitlement_MixedDurationsClashOnlyOnASharedSubscription() {
+	cases := []struct {
+		name          string
+		billingPeriod types.BillingPeriod
+		attached      bool
+		ended         bool
+		quotaEndsIn   *time.Duration // from the period start
+		wantErr       bool
+	}{
+		{name: "no subscription holds both", billingPeriod: types.BILLING_PERIOD_QUARTER},
+		{name: "a quarterly subscription holds both", billingPeriod: types.BILLING_PERIOD_QUARTER, attached: true, wantErr: true},
+		{name: "a monthly subscription resets both together", billingPeriod: types.BILLING_PERIOD_MONTHLY, attached: true},
+		{name: "the addon has already ended", billingPeriod: types.BILLING_PERIOD_QUARTER, attached: true, ended: true},
+		{name: "the plan quota ended in an earlier period", billingPeriod: types.BILLING_PERIOD_QUARTER, attached: true, quotaEndsIn: lo.ToPtr(time.Duration(0))},
+		{name: "the plan quota ended within this period", billingPeriod: types.BILLING_PERIOD_QUARTER, attached: true, quotaEndsIn: lo.ToPtr(time.Hour), wantErr: true},
+	}
+	for i, tc := range cases {
+		s.Run(tc.name, func() {
+			ctx := s.GetContext()
+			tag := fmt.Sprintf("durmix-%d", i)
+			m := s.simpleMeter("meter-" + tag)
+			f := s.simpleFeature("feat-"+tag, m.ID)
+			p := s.simplePlan("plan-" + tag)
+			cust := s.simpleCustomer("cust-" + tag)
+			sub := s.simpleSubscription("sub-"+tag, cust.ID, p.ID)
+			sub.BillingPeriod, sub.BillingPeriodCount = tc.billingPeriod, 1
+			s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
 
-	_, err := s.entService.CreateEntitlement(s.GetContext(), s.grantCreateRequest(f.ID, p.ID, types.EntitlementGrantMeasureQuantity, 5, decimal.NewFromInt(100)))
+			addonID := "addon-" + tag
+			s.Require().NoError(s.GetStores().AddonRepo.Create(ctx, &addon.Addon{
+				ID: addonID, LookupKey: addonID, Name: addonID, BaseModel: types.GetDefaultBaseModel(ctx)}))
+			if tc.attached {
+				s.attachAddonRow(sub, addonID, tc.ended)
+			}
+
+			planQuota := s.grantCreateRequest(f.ID, p.ID, types.EntitlementGrantMeasureQuantity, 1, decimal.NewFromInt(4000))
+			planQuota.GrantDurationValue, planQuota.GrantDurationUnit = nil, types.EntitlementGrantDurationUnitSubscriptionPeriod
+			created, err := s.entService.CreateEntitlement(ctx, planQuota)
+			s.Require().NoError(err)
+			if tc.quotaEndsIn != nil {
+				created.EndDate = lo.ToPtr(sub.CurrentPeriodStart.Add(*tc.quotaEndsIn))
+				_, err = s.GetStores().EntitlementRepo.Update(ctx, created.Entitlement)
+				s.Require().NoError(err)
+			}
+
+			addonQuota := planQuota
+			addonQuota.EntityType, addonQuota.EntityID = types.ENTITLEMENT_ENTITY_TYPE_ADDON, addonID
+			addonQuota.GrantDurationUnit = types.EntitlementGrantDurationUnitMonth
+			_, err = s.entService.CreateEntitlement(ctx, addonQuota)
+			if tc.wantErr {
+				s.Require().ErrorContains(err, "must share grant_duration")
+				s.Equal(f.Name+" already has a quota that resets every billing period on this subscription. "+
+					"This one resets monthly. Give both the same reset.", ierr.Hint(err))
+				return
+			}
+			s.Require().NoError(err)
+		})
+	}
+}
+
+func (s *EntitlementGrantSuite) attachAddonRow(sub *subscription.Subscription, addonID string, ended bool) {
+	start := sub.CurrentPeriodStart.Add(-48 * time.Hour)
+	association := &addonassociation.AddonAssociation{
+		ID: "assoc-" + sub.ID + addonID, EntityID: sub.ID, EntityType: types.AddonAssociationEntityTypeSubscription,
+		AddonID: addonID, StartDate: &start, AddonStatus: types.AddonStatusActive, BaseModel: types.GetDefaultBaseModel(s.GetContext()),
+	}
+	if ended {
+		association.EndDate = lo.ToPtr(start.Add(24 * time.Hour))
+	}
+	s.Require().NoError(s.GetStores().AddonAssociationRepo.Create(s.GetContext(), association))
+}
+
+// Creating a subscription attaches its addons before it applies overrides, so an override can move
+// the plan's quota away from an addon's reset.
+func (s *EntitlementGrantSuite) TestSubscriptionOverride_CannotResetApartFromAnAttachedAddon() {
+	ctx := s.GetContext()
+	m := s.simpleMeter("meter-ovr")
+	f := s.simpleFeature("feat-ovr", m.ID)
+	p := s.simplePlan("plan-ovr")
+	sub := s.simpleSubscription("sub-ovr", s.simpleCustomer("cust-ovr").ID, p.ID)
+	sub.BillingPeriod, sub.BillingPeriodCount = types.BILLING_PERIOD_QUARTER, 1
+	sub.SubscriptionStatus = types.SubscriptionStatusIncomplete
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+	s.Require().NoError(s.GetStores().AddonRepo.Create(ctx, &addon.Addon{
+		ID: "addon-ovr", LookupKey: "addon-ovr", Name: "addon-ovr", BaseModel: types.GetDefaultBaseModel(ctx)}))
+	s.attachAddonRow(sub, "addon-ovr", false)
+
+	quota := s.grantCreateRequest(f.ID, p.ID, types.EntitlementGrantMeasureQuantity, 1, decimal.NewFromInt(4000))
+	quota.GrantDurationValue, quota.GrantDurationUnit = nil, types.EntitlementGrantDurationUnitMonth
+	planQuota, err := s.entService.CreateEntitlement(ctx, quota)
+	s.Require().NoError(err)
+	quota.EntityType, quota.EntityID = types.ENTITLEMENT_ENTITY_TYPE_ADDON, "addon-ovr"
+	_, err = s.entService.CreateEntitlement(ctx, quota)
 	s.Require().NoError(err)
 
-	_, err = s.entService.CreateEntitlement(s.GetContext(), s.grantCreateRequest(f.ID, p.ID, types.EntitlementGrantMeasureQuantity, 10, decimal.NewFromInt(50)))
-	s.Error(err)
-	s.Contains(err.Error(), "grant_duration")
+	subSvc := NewSubscriptionService(s.buildServiceParams()).(*subscriptionService)
+	override := dto.OverrideEntitlementRequest{EntitlementID: planQuota.ID, GrantConfigPatch: dto.GrantConfigPatch{
+		GrantDurationUnit: lo.ToPtr(types.EntitlementGrantDurationUnitSubscriptionPeriod)}}
+	err = subSvc.ProcessSubscriptionEntitlementOverrides(ctx, sub, []dto.OverrideEntitlementRequest{override})
+	s.Require().ErrorContains(err, "must share grant_duration")
+	s.Empty(s.subScopedRows(sub))
+
+	override.GrantConfigPatch = dto.GrantConfigPatch{GrantQuota: lo.ToPtr(decimal.NewFromInt(5000))}
+	s.Require().NoError(subSvc.ProcessSubscriptionEntitlementOverrides(ctx, sub, []dto.OverrideEntitlementRequest{override}))
+}
+
+// The addons of one feature are switched from the billing period to a month one at a time, so each
+// save sees siblings that still have the old cadence.
+func (s *EntitlementGrantSuite) TestUpdateEntitlement_SwitchesAddonQuotasToMonthOneByOne() {
+	ctx := s.GetContext()
+	m := s.simpleMeter("meter-switch")
+	f := s.simpleFeature("feat-switch", m.ID)
+
+	ids := make([]string, 0, 3)
+	for _, addonID := range []string{"addon-switch-a", "addon-switch-b", "addon-switch-c"} {
+		s.Require().NoError(s.GetStores().AddonRepo.Create(ctx, &addon.Addon{
+			ID: addonID, LookupKey: addonID, Name: addonID, BaseModel: types.GetDefaultBaseModel(ctx)}))
+		req := s.grantCreateRequest(f.ID, addonID, types.EntitlementGrantMeasureQuantity, 1, decimal.NewFromInt(6000))
+		req.EntityType = types.ENTITLEMENT_ENTITY_TYPE_ADDON
+		req.GrantDurationValue, req.GrantDurationUnit = nil, types.EntitlementGrantDurationUnitSubscriptionPeriod
+		created, err := s.entService.CreateEntitlement(ctx, req)
+		s.Require().NoError(err)
+		ids = append(ids, created.ID)
+	}
+
+	for _, id := range ids {
+		updated, err := s.entService.UpdateEntitlement(ctx, id, dto.UpdateEntitlementRequest{
+			GrantDurationUnit: lo.ToPtr(types.EntitlementGrantDurationUnitMonth)})
+		s.Require().NoError(err)
+		s.Equal(types.EntitlementGrantDurationUnitMonth, updated.GrantDurationUnit)
+		s.Nil(updated.GrantDurationValue)
+	}
 }
 
 func (s *EntitlementGrantSuite) TestEnsureGrants_IdleGapHop() {
@@ -2754,6 +2878,7 @@ func (s *EntitlementGrantSuite) TestCreateEntitlement_NeverMeterValidation() {
 		{"supported", types.AggregationSum, types.ResetUsageNever, types.EntitlementGrantMeasureQuantity, types.EntitlementGrantDurationUnitSubscriptionPeriod, types.EntitlementAggregationModeAdditive, types.ENTITLEMENT_ENTITY_TYPE_PLAN, ""},
 		{"amount", types.AggregationSum, types.ResetUsageNever, types.EntitlementGrantMeasureAmount, types.EntitlementGrantDurationUnitSubscriptionPeriod, types.EntitlementAggregationModeAdditive, types.ENTITLEMENT_ENTITY_TYPE_PLAN, "quantity measure"},
 		{"day", types.AggregationSum, types.ResetUsageNever, types.EntitlementGrantMeasureQuantity, types.EntitlementGrantDurationUnitDay, types.EntitlementAggregationModeAdditive, types.ENTITLEMENT_ENTITY_TYPE_PLAN, "subscription_period duration"},
+		{"month", types.AggregationSum, types.ResetUsageNever, types.EntitlementGrantMeasureQuantity, types.EntitlementGrantDurationUnitMonth, types.EntitlementAggregationModeAdditive, types.ENTITLEMENT_ENTITY_TYPE_PLAN, "subscription_period duration"},
 		{"parallel", types.AggregationSum, types.ResetUsageNever, types.EntitlementGrantMeasureQuantity, types.EntitlementGrantDurationUnitSubscriptionPeriod, types.EntitlementAggregationModeParallel, types.ENTITLEMENT_ENTITY_TYPE_PLAN, "parallel grants"},
 		{"addon", types.AggregationSum, types.ResetUsageNever, types.EntitlementGrantMeasureQuantity, types.EntitlementGrantDurationUnitSubscriptionPeriod, types.EntitlementAggregationModeAdditive, types.ENTITLEMENT_ENTITY_TYPE_ADDON, ""},
 		{"count", types.AggregationCount, types.ResetUsageNever, types.EntitlementGrantMeasureQuantity, types.EntitlementGrantDurationUnitSubscriptionPeriod, types.EntitlementAggregationModeAdditive, types.ENTITLEMENT_ENTITY_TYPE_PLAN, "SUM aggregation"},
@@ -2775,13 +2900,14 @@ func (s *EntitlementGrantSuite) TestCreateEntitlement_NeverMeterValidation() {
 			req := dto.CreateEntitlementRequest{EntityType: tc.entity, EntityID: p.ID, FeatureID: f.ID,
 				FeatureType: types.FeatureTypeMetered, IsEnabled: true, GrantMeasure: tc.measure,
 				GrantDurationUnit: tc.duration, GrantQuota: lo.ToPtr(decimal.NewFromInt(100)), AggregationMode: tc.mode}
-			if tc.duration != types.EntitlementGrantDurationUnitSubscriptionPeriod {
+			if !tc.duration.FollowsBillingAnchor() {
 				req.GrantDurationValue = lo.ToPtr(1)
 			}
 			_, err := s.entService.CreateEntitlement(ctx, req)
 			if tc.wantError != "" {
 				s.Require().Error(err)
 				s.Contains(err.Error(), tc.wantError)
+				s.Contains(ierr.Hint(err), "usage never resets")
 			} else {
 				s.NoError(err)
 			}
@@ -2863,5 +2989,187 @@ func (s *EntitlementGrantSuite) TestIsNeverResetMeter_OnlyIdentifiesResetSetting
 		never, err := s.grantService.(*entitlementGrantService).isNeverResetMeter(ctx, f.ID)
 		s.Require().NoError(err)
 		s.Equal(tc.want, never)
+	}
+}
+
+// monthlyQuotaFixture is a subscription with one usage price of 7.5 billed every month and a 6,000
+// quota that resets every month.
+func (s *EntitlementGrantSuite) monthlyQuotaFixture(
+	tag string,
+	period types.BillingPeriod,
+	start, end, anchor time.Time,
+	timezone string,
+) (*customer.Customer, *subscription.Subscription, *subscription.SubscriptionLineItem) {
+	ctx := s.GetContext()
+	base := types.GetDefaultBaseModel(ctx)
+	m := s.simpleMeter("meter-" + tag)
+	f := s.simpleFeature("feat-"+tag, m.ID)
+	p := s.simplePlan("plan-" + tag)
+	cust := s.simpleCustomer("cust-" + tag)
+
+	sub := &subscription.Subscription{
+		ID: "sub-" + tag, CustomerID: cust.ID, PlanID: p.ID, SubscriptionStatus: types.SubscriptionStatusActive,
+		Currency: "usd", BillingPeriod: period, BillingPeriodCount: 1, BillingCadence: types.BILLING_CADENCE_RECURRING,
+		StartDate: start, BillingAnchor: anchor, CurrentPeriodStart: start, CurrentPeriodEnd: end, Timezone: timezone, BaseModel: base,
+	}
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Create(ctx, sub))
+
+	pr := &price.Price{
+		ID: "price-" + tag, Amount: decimal.RequireFromString("7.5"), Currency: "usd", Type: types.PRICE_TYPE_USAGE,
+		BillingModel: types.BILLING_MODEL_FLAT_FEE, BillingPeriod: types.BILLING_PERIOD_MONTHLY, BillingPeriodCount: 1,
+		MeterID: m.ID, InvoiceCadence: types.InvoiceCadenceArrear, BaseModel: base,
+	}
+	s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, pr))
+	item := &subscription.SubscriptionLineItem{
+		ID: "item-" + tag, SubscriptionID: sub.ID, CustomerID: cust.ID, EntityID: p.ID, EntityType: types.SubscriptionLineItemEntityTypePlan,
+		PriceID: pr.ID, PriceType: types.PRICE_TYPE_USAGE, MeterID: m.ID, Currency: "usd", BillingPeriod: types.BILLING_PERIOD_MONTHLY,
+		BillingPeriodCount: 1, InvoiceCadence: types.InvoiceCadenceArrear, StartDate: start, BaseModel: base,
+	}
+	s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Create(ctx, item))
+
+	req := s.grantCreateRequest(f.ID, p.ID, types.EntitlementGrantMeasureQuantity, 1, decimal.NewFromInt(6000))
+	req.GrantDurationValue, req.GrantDurationUnit = nil, types.EntitlementGrantDurationUnitMonth
+	_, err := s.entService.CreateEntitlement(ctx, req)
+	s.Require().NoError(err)
+	return cust, sub, item
+}
+
+func (s *EntitlementGrantSuite) TestMonthlyQuota_WindowsShareTheMonthlyChargeEdges() {
+	kolkata, err := time.LoadLocation("Asia/Kolkata")
+	s.Require().NoError(err)
+	newYork, err := time.LoadLocation("America/New_York")
+	s.Require().NoError(err)
+	day := func(loc *time.Location, y int, m time.Month, d int) time.Time {
+		return time.Date(y, m, d, 0, 0, 0, 0, loc)
+	}
+
+	cases := []struct {
+		name   string
+		period types.BillingPeriod
+		// edges are the expected window boundaries, the billing period's own start and end included.
+		edges  []time.Time
+		anchor time.Time
+	}{
+		{name: "quarterly has three", period: types.BILLING_PERIOD_QUARTER, edges: []time.Time{
+			day(time.UTC, 2026, 10, 5), day(time.UTC, 2026, 11, 5), day(time.UTC, 2026, 12, 5), day(time.UTC, 2027, 1, 5)}},
+		{name: "monthly is the billing period", period: types.BILLING_PERIOD_MONTHLY, edges: []time.Time{
+			day(time.UTC, 2026, 10, 5), day(time.UTC, 2026, 11, 5)}},
+		{name: "a 31st anchor clamps and recovers", period: types.BILLING_PERIOD_QUARTER, edges: []time.Time{
+			day(time.UTC, 2026, 1, 31), day(time.UTC, 2026, 2, 28), day(time.UTC, 2026, 3, 31), day(time.UTC, 2026, 4, 30)}},
+		{name: "months turn at local midnight", period: types.BILLING_PERIOD_QUARTER, edges: []time.Time{
+			day(kolkata, 2026, 10, 1), day(kolkata, 2026, 11, 1), day(kolkata, 2026, 12, 1), day(kolkata, 2027, 1, 1)}},
+		{name: "local midnight holds across a clock change", period: types.BILLING_PERIOD_QUARTER, edges: []time.Time{
+			day(newYork, 2026, 10, 5), day(newYork, 2026, 11, 5), day(newYork, 2026, 12, 5), day(newYork, 2027, 1, 5)}},
+		{name: "a calendar stub starts short", period: types.BILLING_PERIOD_QUARTER, anchor: day(time.UTC, 2026, 10, 1), edges: []time.Time{
+			day(time.UTC, 2026, 8, 15), day(time.UTC, 2026, 9, 1), day(time.UTC, 2026, 10, 1)}},
+	}
+	for i, tc := range cases {
+		s.Run(tc.name, func() {
+			start, end := tc.edges[0], tc.edges[len(tc.edges)-1]
+			anchor := lo.Ternary(tc.anchor.IsZero(), start, tc.anchor)
+			cust, sub, item := s.monthlyQuotaFixture(fmt.Sprintf("edges-%d", i), tc.period, start, end, anchor, start.Location().String())
+
+			// No usage at all: a monthly quota does not wait for an event to open.
+			_, _, err := s.grantService.EnsureGrantsForSubscriptions(s.GetContext(), cust, []*subscription.Subscription{sub}, end.Add(-time.Second))
+			s.Require().NoError(err)
+			grants := s.listSubscriptionGrants(sub)
+			sort.Slice(grants, func(a, b int) bool { return grants[a].ValidFrom.Before(grants[b].ValidFrom) })
+			charges, err := splitInvoicePeriodByLineItemCadence(start, end, item, sub)
+			s.Require().NoError(err)
+
+			s.Require().Len(grants, len(tc.edges)-1)
+			s.Require().Len(charges, len(grants))
+			for j, g := range grants {
+				s.True(g.ValidFrom.Equal(tc.edges[j]), "window %d starts %s, want %s", j, g.ValidFrom, tc.edges[j])
+				s.True(g.ValidTo.Equal(tc.edges[j+1]), "window %d ends %s, want %s", j, g.ValidTo, tc.edges[j+1])
+				s.True(g.ValidFrom.Equal(charges[j].Start) && g.ValidTo.Equal(charges[j].End), "window %d must match the charge's month", j)
+				s.True(g.Quota.Equal(decimal.NewFromInt(6000)))
+			}
+		})
+	}
+}
+
+func (s *EntitlementGrantSuite) TestMonthlyQuota_BillsEachMonthAgainstItsOwnQuota() {
+	start := time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC)
+	end := start.AddDate(0, 3, 0)
+	cases := []struct {
+		name    string
+		usage   []int64
+		tracked bool // usage checks ran during the quarter, as they do with alerts on
+		want    string
+	}{
+		{name: "under the quota every month", usage: []int64{5000, 5000, 5000}, want: "0"},
+		{name: "one month over", usage: []int64{5000, 7000, 5000}, want: "7500"},
+		{name: "one month over, measured as it happened", usage: []int64{5000, 7000, 5000}, tracked: true, want: "7500"},
+		{name: "unused quota does not roll over", usage: []int64{0, 0, 7000}, want: "7500"},
+	}
+	for i, tc := range cases {
+		s.Run(tc.name, func() {
+			ctx, tag := s.GetContext(), fmt.Sprintf("bill-%d", i)
+			cust, sub, item := s.monthlyQuotaFixture(tag, types.BILLING_PERIOD_QUARTER, start, end, start, "UTC")
+			for month, qty := range tc.usage {
+				at := start.AddDate(0, month, 14)
+				if qty > 0 {
+					s.seedMeterUsage(cust.ExternalID, item.MeterID, at, qty)
+				}
+				if tc.tracked {
+					s.Require().NoError(s.alertService.EvaluateAndAlertEntitlementGrants(ctx, cust, []*subscription.Subscription{sub}, at.Add(time.Minute)))
+					live, err := s.grantService.LiveGrantsByFeature(ctx, sub, at.Add(time.Minute))
+					s.Require().NoError(err)
+					s.Require().Len(live["feat-"+tag], 1)
+					g := live["feat-"+tag][0]
+					s.True(g.Usage.Equal(decimal.NewFromInt(qty)), "month %d counts only its own usage, got %s", month+1, g.Usage)
+					s.Equal(qty > 6000, g.GrantStatus == types.EntitlementGrantStatusExhausted)
+				}
+			}
+
+			params, stores := s.buildServiceParams(), s.GetStores()
+			params.InvoiceRepo, params.InvoiceLineItemRepo, params.PriceUnitRepo = stores.InvoiceRepo, stores.InvoiceLineItemRepo, stores.PriceUnitRepo
+			params.CouponApplicationRepo, params.SubScheduleRepo, params.EnvironmentRepo = stores.CouponApplicationRepo, stores.SubscriptionScheduleRepo, stores.EnvironmentRepo
+			resp, err := (&billingService{ServiceParams: params}).PrepareSubscriptionInvoiceRequest(ctx, &dto.PrepareSubscriptionInvoiceRequestParams{
+				Subscription: sub, PeriodStart: start, PeriodEnd: end, ReferencePoint: types.ReferencePointPeriodEnd, AsOf: end.Add(time.Hour)})
+			s.Require().NoError(err)
+			total := decimal.Zero
+			for _, line := range resp.LineItems {
+				total = total.Add(line.Amount)
+			}
+			s.True(total.Equal(decimal.RequireFromString(tc.want)), "want %s, got %s", tc.want, total)
+		})
+	}
+}
+
+// A mid-period change scales a monthly quota by what is left of its own month.
+func (s *EntitlementGrantSuite) TestMonthlyQuota_ProratesAgainstItsMonth() {
+	start := time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC)
+	end := start.AddDate(0, 3, 0)
+	_, sub, _ := s.monthlyQuotaFixture("prorate", types.BILLING_PERIOD_QUARTER, start, end, start, "UTC")
+	monthly := &entitlement.Entitlement{
+		ID: "ec-prorate-addon", FeatureID: "feat-prorate", FeatureType: types.FeatureTypeMetered, IsEnabled: true,
+		GrantMeasure: types.EntitlementGrantMeasureQuantity, GrantDurationUnit: types.EntitlementGrantDurationUnitMonth,
+		GrantQuota: lo.ToPtr(decimal.NewFromInt(6000)), BaseModel: types.GetDefaultBaseModel(s.GetContext()),
+	}
+
+	cases := []struct {
+		name     string
+		at       time.Time
+		behavior types.ProrationBehavior
+		want     string
+		wantEnd  time.Time
+	}{
+		{"first month", time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC), types.ProrationBehaviorCreateProrations, "3096.774193548387", start.AddDate(0, 1, 0)},
+		{"last month", time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC), types.ProrationBehaviorCreateProrations, "3096.774193548387", end},
+		{"on a month's first day", start.AddDate(0, 1, 0), types.ProrationBehaviorCreateProrations, "6000", start.AddDate(0, 2, 0)},
+		{"without proration", time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC), types.ProrationBehaviorNone, "6000", end},
+	}
+	for _, tc := range cases {
+		s.Run(tc.name, func() {
+			grants, err := newSubscriptionGrantService(s.buildServiceParams()).resolveGrantProration(s.GetContext(), sub,
+				[]*entitlement.Entitlement{monthly}, nil, tc.at, tc.behavior, grantProrationSourceAddonAttach)
+			s.Require().NoError(err)
+			s.Require().Len(grants, 1)
+			s.Equal(tc.want, grants[0].Quota.String())
+			s.True(grants[0].ValidFrom.Equal(tc.at), "got %s", grants[0].ValidFrom)
+			s.True(grants[0].ValidTo.Equal(tc.wantEnd), "got %s", grants[0].ValidTo)
+		})
 	}
 }

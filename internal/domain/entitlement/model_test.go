@@ -33,6 +33,25 @@ func fullGrant() *Entitlement {
 	return e
 }
 
+func TestEntitlement_GrantResetText(t *testing.T) {
+	cases := []struct {
+		unit  types.EntitlementGrantDurationUnit
+		value *int
+		want  string
+	}{
+		{types.EntitlementGrantDurationUnitMonth, nil, "monthly"},
+		{types.EntitlementGrantDurationUnitSubscriptionPeriod, nil, "every billing period"},
+		{types.EntitlementGrantDurationUnitDay, lo.ToPtr(1), "every day"},
+		{types.EntitlementGrantDurationUnitHour, lo.ToPtr(5), "every 5 hours"},
+	}
+	for _, tc := range cases {
+		e := &Entitlement{GrantDurationUnit: tc.unit, GrantDurationValue: tc.value}
+		if got := e.GrantResetText(); got != tc.want {
+			t.Errorf("GrantResetText() = %q, want %q", got, tc.want)
+		}
+	}
+}
+
 func TestEntitlement_Validate_LegacyStillWorks(t *testing.T) {
 	e := baseEntitlement()
 	if err := e.Validate(); err != nil {
@@ -195,6 +214,33 @@ func TestEntitlement_Validate_SubscriptionPeriodWithBehaviorRejected(t *testing.
 	e.GrantAllocationBehavior = types.EntitlementGrantAllocationBehaviorUnitStart
 	if err := e.Validate(); err == nil {
 		t.Fatalf("subscription_period with allocation_behavior must be rejected")
+	}
+}
+
+func TestEntitlement_Validate_Month(t *testing.T) {
+	cases := []struct {
+		name    string
+		change  func(e *Entitlement)
+		wantErr bool
+	}{
+		{"unit and quota are enough", func(*Entitlement) {}, false},
+		{"duration value rejected", func(e *Entitlement) { e.GrantDurationValue = lo.ToPtr(2) }, true},
+		{"allocation behavior rejected", func(e *Entitlement) {
+			e.GrantAllocationBehavior = types.EntitlementGrantAllocationBehaviorUnitStart
+		}, true},
+		{"unlimited stays on subscription_period", func(e *Entitlement) { e.GrantQuota = nil }, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			e := fullGrant()
+			e.GrantDurationUnit = types.EntitlementGrantDurationUnitMonth
+			e.GrantDurationValue = nil
+			tc.change(e)
+			e.ApplyGrantDefaults()
+			if err := e.Validate(); (err != nil) != tc.wantErr {
+				t.Fatalf("wantErr %v, got %v", tc.wantErr, err)
+			}
+		})
 	}
 }
 

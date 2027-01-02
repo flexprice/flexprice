@@ -6,6 +6,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/addonassociation"
+	"github.com/flexprice/flexprice/internal/domain/entitlement"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -13,7 +14,7 @@ import (
 
 // featureHolder is one config measuring a feature, and when the change takes it away.
 type featureHolder struct {
-	reset types.EntitlementUsageResetPeriod
+	ec *entitlement.Entitlement
 	// departsAt is set only for a config this change removes; until then it still measures.
 	departsAt *time.Time
 }
@@ -38,7 +39,7 @@ func (s *subscriptionGrantService) validateEntitlementCompatibility(
 }
 
 // A metered feature measures usage over one reset period, so every config feeding it has to
-// agree on which.
+// agree on which. Grants ignore usage_reset_period, so two of them compare by grant window.
 func (s *subscriptionGrantService) validateResetPeriods(
 	ctx context.Context,
 	req GrantChangeRequest,
@@ -58,18 +59,25 @@ func (s *subscriptionGrantService) validateResetPeriods(
 			}
 
 			for _, featureEntitlement := range featuredEntitlmentHoldersMap[incomingEntitlement.FeatureID] {
-				if featureEntitlement.reset == incomingEntitlement.UsageResetPeriod {
-					continue
-				}
-
 				// A config already gone by the time this entry lands cannot conflict with it.
 				if featureEntitlement.departsAt != nil && !featureEntitlement.departsAt.After(grantSource.EffectiveDate) {
 					continue
 				}
 
+				held, incoming := featureEntitlement.ec, incomingEntitlement.Entitlement
+				if held.HasGrantConfig() && incoming.HasGrantConfig() {
+					if resetApart(req.Sub, held, incoming, grantSource.EffectiveDate) {
+						return grantWindowConflictError(ctx, s.FeatureRepo, req.Sub.ID, held, incoming)
+					}
+					continue
+				}
+				if held.UsageResetPeriod == incoming.UsageResetPeriod {
+					continue
+				}
+
 				return ierr.NewError("metered feature usage reset period conflict").
 					WithHintf("Feature %s is already measured over %s, but this addon measures it over %s",
-						incomingEntitlement.FeatureID, featureEntitlement.reset, incomingEntitlement.UsageResetPeriod).
+						incoming.FeatureID, held.UsageResetPeriod, incoming.UsageResetPeriod).
 					WithReportableDetails(map[string]any{
 						"subscription_id": req.Sub.ID,
 						"addon_id":        grantSource.AddonID,
@@ -79,7 +87,7 @@ func (s *subscriptionGrantService) validateResetPeriods(
 			}
 
 			featuredEntitlmentHoldersMap[incomingEntitlement.FeatureID] = append(featuredEntitlmentHoldersMap[incomingEntitlement.FeatureID],
-				featureHolder{reset: incomingEntitlement.UsageResetPeriod})
+				featureHolder{ec: incomingEntitlement.Entitlement})
 		}
 	}
 
@@ -158,7 +166,7 @@ func (s *subscriptionGrantService) meteredFeatureHolders(
 			continue
 		}
 
-		held := featureHolder{reset: ent.UsageResetPeriod}
+		held := featureHolder{ec: ent.Entitlement}
 		if ent.EntityType == types.ENTITLEMENT_ENTITY_TYPE_ADDON {
 			if at, leaving := addonRemovalDatesMap[ent.EntityID]; leaving {
 				held.departsAt = lo.ToPtr(at)
@@ -188,7 +196,7 @@ func (s *subscriptionGrantService) meteredFeatureHolders(
 				continue
 			}
 			featuredEntitlmentHolderMap[ent.FeatureID] = append(featuredEntitlmentHolderMap[ent.FeatureID],
-				featureHolder{reset: ent.UsageResetPeriod})
+				featureHolder{ec: ent.Entitlement})
 		}
 	}
 

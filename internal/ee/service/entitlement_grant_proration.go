@@ -89,6 +89,12 @@ func (s *subscriptionGrantService) resolveGrantProration(
 			continue
 		}
 
+		// Any of them will do: additive quotas on one feature always reset together.
+		p, unit, count, err := grantResetPeriod(sub, featureECs[0], p, types.LatestOf(effectiveDate, p.Start))
+		if err != nil {
+			return nil, err
+		}
+
 		// The allowance follows the charge's proration, never-reset meters included: a prorated
 		// change grants the prorated quota, an unprorated one the full quota.
 		prorate := behavior == types.ProrationBehaviorCreateProrations
@@ -102,7 +108,7 @@ func (s *subscriptionGrantService) resolveGrantProration(
 		coefficient, full := decimal.NewFromInt(1), p
 		if prorate {
 			serviceablePeriod := types.Period{Start: prorationDate, End: p.End}
-			coefficient, full, err = proration.CalculateProrationCoefficient(sub, sub.BillingPeriod, sub.BillingPeriodCount,
+			coefficient, full, err = proration.CalculateProrationCoefficient(sub, unit, count,
 				serviceablePeriod, types.StrategySecondBased)
 		}
 		if err != nil {
@@ -184,7 +190,7 @@ func shouldOpenGrantManually(featureECs []*entitlement.Entitlement) bool {
 	return lo.EveryBy(featureECs, func(ec *entitlement.Entitlement) bool {
 		return ec != nil &&
 			defaultedMode(ec.AggregationMode) == types.EntitlementAggregationModeAdditive &&
-			ec.GrantDurationUnit == types.EntitlementGrantDurationUnitSubscriptionPeriod
+			ec.GrantDurationUnit.FollowsBillingAnchor()
 	})
 }
 

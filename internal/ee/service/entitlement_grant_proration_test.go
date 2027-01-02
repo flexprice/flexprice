@@ -1258,3 +1258,74 @@ func (s *SubscriptionServiceSuite) TestGrantBatch_RemoveAtPeriodEnd_AssociationS
 	s.True(s.liveRow(featureID).ValidTo.Equal(s.periodEnd()),
 		"and its grant window must still run to period end")
 }
+
+// quarterlyWithMonthlyQuotas bills the suite's subscription every quarter on the 1st, with the current
+// calendar month as the given month of the quarter, and returns that month.
+func (s *SubscriptionServiceSuite) quarterlyWithMonthlyQuotas(monthOfQuarter int, ecs ...*entitlement.Entitlement) types.Period {
+	ctx := s.GetContext()
+	now := s.testData.now
+	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+
+	sub := s.testData.subscription
+	sub.BillingPeriod, sub.BillingPeriodCount = types.BILLING_PERIOD_QUARTER, 1
+	sub.CurrentPeriodStart = monthStart.AddDate(0, 1-monthOfQuarter, 0)
+	sub.CurrentPeriodEnd = sub.CurrentPeriodStart.AddDate(0, 3, 0)
+	sub.BillingAnchor, sub.StartDate = sub.CurrentPeriodStart, sub.CurrentPeriodStart
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+
+	for _, ec := range ecs {
+		ec.GrantDurationUnit, ec.GrantDurationValue = types.EntitlementGrantDurationUnitMonth, nil
+		_, err := s.GetStores().EntitlementRepo.Update(ctx, ec)
+		s.Require().NoError(err)
+	}
+	return types.Period{Start: monthStart, End: monthStart.AddDate(0, 1, 0)}
+}
+
+func (s *SubscriptionServiceSuite) TestMonthlyQuota_AttachMidQuarter_NextMonthIsFull() {
+	featureID := s.seedGrantFeature("feat_month_attach")
+	s.seedGrantAddon("addon_month_attach", "ent_month_attach", featureID, 6000, "")
+	month := s.quarterlyWithMonthlyQuotas(1, s.ecByID("ent_month_attach"))
+	sub, at := s.testData.subscription, s.testData.now
+
+	s.Require().NoError(s.attachAddon("addon_month_attach", at, types.ProrationBehaviorCreateProrations))
+	rows := s.sortedGrantsForFeature(featureID)
+	s.Require().Len(rows, 1)
+	s.True(rows[0].ValidTo.Equal(month.End), "the first window ends with its month, got %s", rows[0].ValidTo)
+	share := month.End.Sub(at).Seconds() / month.End.Sub(month.Start).Seconds()
+	s.InDelta(6000*share, rows[0].Quota.InexactFloat64(), 0.01)
+
+	cust, err := s.GetStores().CustomerRepo.Get(s.GetContext(), sub.CustomerID)
+	s.Require().NoError(err)
+	_, _, err = NewEntitlementGrantService(s.service.(*subscriptionService).ServiceParams).
+		EnsureGrantsForSubscriptions(s.GetContext(), cust, []*subscription.Subscription{sub}, month.End.Add(time.Minute))
+	s.Require().NoError(err)
+	rows = s.sortedGrantsForFeature(featureID)
+	s.Require().Len(rows, 2)
+	s.True(rows[1].Quota.Equal(decimal.NewFromInt(6000)), "the second month opens in full, got %s", rows[1].Quota)
+	s.assertTiled(featureID)
+}
+
+// 2,000 with 500 used, swapped for 6,000: the 1,500 left plus the month's share of 6,000.
+func (s *SubscriptionServiceSuite) TestMonthlyQuota_SwapInLastMonth_CarriesTheMonthsBalance() {
+	featureID := s.seedGrantFeature("feat_month_swap")
+	out := s.seedGrantEC("ent_month_lite", featureID, types.ENTITLEMENT_ENTITY_TYPE_ADDON, "addon_month_lite", 2000, "")
+	in := s.seedGrantEC("ent_month_pro", featureID, types.ENTITLEMENT_ENTITY_TYPE_ADDON, "addon_month_pro", 6000, "")
+	month := s.quarterlyWithMonthlyQuotas(3, out, in)
+	at := s.testData.now
+
+	live := s.seedCycleGrant(out.ID, featureID, 2000)
+	live.ValidFrom, live.Usage, live.LastComputedAt = month.Start, decimal.NewFromInt(500), lo.ToPtr(at)
+	_, err := s.GetStores().EntitlementGrantRepo.Update(s.GetContext(), live)
+	s.Require().NoError(err)
+
+	s.Require().NoError(s.runGrantPass(
+		[]GrantSource{s.source(at, grantProrationSourceAddonAttach, in)},
+		[]GrantSource{s.source(at, grantProrationSourceAddonDetach, out)}))
+
+	rows := s.sortedGrantsForFeature(featureID)
+	s.Require().Len(rows, 2)
+	share := month.End.Sub(at).Seconds() / month.End.Sub(month.Start).Seconds()
+	s.InDelta(1500+6000*share, rows[1].Quota.InexactFloat64(), 0.01)
+	s.True(rows[1].ValidTo.Equal(month.End))
+	s.assertTiled(featureID)
+}

@@ -623,3 +623,69 @@ func (s *SubscriptionChangeV2Suite) TestExecute_PlanChangeDoesNotCountPreChangeU
 	s.Equal("1000", incoming.Quota.String())
 	s.Equal("200", s.storedGrant(old.ID).Overage().Add(incoming.Overage()).String())
 }
+
+// The target plan's quota resets every billing period and the kept addon's every month.
+func (s *SubscriptionChangeV2Suite) TestPlanChange_RefusesAQuotaThatResetsApartFromAKeptAddon() {
+	cases := []struct {
+		name    string
+		billing types.BillingPeriod
+		drop    bool
+		cancel  bool
+		twice   bool
+		wantErr bool
+	}{
+		{name: "addon kept on a quarterly subscription", billing: types.BILLING_PERIOD_QUARTER, wantErr: true},
+		{name: "addon cancelled at period end still holds its quota", billing: types.BILLING_PERIOD_QUARTER, cancel: true, wantErr: true},
+		{name: "addon dropped with the change", billing: types.BILLING_PERIOD_QUARTER, drop: true},
+		{name: "addon attached twice, one dropped", billing: types.BILLING_PERIOD_QUARTER, drop: true, twice: true, wantErr: true},
+		{name: "a monthly subscription resets both together", billing: types.BILLING_PERIOD_MONTHLY},
+	}
+	for _, tc := range cases {
+		s.Run(tc.name, func() {
+			s.SetupTest()
+			ctx := s.GetContext()
+			f, _, _ := s.planAllowanceFixture(types.ResetUsageBillingPeriod)
+			addonEntity, association, _ := s.attachAddon("monthly_quota", 10)
+			_, err := s.GetStores().EntitlementRepo.Create(ctx, &entitlement.Entitlement{
+				ID: types.GenerateUUID(), EntityType: types.ENTITLEMENT_ENTITY_TYPE_ADDON, EntityID: addonEntity.ID,
+				FeatureID: f.ID, FeatureType: types.FeatureTypeMetered, IsEnabled: true,
+				GrantMeasure: types.EntitlementGrantMeasureQuantity, GrantDurationUnit: types.EntitlementGrantDurationUnitMonth,
+				GrantQuota: lo.ToPtr(decimal.NewFromInt(6000)), BaseModel: types.GetDefaultBaseModel(ctx)})
+			s.Require().NoError(err)
+
+			sub := s.td.sub
+			sub.BillingPeriod = tc.billing
+			if tc.billing == types.BILLING_PERIOD_QUARTER {
+				sub.CurrentPeriodEnd = sub.CurrentPeriodStart.AddDate(0, 3, 0)
+				s.td.proBase.BillingPeriod = types.BILLING_PERIOD_QUARTER
+				s.Require().NoError(s.GetStores().PriceRepo.Update(ctx, s.td.proBase, true))
+			}
+			s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+
+			if tc.cancel {
+				association.AddonStatus, association.EndDate = types.AddonStatusCancelled, lo.ToPtr(sub.CurrentPeriodEnd)
+				s.Require().NoError(s.GetStores().AddonAssociationRepo.Update(ctx, association))
+			}
+
+			if tc.twice {
+				second := *association
+				second.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_ADDON_ASSOCIATION)
+				s.Require().NoError(s.GetStores().AddonAssociationRepo.Create(ctx, &second))
+			}
+
+			req := s.changeRequest(s.td.pro.ID, types.ProrationBehaviorCreateProrations)
+			if tc.drop {
+				req = s.dropAddonRequest(s.td.pro.ID, association.ID)
+			}
+			_, previewErr := s.svc.PreviewPlanChange(ctx, sub.ID, req)
+			_, executeErr := s.svc.ExecutePlanChange(ctx, sub.ID, req, time.Now().UTC())
+			if tc.wantErr {
+				s.Require().ErrorContains(previewErr, "must share grant_duration")
+				s.Require().ErrorContains(executeErr, "must share grant_duration")
+				return
+			}
+			s.Require().NoError(previewErr)
+			s.Require().NoError(executeErr)
+		})
+	}
+}

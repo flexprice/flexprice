@@ -4137,7 +4137,12 @@ definitions:
       grant_allocation_behavior:
         $ref: '#/definitions/types.EntitlementGrantAllocationBehavior'
       grant_duration_unit:
-        $ref: '#/definitions/types.EntitlementGrantDurationUnit'
+        allOf:
+        - $ref: '#/definitions/types.EntitlementGrantDurationUnit'
+        description: |-
+          GrantDurationUnit is how often the quota resets. month resets on the subscription's monthly billing
+          dates whatever its billing period; subscription_period resets once per billing period. Both take no
+          grant_duration_value and no grant_allocation_behavior.
       grant_duration_value:
         type: integer
       grant_measure:
@@ -12754,7 +12759,12 @@ definitions:
       grant_allocation_behavior:
         $ref: '#/definitions/types.EntitlementGrantAllocationBehavior'
       grant_duration_unit:
-        $ref: '#/definitions/types.EntitlementGrantDurationUnit'
+        allOf:
+        - $ref: '#/definitions/types.EntitlementGrantDurationUnit'
+        description: |-
+          GrantDurationUnit is how often the quota resets. month resets on the subscription's monthly billing
+          dates whatever its billing period; subscription_period resets once per billing period. Both take no
+          grant_duration_value and no grant_allocation_behavior.
       grant_duration_value:
         type: integer
       grant_measure:
@@ -15914,9 +15924,9 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 7200000000000
     - 604800000000000
     - 3600000000000
+    - 7200000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -15924,9 +15934,9 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - ExportWorkflowTimeout
     - CollectionsPaidWindow
     - EntitlementGrantMinDuration
+    - ExportWorkflowTimeout
   types.DurationUnit:
     enum:
     - second
@@ -16139,12 +16149,14 @@ definitions:
     - hour
     - day
     - week
+    - month
     - subscription_period
     type: string
     x-enum-varnames:
     - EntitlementGrantDurationUnitHour
     - EntitlementGrantDurationUnitDay
     - EntitlementGrantDurationUnitWeek
+    - EntitlementGrantDurationUnitMonth
     - EntitlementGrantDurationUnitSubscriptionPeriod
   types.EntitlementGrantMeasure:
     enum:
