@@ -646,6 +646,8 @@ func (s *ProrationScenarioSuite) pvrCreateSub(spec pvrSubSpec) *subscription.Sub
 		BillingPeriodCount: 1, BillingCycle: spec.cycle, ProrationBehavior: spec.behavior,
 		Timezone: "UTC", BillingAnchor: spec.anchor, TrialPeriodDays: spec.trialDays,
 		IncludePriceIDs: spec.include,
+		// Lets the fixed start dates lie in the past.
+		Workflow: lo.ToPtr(types.TemporalSubscriptionCreationWorkflow),
 	}
 	req.Addons = spec.addons
 	resp, err := s.subSvc.CreateSubscription(ctx, req)
@@ -1054,17 +1056,11 @@ func (s *ProrationScenarioSuite) TestCancelWithOnlyOnetimeItems() {
 func (s *ProrationScenarioSuite) TestAddonBeforeSubscriptionStart() {
 	s.pvrSeedPlan(pvrPlanSpec{id: "plan_pvr_j4"})
 	s.pvrSeedAddon(pvrAddonSpec{id: "addon_pvr_j4", fixedPrice: true})
-	start := pvrDate(2027, 1, 15)
-	_, err := s.subSvc.CreateSubscription(s.GetContext(), dto.CreateSubscriptionRequest{
-		CustomerID: s.cust.ID, PlanID: "plan_pvr_j4", Currency: "usd", StartDate: &start,
-		BillingCadence: types.BILLING_CADENCE_RECURRING, BillingPeriod: types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1, BillingCycle: types.BillingCycleCalendar, Timezone: "UTC",
-		ProrationBehavior: types.ProrationBehaviorCreateProrations,
-		SubscriptionCreationConfig: dto.SubscriptionCreationConfig{
-			Addons: []dto.AddAddonToSubscriptionRequest{pvrAddReq("addon_pvr_j4", pvrDate(2027, 1, 10), types.ProrationBehaviorCreateProrations)},
-		},
+	s.pvrCreateSub(pvrSubSpec{
+		planID: "plan_pvr_j4", start: pvrDate(2027, 1, 15), cycle: types.BillingCycleCalendar,
+		behavior: types.ProrationBehaviorCreateProrations,
+		addons:   []dto.AddAddonToSubscriptionRequest{pvrAddReq("addon_pvr_j4", pvrDate(2027, 1, 10), types.ProrationBehaviorCreateProrations)},
 	})
-	s.NoError(err)
 }
 
 // J5: system rollouts (e.g. prepare_processed_events) may still backdate a line item.
