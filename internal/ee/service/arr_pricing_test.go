@@ -849,10 +849,13 @@ func TestApplyRecurringCoupons(t *testing.T) {
 				DurationInPeriods: lo.ToPtr(3),
 			},
 		}
-		require.True(t, isRecurringCouponActive(repNoEnd, sub, arrDate(2026, 3, 31), time.UTC))
-		require.False(t, isRecurringCouponActive(repNoEnd, sub, arrDate(2026, 4, 1), time.UTC))
-		require.True(t, isRecurringCouponActive(repStoredEnd, sub, arrDate(2026, 3, 31), time.UTC))
-		require.False(t, isRecurringCouponActive(repStoredEnd, sub, arrDate(2026, 4, 1), time.UTC))
+		for _, ca := range []*coupon_association.CouponAssociation{repNoEnd, repStoredEnd} {
+			require.NoError(t, endRepeatedCoupons(sub, nil, []*coupon_association.CouponAssociation{ca}))
+		}
+		require.True(t, isRecurringCouponActive(repNoEnd, arrDate(2026, 3, 31), time.UTC))
+		require.False(t, isRecurringCouponActive(repNoEnd, arrDate(2026, 4, 1), time.UTC))
+		require.True(t, isRecurringCouponActive(repStoredEnd, arrDate(2026, 3, 31), time.UTC))
+		require.False(t, isRecurringCouponActive(repStoredEnd, arrDate(2026, 4, 1), time.UTC))
 	})
 
 	t.Run("subscription coupon conserves total budget under rounding", func(t *testing.T) {

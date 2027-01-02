@@ -272,52 +272,19 @@ type arrFixedLine struct {
 	discount      decimal.Decimal
 }
 
-// effectiveCouponEndDay returns the exclusive local day on which a recurring coupon stops applying.
-// computeCouponEndDate stores EndDate as (nextPeriodStart - 1s), e.g. Mar 31 23:59:59 for a Jan 1
-// 3-month coupon; adding 1s aligns both 23:59:59 inclusive ends and 00:00:00 exclusive ends to Apr 1.
-func effectiveCouponEndDay(
-	ca *coupon_association.CouponAssociation,
-	sub *subscription.Subscription,
-	loc *time.Location,
-) *time.Time {
-	if ca == nil {
+// couponEndDay returns the exclusive local day on which a recurring coupon stops applying.
+// Ends are stored as (nextPeriodStart - 1s), e.g. Mar 31 23:59:59 for a Jan 1 3-month coupon; adding 1s
+// aligns both 23:59:59 inclusive ends and 00:00:00 exclusive ends to Apr 1.
+func couponEndDay(ca *coupon_association.CouponAssociation, loc *time.Location) *time.Time {
+	if ca.EndDate == nil || ca.EndDate.IsZero() {
 		return nil
 	}
-	if ca.EndDate != nil && !ca.EndDate.IsZero() {
-		d := utils.LocalDay(ca.EndDate.Add(time.Second), loc)
-		return &d
-	}
-	if ca.Coupon == nil || ca.Coupon.Cadence != types.CouponCadenceRepeated ||
-		ca.Coupon.DurationInPeriods == nil || *ca.Coupon.DurationInPeriods <= 0 || sub == nil {
-		return nil
-	}
-
-	start := ca.StartDate
-	if start.IsZero() {
-		start = sub.StartDate
-	}
-	if start.IsZero() {
-		return nil
-	}
-	anchor := sub.BillingAnchor
-	if anchor.IsZero() {
-		anchor = start
-	}
-	periodCount := sub.BillingPeriodCount
-	if periodCount <= 0 {
-		periodCount = 1
-	}
-	end, err := computeCouponEndDate(start, anchor, sub.BillingPeriod, periodCount, *ca.Coupon.DurationInPeriods, sub.Timezone)
-	if err != nil {
-		return nil
-	}
-	d := utils.LocalDay(end.Add(time.Second), loc)
+	d := utils.LocalDay(ca.EndDate.Add(time.Second), loc)
 	return &d
 }
 
 func isRecurringCouponActive(
 	ca *coupon_association.CouponAssociation,
-	sub *subscription.Subscription,
 	segmentStart time.Time,
 	loc *time.Location,
 ) bool {
@@ -333,7 +300,7 @@ func isRecurringCouponActive(
 	if !ca.StartDate.IsZero() && utils.LocalDay(ca.StartDate, loc).After(segmentStart) {
 		return false
 	}
-	if endDay := effectiveCouponEndDay(ca, sub, loc); endDay != nil && !endDay.After(segmentStart) {
+	if endDay := couponEndDay(ca, loc); endDay != nil && !endDay.After(segmentStart) {
 		return false
 	}
 	return true
@@ -382,7 +349,7 @@ func applyRecurringCoupons(
 
 	active := make([]*coupon_association.CouponAssociation, 0, len(coupons))
 	for _, ca := range coupons {
-		if isRecurringCouponActive(ca, sub, segmentStart, loc) {
+		if isRecurringCouponActive(ca, segmentStart, loc) {
 			active = append(active, ca)
 		}
 	}

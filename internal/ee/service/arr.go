@@ -172,6 +172,9 @@ func (s *arrService) ComputeSubscription(ctx context.Context, subscriptionID str
 		if err != nil {
 			return err
 		}
+		if err := endRepeatedCoupons(sub, lineItems, coupons); err != nil {
+			return err
+		}
 
 		pricesByID, metersByID, err := s.loadPricingContext(txCtx, lineItems, commitments)
 		if err != nil {
@@ -535,7 +538,7 @@ func collectARRCutDays(
 			continue
 		}
 		addDay(ca.StartDate)
-		if endDay := effectiveCouponEndDay(ca, sub, loc); endDay != nil {
+		if endDay := couponEndDay(ca, loc); endDay != nil {
 			cuts = append(cuts, *endDay)
 		}
 	}
