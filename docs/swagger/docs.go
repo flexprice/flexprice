@@ -28608,7 +28608,12 @@ const docTemplate = `{
                     "$ref": "#/definitions/types.EntitlementGrantAllocationBehavior"
                 },
                 "grant_duration_unit": {
-                    "$ref": "#/definitions/types.EntitlementGrantDurationUnit"
+                    "description": "GrantDurationUnit is how often the quota resets. month resets on the subscription's monthly billing\ndates whatever its billing period; subscription_period resets once per billing period. Both take no\ngrant_duration_value and no grant_allocation_behavior.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.EntitlementGrantDurationUnit"
+                        }
+                    ]
                 },
                 "grant_duration_value": {
                     "type": "integer"
@@ -40475,7 +40480,12 @@ const docTemplate = `{
                     "$ref": "#/definitions/types.EntitlementGrantAllocationBehavior"
                 },
                 "grant_duration_unit": {
-                    "$ref": "#/definitions/types.EntitlementGrantDurationUnit"
+                    "description": "GrantDurationUnit is how often the quota resets. month resets on the subscription's monthly billing\ndates whatever its billing period; subscription_period resets once per billing period. Both take no\ngrant_duration_value and no grant_allocation_behavior.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.EntitlementGrantDurationUnit"
+                        }
+                    ]
                 },
                 "grant_duration_value": {
                     "type": "integer"
@@ -44931,9 +44941,9 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                7200000000000,
                 604800000000000,
-                3600000000000
+                3600000000000,
+                7200000000000
             ],
             "properties": {
                 "unit": {
@@ -44944,9 +44954,9 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "ExportWorkflowTimeout",
                 "CollectionsPaidWindow",
-                "EntitlementGrantMinDuration"
+                "EntitlementGrantMinDuration",
+                "ExportWorkflowTimeout"
             ]
         },
         "types.DurationUnit": {
@@ -45232,12 +45242,14 @@ const docTemplate = `{
                 "hour",
                 "day",
                 "week",
+                "month",
                 "subscription_period"
             ],
             "x-enum-varnames": [
                 "EntitlementGrantDurationUnitHour",
                 "EntitlementGrantDurationUnitDay",
                 "EntitlementGrantDurationUnitWeek",
+                "EntitlementGrantDurationUnitMonth",
                 "EntitlementGrantDurationUnitSubscriptionPeriod"
             ]
         },

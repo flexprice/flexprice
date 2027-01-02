@@ -70,7 +70,7 @@ func TestEntitlementGrantDurationOf(t *testing.T) {
 		{"2 weeks", 2, EntitlementGrantDurationUnitWeek, 14 * 24 * time.Hour, false},
 		{"zero value rejected", 0, EntitlementGrantDurationUnitHour, 0, true},
 		{"negative value rejected", -1, EntitlementGrantDurationUnitHour, 0, true},
-		{"unknown unit rejected", 3, "month", 0, true},
+		{"unknown unit rejected", 3, "fortnight", 0, true},
 		// int64-nanosecond overflow boundaries: max hour 2562047, day 106751, week 15250.
 		{"max days accepted", 106751, EntitlementGrantDurationUnitDay, 106751 * 24 * time.Hour, false},
 		{"overflowing days rejected", 106752, EntitlementGrantDurationUnitDay, 0, true},
@@ -78,6 +78,7 @@ func TestEntitlementGrantDurationOf(t *testing.T) {
 		{"overflowing weeks rejected", 15251, EntitlementGrantDurationUnitWeek, 0, true},
 		{"overflowing hours rejected", 2562048, EntitlementGrantDurationUnitHour, 0, true},
 		{"subscription_period is not a fixed duration", 1, EntitlementGrantDurationUnitSubscriptionPeriod, 0, true},
+		{"month is not a fixed duration", 1, EntitlementGrantDurationUnitMonth, 0, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -109,7 +110,8 @@ func TestEntitlementGrantDurationUnit_Validate(t *testing.T) {
 		{"day is valid", EntitlementGrantDurationUnitDay, false},
 		{"week is valid", EntitlementGrantDurationUnitWeek, false},
 		{"subscription_period is valid", EntitlementGrantDurationUnitSubscriptionPeriod, false},
-		{"unknown value is rejected", "month", true},
+		{"month is valid", EntitlementGrantDurationUnitMonth, false},
+		{"unknown value is rejected", "fortnight", true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

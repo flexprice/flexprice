@@ -198,6 +198,33 @@ func TestEntitlement_Validate_SubscriptionPeriodWithBehaviorRejected(t *testing.
 	}
 }
 
+func TestEntitlement_Validate_Month(t *testing.T) {
+	cases := []struct {
+		name    string
+		change  func(e *Entitlement)
+		wantErr bool
+	}{
+		{"unit and quota are enough", func(*Entitlement) {}, false},
+		{"duration value rejected", func(e *Entitlement) { e.GrantDurationValue = lo.ToPtr(2) }, true},
+		{"allocation behavior rejected", func(e *Entitlement) {
+			e.GrantAllocationBehavior = types.EntitlementGrantAllocationBehaviorUnitStart
+		}, true},
+		{"unlimited stays on subscription_period", func(e *Entitlement) { e.GrantQuota = nil }, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			e := fullGrant()
+			e.GrantDurationUnit = types.EntitlementGrantDurationUnitMonth
+			e.GrantDurationValue = nil
+			tc.change(e)
+			e.ApplyGrantDefaults()
+			if err := e.Validate(); (err != nil) != tc.wantErr {
+				t.Fatalf("wantErr %v, got %v", tc.wantErr, err)
+			}
+		})
+	}
+}
+
 // Empty allocation behaviour has always meant first_usage, but the schema default never
 // applied: the repository writes the column on every create. Stating it keeps the row
 // readable and a query on the value complete.

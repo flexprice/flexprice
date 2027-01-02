@@ -123,7 +123,7 @@ func (e *Entitlement) ApplyGrantDefaults() {
 	if !e.HasGrantConfig() || e.GrantAllocationBehavior != "" {
 		return
 	}
-	if e.GrantDurationUnit == types.EntitlementGrantDurationUnitSubscriptionPeriod {
+	if e.GrantDurationUnit.FollowsBillingAnchor() {
 		return
 	}
 	e.GrantAllocationBehavior = types.EntitlementGrantAllocationBehaviorFirstUsage
@@ -134,10 +134,9 @@ func (e *Entitlement) GrantDuration() (time.Duration, error) {
 		return 0, ierr.NewError("grant_duration_value is required for grant-based entitlements").
 			Mark(ierr.ErrValidation)
 	}
-	if e.GrantDurationUnit == types.EntitlementGrantDurationUnitSubscriptionPeriod {
-		// subscription_period grants have no fixed duration; the window is
-		// the subscription cycle. Callers must branch on GrantDurationUnit
-		// and never use this returned value for that unit.
+	if e.GrantDurationUnit.FollowsBillingAnchor() {
+		// No fixed duration: the window comes from the billing dates, so callers
+		// branch on GrantDurationUnit and never use this value.
 		return 0, nil
 	}
 	if e.GrantDurationValue == nil {
@@ -323,11 +322,11 @@ func (e *Entitlement) validateGrantConfig() error {
 		return err
 	}
 
-	// subscription_period: no duration_value, no allocation_behavior.
-	if e.GrantDurationUnit == types.EntitlementGrantDurationUnitSubscriptionPeriod {
+	// month and subscription_period: no duration_value, no allocation_behavior.
+	if e.GrantDurationUnit.FollowsBillingAnchor() {
 		if e.GrantDurationValue != nil {
-			return ierr.NewError("grant_duration_value must not be set for subscription_period grants").
-				WithHint("subscription_period grants derive their window from the subscription cycle; omit grant_duration_value").
+			return ierr.NewErrorf("grant_duration_value must not be set for %s grants", e.GrantDurationUnit).
+				WithHintf("%s grants derive their window from the subscription's billing dates; omit grant_duration_value", e.GrantDurationUnit).
 				WithReportableDetails(map[string]interface{}{
 					"grant_duration_value": e.GrantDurationValue,
 					"grant_duration_unit":  e.GrantDurationUnit,
@@ -335,8 +334,8 @@ func (e *Entitlement) validateGrantConfig() error {
 				Mark(ierr.ErrValidation)
 		}
 		if e.GrantAllocationBehavior != "" {
-			return ierr.NewError("grant_allocation_behavior must not be set for subscription_period grants").
-				WithHint("subscription_period grants always align with the cycle; omit grant_allocation_behavior").
+			return ierr.NewErrorf("grant_allocation_behavior must not be set for %s grants", e.GrantDurationUnit).
+				WithHintf("%s grants always align with the subscription's billing dates; omit grant_allocation_behavior", e.GrantDurationUnit).
 				WithReportableDetails(map[string]interface{}{
 					"grant_allocation_behavior": e.GrantAllocationBehavior,
 					"grant_duration_unit":       e.GrantDurationUnit,
@@ -349,7 +348,7 @@ func (e *Entitlement) validateGrantConfig() error {
 	if err != nil {
 		return err
 	}
-	if e.GrantDurationUnit != types.EntitlementGrantDurationUnitSubscriptionPeriod {
+	if !e.GrantDurationUnit.FollowsBillingAnchor() {
 		if dur < types.EntitlementGrantMinDuration {
 			return ierr.NewError("grant_duration must be at least 1 hour").
 				WithReportableDetails(map[string]interface{}{

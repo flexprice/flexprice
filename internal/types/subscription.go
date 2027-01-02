@@ -128,6 +128,17 @@ func BillableSubscriptionStatuses() []SubscriptionStatus {
 	}
 }
 
+// GrantHoldingSubscriptionStatuses returns the statuses in which a subscription has entitlement grants.
+func GrantHoldingSubscriptionStatuses() []SubscriptionStatus {
+	return []SubscriptionStatus{
+		SubscriptionStatusActive,
+		SubscriptionStatusTrialing,
+		SubscriptionStatusDraft,
+		SubscriptionStatusIncomplete,
+		SubscriptionStatusPaused,
+	}
+}
+
 func (s SubscriptionStatus) Validate() error {
 	allowed := AllSubscriptionStatuses()
 

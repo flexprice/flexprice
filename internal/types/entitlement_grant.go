@@ -101,6 +101,7 @@ const (
 	EntitlementGrantDurationUnitHour               EntitlementGrantDurationUnit = "hour"
 	EntitlementGrantDurationUnitDay                EntitlementGrantDurationUnit = "day"
 	EntitlementGrantDurationUnitWeek               EntitlementGrantDurationUnit = "week"
+	EntitlementGrantDurationUnitMonth              EntitlementGrantDurationUnit = "month"
 	EntitlementGrantDurationUnitSubscriptionPeriod EntitlementGrantDurationUnit = "subscription_period"
 )
 
@@ -112,11 +113,12 @@ func (u EntitlementGrantDurationUnit) Validate() error {
 		EntitlementGrantDurationUnitHour,
 		EntitlementGrantDurationUnitDay,
 		EntitlementGrantDurationUnitWeek,
+		EntitlementGrantDurationUnitMonth,
 		EntitlementGrantDurationUnitSubscriptionPeriod,
 	}
 	if !lo.Contains(allowed, u) {
 		return ierr.NewError("invalid entitlement grant duration unit").
-			WithHint("grant_duration_unit must be hour, day, week, or subscription_period").
+			WithHint("grant_duration_unit must be hour, day, week, month, or subscription_period").
 			WithReportableDetails(map[string]interface{}{"grant_duration_unit": u}).
 			Mark(ierr.ErrValidation)
 	}
@@ -125,11 +127,16 @@ func (u EntitlementGrantDurationUnit) Validate() error {
 
 func (u EntitlementGrantDurationUnit) String() string { return string(u) }
 
+// FollowsBillingAnchor reports the units whose windows start and end on the subscription's billing dates.
+func (u EntitlementGrantDurationUnit) FollowsBillingAnchor() bool {
+	return u == EntitlementGrantDurationUnitMonth || u == EntitlementGrantDurationUnitSubscriptionPeriod
+}
+
 // EntitlementGrantDurationOf converts (value, unit) into a time.Duration.
 func EntitlementGrantDurationOf(value int, unit EntitlementGrantDurationUnit) (time.Duration, error) {
-	if unit == EntitlementGrantDurationUnitSubscriptionPeriod {
-		return 0, ierr.NewError("grant_duration is not a fixed duration for subscription_period").
-			WithHint("subscription_period grants derive their window from the subscription cycle; do not call GrantDuration for this unit").
+	if unit.FollowsBillingAnchor() {
+		return 0, ierr.NewErrorf("grant_duration is not a fixed duration for %s", unit).
+			WithHintf("%s grants derive their window from the subscription's billing dates; do not call GrantDuration for this unit", unit).
 			WithReportableDetails(map[string]interface{}{"grant_duration_unit": unit}).
 			Mark(ierr.ErrValidation)
 	}
@@ -171,7 +178,7 @@ const EntitlementGrantMinDuration = time.Hour
 
 // EntitlementGrantAllocationBehavior controls how validFrom is anchored when a
 // grant is opened. Only meaningful for fixed-duration units (hour, day, week);
-// ignored for subscription_period. Empty string is treated as first_usage.
+// ignored for month and subscription_period. Empty string is treated as first_usage.
 type EntitlementGrantAllocationBehavior string
 
 const (

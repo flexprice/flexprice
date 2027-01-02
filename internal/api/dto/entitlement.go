@@ -34,8 +34,11 @@ type CreateEntitlementRequest struct {
 	ConfigValue         map[string]interface{}            `json:"config_value,omitempty"`
 
 	// Grant config — optional. All-or-nothing; see entitlement.validateGrantConfig.
-	GrantMeasure            types.EntitlementGrantMeasure            `json:"grant_measure,omitempty"`
-	GrantDurationValue      *int                                     `json:"grant_duration_value,omitempty"`
+	GrantMeasure       types.EntitlementGrantMeasure `json:"grant_measure,omitempty"`
+	GrantDurationValue *int                          `json:"grant_duration_value,omitempty"`
+	// GrantDurationUnit is how often the quota resets. month resets on the subscription's monthly billing
+	// dates whatever its billing period; subscription_period resets once per billing period. Both take no
+	// grant_duration_value and no grant_allocation_behavior.
 	GrantDurationUnit       types.EntitlementGrantDurationUnit       `json:"grant_duration_unit,omitempty"`
 	GrantAllocationBehavior types.EntitlementGrantAllocationBehavior `json:"grant_allocation_behavior,omitempty"`
 	GrantQuota              *decimal.Decimal                         `json:"grant_quota,omitempty" swaggertype:"string"`
@@ -183,9 +186,12 @@ type UpdateEntitlementRequest struct {
 	// Deprecated: use grant_unlimited to remove a ceiling. This flag only remains
 	// for the "back to a legacy usage_limit" case, which metered entitlements are
 	// moving off entirely.
-	ClearGrantConfig        *bool                                     `json:"clear_grant_config,omitempty" swaggerignore:"true"`
-	GrantMeasure            *types.EntitlementGrantMeasure            `json:"grant_measure,omitempty"`
-	GrantDurationValue      *int                                      `json:"grant_duration_value,omitempty"`
+	ClearGrantConfig   *bool                          `json:"clear_grant_config,omitempty" swaggerignore:"true"`
+	GrantMeasure       *types.EntitlementGrantMeasure `json:"grant_measure,omitempty"`
+	GrantDurationValue *int                           `json:"grant_duration_value,omitempty"`
+	// GrantDurationUnit is how often the quota resets. month resets on the subscription's monthly billing
+	// dates whatever its billing period; subscription_period resets once per billing period. Both take no
+	// grant_duration_value and no grant_allocation_behavior.
 	GrantDurationUnit       *types.EntitlementGrantDurationUnit       `json:"grant_duration_unit,omitempty"`
 	GrantAllocationBehavior *types.EntitlementGrantAllocationBehavior `json:"grant_allocation_behavior,omitempty"`
 	GrantQuota              *decimal.Decimal                          `json:"grant_quota,omitempty" swaggertype:"string"`
