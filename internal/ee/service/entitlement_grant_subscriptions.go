@@ -289,7 +289,7 @@ func (s *entitlementService) validateSubscriptionEntitlementGrantSiblings(ctx co
 				Mark(ierr.ErrValidation)
 		}
 		if defaultedMode(e.AggregationMode) == types.EntitlementAggregationModeAdditive &&
-			(!sameGrantWindow(sub, other, e) || other.GrantAllocationBehavior != e.GrantAllocationBehavior) {
+			(resetApart(sub, other, e, clock.Now()) || other.GrantAllocationBehavior != e.GrantAllocationBehavior) {
 			return ierr.NewError("additive subscription entitlement grants must share one window length").
 				WithHint("Give every additive subscription entitlement grant on the subscription the same grant duration.").
 				WithReportableDetails(map[string]any{"subscription_id": e.EntityID, "existing_entitlement_id": other.ID}).

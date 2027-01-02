@@ -630,9 +630,11 @@ func (s *SubscriptionChangeV2Suite) TestPlanChange_RefusesAQuotaThatResetsApartF
 		name    string
 		billing types.BillingPeriod
 		drop    bool
+		cancel  bool
 		wantErr bool
 	}{
 		{name: "addon kept on a quarterly subscription", billing: types.BILLING_PERIOD_QUARTER, wantErr: true},
+		{name: "addon cancelled at period end still holds its quota", billing: types.BILLING_PERIOD_QUARTER, cancel: true, wantErr: true},
 		{name: "addon dropped with the change", billing: types.BILLING_PERIOD_QUARTER, drop: true},
 		{name: "a monthly subscription resets both together", billing: types.BILLING_PERIOD_MONTHLY},
 	}
@@ -657,6 +659,11 @@ func (s *SubscriptionChangeV2Suite) TestPlanChange_RefusesAQuotaThatResetsApartF
 				s.Require().NoError(s.GetStores().PriceRepo.Update(ctx, s.td.proBase, true))
 			}
 			s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+
+			if tc.cancel {
+				association.AddonStatus, association.EndDate = types.AddonStatusCancelled, lo.ToPtr(sub.CurrentPeriodEnd)
+				s.Require().NoError(s.GetStores().AddonAssociationRepo.Update(ctx, association))
+			}
 
 			req := s.changeRequest(s.td.pro.ID, types.ProrationBehaviorCreateProrations)
 			if tc.drop {

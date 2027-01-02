@@ -18,6 +18,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/plan"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -1243,12 +1244,15 @@ func (s *EntitlementGrantSuite) TestCreateEntitlement_MixedDurationsClashOnlyOnA
 		billingPeriod types.BillingPeriod
 		attached      bool
 		ended         bool
+		quotaEndsIn   *time.Duration // from the period start
 		wantErr       bool
 	}{
 		{name: "no subscription holds both", billingPeriod: types.BILLING_PERIOD_QUARTER},
 		{name: "a quarterly subscription holds both", billingPeriod: types.BILLING_PERIOD_QUARTER, attached: true, wantErr: true},
 		{name: "a monthly subscription resets both together", billingPeriod: types.BILLING_PERIOD_MONTHLY, attached: true},
 		{name: "the addon has already ended", billingPeriod: types.BILLING_PERIOD_QUARTER, attached: true, ended: true},
+		{name: "the plan quota ended in an earlier period", billingPeriod: types.BILLING_PERIOD_QUARTER, attached: true, quotaEndsIn: lo.ToPtr(time.Duration(0))},
+		{name: "the plan quota ended within this period", billingPeriod: types.BILLING_PERIOD_QUARTER, attached: true, quotaEndsIn: lo.ToPtr(time.Hour), wantErr: true},
 	}
 	for i, tc := range cases {
 		s.Run(tc.name, func() {
@@ -1271,8 +1275,13 @@ func (s *EntitlementGrantSuite) TestCreateEntitlement_MixedDurationsClashOnlyOnA
 
 			planQuota := s.grantCreateRequest(f.ID, p.ID, types.EntitlementGrantMeasureQuantity, 1, decimal.NewFromInt(4000))
 			planQuota.GrantDurationValue, planQuota.GrantDurationUnit = nil, types.EntitlementGrantDurationUnitSubscriptionPeriod
-			_, err := s.entService.CreateEntitlement(ctx, planQuota)
+			created, err := s.entService.CreateEntitlement(ctx, planQuota)
 			s.Require().NoError(err)
+			if tc.quotaEndsIn != nil {
+				created.EndDate = lo.ToPtr(sub.CurrentPeriodStart.Add(*tc.quotaEndsIn))
+				_, err = s.GetStores().EntitlementRepo.Update(ctx, created.Entitlement)
+				s.Require().NoError(err)
+			}
 
 			addonQuota := planQuota
 			addonQuota.EntityType, addonQuota.EntityID = types.ENTITLEMENT_ENTITY_TYPE_ADDON, addonID
@@ -1280,6 +1289,8 @@ func (s *EntitlementGrantSuite) TestCreateEntitlement_MixedDurationsClashOnlyOnA
 			_, err = s.entService.CreateEntitlement(ctx, addonQuota)
 			if tc.wantErr {
 				s.Require().ErrorContains(err, "must share grant_duration")
+				s.Equal(f.Name+" already has a quota that resets every billing period on this subscription. "+
+					"This one resets monthly. Give both the same reset.", ierr.Hint(err))
 				return
 			}
 			s.Require().NoError(err)
@@ -2867,6 +2878,7 @@ func (s *EntitlementGrantSuite) TestCreateEntitlement_NeverMeterValidation() {
 		{"supported", types.AggregationSum, types.ResetUsageNever, types.EntitlementGrantMeasureQuantity, types.EntitlementGrantDurationUnitSubscriptionPeriod, types.EntitlementAggregationModeAdditive, types.ENTITLEMENT_ENTITY_TYPE_PLAN, ""},
 		{"amount", types.AggregationSum, types.ResetUsageNever, types.EntitlementGrantMeasureAmount, types.EntitlementGrantDurationUnitSubscriptionPeriod, types.EntitlementAggregationModeAdditive, types.ENTITLEMENT_ENTITY_TYPE_PLAN, "quantity measure"},
 		{"day", types.AggregationSum, types.ResetUsageNever, types.EntitlementGrantMeasureQuantity, types.EntitlementGrantDurationUnitDay, types.EntitlementAggregationModeAdditive, types.ENTITLEMENT_ENTITY_TYPE_PLAN, "subscription_period duration"},
+		{"month", types.AggregationSum, types.ResetUsageNever, types.EntitlementGrantMeasureQuantity, types.EntitlementGrantDurationUnitMonth, types.EntitlementAggregationModeAdditive, types.ENTITLEMENT_ENTITY_TYPE_PLAN, "subscription_period duration"},
 		{"parallel", types.AggregationSum, types.ResetUsageNever, types.EntitlementGrantMeasureQuantity, types.EntitlementGrantDurationUnitSubscriptionPeriod, types.EntitlementAggregationModeParallel, types.ENTITLEMENT_ENTITY_TYPE_PLAN, "parallel grants"},
 		{"addon", types.AggregationSum, types.ResetUsageNever, types.EntitlementGrantMeasureQuantity, types.EntitlementGrantDurationUnitSubscriptionPeriod, types.EntitlementAggregationModeAdditive, types.ENTITLEMENT_ENTITY_TYPE_ADDON, ""},
 		{"count", types.AggregationCount, types.ResetUsageNever, types.EntitlementGrantMeasureQuantity, types.EntitlementGrantDurationUnitSubscriptionPeriod, types.EntitlementAggregationModeAdditive, types.ENTITLEMENT_ENTITY_TYPE_PLAN, "SUM aggregation"},
@@ -2888,13 +2900,14 @@ func (s *EntitlementGrantSuite) TestCreateEntitlement_NeverMeterValidation() {
 			req := dto.CreateEntitlementRequest{EntityType: tc.entity, EntityID: p.ID, FeatureID: f.ID,
 				FeatureType: types.FeatureTypeMetered, IsEnabled: true, GrantMeasure: tc.measure,
 				GrantDurationUnit: tc.duration, GrantQuota: lo.ToPtr(decimal.NewFromInt(100)), AggregationMode: tc.mode}
-			if tc.duration != types.EntitlementGrantDurationUnitSubscriptionPeriod {
+			if !tc.duration.FollowsBillingAnchor() {
 				req.GrantDurationValue = lo.ToPtr(1)
 			}
 			_, err := s.entService.CreateEntitlement(ctx, req)
 			if tc.wantError != "" {
 				s.Require().Error(err)
 				s.Contains(err.Error(), tc.wantError)
+				s.Contains(ierr.Hint(err), "usage never resets")
 			} else {
 				s.NoError(err)
 			}

@@ -2,6 +2,7 @@ package entitlement
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/flexprice/flexprice/ent"
@@ -127,6 +128,26 @@ func (e *Entitlement) ApplyGrantDefaults() {
 		return
 	}
 	e.GrantAllocationBehavior = types.EntitlementGrantAllocationBehaviorFirstUsage
+}
+
+// SameGrantDuration reports whether two quotas are configured with the same duration.
+func (e *Entitlement) SameGrantDuration(other *Entitlement) bool {
+	return e.GrantDurationUnit == other.GrantDurationUnit &&
+		lo.FromPtr(e.GrantDurationValue) == lo.FromPtr(other.GrantDurationValue)
+}
+
+// GrantResetText is how often the quota resets, worded for an error message, such as "monthly" or "every 5 days".
+func (e *Entitlement) GrantResetText() string {
+	switch e.GrantDurationUnit {
+	case types.EntitlementGrantDurationUnitMonth:
+		return "monthly"
+	case types.EntitlementGrantDurationUnitSubscriptionPeriod:
+		return "every billing period"
+	}
+	if value := lo.FromPtr(e.GrantDurationValue); value > 1 {
+		return fmt.Sprintf("every %d %ss", value, e.GrantDurationUnit)
+	}
+	return fmt.Sprintf("every %s", e.GrantDurationUnit)
 }
 
 func (e *Entitlement) GrantDuration() (time.Duration, error) {

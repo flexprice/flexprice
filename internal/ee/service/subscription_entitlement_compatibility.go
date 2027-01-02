@@ -59,24 +59,22 @@ func (s *subscriptionGrantService) validateResetPeriods(
 			}
 
 			for _, featureEntitlement := range featuredEntitlmentHoldersMap[incomingEntitlement.FeatureID] {
-				held, incoming := featureEntitlement.ec, incomingEntitlement.Entitlement
-				bothGrants := held.HasGrantConfig() && incoming.HasGrantConfig()
-				agree := held.UsageResetPeriod == incoming.UsageResetPeriod
-				if bothGrants {
-					agree = sameGrantWindow(req.Sub, held, incoming)
-				}
-				if agree {
-					continue
-				}
-
 				// A config already gone by the time this entry lands cannot conflict with it.
 				if featureEntitlement.departsAt != nil && !featureEntitlement.departsAt.After(grantSource.EffectiveDate) {
 					continue
 				}
 
-				if bothGrants {
-					return grantWindowConflictError(req.Sub.ID, held, incoming)
+				held, incoming := featureEntitlement.ec, incomingEntitlement.Entitlement
+				if held.HasGrantConfig() && incoming.HasGrantConfig() {
+					if resetApart(req.Sub, held, incoming, grantSource.EffectiveDate) {
+						return grantWindowConflictError(ctx, s.FeatureRepo, req.Sub.ID, held, incoming)
+					}
+					continue
 				}
+				if held.UsageResetPeriod == incoming.UsageResetPeriod {
+					continue
+				}
+
 				return ierr.NewError("metered feature usage reset period conflict").
 					WithHintf("Feature %s is already measured over %s, but this addon measures it over %s",
 						incoming.FeatureID, held.UsageResetPeriod, incoming.UsageResetPeriod).

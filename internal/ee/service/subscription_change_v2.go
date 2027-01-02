@@ -241,24 +241,24 @@ func (s *subscriptionService) validatePlanChangeGrantWindows(ctx context.Context
 		return err
 	}
 
-	keptAddons := make(map[string]bool)
+	leaving := make(map[string]bool)
 	for _, change := range r.changes {
-		if change.EntityType == types.SubscriptionChangeEntityTypeAddonAssociation && change.Behaviour != types.EntityChangeBehaviourDrop {
-			keptAddons[change.ReferenceID] = true
+		if change.EntityType == types.SubscriptionChangeEntityTypeAddonAssociation && change.Behaviour == types.EntityChangeBehaviourDrop {
+			leaving[change.ReferenceID] = true
 		}
 	}
-	closing := lo.KeyBy(r.closingEntitlementOverrides, func(ec *entitlement.Entitlement) string { return ec.ID })
+	for _, override := range r.closingEntitlementOverrides {
+		leaving[override.ID] = true
+	}
 
 	for _, ecs := range ecsByFeature {
-		for _, incoming := range ecs {
-			if incoming.EntityType != types.ENTITLEMENT_ENTITY_TYPE_PLAN {
-				continue
-			}
-			for _, kept := range ecs {
-				leaving := closing[kept.ID] != nil ||
-					(kept.EntityType == types.ENTITLEMENT_ENTITY_TYPE_ADDON && !keptAddons[kept.EntityID])
-				if !leaving && !sameGrantWindow(r.updatedSub, kept, incoming) {
-					return grantWindowConflictError(r.currentSub.ID, kept, incoming)
+		staying := lo.Reject(ecs, func(ec *entitlement.Entitlement, _ int) bool {
+			return leaving[ec.ID] || leaving[ec.EntityID]
+		})
+		for i, ec := range staying {
+			for _, other := range staying[:i] {
+				if resetApart(r.updatedSub, other, ec, r.effectiveAt) {
+					return grantWindowConflictError(ctx, s.FeatureRepo, r.currentSub.ID, other, ec)
 				}
 			}
 		}

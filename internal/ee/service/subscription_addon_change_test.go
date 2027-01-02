@@ -942,6 +942,31 @@ func (s *SubscriptionServiceSuite) TestAddonAttach_Markup() {
 	}
 }
 
+func (s *SubscriptionServiceSuite) TestAddonCompat_PlanQuotaThatEndedEarlierDoesNotConflict() {
+	ctx := s.GetContext()
+	sub := *s.testData.subscription
+	sub.BillingPeriod, sub.BillingPeriodCount = types.BILLING_PERIOD_QUARTER, 1
+	featureID := s.seedGrantFeature("feat_ended_quota")
+	s.seedGrantAddon("addon_ended_quota", "ent_addon_ended_quota", featureID, 100, "")
+	monthly := s.ecByID("ent_addon_ended_quota")
+	monthly.GrantDurationUnit, monthly.GrantDurationValue = types.EntitlementGrantDurationUnitMonth, nil
+	_, err := s.GetStores().EntitlementRepo.Update(ctx, monthly)
+	s.Require().NoError(err)
+
+	planQuota := *monthly
+	planQuota.ID, planQuota.EntityType, planQuota.EntityID = "ent_plan_ended_quota", types.ENTITLEMENT_ENTITY_TYPE_PLAN, sub.PlanID
+	planQuota.GrantDurationUnit, planQuota.EndDate = types.EntitlementGrantDurationUnitSubscriptionPeriod, lo.ToPtr(sub.CurrentPeriodStart)
+	stored, err := s.GetStores().EntitlementRepo.Create(ctx, &planQuota)
+	s.Require().NoError(err)
+	change := AddonChangeRequest{Subscription: &sub, Adds: []AddonAdd{s.addEntry("addon_ended_quota", s.testData.now)}}
+	s.Require().NoError(s.compatOf(change))
+
+	stored.EndDate = lo.ToPtr(sub.CurrentPeriodStart.Add(time.Hour))
+	_, err = s.GetStores().EntitlementRepo.Update(ctx, stored)
+	s.Require().NoError(err)
+	s.Require().ErrorContains(s.compatOf(change), "must share grant_duration")
+}
+
 // Grants are compared by the window they reset on, never by usage_reset_period.
 func (s *SubscriptionServiceSuite) TestAddonCompat_GrantsCompareTheirWindows() {
 	cases := []struct {

@@ -33,6 +33,25 @@ func fullGrant() *Entitlement {
 	return e
 }
 
+func TestEntitlement_GrantResetText(t *testing.T) {
+	cases := []struct {
+		unit  types.EntitlementGrantDurationUnit
+		value *int
+		want  string
+	}{
+		{types.EntitlementGrantDurationUnitMonth, nil, "monthly"},
+		{types.EntitlementGrantDurationUnitSubscriptionPeriod, nil, "every billing period"},
+		{types.EntitlementGrantDurationUnitDay, lo.ToPtr(1), "every day"},
+		{types.EntitlementGrantDurationUnitHour, lo.ToPtr(5), "every 5 hours"},
+	}
+	for _, tc := range cases {
+		e := &Entitlement{GrantDurationUnit: tc.unit, GrantDurationValue: tc.value}
+		if got := e.GrantResetText(); got != tc.want {
+			t.Errorf("GrantResetText() = %q, want %q", got, tc.want)
+		}
+	}
+}
+
 func TestEntitlement_Validate_LegacyStillWorks(t *testing.T) {
 	e := baseEntitlement()
 	if err := e.Validate(); err != nil {
