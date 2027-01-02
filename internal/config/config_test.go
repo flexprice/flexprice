@@ -190,6 +190,7 @@ func TestBillingConfig_IsSelfBillingEnabled(t *testing.T) {
 		{"http 127.0.0.1", with(func(c *BillingConfig) { c.APIHost = "http://127.0.0.1:8080/v1" }), true},
 		{"http ::1", with(func(c *BillingConfig) { c.APIHost = "http://[::1]:8080/v1" }), true},
 		{"explicit provider", with(func(c *BillingConfig) { c.PaymentProvider = types.CheckoutPaymentProviderRazorpay }), true},
+		{"moyasar provider", with(func(c *BillingConfig) { c.PaymentProvider = types.CheckoutPaymentProviderMoyasar }), true},
 		{"unknown provider", with(func(c *BillingConfig) { c.PaymentProvider = "paypal" }), false},
 		{"legacy only", BillingConfig{TenantID: "t_billing", EnvironmentID: "env"}, false},
 	}
@@ -479,6 +480,34 @@ func TestExportEmailAvailable(t *testing.T) {
 			if got := c.ExportEmailSender(); got != tt.sender {
 				t.Errorf("sender got %q want %q", got, tt.sender)
 			}
+		})
+	}
+}
+
+func TestBillingConfig_TrialCurrency(t *testing.T) {
+	assert.Equal(t, "usd", BillingConfig{}.TrialCurrency())
+	assert.Equal(t, "sar", BillingConfig{Currency: "SAR"}.TrialCurrency())
+}
+
+func TestBillingConfig_ValidateCurrency(t *testing.T) {
+	tests := []struct {
+		name     string
+		enabled  bool
+		provider types.CheckoutPaymentProvider
+		currency string
+		wantErr  bool
+	}{
+		{name: "moyasar with sar is accepted", enabled: true, provider: types.CheckoutPaymentProviderMoyasar, currency: "sar"},
+		{name: "moyasar with upper case SAR is accepted", enabled: true, provider: types.CheckoutPaymentProviderMoyasar, currency: "SAR"},
+		{name: "moyasar with usd is rejected", enabled: true, provider: types.CheckoutPaymentProviderMoyasar, currency: "usd", wantErr: true},
+		{name: "moyasar with no currency falls back to usd and is rejected", enabled: true, provider: types.CheckoutPaymentProviderMoyasar, wantErr: true},
+		{name: "stripe with usd is accepted", enabled: true, provider: types.CheckoutPaymentProviderStripe, currency: "usd"},
+		{name: "moyasar with usd is ignored when self-billing is off", provider: types.CheckoutPaymentProviderMoyasar, currency: "usd"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := BillingConfig{Enabled: tt.enabled, PaymentProvider: tt.provider, Currency: tt.currency}.validateCurrency()
+			assert.Equal(t, tt.wantErr, err != nil)
 		})
 	}
 }

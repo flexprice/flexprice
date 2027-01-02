@@ -437,6 +437,8 @@ billing:
   # Empty matches unscoped tenants. Each scope needs its own Temporal namespace for the hourly schedule.
   # Use the same scope on its API, admin and worker processes.
   tenant_scope: ""
+  # Currency self-serve customers are billed in; must be one the payment provider settles, e.g. sar for moyasar (FLEXPRICE_BILLING_CURRENCY)
+  currency: "usd"
 
 s3:
   enabled: false

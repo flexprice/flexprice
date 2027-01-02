@@ -154,6 +154,7 @@ func (s *PaymentProviderResolverSuite) TestMoyasarListsSavedCards() {
 	s.ElementsMatch([]types.IntegrationCapability{
 		{Type: types.IntegrationCapabilityAutoCharge},
 		{Type: types.IntegrationCapabilityListPaymentMethods},
+		{Type: types.IntegrationCapabilityCheckout},
 	}, got[0].Capabilities)
 
 	gw, err := s.svc.ResolveProvider(s.GetContext(), "cust_1", types.IntegrationCapabilityListPaymentMethods, "")

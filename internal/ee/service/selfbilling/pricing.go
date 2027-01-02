@@ -110,7 +110,7 @@ func (c *remoteClient) CanStartTrial(ctx context.Context, planID string) (bool, 
 		if !activePricing(lo.FromPtr(p.Status), p.StartDate, p.EndDate, now) {
 			continue
 		}
-		if !strings.EqualFold(lo.FromPtr(p.Currency), trialCurrency) {
+		if !strings.EqualFold(lo.FromPtr(p.Currency), c.currency) {
 			continue
 		}
 		period := lo.FromPtr(p.BillingPeriod)
@@ -160,7 +160,7 @@ func (c *remoteClient) planOffer(ctx context.Context, plan *sdktypes.PlanRespons
 
 	for i := range plan.Prices {
 		p := &plan.Prices[i]
-		if !activePricing(lo.FromPtr(p.Status), p.StartDate, p.EndDate, now) || !strings.EqualFold(lo.FromPtr(p.Currency), trialCurrency) {
+		if !activePricing(lo.FromPtr(p.Status), p.StartDate, p.EndDate, now) || !strings.EqualFold(lo.FromPtr(p.Currency), c.currency) {
 			continue
 		}
 

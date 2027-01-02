@@ -1753,6 +1753,15 @@ func (f *Factory) GetCheckoutProvider(ctx context.Context, provider types.Checko
 			InvoiceSvc:  invoiceSvc,
 			Logger:      f.logger,
 		}, nil
+	case types.CheckoutPaymentProviderMoyasar:
+		i, err := f.GetMoyasarIntegration(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return &moyasar.CheckoutAdapter{
+			Client:     i.Client,
+			PaymentSvc: i.PaymentSvc,
+		}, nil
 	default:
 		return nil, ierr.NewError("payment provider not supported for checkout").
 			WithHintf("%s does not support hosted checkout sessions", provider).

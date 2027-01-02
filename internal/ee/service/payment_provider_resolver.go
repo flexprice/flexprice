@@ -41,6 +41,7 @@ var gatewayCapabilities = map[types.PaymentGatewayType][]types.IntegrationCapabi
 	types.PaymentGatewayTypeMoyasar: {
 		types.IntegrationCapabilityAutoCharge,
 		types.IntegrationCapabilityListPaymentMethods,
+		types.IntegrationCapabilityCheckout,
 	},
 	types.PaymentGatewayTypeNomod: {
 		types.IntegrationCapabilityPaymentLink,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
 
@@ -729,4 +730,41 @@ func (s *PaymentService) GetCustomerPaymentMethods(
 		"count", len(paymentMethods))
 
 	return paymentMethods, nil
+}
+
+// CreateCheckoutInvoice opens a Moyasar hosted invoice, Moyasar's hosted payment page, for a checkout payment.
+func (s *PaymentService) CreateCheckoutInvoice(ctx context.Context, req interfaces.CheckoutProviderRequest) (*CreateInvoiceResponse, error) {
+	currency := strings.ToUpper(req.Currency)
+	amountInSmallestUnit, err := convertToSmallestUnit(req.Amount, currency)
+	if err != nil {
+		return nil, err
+	}
+
+	invoiceReq := &CreateInvoiceRequest{
+		Amount:      int(amountInSmallestUnit),
+		Currency:    currency,
+		Description: fmt.Sprintf("%s: %s", DefaultInvoiceLabel, req.InvoiceID),
+		SuccessURL:  req.SuccessURL,
+		BackURL:     req.CancelURL,
+		Metadata: lo.Assign(req.Metadata, map[string]string{
+			"flexprice_payment_id":  req.PaymentID,
+			"flexprice_invoice_id":  req.InvoiceID,
+			"flexprice_customer_id": req.CustomerID,
+		}),
+	}
+	if req.ExpiresAt != nil {
+		invoiceReq.ExpiredAt = req.ExpiresAt.UTC().Format(time.RFC3339)
+	}
+
+	moyasarInvoice, err := s.client.CreateInvoice(ctx, invoiceReq)
+	if err != nil {
+		return nil, err
+	}
+
+	s.logger.Info(ctx, "opened Moyasar hosted invoice for checkout",
+		"moyasar_invoice_id", moyasarInvoice.ID,
+		"flexprice_payment_id", req.PaymentID,
+		"invoice_id", req.InvoiceID)
+
+	return moyasarInvoice, nil
 }
