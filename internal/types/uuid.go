@@ -138,6 +138,7 @@ const (
 	UUID_PREFIX_SYSTEM_EVENT                     = "sys_event"
 	UUID_PREFIX_COMMITMENT_BUCKET                = "bucket"
 	UUID_PREFIX_INCOMING_WEBHOOK_EVENT           = "fp_webhook"
+	UUIDPrefixAnalyticsRollupConfig              = "arcfg"
 	UUID_PREFIX_ANALYTICS_VIEW                   = "aview"
 	UUID_PREFIX_REVENUE_FACT                     = "revfact"
 	UUIDPrefixARRFact                            = "arr"

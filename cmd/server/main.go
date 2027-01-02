@@ -174,6 +174,8 @@ func main() {
 			repository.NewEventRepository,
 			repository.NewProcessedEventRepository,
 			repository.NewMeterUsageRepository,
+			repository.NewRollupConfigRepository,
+			repository.NewMeterUsageExpandedRepository,
 			repository.NewUsageAnalyticsRepository,
 			repository.NewActivityRepository,
 			repository.NewMeterRepository,
@@ -419,6 +421,7 @@ func main() {
 			service.NewWorkflowExecutionService,
 			service.NewWorkflowService,
 			service.NewAnalyticsService,
+			service.NewAnalyticsRollupConfigService,
 			service.NewUsageAnalyticsService,
 		),
 	)

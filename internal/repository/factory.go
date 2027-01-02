@@ -459,3 +459,11 @@ func NewEventDeletionRequestRepository(p RepositoryParams) events.DeletionReques
 func NewEventDeletionLogRepository(p RepositoryParams) events.DeletedEventsLogRepository {
 	return clickhouseRepo.NewEventDeletionLogRepository(p.ClickHouseDB, p.Logger)
 }
+
+func NewRollupConfigRepository(p RepositoryParams) usageanalytics.RollupConfigRepository {
+	return entRepo.NewRollupConfigRepository(p.EntClient, p.RedisCache)
+}
+
+func NewMeterUsageExpandedRepository(p RepositoryParams) usageanalytics.MeterUsageExpandedRepository {
+	return clickhouseRepo.NewMeterUsageExpandedRepository(p.ClickHouseDB)
+}

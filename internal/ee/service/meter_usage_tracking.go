@@ -389,6 +389,7 @@ func (s *meterUsageTrackingService) processBulkMessage(ctx context.Context, msg 
 	if s.Config.BulkMeterUsageTracking.PostInsertSideEffectsEnabled {
 		s.runBulkMeterUsagePostInsertSideEffects(ctx, eventsToInsert)
 	}
+	s.recordExpandedUsage(ctx, records)
 	return nil
 }
 
@@ -424,6 +425,7 @@ func (s *meterUsageTrackingService) processMessage(ctx context.Context, msg *mes
 		ctx = context.WithValue(ctx, types.CtxEnvironmentID, environmentID)
 	}
 
+	event.TenantID, event.EnvironmentID = tenantID, environmentID
 	event.EventName = strings.TrimSpace(event.EventName)
 
 	if tenantID == "" || environmentID == "" {
@@ -574,6 +576,7 @@ func (s *meterUsageTrackingService) processEvent(ctx context.Context, event *eve
 	// 2. Running the customer onboarding workflow
 	// 3. Checking for spend breaches and logging alerts
 	s.runMeterUsagePostInsertSideEffects(ctx, event, records)
+	s.recordExpandedUsage(ctx, records)
 
 	return nil
 }
