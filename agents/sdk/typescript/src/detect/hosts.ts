@@ -1,6 +1,9 @@
 /** The hosts the SDK recognizes, and the provider each one belongs to. */
 const PROVIDER_HOSTS: ReadonlyArray<readonly [host: string, provider: string]> = [
   ["api.anthropic.com", "anthropic"],
+  ["api.openai.com", "openai"],
+  ["openai.azure.com", "azure"],
+  ["openrouter.ai", "openrouter"],
 ];
 
 /**

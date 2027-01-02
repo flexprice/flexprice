@@ -21,7 +21,16 @@ export default defineConfig(
         {
           patterns: [
             {
-              group: ["openai", "openai/*", "@anthropic-ai/sdk", "@anthropic-ai/sdk/*", "@flexprice/sdk", "@flexprice/sdk/*"],
+              group: [
+                "openai",
+                "openai/*",
+                "@anthropic-ai/sdk",
+                "@anthropic-ai/sdk/*",
+                "@openrouter/sdk",
+                "@openrouter/sdk/*",
+                "@flexprice/sdk",
+                "@flexprice/sdk/*",
+              ],
               allowTypeImports: true,
               message: "Import only types from this package. The SDK must not load it at runtime.",
             },

@@ -2,7 +2,11 @@
 
 Meters calls to LLM providers and sends one usage event per call to FlexPrice, so each customer's model usage can be tracked and billed. You wrap the LLM client you already use, and your app's code stays the same.
 
-**Status:** in development. Not released yet. The Anthropic client is supported so far.
+**Status:** early. It meters the Anthropic, OpenAI and OpenRouter clients.
+
+```sh
+npm install @flexprice/agent-sdk
+```
 
 ## Requirements
 
@@ -10,6 +14,8 @@ Meters calls to LLM providers and sends one usage event per call to FlexPrice, s
 - The package is ESM only. A CommonJS app can `require` it on Node 22.12 or newer. Before that, load it with `await import("@flexprice/agent-sdk")`.
 - A TypeScript project that compiles to CommonJS needs `module` set to `nodenext`. With `node16` or `node18`, TypeScript refuses to `require` an ESM-only package.
 - For Anthropic: `@anthropic-ai/sdk` 0.101.0 or newer. The SDK hooks in through the client's middleware, which older versions do not have.
+- For OpenAI: `openai` 5.0.0 or newer. The SDK hooks in through the client's `fetch` and `withOptions()`. Azure OpenAI's client is covered too.
+- For OpenRouter: `@openrouter/sdk`. The SDK hooks in through the client's `afterSuccess` hooks.
 
 ## Quick start with Anthropic
 
@@ -31,15 +37,63 @@ const message = await claude.withCustomer("acme-corp").messages.create({
 });
 ```
 
+## Quick start with OpenAI
+
+```ts
+import OpenAI from "openai";
+import { createAgentMeter } from "@flexprice/agent-sdk";
+
+const meter = createAgentMeter();
+const gpt = meter.wrap(new OpenAI());
+
+// Chat Completions and the Responses API, streamed or not.
+const completion = await gpt.withCustomer("acme-corp").chat.completions.create({
+  model: "gpt-5",
+  messages: [{ role: "user", content: "Hello" }],
+});
+```
+
+## Quick start with OpenRouter
+
+```ts
+import { OpenRouter } from "@openrouter/sdk";
+import { createAgentMeter } from "@flexprice/agent-sdk";
+
+const meter = createAgentMeter();
+const router = meter.wrap(new OpenRouter());
+
+const result = await router.withCustomer("acme-corp").chat.send({
+  chatRequest: { model: "anthropic/claude-sonnet-5-5", messages: [{ role: "user", content: "Hello" }] },
+});
+```
+
+The OpenAI client pointed at OpenRouter, `new OpenAI({ baseURL: "https://openrouter.ai/api/v1" })`, is metered the same way.
+
 Set `FLEXPRICE_API_KEY` to your FlexPrice API key and `FLEXPRICE_BASE_URL` to your region's API URL: `https://us.api.flexprice.io/v1`, or `https://api.cloud.flexprice.io/v1` for India. There is no default region. Passing `apiKey` or `baseUrl` to `createAgentMeter` wins over the variable, and a missing one throws when the app starts.
 
 Events are sent in batches in the background. In a serverless function, or before the process exits, call `await meter.flush()` to send what is waiting. It waits up to 10 seconds, or the timeout you pass, such as `meter.flush(5000)`. Events it could not send by then are reported as a problem, and are lost if the process exits. `await meter.shutdown()` does the same and then stops metering. Neither sends while FlexPrice has asked the SDK to wait before retrying, such as after a refused API key or a `Retry-After`: they wait for that only until their timeout.
 
 ## What is metered
 
-Every successful call that creates a message: `messages.create`, streamed or not, `messages.stream()`, `beta.messages.create`, and each call the tool runner makes. A call that fails is not metered, and a call the client retries counts once.
+Every successful call that creates a message or a response, streamed or not:
 
-A stream is metered when it ends, with the tokens that had arrived by then. That includes a stream the app stops reading early, marked `cut_short`, and one whose connection breaks, marked `error`.
+- **Anthropic:** `messages.create`, `messages.stream()`, `beta.messages.create`, and each call the tool runner makes.
+- **OpenAI:** `chat.completions.create`, `.parse()`, `.stream()` and `runTools()`, and `responses.create`, `.parse()` and `.stream()`.
+- **OpenRouter:** `chat.send` and `responses.send`.
+
+A call that fails is not metered, and a call the client retries counts once. Other calls, such as embeddings, are left alone.
+
+A stream is metered when it ends. An Anthropic stream is metered with the tokens that had arrived by then. That includes a stream the app stops reading early, marked `cut_short`, and one whose connection breaks, marked `error`.
+
+OpenAI and OpenRouter send usage only at the end of a stream. So a stream stopped early or broken has no usage, and is reported as a problem instead of being metered.
+
+### OpenAI chat streams
+
+OpenAI sends a chat stream's usage only when the request sets `stream_options.include_usage`. The SDK adds it to the request, and hides the extra chunk that carries the usage from the app, so the app gets the chunks it would get without the SDK. With the flag on, OpenAI also puts `usage: null` on every other chunk.
+
+- If the app sets the flag itself, nothing is added or hidden.
+- If a host explicitly rejects the flag, the app's own request is sent again as it was. When that works, the host is remembered and never gets the flag again, and its chat streams are reported as not metered. Unrelated errors are passed through without another request.
+- On OpenRouter nothing is added, since it always sends usage.
 
 ## Who is billed
 
@@ -68,6 +122,7 @@ One `model.usage` event per call. Its properties include:
 | `cache_write_tokens`, `cache_write_1h_tokens` | Input tokens written to the prompt cache. Writes kept for 1 hour are counted apart, since they cost more |
 | `provider`, `model`, `streamed` | Where the call went, and whether it was streamed |
 | `response_id` | The provider's id for the response, such as Anthropic's `msg_...`, to trace a call back to the provider. The event's own id is always a new one the SDK makes |
+| `cost_usd` | What a gateway says the call cost, such as OpenRouter's `usage.cost`, as plain decimal text |
 | `outcome` | How it ended: `completed`, `max_tokens`, `refused`, `cut_short` or `error` |
 | `raw_*` | The provider's usage block, as it arrived |
 
@@ -105,6 +160,33 @@ The provider's usage block only. It is flattened to one nested level (`cache_cre
 
 A stream takes the input counts from `message_start` and the output counts from `message_delta`.
 
+**OpenAI and OpenRouter, Chat Completions** (`openai.chat`)
+
+| Property | From |
+|---|---|
+| `input_tokens` | `prompt_tokens`, less the cached tokens and cache writes counted inside it |
+| `cache_read_tokens` | `prompt_tokens_details.cached_tokens` |
+| `cache_write_tokens` | `prompt_tokens_details.cache_write_tokens` (OpenRouter) |
+| `output_tokens` | `completion_tokens`, reasoning included |
+| `cost_usd` | `usage.cost` (OpenRouter) |
+| `outcome` | `finish_reason`: `length` gives `max_tokens`, `content_filter` gives `refused`, `error` gives `error`, anything else gives `completed` |
+
+A stream takes everything from its last chunk, the one that carries the usage.
+
+**OpenAI and OpenRouter, Responses** (`openai.responses`)
+
+| Property | From |
+|---|---|
+| `input_tokens` | `input_tokens`, less `input_tokens_details.cached_tokens` |
+| `cache_read_tokens` | `input_tokens_details.cached_tokens` |
+| `output_tokens` | `output_tokens`, reasoning included |
+| `cost_usd` | `usage.cost` (OpenRouter) |
+| `outcome` | `incomplete_details.reason`: `max_output_tokens` gives `max_tokens`, `content_filter` gives `refused`. A `failed` status gives `error`, anything else gives `completed` |
+
+A stream takes everything from `response.completed`, `response.incomplete` or `response.failed`.
+
+The provider comes from the host: `api.openai.com` gives `openai`, `*.openai.azure.com` gives `azure`, and `openrouter.ai` gives `openrouter`. On OpenRouter, the model names its maker, such as `anthropic/claude-sonnet-5-5`. A call through the OpenRouter client has no `requested_model`, since its hook sees only the answer.
+
 ### Example
 
 A stream that the app stopped reading early (most properties left out):
@@ -138,7 +220,7 @@ The one exception is setup. `createAgentMeter` throws a `TypeError` for a bad op
 
 ## Trying it with real keys
 
-[`examples/anthropic.mjs`](examples/anthropic.mjs) makes two real calls through a metered client, one streamed, and sends their events to FlexPrice. The top of the file says which keys to put in `.env`, which git ignores. Use a FlexPrice sandbox environment. Pass `debug: true` to `createAgentMeter` to log each event as it is built.
+[`examples/anthropic.mjs`](examples/anthropic.mjs), [`examples/openai.mjs`](examples/openai.mjs) and [`examples/openrouter.mjs`](examples/openrouter.mjs) each make two real calls through a metered client, one streamed, and send their events to FlexPrice. The top of each file says which keys to put in `.env`, which git ignores. Use a FlexPrice sandbox environment. Pass `debug: true` to `createAgentMeter` to log each event as it is built.
 
 ## Working on it
 
