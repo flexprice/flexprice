@@ -1,8 +1,8 @@
 {
   "name": "@flexprice/agent-sdk",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
   "description": "Meters LLM calls and sends usage events to FlexPrice.",
+  "license": "AGPL-3.0",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -26,8 +26,10 @@
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "^1.12.0",
+    "@openrouter/sdk": "^1.5.203",
     "@types/node": "^22.20.5",
     "eslint": "^10.15.0",
+    "openai": "^7.72.0",
     "typescript": "~5.8.3",
     "typescript-eslint": "^8.73.0",
     "vitest": "^5.1.1"
