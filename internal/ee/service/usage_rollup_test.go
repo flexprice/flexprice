@@ -818,25 +818,35 @@ func (s *UsageRollupSuite) TestAnalyticsBillingUsesCurrentPeriodRollup() {
 	s.Equal("14", result.TotalAmount.String())
 
 	service := NewMeterUsageService(s.svc.ServiceParams)
-	req := GetSubscriptionMeterUsageRequest{SubscriptionID: sub.ID, StartTime: s.periodStart, EndTime: s.periodEnd, Source: types.UsageSourceAnalytics}
+	req := GetSubscriptionMeterUsageRequest{
+		SubscriptionID: sub.ID,
+		StartTime:      s.periodStart,
+		EndTime:        s.periodEnd,
+		Source:         types.UsageSourceAnalytics,
+	}
 	checkFallback := func(ctx context.Context, req GetSubscriptionMeterUsageRequest) {
 		s.T().Helper()
 		usage, err := service.GetSubscriptionMeterUsage(ctx, &req)
 		s.Require().NoError(err)
 		s.False(usage.fromRollup)
 	}
+
 	checkFallback(withUsageRollupPath(ctx, false), req)
+
 	paused := req
 	paused.PausedPeriods = []types.Period{{Start: day, End: day.Add(time.Hour)}}
 	checkFallback(ctx, paused)
+
 	previous := req
 	previous.StartTime, previous.EndTime = s.periodStart.AddDate(0, -1, 0), s.periodStart
 	checkFallback(ctx, previous)
+
 	split := req
 	line := *items[0]
 	line.StartDate = s.periodStart.Add(30 * time.Minute)
 	split.LineItems = []*subscription.SubscriptionLineItem{&line}
 	checkFallback(ctx, split)
+
 	hourly.err = fmt.Errorf("Redis unavailable")
 	checkFallback(ctx, req)
 }

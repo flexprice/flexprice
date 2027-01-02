@@ -23,11 +23,13 @@ func (a *AnalyticsBackfillActivities) loadPublishedRollupConfig(ctx context.Cont
 	if err := validateRollupScope(ctx); err != nil {
 		return ctx, nil, temporal.NewNonRetryableApplicationError("missing tenant or environment", "InvalidBackfill", err)
 	}
+
 	rollupConfig, err := a.Params.RollupConfigs.Lookup(ctx)
 	if err != nil {
 		return ctx, nil, err
 	}
-	if rollupConfig == nil || rollupConfig.Status != types.StatusPublished || rollupConfig.LiveIngestionFrom == nil || rollupConfig.LiveIngestionFrom.IsZero() {
+	if rollupConfig == nil || rollupConfig.Status != types.StatusPublished ||
+		rollupConfig.LiveIngestionFrom == nil || rollupConfig.LiveIngestionFrom.IsZero() {
 		return ctx, nil, temporal.NewNonRetryableApplicationError("published rollup configuration with an ingestion cutover required", "InvalidBackfill", nil)
 	}
 	return ctx, rollupConfig, nil
@@ -53,7 +55,9 @@ func (a *AnalyticsBackfillActivities) validateBackfillConfig(ctx context.Context
 	if err != nil {
 		return ctx, nil, err
 	}
-	if rollupConfig.ID != backfillConfig.ConfigID || rollupConfig.Version != backfillConfig.ConfigVersion || !rollupConfig.LiveIngestionFrom.Equal(backfillConfig.LiveIngestionFrom) {
+	if rollupConfig.ID != backfillConfig.ConfigID ||
+		rollupConfig.Version != backfillConfig.ConfigVersion ||
+		!rollupConfig.LiveIngestionFrom.Equal(backfillConfig.LiveIngestionFrom) {
 		return ctx, nil, temporal.NewNonRetryableApplicationError("rollup configuration changed", "StaleBackfill", nil)
 	}
 	return ctx, rollupConfig, nil
@@ -76,6 +80,7 @@ func (a *AnalyticsBackfillActivities) BackfillExpandedMeterUsageForDay(ctx conte
 	if err != nil {
 		return err
 	}
+
 	var cursor *events.BackfillCursor
 	for {
 		activity.RecordHeartbeat(ctx)
@@ -83,6 +88,7 @@ func (a *AnalyticsBackfillActivities) BackfillExpandedMeterUsageForDay(ctx conte
 		if err != nil {
 			return err
 		}
+
 		if len(records) > 0 {
 			if err := a.insertExpandedUsagePage(ctx, backfillConfig, rollupConfig, records); err != nil {
 				a.Params.Logger.Error(ctx, "expanded usage backfill page failed",
@@ -92,6 +98,7 @@ func (a *AnalyticsBackfillActivities) BackfillExpandedMeterUsageForDay(ctx conte
 				return err
 			}
 		}
+
 		if nextCursor == nil {
 			return nil
 		}

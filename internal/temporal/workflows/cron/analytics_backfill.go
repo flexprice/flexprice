@@ -40,6 +40,7 @@ func AnalyticsBackfillWorkflow(ctx workflow.Context, input models.AnalyticsBackf
 	expansionCtx := workflow.WithStartToCloseTimeout(ctx, time.Hour)
 	expansionCtx = workflow.WithScheduleToCloseTimeout(expansionCtx, 3*time.Hour)
 	expansionCtx = workflow.WithHeartbeatTimeout(expansionCtx, 5*time.Minute)
+
 	for _, eventDay := range meterUsageDays {
 		if err := workflow.ExecuteActivity(expansionCtx, "BackfillExpandedMeterUsageForDay", backfillConfig, eventDay).Get(ctx, nil); err != nil {
 			return err
@@ -53,18 +54,27 @@ func AnalyticsBackfillWorkflow(ctx workflow.Context, input models.AnalyticsBackf
 		return err
 	}
 	if len(rollupPartitionDates) > 0 {
-		rebuildInput := models.AnalyticsRollupRebuild{BackfillConfig: backfillConfig, PartitionDates: rollupPartitionDates}
+		rebuildInput := models.AnalyticsRollupRebuild{
+			BackfillConfig: backfillConfig,
+			PartitionDates: rollupPartitionDates,
+		}
 		if err := workflow.ExecuteChildWorkflow(ctx, AnalyticsRollupRebuildWorkflow, rebuildInput).Get(ctx, nil); err != nil {
 			return err
 		}
 	}
+
 	return workflow.ExecuteActivity(ctx, "MarkAnalyticsBackfillComplete", backfillConfig).Get(ctx, nil)
 }
 
 func analyticsActivityContext(ctx workflow.Context) workflow.Context {
 	return workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
-		StartToCloseTimeout: 5 * time.Minute, ScheduleToCloseTimeout: 15 * time.Minute,
-		RetryPolicy: &temporal.RetryPolicy{InitialInterval: 5 * time.Second, MaximumInterval: 30 * time.Second, MaximumAttempts: 3},
+		StartToCloseTimeout:    5 * time.Minute,
+		ScheduleToCloseTimeout: 15 * time.Minute,
+		RetryPolicy: &temporal.RetryPolicy{
+			InitialInterval: 5 * time.Second,
+			MaximumInterval: 30 * time.Second,
+			MaximumAttempts: 3,
+		},
 	})
 }
 
@@ -76,14 +86,17 @@ func AnalyticsRollupRebuildWorkflow(ctx workflow.Context, rebuild models.Analyti
 		if partitionDate.IsZero() || !partitionDate.Equal(partitionDate.UTC().Truncate(24*time.Hour)) {
 			return temporal.NewNonRetryableApplicationError("expected UTC bucket date", "InvalidPartition", nil)
 		}
+
 		if untilPartitionReady := models.AnalyticsPartitionReadyAt(partitionDate).Sub(workflow.Now(ctx)); untilPartitionReady > 0 {
 			if err := workflow.Sleep(ctx, untilPartitionReady); err != nil {
 				return err
 			}
 		}
+
 		if err := workflow.ExecuteActivity(ctx, "RebuildDailyRollupPartition", rebuild.BackfillConfig, partitionDate.UTC()).Get(ctx, nil); err != nil {
 			return err
 		}
+
 		if i+1 < len(rebuild.PartitionDates) && (i >= 499 || workflow.GetInfo(ctx).GetContinueAsNewSuggested()) {
 			rebuild.PartitionDates = rebuild.PartitionDates[i+1:]
 			return workflow.NewContinueAsNewError(ctx, AnalyticsRollupRebuildWorkflow, rebuild)

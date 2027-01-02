@@ -516,7 +516,10 @@ func (s *meterUsageService) lineItemUsagesFromRollup(
 	}
 	usageRollup := NewUsageRollupService(s.ServiceParams)
 	if !usageRollup.IsUsageRollupEligible(ctx, usage, source) {
-		metrics.RecordCounter(ctx, metrics.UsageRollupReads, 1, metrics.L(metrics.KeySource, string(source)), metrics.L(metrics.KeyOutcome, usageRollupReadIneligible))
+		metrics.RecordCounter(ctx, metrics.UsageRollupReads, 1,
+			metrics.L(metrics.KeySource, string(source)),
+			metrics.L(metrics.KeyOutcome, usageRollupReadIneligible),
+		)
 		return nil, false
 	}
 
@@ -535,11 +538,17 @@ func (s *meterUsageService) lineItemUsagesFromRollup(
 	}
 	quantities, err := usageRollup.PeriodQuantities(ctx, sub, windows, meters)
 	if err != nil {
-		metrics.RecordCounter(ctx, metrics.UsageRollupReads, 1, metrics.L(metrics.KeySource, string(source)), metrics.L(metrics.KeyOutcome, usageRollupReadError))
+		metrics.RecordCounter(ctx, metrics.UsageRollupReads, 1,
+			metrics.L(metrics.KeySource, string(source)),
+			metrics.L(metrics.KeyOutcome, usageRollupReadError),
+		)
 		s.logger.Error(ctx, "usage rollup read failed, reading usage from ClickHouse", "error", err, "subscription_id", sub.ID)
 		return nil, false
 	}
-	metrics.RecordCounter(ctx, metrics.UsageRollupReads, 1, metrics.L(metrics.KeySource, string(source)), metrics.L(metrics.KeyOutcome, usageRollupReadServed))
+	metrics.RecordCounter(ctx, metrics.UsageRollupReads, 1,
+		metrics.L(metrics.KeySource, string(source)),
+		metrics.L(metrics.KeyOutcome, usageRollupReadServed),
+	)
 
 	usages := make([]*LineItemMeterUsage, 0, len(lineItems))
 	for _, li := range lineItems {
@@ -649,6 +658,7 @@ func (s *meterUsageService) GetSubscriptionMeterUsageWithSub(
 	analyticsBilling := req.Source == types.UsageSourceAnalytics && len(req.PausedPeriods) == 0 &&
 		req.WindowSize == "" && !req.UseFinal && !req.IncludeFeatures && !req.CollectSources &&
 		len(req.GroupBy) == 0 && len(req.PropertyFilters) == 0 && len(req.Sources) == 0 && len(req.MeterIDs) == 0
+
 	if (req.Source == types.UsageSourceWallet || analyticsBilling) && !req.LifetimeUsage &&
 		req.StartTime.Equal(sub.CurrentPeriodStart) && req.EndTime.Equal(sub.CurrentPeriodEnd) {
 		if lineItemUsages, served := s.lineItemUsagesFromRollup(ctx, result, req.Source); served {

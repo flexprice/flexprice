@@ -6,11 +6,12 @@ import "time"
 // Manual runs supply only TenantID and EnvironmentID. The worker resolves
 // the remaining fields from the published config before processing any days.
 type AnalyticsBackfillConfig struct {
-	TenantID, EnvironmentID string
-	ConfigID                string
-	ConfigVersion           int64     `json:"Version"`
-	LiveIngestionFrom       time.Time `json:"Cutover"`
-	BackfillComplete        bool
+	TenantID          string
+	EnvironmentID     string
+	ConfigID          string
+	ConfigVersion     int64     `json:"Version"`
+	LiveIngestionFrom time.Time `json:"Cutover"`
+	BackfillComplete  bool
 }
 
 // AnalyticsRollupRebuild can also be started independently with selected UTC bucket dates.
