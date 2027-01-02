@@ -20,8 +20,8 @@ type CreatePaymentRequest struct {
 	PaymentMethodType types.PaymentMethodType      `json:"payment_method_type" binding:"required"`
 	PaymentMethodID   string                       `json:"payment_method_id"`
 	PaymentGateway    *types.PaymentGatewayType    `json:"payment_gateway,omitempty"`
-	// Amount defaults to the invoice's amount remaining for invoice payments when zero or omitted.
-	Amount                 decimal.Decimal        `json:"amount" swaggertype:"string"`
+	// Amount defaults to the invoice's amount remaining for invoice payments when omitted; when set it must be positive.
+	Amount                 decimal.NullDecimal    `json:"amount" swaggertype:"string"`
 	Currency               string                 `json:"currency" binding:"required"`
 	SuccessURL             string                 `json:"success_url,omitempty"`
 	CancelURL              string                 `json:"cancel_url,omitempty"`
@@ -308,6 +308,12 @@ func (r *CreatePaymentRequest) ToPayment(ctx context.Context) (*payment.Payment,
 		return nil, err
 	}
 
+	if r.Amount.Valid && !r.Amount.Decimal.IsPositive() {
+		return nil, ierr.NewError("invalid amount").
+			WithHint("Amount must be greater than 0; omit it to pay the invoice's remaining balance").
+			Mark(ierr.ErrValidation)
+	}
+
 	// Initialize gateway metadata for storing payment link related fields
 	gatewayMetadata := types.Metadata{}
 
@@ -338,7 +344,7 @@ func (r *CreatePaymentRequest) ToPayment(ctx context.Context) (*payment.Payment,
 		DestinationID:     r.DestinationID,
 		PaymentMethodType: r.PaymentMethodType,
 		PaymentMethodID:   r.PaymentMethodID,
-		Amount:            r.Amount,
+		Amount:            r.Amount.Decimal,
 		Currency:          strings.ToLower(r.Currency),
 		Metadata:          r.Metadata,
 		GatewayMetadata:   gatewayMetadata,

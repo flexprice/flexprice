@@ -15,6 +15,7 @@ import (
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
 )
 
 // januaryDraft subscribes from 1 Jan to a commitment billing $300 upfront and $70 a month in arrears, and computes the
@@ -578,7 +579,7 @@ func (s *CommitmentE2ESuite) TestPaymentFinalize_ClaimsInstalments() {
 	s.Require().NoError(NewPaymentService(params).(*paymentService).validateInvoicePaymentEligibility(ctx, draft, &dto.CreatePaymentRequest{
 		DestinationType: types.PaymentDestinationTypeInvoice,
 		DestinationID:   draft.ID,
-		Amount:          draft.AmountDue,
+		Amount:          decimal.NewNullDecimal(draft.AmountDue),
 		Currency:        draft.Currency,
 	}))
 
@@ -628,7 +629,7 @@ func (s *CommitmentE2ESuite) TestPaymentFinalize_StaleDraftKeepsPayment() {
 	err = payments.validateInvoicePaymentEligibility(ctx, draft, &dto.CreatePaymentRequest{
 		DestinationType: types.PaymentDestinationTypeInvoice,
 		DestinationID:   draft.ID,
-		Amount:          draft.AmountDue,
+		Amount:          decimal.NewNullDecimal(draft.AmountDue),
 		Currency:        draft.Currency,
 		ProcessPayment:  true,
 	})
@@ -637,7 +638,7 @@ func (s *CommitmentE2ESuite) TestPaymentFinalize_StaleDraftKeepsPayment() {
 	s.Require().NoError(payments.validateInvoicePaymentEligibility(ctx, draft, &dto.CreatePaymentRequest{
 		DestinationType: types.PaymentDestinationTypeInvoice,
 		DestinationID:   draft.ID,
-		Amount:          draft.AmountDue,
+		Amount:          decimal.NewNullDecimal(draft.AmountDue),
 		Currency:        draft.Currency,
 		ProcessPayment:  false,
 	}), "a payment a gateway already collected is recorded")
