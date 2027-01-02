@@ -20,17 +20,36 @@ func TestAnalyticsRollupConfig(t *testing.T) {
 	ctx := usageRollupCtx()
 	repo := &testutil.InMemoryRollupConfigStore{}
 	svc := NewAnalyticsRollupConfigService(repo)
-	for _, slots := range []map[string]string{nil, {"property_01": "user"}, {"property_0": "user"}, {"property_9": "user"}, {"property_1": " "}, {"property_1": "user", "property_2": "user"}, {"property_1": "bad'key"}} {
-		_, err := svc.Create(ctx, slots)
-		require.Error(t, err)
+
+	for _, mappings := range [][]types.PropertyMapping{
+		nil,
+		{{Column: "property_01", EventProperty: "user"}},
+		{{Column: "property_0", EventProperty: "user"}},
+		{{Column: "property_9", EventProperty: "user"}},
+		{{Column: "property_1", EventProperty: " "}},
+		{{Column: "property_1", EventProperty: "bad'key"}},
+		{{Column: "property_1", EventProperty: "user"}, {Column: "property_2", EventProperty: "user"}},
+		{{Column: "property_1", EventProperty: "user"}, {Column: "property_1", EventProperty: "project"}},
+	} {
+		_, err := svc.Create(ctx, mappings)
+		require.True(t, ierr.IsValidation(err), "mappings: %v", mappings)
 	}
-	req := map[string]string{"property_1": "user"}
+
+	req := []types.PropertyMapping{
+		{Column: "property_3", EventProperty: "team"},
+		{Column: "property_1", EventProperty: "user"},
+	}
 	c, err := svc.Create(ctx, req)
 	require.NoError(t, err)
-	retry, err := svc.Create(ctx, req)
+	require.Equal(t, "property_3", req[0].Column)
+	require.Equal(t, []types.PropertyMapping{req[1], req[0]}, c.PropertyMappings)
+
+	retry, err := svc.Create(ctx, []types.PropertyMapping{req[1], req[0]})
 	require.NoError(t, err)
 	require.Equal(t, c.ID, retry.ID)
-	_, err = svc.Create(ctx, map[string]string{"property_1": "other"})
+	_, err = svc.Create(ctx, []types.PropertyMapping{
+		{Column: "property_1", EventProperty: "other"},
+	})
 	require.True(t, ierr.IsAlreadyExists(err))
 	for _, other := range []context.Context{types.SetEnvironmentID(ctx, "other"), context.WithValue(ctx, types.CtxTenantID, "other")} {
 		_, err = svc.Get(other)
@@ -45,16 +64,21 @@ func TestAnalyticsRollupConfig(t *testing.T) {
 	require.False(t, archived.BackfillComplete)
 	_, err = svc.Get(ctx)
 	require.True(t, ierr.IsNotFound(err))
-	_, err = svc.Create(ctx, map[string]string{"property_1": "new"})
+	_, err = svc.Create(ctx, []types.PropertyMapping{
+		{Column: "property_1", EventProperty: "new"},
+	})
 	require.Error(t, err)
-	_, err = svc.Create(ctx, map[string]string{"property_1": "user", "property_8": "project"})
+	_, err = svc.Create(ctx, []types.PropertyMapping{
+		{Column: "property_1", EventProperty: "user"},
+		{Column: "property_8", EventProperty: "project"},
+	})
 	require.True(t, ierr.IsValidation(err))
-	restored, err := svc.Create(ctx, req)
+	restored, err := svc.Create(ctx, []types.PropertyMapping{req[1], req[0]})
 	require.NoError(t, err)
 	require.Equal(t, c.ID, restored.ID)
 	require.NotNil(t, restored.LiveIngestionFrom)
 	require.False(t, restored.BackfillComplete)
-	require.Equal(t, c.PropertySlots, restored.PropertySlots)
+	require.Equal(t, c.PropertyMappings, restored.PropertyMappings)
 }
 
 func TestExpandedUsageConsumer(t *testing.T) {
@@ -71,7 +95,11 @@ func TestExpandedUsageConsumer(t *testing.T) {
 	require.NoError(t, svc.CustomerRepo.Create(ctx, &customer.Customer{ID: "c", ExternalID: "cust_1", Timezone: "America/New_York", BaseModel: types.GetDefaultBaseModel(ctx)}))
 	require.NoError(t, svc.processEvent(ctx, usageRollupEvent("absent", 2, false)))
 	require.Empty(t, sink.Batches)
-	_, err := cfg.Create(ctx, map[string]string{"property_1": "tokens", "property_3": "flag", "property_8": "absent"})
+	_, err := cfg.Create(ctx, []types.PropertyMapping{
+		{Column: "property_1", EventProperty: "tokens"},
+		{Column: "property_3", EventProperty: "flag"},
+		{Column: "property_8", EventProperty: "absent"},
+	})
 	require.NoError(t, err)
 	require.NoError(t, svc.processEvent(ctx, usageRollupEvent("before-cutover", 1, false)))
 	require.Empty(t, sink.Batches)
@@ -131,7 +159,9 @@ func TestAnalyticsRollupConfigManualBackfill(t *testing.T) {
 	ctx := usageRollupCtx()
 	repo := &testutil.InMemoryRollupConfigStore{}
 	svc := NewAnalyticsRollupConfigService(repo)
-	req := map[string]string{"property_1": "project"}
+	req := []types.PropertyMapping{
+		{Column: "property_1", EventProperty: "project"},
+	}
 	pending, err := svc.Create(ctx, req)
 	require.NoError(t, err)
 	require.False(t, pending.BackfillComplete)
@@ -154,7 +184,10 @@ func TestAnalyticsRollupConfigManualBackfill(t *testing.T) {
 func TestFlattenUsageSkipsInvalidSlot(t *testing.T) {
 	m := &events.MeterUsage{}
 	m.Properties = map[string]any{"project": "p", "user": "u"}
-	cfg := &usageanalytics.RollupConfig{PropertySlots: map[string]string{"property_9": "project", "property_8": "user"}}
+	cfg := &usageanalytics.RollupConfig{PropertyMappings: []types.PropertyMapping{
+		{Column: "property_9", EventProperty: "project"},
+		{Column: "property_8", EventProperty: "user"},
+	}}
 	slots, err := flattenUsage(m, cfg)
 	require.NoError(t, err)
 	require.Equal(t, [8]string{7: "u"}, slots)

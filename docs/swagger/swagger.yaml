@@ -3610,12 +3610,12 @@ definitions:
     type: object
   CreateAnalyticsRollupConfig:
     properties:
-      property_slots:
-        additionalProperties:
-          type: string
-        type: object
+      property_mappings:
+        items:
+          $ref: '#/definitions/types.PropertyMapping'
+        type: array
     required:
-    - property_slots
+    - property_mappings
     type: object
   CreateBillingEntityRequest:
     properties:
@@ -20576,6 +20576,15 @@ definitions:
     x-enum-varnames:
     - PriceOverrideSourceManual
     - PriceOverrideSourceMarkup
+  types.PropertyMapping:
+    properties:
+      column:
+        example: property_1
+        type: string
+      event_property:
+        example: project_id
+        type: string
+    type: object
   types.ReminderStatus:
     enum:
     - pending
@@ -20855,10 +20864,10 @@ definitions:
         type: string
       live_ingestion_from:
         type: string
-      property_slots:
-        additionalProperties:
-          type: string
-        type: object
+      property_mappings:
+        items:
+          $ref: '#/definitions/types.PropertyMapping'
+        type: array
       status:
         $ref: '#/definitions/types.Status'
       tenant_id:

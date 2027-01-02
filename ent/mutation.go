@@ -6905,25 +6905,26 @@ func (m *AliasMutation) ResetEdge(name string) error {
 // AnalyticsRollupConfigMutation represents an operation that mutates the AnalyticsRollupConfig nodes in the graph.
 type AnalyticsRollupConfigMutation struct {
 	config
-	op                  Op
-	typ                 string
-	id                  *string
-	tenant_id           *string
-	status              *string
-	created_at          *time.Time
-	updated_at          *time.Time
-	created_by          *string
-	updated_by          *string
-	environment_id      *string
-	property_slots      *map[string]string
-	live_ingestion_from *time.Time
-	backfill_complete   *bool
-	version             *int64
-	addversion          *int64
-	clearedFields       map[string]struct{}
-	done                bool
-	oldValue            func(context.Context) (*AnalyticsRollupConfig, error)
-	predicates          []predicate.AnalyticsRollupConfig
+	op                      Op
+	typ                     string
+	id                      *string
+	tenant_id               *string
+	status                  *string
+	created_at              *time.Time
+	updated_at              *time.Time
+	created_by              *string
+	updated_by              *string
+	environment_id          *string
+	property_mappings       *[]types.PropertyMapping
+	appendproperty_mappings []types.PropertyMapping
+	live_ingestion_from     *time.Time
+	backfill_complete       *bool
+	version                 *int64
+	addversion              *int64
+	clearedFields           map[string]struct{}
+	done                    bool
+	oldValue                func(context.Context) (*AnalyticsRollupConfig, error)
+	predicates              []predicate.AnalyticsRollupConfig
 }
 
 var _ ent.Mutation = (*AnalyticsRollupConfigMutation)(nil)
@@ -7321,40 +7322,55 @@ func (m *AnalyticsRollupConfigMutation) ResetEnvironmentID() {
 	delete(m.clearedFields, analyticsrollupconfig.FieldEnvironmentID)
 }
 
-// SetPropertySlots sets the "property_slots" field.
-func (m *AnalyticsRollupConfigMutation) SetPropertySlots(value map[string]string) {
-	m.property_slots = &value
+// SetPropertyMappings sets the "property_mappings" field.
+func (m *AnalyticsRollupConfigMutation) SetPropertyMappings(tm []types.PropertyMapping) {
+	m.property_mappings = &tm
+	m.appendproperty_mappings = nil
 }
 
-// PropertySlots returns the value of the "property_slots" field in the mutation.
-func (m *AnalyticsRollupConfigMutation) PropertySlots() (r map[string]string, exists bool) {
-	v := m.property_slots
+// PropertyMappings returns the value of the "property_mappings" field in the mutation.
+func (m *AnalyticsRollupConfigMutation) PropertyMappings() (r []types.PropertyMapping, exists bool) {
+	v := m.property_mappings
 	if v == nil {
 		return
 	}
 	return *v, true
 }
 
-// OldPropertySlots returns the old "property_slots" field's value of the AnalyticsRollupConfig entity.
+// OldPropertyMappings returns the old "property_mappings" field's value of the AnalyticsRollupConfig entity.
 // If the AnalyticsRollupConfig object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *AnalyticsRollupConfigMutation) OldPropertySlots(ctx context.Context) (v map[string]string, err error) {
+func (m *AnalyticsRollupConfigMutation) OldPropertyMappings(ctx context.Context) (v []types.PropertyMapping, err error) {
 	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldPropertySlots is only allowed on UpdateOne operations")
+		return v, errors.New("OldPropertyMappings is only allowed on UpdateOne operations")
 	}
 	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldPropertySlots requires an ID field in the mutation")
+		return v, errors.New("OldPropertyMappings requires an ID field in the mutation")
 	}
 	oldValue, err := m.oldValue(ctx)
 	if err != nil {
-		return v, fmt.Errorf("querying old value for OldPropertySlots: %w", err)
+		return v, fmt.Errorf("querying old value for OldPropertyMappings: %w", err)
 	}
-	return oldValue.PropertySlots, nil
+	return oldValue.PropertyMappings, nil
 }
 
-// ResetPropertySlots resets all changes to the "property_slots" field.
-func (m *AnalyticsRollupConfigMutation) ResetPropertySlots() {
-	m.property_slots = nil
+// AppendPropertyMappings adds tm to the "property_mappings" field.
+func (m *AnalyticsRollupConfigMutation) AppendPropertyMappings(tm []types.PropertyMapping) {
+	m.appendproperty_mappings = append(m.appendproperty_mappings, tm...)
+}
+
+// AppendedPropertyMappings returns the list of values that were appended to the "property_mappings" field in this mutation.
+func (m *AnalyticsRollupConfigMutation) AppendedPropertyMappings() ([]types.PropertyMapping, bool) {
+	if len(m.appendproperty_mappings) == 0 {
+		return nil, false
+	}
+	return m.appendproperty_mappings, true
+}
+
+// ResetPropertyMappings resets all changes to the "property_mappings" field.
+func (m *AnalyticsRollupConfigMutation) ResetPropertyMappings() {
+	m.property_mappings = nil
+	m.appendproperty_mappings = nil
 }
 
 // SetLiveIngestionFrom sets the "live_ingestion_from" field.
@@ -7554,8 +7570,8 @@ func (m *AnalyticsRollupConfigMutation) Fields() []string {
 	if m.environment_id != nil {
 		fields = append(fields, analyticsrollupconfig.FieldEnvironmentID)
 	}
-	if m.property_slots != nil {
-		fields = append(fields, analyticsrollupconfig.FieldPropertySlots)
+	if m.property_mappings != nil {
+		fields = append(fields, analyticsrollupconfig.FieldPropertyMappings)
 	}
 	if m.live_ingestion_from != nil {
 		fields = append(fields, analyticsrollupconfig.FieldLiveIngestionFrom)
@@ -7588,8 +7604,8 @@ func (m *AnalyticsRollupConfigMutation) Field(name string) (ent.Value, bool) {
 		return m.UpdatedBy()
 	case analyticsrollupconfig.FieldEnvironmentID:
 		return m.EnvironmentID()
-	case analyticsrollupconfig.FieldPropertySlots:
-		return m.PropertySlots()
+	case analyticsrollupconfig.FieldPropertyMappings:
+		return m.PropertyMappings()
 	case analyticsrollupconfig.FieldLiveIngestionFrom:
 		return m.LiveIngestionFrom()
 	case analyticsrollupconfig.FieldBackfillComplete:
@@ -7619,8 +7635,8 @@ func (m *AnalyticsRollupConfigMutation) OldField(ctx context.Context, name strin
 		return m.OldUpdatedBy(ctx)
 	case analyticsrollupconfig.FieldEnvironmentID:
 		return m.OldEnvironmentID(ctx)
-	case analyticsrollupconfig.FieldPropertySlots:
-		return m.OldPropertySlots(ctx)
+	case analyticsrollupconfig.FieldPropertyMappings:
+		return m.OldPropertyMappings(ctx)
 	case analyticsrollupconfig.FieldLiveIngestionFrom:
 		return m.OldLiveIngestionFrom(ctx)
 	case analyticsrollupconfig.FieldBackfillComplete:
@@ -7685,12 +7701,12 @@ func (m *AnalyticsRollupConfigMutation) SetField(name string, value ent.Value) e
 		}
 		m.SetEnvironmentID(v)
 		return nil
-	case analyticsrollupconfig.FieldPropertySlots:
-		v, ok := value.(map[string]string)
+	case analyticsrollupconfig.FieldPropertyMappings:
+		v, ok := value.([]types.PropertyMapping)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
-		m.SetPropertySlots(v)
+		m.SetPropertyMappings(v)
 		return nil
 	case analyticsrollupconfig.FieldLiveIngestionFrom:
 		v, ok := value.(time.Time)
@@ -7825,8 +7841,8 @@ func (m *AnalyticsRollupConfigMutation) ResetField(name string) error {
 	case analyticsrollupconfig.FieldEnvironmentID:
 		m.ResetEnvironmentID()
 		return nil
-	case analyticsrollupconfig.FieldPropertySlots:
-		m.ResetPropertySlots()
+	case analyticsrollupconfig.FieldPropertyMappings:
+		m.ResetPropertyMappings()
 		return nil
 	case analyticsrollupconfig.FieldLiveIngestionFrom:
 		m.ResetLiveIngestionFrom()

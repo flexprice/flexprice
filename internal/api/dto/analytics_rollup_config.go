@@ -1,6 +1,8 @@
 package dto
 
-// CreateAnalyticsRollupConfig maps fixed slots property_1 through property_8 to event property names.
+import "github.com/flexprice/flexprice/internal/types"
+
+// CreateAnalyticsRollupConfig maps up to eight ClickHouse columns to distinct event properties.
 type CreateAnalyticsRollupConfig struct {
-	PropertySlots map[string]string `json:"property_slots" binding:"required"`
+	PropertyMappings []types.PropertyMapping `json:"property_mappings" binding:"required"`
 }

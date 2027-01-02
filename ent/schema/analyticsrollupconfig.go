@@ -5,9 +5,10 @@ import (
 	"entgo.io/ent/schema/field"
 	"entgo.io/ent/schema/index"
 	"github.com/flexprice/flexprice/ent/schema/mixin"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
-// AnalyticsRollupConfig reserves stable property slots for an environment.
+// AnalyticsRollupConfig stores stable property mappings for an environment.
 type AnalyticsRollupConfig struct{ ent.Schema }
 
 func (AnalyticsRollupConfig) Mixin() []ent.Mixin {
@@ -17,7 +18,8 @@ func (AnalyticsRollupConfig) Mixin() []ent.Mixin {
 func (AnalyticsRollupConfig) Fields() []ent.Field {
 	return []ent.Field{
 		field.String("id").SchemaType(map[string]string{"postgres": "varchar(50)"}).Unique().Immutable(),
-		field.JSON("property_slots", map[string]string{}).SchemaType(map[string]string{"postgres": "jsonb"}),
+		field.JSON("property_mappings", []types.PropertyMapping{}).
+			SchemaType(map[string]string{"postgres": "jsonb"}),
 		field.Time("live_ingestion_from").Optional().Nillable(),
 		field.Bool("backfill_complete").Default(false),
 		field.Int64("version").Default(1),
@@ -25,6 +27,10 @@ func (AnalyticsRollupConfig) Fields() []ent.Field {
 }
 
 func (AnalyticsRollupConfig) Indexes() []ent.Index {
-	// Retain slot ownership across archive and reactivation so historical columns never change meaning.
-	return []ent.Index{index.Fields("tenant_id", "environment_id").Unique().StorageKey("idx_analytics_rollup_configs_scope")}
+	// Retain mappings across archive and reactivation so historical columns never change meaning.
+	return []ent.Index{
+		index.Fields("tenant_id", "environment_id").
+			Unique().
+			StorageKey("idx_analytics_rollup_configs_scope"),
+	}
 }

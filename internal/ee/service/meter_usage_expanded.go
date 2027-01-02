@@ -136,17 +136,21 @@ func expandUsage(m *events.MeterUsage, cfg *usageanalytics.RollupConfig, zone st
 	loc := types.LoadTimezone(zone)
 	local := m.Timestamp.In(loc)
 	day := usageanalytics.DateStart(local.Year(), local.Month(), local.Day(), loc)
-	return usageanalytics.ExpandedUsage{Record: m, LocalDayStart: day.UTC(), Slots: slots}, nil
+	return usageanalytics.ExpandedUsage{
+		Record:        m,
+		LocalDayStart: day.UTC(),
+		Slots:         slots,
+	}, nil
 }
 
 func flattenUsage(m *events.MeterUsage, cfg *usageanalytics.RollupConfig) ([8]string, error) {
 	var slots [8]string
-	for slot, name := range cfg.PropertySlots {
-		v, present := m.Properties[name]
+	for _, mapping := range cfg.PropertyMappings {
+		v, present := m.Properties[mapping.EventProperty]
 		if !present {
 			continue
 		}
-		number := rollupSlotNumber(slot)
+		number := rollupColumnNumber(mapping.Column)
 		if number == 0 {
 			continue
 		}
