@@ -380,6 +380,10 @@ func rejectVoidedInvoiceEdit(inv *invoice.Invoice) error {
 // voidAndRecreateDraftForEdit voids a finalized invoice and creates a DRAFT copy of it
 // (data + line items, discount re-derived), linking the original to the copy. Run inside a transaction.
 func (s *invoiceService) voidAndRecreateDraftForEdit(ctx context.Context, inv *invoice.Invoice) (*invoice.Invoice, error) {
+	if err := rejectFundedInvoiceReplacement(inv); err != nil {
+		return nil, err
+	}
+
 	// The void reschedules the invoice's instalments, so a copy carrying them would bill them twice.
 	if lo.SomeBy(inv.LineItems, func(li *invoice.InvoiceLineItem) bool { return li.BillingInstalmentID != nil }) {
 		return nil, ierr.NewError("invoice carries commitment instalments and cannot be edited after finalization").

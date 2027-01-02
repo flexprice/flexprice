@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	ierr "github.com/flexprice/flexprice/internal/errors"
+
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/coupon"
 	"github.com/flexprice/flexprice/internal/domain/coupon_association"
@@ -273,7 +275,34 @@ func (s *RecalculateDiscountOnInvoiceSuite) TestUnvoidableFinalizedInvoiceReject
 
 	_, err := s.applyDiscount(ctx, inv.ID)
 	s.Error(err)
-	s.Contains(err.Error(), "payment status is not allowed")
+	s.True(ierr.IsInvalidOperation(err), "want invalid operation, got %v", err)
+}
+
+// A partial payment recorded on a finalized invoice keeps it from being voided and replaced:
+// the void would credit the paid amount to a wallet while the copy bills it again.
+func (s *RecalculateDiscountOnInvoiceSuite) TestPartiallyPaidFinalizedInvoiceRejectsApplyDiscount() {
+	ctx := s.GetContext()
+	inv := s.createOneOffDraftInvoice("inv_finalized_partially_paid", decimal.NewFromInt(10))
+	inv.InvoiceStatus = types.InvoiceStatusFinalized
+	inv.PaymentStatus = types.PaymentStatusPending
+	inv.AmountPaid = decimal.NewFromInt(2)
+	inv.AmountRemaining = decimal.NewFromInt(8)
+	s.NoError(s.GetStores().InvoiceRepo.Update(ctx, inv))
+
+	_, err := s.applyDiscount(ctx, inv.ID)
+	s.Require().Error(err)
+	s.True(ierr.IsInvalidOperation(err), "want invalid operation, got %v", err)
+
+	original, err := s.GetStores().InvoiceRepo.Get(ctx, inv.ID)
+	s.Require().NoError(err)
+	s.Equal(types.InvoiceStatusFinalized, original.InvoiceStatus)
+	s.Equal(types.PaymentStatusPending, original.PaymentStatus)
+	s.True(original.RefundedAmount.IsZero())
+	s.Nil(original.RecalculatedInvoiceID)
+
+	wallets, err := s.GetStores().WalletRepo.GetWalletsByCustomerID(ctx, s.testData.customer.ID)
+	s.Require().NoError(err)
+	s.Empty(wallets)
 }
 
 func (s *RecalculateDiscountOnInvoiceSuite) TestAppliesInvoiceLevelCoupon() {
