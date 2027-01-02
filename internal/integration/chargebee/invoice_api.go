@@ -45,6 +45,7 @@ func (c *Client) CreateAdHocInvoice(
 		charges = append(charges, &invoiceModel.CreateForChargeItemsAndChargesChargeParams{
 			Amount:      lo.ToPtr(ch.AmountMinor),
 			Description: ch.Description,
+			Taxable:     ch.taxable(),
 			DateFrom:    from,
 			DateTo:      to,
 		})

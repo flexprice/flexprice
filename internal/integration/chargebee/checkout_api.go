@@ -17,6 +17,18 @@ type AdHocCharge struct {
 	Description string
 	PeriodStart *time.Time
 	PeriodEnd   *time.Time
+	// TaxIncluded marks an amount that already carries Flexprice's tax, so Chargebee
+	// must not tax it again.
+	TaxIncluded bool
+}
+
+// taxable is nil, leaving Chargebee's own tax setting, unless the amount already includes tax.
+func (c AdHocCharge) taxable() *bool {
+	if !c.TaxIncluded {
+		return nil
+	}
+	taxable := false
+	return &taxable
 }
 
 func (c AdHocCharge) dateRange() (from, to *int64) {
@@ -63,6 +75,7 @@ func (c *Client) CreateHostedCheckoutPage(
 		charges = append(charges, &hostedPageModel.CheckoutOneTimeForItemsChargeParams{
 			Amount:      lo.ToPtr(ch.AmountMinor),
 			Description: ch.Description,
+			Taxable:     ch.taxable(),
 			DateFrom:    from,
 			DateTo:      to,
 		})
