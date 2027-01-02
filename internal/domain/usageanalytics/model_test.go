@@ -55,6 +55,14 @@ func TestQueryValidate(t *testing.T) {
 			Limit:    DefaultLimit,
 		}
 	}
+	t.Run("size limits precede dimension validation", func(t *testing.T) {
+		q := valid()
+		q.Filters = make([]Filter, MaxFilters+1)
+		require.ErrorContains(t, q.Validate(), "filters")
+		q.Filters = nil
+		q.Metrics = make([]Metric, MaxMetrics+1)
+		require.ErrorContains(t, q.Validate(), "metrics")
+	})
 	tests := []struct {
 		name   string
 		mutate func(q *Query)

@@ -39,7 +39,7 @@ func (r *usageAnalyticsRepository) GetBreakdown(ctx context.Context, params *usa
 	if err := params.Query.Validate(); err != nil {
 		return nil, err
 	}
-	if len(params.Lines) == 0 {
+	if !hasUsageLines(params) {
 		return &usageanalytics.Result{Items: []usageanalytics.Row{}, Totals: emptyUsageRow()}, nil
 	}
 
@@ -71,9 +71,9 @@ func (r *usageAnalyticsRepository) GetBreakdown(ctx context.Context, params *usa
 	if len(result.Items) == 0 && params.Query.Offset > 0 {
 		q := *params.Query
 		q.Limit, q.Offset = 1, 0
-		first, err := r.run(ctx, &usageanalytics.QueryParams{
-			TenantID: params.TenantID, EnvironmentID: params.EnvironmentID, Query: &q, Lines: params.Lines,
-		})
+		firstPage := *params
+		firstPage.Query = &q
+		first, err := r.run(ctx, &firstPage)
 		if err != nil {
 			SetSpanError(span, err)
 			return nil, err
@@ -303,4 +303,14 @@ func (p *decimalParser) parseMap(m map[string]string) map[string]decimal.Decimal
 		out[k] = p.parse(v)
 	}
 	return out
+}
+
+// Avoid generating an empty UNION when line-item filters remove all windows.
+func hasUsageLines(params *usageanalytics.QueryParams) bool {
+	for _, line := range params.Lines {
+		if len(line.ExternalCustomerIDs) > 0 && line.Start.Unix() < line.End.Unix() && params.Query.KeepsLine(line.LineItemID) {
+			return true
+		}
+	}
+	return false
 }

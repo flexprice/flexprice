@@ -165,17 +165,13 @@ func (q *Query) Validate() error {
 	if n := len(q.GroupBy); n == 0 || n > MaxGroupByKeys {
 		return ierr.Validationf("group_by needs 1 to %d keys", MaxGroupByKeys)
 	}
-	keys := append([]Key{}, q.GroupBy...)
-	if q.Columns != nil {
-		keys = append(keys, *q.Columns)
+	if len(q.Filters) > MaxFilters {
+		return ierr.Validationf("at most %d filters", MaxFilters)
 	}
-	for _, f := range q.Filters {
-		keys = append(keys, f.Key)
+	if len(q.Metrics) > MaxMetrics {
+		return ierr.Validationf("at most %d metrics", MaxMetrics)
 	}
-	for _, m := range q.Metrics {
-		keys = append(keys, m.Key)
-	}
-	for _, k := range keys {
+	for _, k := range q.Keys() {
 		if !k.valid() {
 			return ierr.Validationf("invalid key %q", k)
 		}
@@ -190,9 +186,7 @@ func (q *Query) Validate() error {
 		}
 		seen[k] = true
 	}
-	if len(q.Filters) > MaxFilters {
-		return ierr.Validationf("at most %d filters", MaxFilters)
-	}
+
 	for _, f := range q.Filters {
 		if f.Key.Kind == KeyMonth {
 			return ierr.Validationf("month cannot be filtered")
@@ -207,9 +201,7 @@ func (q *Query) Validate() error {
 	if len(q.Search) > MaxSearchLength {
 		return ierr.Validationf("search is longer than %d characters", MaxSearchLength)
 	}
-	if len(q.Metrics) > MaxMetrics {
-		return ierr.Validationf("at most %d metrics", MaxMetrics)
-	}
+
 	for _, m := range q.Metrics {
 		if m.Type != types.AggregationCountUnique {
 			return ierr.Validationf("unsupported metric type %q; supported: %s", m.Type, types.AggregationCountUnique)
@@ -258,8 +250,17 @@ func (q *Query) CountsPerLine() bool {
 
 // KeepsLine reports whether the subscription_line_item_id filters keep a line's events.
 func (q *Query) KeepsLine(lineID string) bool {
+	return q.keepsValue(KeySubLineItemID, lineID)
+}
+
+// KeepsMeter checks meter_id filters in addition to the caller's top-level selectors.
+func (q *Query) KeepsMeter(meterID string) bool {
+	return q.keepsValue(KeyMeterID, meterID)
+}
+
+func (q *Query) keepsValue(kind KeyKind, value string) bool {
 	for _, f := range q.Filters {
-		if f.Key.Kind == KeySubLineItemID && slices.Contains(f.Values, lineID) != (f.Op == FilterIn) {
+		if f.Key.Kind == kind && slices.Contains(f.Values, value) != (f.Op == FilterIn) {
 			return false
 		}
 	}
@@ -367,4 +368,27 @@ type Result struct {
 	Items      []Row
 	Totals     Row // Group, Metrics and Points are empty
 	TotalCount uint64
+}
+
+// Keys includes dimensions used only by filters, columns and distinct metrics.
+func (q *Query) Keys() []Key {
+	var keys []Key
+	add := func(k Key) {
+		if !slices.Contains(keys, k) {
+			keys = append(keys, k)
+		}
+	}
+	for _, k := range q.GroupBy {
+		add(k)
+	}
+	if q.Columns != nil {
+		add(*q.Columns)
+	}
+	for _, f := range q.Filters {
+		add(f.Key)
+	}
+	for _, m := range q.Metrics {
+		add(m.Key)
+	}
+	return keys
 }
