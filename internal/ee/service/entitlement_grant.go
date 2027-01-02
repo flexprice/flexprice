@@ -906,6 +906,29 @@ func (s *entitlementGrantService) initializeRunningGrantUsage(ctx context.Contex
 		WithGrantStatus(status).WithQuotaCrossedAt(crossedAt).Build(), nil
 }
 
+// grantResetPeriod is the period inside cycle that ec's quota covers at the given time, with its
+// length: a month for a monthly quota, else the whole cycle.
+func grantResetPeriod(
+	sub *subscription.Subscription,
+	ec *entitlement.Entitlement,
+	cycle types.Period,
+	at time.Time,
+) (types.Period, types.BillingPeriod, int, error) {
+	if ec.GrantDurationUnit != types.EntitlementGrantDurationUnitMonth {
+		return cycle, sub.BillingPeriod, sub.BillingPeriodCount, nil
+	}
+
+	grid, err := types.NewBillingPeriodGrid(sub.BillingAnchor, types.BILLING_PERIOD_MONTHLY, 1, sub.Timezone)
+	if err != nil {
+		return types.Period{}, "", 0, err
+	}
+	month := types.FullBillingPeriod(at, grid)
+	return types.Period{
+		Start: types.LatestOf(month.Start, cycle.Start),
+		End:   types.EarliestOf(month.End, cycle.End),
+	}, types.BILLING_PERIOD_MONTHLY, 1, nil
+}
+
 // computeGrantWindow derives [valid_from, valid_to) from the first usage past the
 // covered range; no uncovered usage means no window. The 1h minimum is best-effort: a
 // window stretches to cycle_end rather than leave a stub, but a forced tail may be
@@ -946,13 +969,16 @@ func (s *entitlementGrantService) computeGrantWindow(
 		"allocationBehavior", ec.GrantAllocationBehavior,
 	)
 
-	// subscription_period: window is the whole cycle. Skip the earliestUncoveredUsage
-	// query — the event timestamp is not used for validFrom, and openIfSlotFree
-	// terminates after one grant per cycle (lastEnd == cycleEnd on the next pass).
-	if ec.GrantDurationUnit == types.EntitlementGrantDurationUnitSubscriptionPeriod {
-		s.Logger.Debug(ctx, "computed grant window (subscription_period)",
-			"validFrom", coveredUntil, "validTo", cycleEnd)
-		return coveredUntil, cycleEnd, true, nil
+	// A window on the billing dates needs no usage to anchor it, so skip the
+	// earliestUncoveredUsage query.
+	if ec.GrantDurationUnit.FollowsBillingAnchor() {
+		period, _, _, err := grantResetPeriod(sub, ec, types.Period{Start: cycleStart, End: cycleEnd}, coveredUntil)
+		if err != nil {
+			return time.Time{}, time.Time{}, false, err
+		}
+		s.Logger.Debug(ctx, "computed grant window on the billing dates",
+			"durationUnit", ec.GrantDurationUnit, "validFrom", coveredUntil, "validTo", period.End)
+		return coveredUntil, period.End, true, nil
 	}
 
 	// hour/day/week: no uncovered usage in the cycle → no grant (windows are
@@ -1202,8 +1228,8 @@ func sharesNoResolvedSet(sib, e *entitlement.Entitlement) bool {
 		sib.EntityType == types.ENTITLEMENT_ENTITY_TYPE_SUBSCRIPTION
 }
 
-// validateGrantSiblingCoherence: one aggregation mode and measure per feature, and one
-// duration across an additive group, whose quotas share a single window.
+// validateGrantSiblingCoherence: one aggregation mode and measure per feature, and one window
+// per subscription for additive quotas, which sum into it.
 func (s *entitlementService) validateGrantSiblingCoherence(ctx context.Context, e *entitlement.Entitlement) error {
 	filter := types.NewNoLimitEntitlementFilter()
 	filter.FeatureIDs = []string{e.FeatureID}
@@ -1217,6 +1243,7 @@ func (s *entitlementService) validateGrantSiblingCoherence(ctx context.Context, 
 
 	mode := defaultedMode(e.AggregationMode)
 	parentID := lo.FromPtr(e.ParentEntitlementID)
+	differing := make([]*entitlement.Entitlement, 0)
 	for _, sib := range siblings {
 		if sib.ID == e.ID {
 			continue
@@ -1251,20 +1278,95 @@ func (s *entitlementService) validateGrantSiblingCoherence(ctx context.Context, 
 				}).
 				Mark(ierr.ErrValidation)
 		}
-		if mode == types.EntitlementAggregationModeAdditive {
-			if lo.FromPtr(sib.GrantDurationValue) != lo.FromPtr(e.GrantDurationValue) ||
-				sib.GrantDurationUnit != e.GrantDurationUnit {
-				return ierr.NewError("additive entitlements on one feature must share grant_duration").
-					WithHint("Additive quotas sum into one window; use parallel for independent windows").
-					WithReportableDetails(map[string]interface{}{
-						"feature_id":     e.FeatureID,
-						"entitlement_id": sib.ID,
-					}).
-					Mark(ierr.ErrValidation)
+		ended := sib.EndDate != nil && !sib.EndDate.After(clock.Now())
+		if !ended && !sameGrantWindow(nil, sib, e) {
+			differing = append(differing, sib)
+		}
+	}
+	return s.validateGrantWindowsOnSubscriptions(ctx, e, differing)
+}
+
+// validateGrantWindowsOnSubscriptions refuses e if a subscription already holds it next to one of
+// differing, whose window is another length.
+func (s *entitlementService) validateGrantWindowsOnSubscriptions(
+	ctx context.Context,
+	e *entitlement.Entitlement,
+	differing []*entitlement.Entitlement,
+) error {
+	if len(differing) == 0 {
+		return nil
+	}
+
+	filter := types.NewNoLimitSubscriptionFilter()
+	filter.SubscriptionStatus = types.GrantHoldingSubscriptionStatuses()
+	switch e.EntityType {
+	case types.ENTITLEMENT_ENTITY_TYPE_PLAN:
+		filter.PlanID = e.EntityID
+	case types.ENTITLEMENT_ENTITY_TYPE_ADDON:
+		filter.AddonID = e.EntityID
+	default:
+		filter.SubscriptionIDs = []string{e.EntityID}
+	}
+	subs, err := s.SubRepo.List(ctx, filter)
+	if err != nil || len(subs) == 0 {
+		return err
+	}
+
+	associationFilter := types.NewNoLimitAddonAssociationFilter()
+	associationFilter.AddonIDs = []string{e.EntityID}
+	for _, sib := range differing {
+		associationFilter.AddonIDs = append(associationFilter.AddonIDs, sib.EntityID)
+	}
+	associations, err := s.AddonAssociationRepo.List(ctx, associationFilter)
+	if err != nil {
+		return err
+	}
+	now := clock.Now()
+	attached := make(map[string]bool, len(associations))
+	for _, a := range associations {
+		if a.EndDate == nil || a.EndDate.After(now) {
+			attached[a.EntityID+"/"+a.AddonID] = true
+		}
+	}
+
+	holds := func(sub *subscription.Subscription, ec *entitlement.Entitlement) bool {
+		return ec.EntityID == sub.ID || ec.EntityID == sub.PlanID || attached[sub.ID+"/"+ec.EntityID]
+	}
+	for _, sub := range subs {
+		for _, sib := range differing {
+			if holds(sub, e) && holds(sub, sib) && !sameGrantWindow(sub, sib, e) {
+				return grantWindowConflictError(sub.ID, sib, e)
 			}
 		}
 	}
 	return nil
+}
+
+// sameGrantWindow reports whether two quotas can share a feature on sub: parallel ones always can,
+// additive ones only when they reset together. A nil sub compares the configs alone.
+func sameGrantWindow(sub *subscription.Subscription, a, b *entitlement.Entitlement) bool {
+	if hasParallelECs([]*entitlement.Entitlement{a, b}) {
+		return true
+	}
+	if a.GrantDurationUnit.FollowsBillingAnchor() && b.GrantDurationUnit.FollowsBillingAnchor() {
+		billedMonthly := sub != nil && sub.BillingPeriod == types.BILLING_PERIOD_MONTHLY && sub.BillingPeriodCount <= 1
+		return billedMonthly || a.GrantDurationUnit == b.GrantDurationUnit
+	}
+	return a.GrantDurationUnit == b.GrantDurationUnit &&
+		lo.FromPtr(a.GrantDurationValue) == lo.FromPtr(b.GrantDurationValue)
+}
+
+func grantWindowConflictError(subscriptionID string, existing, incoming *entitlement.Entitlement) error {
+	return ierr.NewError("additive entitlements on one subscription must share grant_duration").
+		WithHintf("Feature %s already has a quota with grant_duration_unit %s on this subscription, and the two would reset at different times. This one is %s: give both the same grant duration.",
+			incoming.FeatureID, existing.GrantDurationUnit, incoming.GrantDurationUnit).
+		WithReportableDetails(map[string]any{
+			"subscription_id":         subscriptionID,
+			"feature_id":              incoming.FeatureID,
+			"entitlement_id":          incoming.ID,
+			"existing_entitlement_id": existing.ID,
+		}).
+		Mark(ierr.ErrValidation)
 }
 
 func hasParallelECs(featureECs []*entitlement.Entitlement) bool {

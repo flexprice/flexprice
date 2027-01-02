@@ -1,6 +1,7 @@
 package service
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
@@ -937,6 +938,58 @@ func (s *SubscriptionServiceSuite) TestAddonAttach_Markup() {
 			if tt.wantMarkup {
 				s.Equal("price_"+addonID, billed.OverriddenPriceID)
 			}
+		})
+	}
+}
+
+// Grants are compared by the window they reset on, never by usage_reset_period.
+func (s *SubscriptionServiceSuite) TestAddonCompat_GrantsCompareTheirWindows() {
+	cases := []struct {
+		name    string
+		billing types.BillingPeriod
+		units   [2]types.EntitlementGrantDurationUnit
+		resets  [2]types.EntitlementUsageResetPeriod
+		wantErr bool
+	}{
+		{
+			name: "month beside billing period on a quarterly subscription", billing: types.BILLING_PERIOD_QUARTER,
+			units:   [2]types.EntitlementGrantDurationUnit{types.EntitlementGrantDurationUnitSubscriptionPeriod, types.EntitlementGrantDurationUnitMonth},
+			wantErr: true,
+		},
+		{
+			name: "month beside billing period on a monthly subscription", billing: types.BILLING_PERIOD_MONTHLY,
+			units: [2]types.EntitlementGrantDurationUnit{types.EntitlementGrantDurationUnitSubscriptionPeriod, types.EntitlementGrantDurationUnitMonth},
+		},
+		{
+			name: "same window, different usage_reset_period", billing: types.BILLING_PERIOD_QUARTER,
+			units:  [2]types.EntitlementGrantDurationUnit{types.EntitlementGrantDurationUnitMonth, types.EntitlementGrantDurationUnitMonth},
+			resets: [2]types.EntitlementUsageResetPeriod{types.ENTITLEMENT_USAGE_RESET_PERIOD_MONTHLY, ""},
+		},
+	}
+	for i, tc := range cases {
+		s.Run(tc.name, func() {
+			ctx := s.GetContext()
+			tag := fmt.Sprintf("grantwin_%d", i)
+			featureID := s.seedGrantFeature("feat_" + tag)
+			adds := make([]AddonAdd, 0, 2)
+			for j, unit := range tc.units {
+				addonID := fmt.Sprintf("addon_%s_%d", tag, j)
+				s.seedGrantAddon(addonID, "ent_"+addonID, featureID, 100, "")
+				ec := s.ecByID("ent_" + addonID)
+				ec.GrantDurationUnit, ec.GrantDurationValue, ec.UsageResetPeriod = unit, nil, tc.resets[j]
+				_, err := s.GetStores().EntitlementRepo.Update(ctx, ec)
+				s.Require().NoError(err)
+				adds = append(adds, s.addEntry(addonID, s.testData.now))
+			}
+			sub := *s.testData.subscription
+			sub.BillingPeriod, sub.BillingPeriodCount = tc.billing, 1
+
+			err := s.compatOf(AddonChangeRequest{Subscription: &sub, Adds: adds})
+			if tc.wantErr {
+				s.Require().ErrorContains(err, "must share grant_duration")
+				return
+			}
+			s.Require().NoError(err)
 		})
 	}
 }

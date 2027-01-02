@@ -806,7 +806,7 @@ func (s *entitlementService) UpdateEntitlement(ctx context.Context, id string, r
 		existing.AggregationMode = *req.AggregationMode
 	}
 
-	if existing.GrantDurationUnit == types.EntitlementGrantDurationUnitSubscriptionPeriod {
+	if existing.GrantDurationUnit.FollowsBillingAnchor() {
 		existing.GrantDurationValue = nil
 		existing.GrantAllocationBehavior = ""
 	}

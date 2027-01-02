@@ -7659,9 +7659,9 @@ func (s *subscriptionService) ProcessSubscriptionEntitlementOverrides(
 			newEnt.AggregationMode = *override.AggregationMode
 		}
 
-		// A cycle-long window has no stride to size or anchor; the parent's are inherited
-		// above and would not survive validation.
-		if newEnt.GrantDurationUnit == types.EntitlementGrantDurationUnitSubscriptionPeriod {
+		// A window on the billing dates has no stride to size or anchor; the parent's are
+		// inherited above and would not survive validation.
+		if newEnt.GrantDurationUnit.FollowsBillingAnchor() {
 			newEnt.GrantDurationValue = nil
 			newEnt.GrantAllocationBehavior = ""
 		}
