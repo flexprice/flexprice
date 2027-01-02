@@ -566,6 +566,7 @@ func (r *creditnoteRepository) GetByIdempotencyKey(ctx context.Context, key stri
 			creditnote.TenantID(types.GetTenantID(ctx)),
 			creditnote.Status(string(types.StatusPublished)),
 		).
+		WithLineItems().
 		First(ctx)
 	if err != nil {
 		if ent.IsNotFound(err) {
