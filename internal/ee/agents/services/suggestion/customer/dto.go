@@ -8,10 +8,12 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// CustomerRequest is a batch of customer details to match.
+// CustomerRequest is a batch of customer details to match. Payee is the name bank payments are made to, the
+// tenant's own, which a narration may carry and which is never read as a customer.
 type CustomerRequest struct {
 	Subject types.SuggestionSubject `json:"subject"`
 	Items   []*CustomerQuery        `json:"items"`
+	Payee   string                  `json:"payee,omitempty"`
 }
 
 // CustomerQuery is one item to match. Email, Address and Contact come from contracts; Narration and Amount from

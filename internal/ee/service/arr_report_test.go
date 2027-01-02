@@ -215,14 +215,14 @@ func (s *ARRReportSuite) TestGetARRWaterfall_StatusAndAsOf() {
 				s.Require().NotNil(s.arrFacts().LastWaterfallQuery)
 			}
 			s.NotNil(resp.Totals)
-			s.NotNil(resp.Items)
+			s.NotNil(resp.Rows)
 
 			if tc.wantStatus == types.ARRWaterfallStatusPreparing {
 				raw, err := json.Marshal(resp)
 				s.Require().NoError(err)
 				s.Contains(string(raw), `"as_of":null`)
 				s.Contains(string(raw), `"totals":[]`)
-				s.Contains(string(raw), `"items":[]`)
+				s.Contains(string(raw), `"rows":[]`)
 			}
 		})
 	}
@@ -318,23 +318,21 @@ func (s *ARRReportSuite) TestGetARRWaterfall_NameHydrationAndMapping() {
 				NDR:         lo.ToPtr(decimal.RequireFromString("1.0794")),
 			},
 		},
-		Items: []analytics.ARRWaterfallItem{
-			{
+		Rows: []analytics.ARRWaterfallRow{
+			{ProductID: "prod_seats", Periods: []analytics.ARRWaterfallRowPeriod{{
 				PeriodStart: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC),
-				CustomerID:  "cus_acme",
-				ProductID:   "prod_seats",
-				Opening:     decimal.NewFromInt(6000),
 				Closing:     decimal.NewFromInt(12000),
 				Change:      decimal.NewFromInt(6000),
-				Movement:    types.ARRWaterfallMovementExpansion,
-			},
+				Movements:   analytics.ARRWaterfallMovements{Expansion: decimal.NewFromInt(6000)},
+			}}},
+			{Periods: []analytics.ARRWaterfallRowPeriod{{PeriodStart: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)}}},
 		},
-		TotalItems: 1,
+		TotalRows: 2,
 	}
 
 	resp, err := s.arrService.GetARRWaterfall(ctx, &dto.ArrWaterfallRequest{
-		ClassifyBy:   types.ARRWaterfallClassifyByProduct,
-		IncludeItems: true,
+		ClassifyBy:  types.ARRWaterfallClassifyByProduct,
+		IncludeRows: true,
 	})
 	s.Require().NoError(err)
 	s.Equal("usd", resp.Currency)
@@ -343,9 +341,21 @@ func (s *ARRReportSuite) TestGetARRWaterfall_NameHydrationAndMapping() {
 	s.Nil(resp.Totals[0].Movements.New)
 	s.Require().NotNil(resp.Totals[0].Movements.Expansion)
 	s.Equal("6000", resp.Totals[0].Movements.Expansion.String())
-	s.Require().Len(resp.Items, 1)
-	s.Equal("Acme", resp.Items[0].CustomerName)
-	s.Equal("Seats", resp.Items[0].ProductName)
-	s.Require().NotNil(resp.Pagination)
-	s.Equal(&types.PaginationResponse{Total: 1, Limit: 50, Offset: 0}, resp.Pagination)
+	s.Require().Len(resp.Rows, 2)
+	s.Equal("Seats", resp.Rows[0].ProductName)
+	period := resp.Rows[0].Periods[0]
+	s.Equal("2026-03-01", period.PeriodStart)
+	s.Equal("12000", period.Closing.String())
+	s.Equal("6000", period.Change.String())
+	s.Nil(period.Movements.New)
+	s.Require().NotNil(period.Movements.Expansion)
+	s.Equal("6000", period.Movements.Expansion.String())
+	s.Empty(resp.Rows[1].ProductID)
+	s.Equal(&types.PaginationResponse{Total: 2, Limit: 50, Offset: 0}, resp.Pagination)
+
+	s.arrFacts().WaterfallResult.Rows = []analytics.ARRWaterfallRow{{CustomerID: "cus_acme"}}
+	resp, err = s.arrService.GetARRWaterfall(ctx, &dto.ArrWaterfallRequest{IncludeRows: true})
+	s.Require().NoError(err)
+	s.Require().Len(resp.Rows, 1)
+	s.Equal("Acme", resp.Rows[0].CustomerName)
 }

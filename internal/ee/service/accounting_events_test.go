@@ -101,13 +101,12 @@ func newAccountingEventsFixture(ctx context.Context, t *testing.T, enabled bool)
 	accounting := &recordingAccounting{}
 	revenue := &recordingRevenue{}
 	consumer := NewAccountingEventsConsumer(ServiceParams{
-		Logger:          logger.NewNoopLogger(),
-		SubRepo:         subRepo,
-		InvoiceRepo:     invoiceRepo,
-		SettingsRepo:    settingsRepo,
-		ContractService: contractsvc.NewContractService(contractRepo),
-		POBService: pobsvc.NewPerformanceObligationService(testutil.NewInMemoryPOBStore(contractRepo), contractRepo, subRepo,
-			invoiceRepo, testutil.NewInMemoryCreditNoteStore(), testutil.NewInMemoryTaxAppliedStore(), testutil.NewInMemoryPriceStore(), settingsRepo, nil),
+		Logger:                    logger.NewNoopLogger(),
+		SubRepo:                   subRepo,
+		InvoiceRepo:               invoiceRepo,
+		SettingsRepo:              settingsRepo,
+		ContractService:           contractsvc.NewContractService(contractRepo),
+		POBService:                pobsvc.NewPerformanceObligationService(testutil.NewInMemoryPOBStore(contractRepo), contractRepo, testutil.NewInMemoryPriceStore(), settingsRepo, nil),
 		AccountingService:         accounting,
 		RevenueRecognitionService: revenue,
 	}, types.AccountingEventsPubSub{})

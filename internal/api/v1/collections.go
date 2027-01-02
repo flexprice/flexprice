@@ -4,18 +4,18 @@ import (
 	"net/http"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
-	"github.com/flexprice/flexprice/internal/ee/service"
+	"github.com/flexprice/flexprice/internal/ee/service/collections"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/gin-gonic/gin"
 )
 
 type CollectionsHandler struct {
-	service service.CollectionsService
+	service collections.CollectionsService
 	log     *logger.Logger
 }
 
-func NewCollectionsHandler(service service.CollectionsService, log *logger.Logger) *CollectionsHandler {
+func NewCollectionsHandler(service collections.CollectionsService, log *logger.Logger) *CollectionsHandler {
 	return &CollectionsHandler{service: service, log: log}
 }
 

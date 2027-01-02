@@ -41,6 +41,11 @@ func (r *InvoiceReminder) Original() Metadata {
 	return original
 }
 
+// KeepsItsText reports whether the reminder shows its saved text rather than a fresh render: once edited or approved.
+func (r *InvoiceReminder) KeepsItsText() bool {
+	return r.Edited() || r.ReminderStatus == types.ReminderStatusApproved
+}
+
 // Edited reports whether the text differs from what the system wrote.
 func (r *InvoiceReminder) Edited() bool {
 	original := r.Original()
@@ -96,6 +101,9 @@ type InvoiceWithReminder struct {
 	DueDate         *time.Time
 	PaidAt          *time.Time
 	Reminder        *InvoiceReminder
+	// ReplyCount and LastReplyAt describe the customer's replies in the invoice's email threads.
+	ReplyCount  int
+	LastReplyAt *time.Time
 }
 
 type invoiceWithReminderBuilder struct {
@@ -128,6 +136,13 @@ func (b *invoiceWithReminderBuilder) WithDates(due, paid *time.Time) *invoiceWit
 
 func (b *invoiceWithReminderBuilder) WithReminder(reminder *InvoiceReminder) *invoiceWithReminderBuilder {
 	b.r.Reminder = reminder
+	return b
+}
+
+func (b *invoiceWithReminderBuilder) WithReplies(count int, last *time.Time) *invoiceWithReminderBuilder {
+	b.r.ReplyCount = count
+	b.r.LastReplyAt = last
+
 	return b
 }
 

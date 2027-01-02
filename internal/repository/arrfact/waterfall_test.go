@@ -82,29 +82,42 @@ func setupAcme(t *testing.T) (Repository, context.Context) {
 
 func acmeQuery() *analytics.ARRWaterfallQuery {
 	return &analytics.ARRWaterfallQuery{
-		StartDate:    arrDate(2026, 3, 1),
-		EndDate:      arrDate(2026, 3, 31),
-		Granularity:  types.ARRWaterfallGranularityMonth,
-		Metric:       types.ARRWaterfallMetricARR,
-		Discounts:    types.ARRWaterfallDiscountsIncluded,
-		ClassifyBy:   types.ARRWaterfallClassifyByCustomer,
-		IncludeItems: true,
-		Limit:        50,
+		StartDate:   arrDate(2026, 3, 1),
+		EndDate:     arrDate(2026, 3, 31),
+		Granularity: types.ARRWaterfallGranularityMonth,
+		Metric:      types.ARRWaterfallMetricARR,
+		Discounts:   types.ARRWaterfallDiscountsIncluded,
+		ClassifyBy:  types.ARRWaterfallClassifyByCustomer,
+		IncludeRows: true,
+		Limit:       50,
 	}
 }
 
 func febQuery(classifyBy types.ARRWaterfallClassifyBy, limit, offset int) *analytics.ARRWaterfallQuery {
 	return &analytics.ARRWaterfallQuery{
-		StartDate:    arrDate(2026, 2, 1),
-		EndDate:      arrDate(2026, 2, 28),
-		Granularity:  types.ARRWaterfallGranularityMonth,
-		Metric:       types.ARRWaterfallMetricARR,
-		Discounts:    types.ARRWaterfallDiscountsIncluded,
-		ClassifyBy:   classifyBy,
-		IncludeItems: true,
-		Limit:        limit,
-		Offset:       offset,
+		StartDate:   arrDate(2026, 2, 1),
+		EndDate:     arrDate(2026, 2, 28),
+		Granularity: types.ARRWaterfallGranularityMonth,
+		Metric:      types.ARRWaterfallMetricARR,
+		Discounts:   types.ARRWaterfallDiscountsIncluded,
+		ClassifyBy:  classifyBy,
+		IncludeRows: true,
+		Limit:       limit,
+		Offset:      offset,
 	}
+}
+
+// rowSummary renders each row as "id closing/change closing/change ...", one pair per period.
+func rowSummary(rows []analytics.ARRWaterfallRow) []string {
+	out := make([]string, 0, len(rows))
+	for _, row := range rows {
+		line := row.CustomerID + row.ProductID
+		for _, p := range row.Periods {
+			line += " " + p.Closing.String() + "/" + p.Change.String()
+		}
+		out = append(out, line)
+	}
+	return out
 }
 
 func TestQueryWaterfall_MonthARRForCustomer(t *testing.T) {
@@ -123,11 +136,9 @@ func TestQueryWaterfall_MonthARRForCustomer(t *testing.T) {
 	assert.Equal(t, analytics.ARRWaterfallCustomerCounts{Opening: 1, Closing: 1}, tot.Customers)
 	require.NotNil(t, tot.NDR)
 	assert.Equal(t, "1.0794", tot.NDR.String())
-	require.Len(t, res.Items, 1)
-	assert.Equal(t, 1, res.TotalItems)
-	assert.Equal(t, "cus_acme", res.Items[0].CustomerID)
-	assert.Equal(t, "", res.Items[0].ProductID)
-	assert.Equal(t, types.ARRWaterfallMovementExpansion, res.Items[0].Movement)
+	assert.Equal(t, []string{"cus_acme 81600/6000"}, rowSummary(res.Rows))
+	assert.Equal(t, 1, res.TotalRows)
+	assert.True(t, dec("6000").Equal(res.Rows[0].Periods[0].Movements.Expansion))
 }
 
 func TestQueryWaterfall_MonthMRR(t *testing.T) {
@@ -181,13 +192,16 @@ func TestQueryWaterfall_DayGranularity(t *testing.T) {
 func TestQueryWaterfall_ClassifyByProduct(t *testing.T) {
 	repo, ctx := setupAcme(t)
 	q := acmeQuery()
-	q.ClassifyBy = types.ARRWaterfallClassifyByProduct
+	q.ClassifyBy, q.StartDate = types.ARRWaterfallClassifyByProduct, arrDate(2026, 2, 1)
 	res, err := repo.QueryWaterfall(ctx, q)
 	require.NoError(t, err)
-	require.Len(t, res.Items, 1)
-	assert.Equal(t, "prod_seats", res.Items[0].ProductID)
-	assert.True(t, dec("6000").Equal(res.Items[0].Opening))
-	assert.True(t, dec("12000").Equal(res.Items[0].Closing))
+	assert.Equal(t, []string{
+		"prod_compute 60000/0 60000/0",
+		"prod_seats 6000/0 12000/6000",
+		"prod_platform 9600/0 9600/0",
+	}, rowSummary(res.Rows))
+	assert.Equal(t, 3, res.TotalRows)
+	assert.True(t, dec("81600").Equal(res.Totals[1].Closing), "rows add up to the period's closing")
 }
 
 func TestQueryWaterfall_ExplicitUppercaseCurrency(t *testing.T) {
@@ -209,7 +223,7 @@ func TestQueryWaterfall_OptionalFilters(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, dec("9600").Equal(res.Totals[0].Opening), res.Totals[0].Opening)
 	assert.True(t, dec("9600").Equal(res.Totals[0].Closing), res.Totals[0].Closing)
-	assert.Empty(t, res.Items)
+	assert.Equal(t, []string{"cus_acme 9600/0"}, rowSummary(res.Rows), "a customer with no change keeps its row")
 
 	q = acmeQuery()
 	q.PlanIDs = []string{"plan_missing"}
@@ -243,6 +257,9 @@ func TestQueryWaterfall_ContractionAndSecondProduct(t *testing.T) {
 	assert.True(t, dec("-80").Equal(byProd.Totals[0].Movements.Contraction))
 	assert.True(t, dec("50").Equal(byProd.Totals[0].Movements.New))
 	assert.True(t, byProd.Totals[0].Movements.Expansion.IsZero())
+
+	assert.Equal(t, []string{"prod_a 220/-80", "prod_b 50/50"}, rowSummary(byProd.Rows), "prod_a keeps cus_f's unchanged 100")
+	assert.True(t, dec("-80").Equal(byProd.Rows[0].Periods[0].Movements.Contraction))
 }
 
 func TestQueryWaterfall_MovementsNDRAndPaging(t *testing.T) {
@@ -265,15 +282,8 @@ func TestQueryWaterfall_MovementsNDRAndPaging(t *testing.T) {
 	assert.Equal(t, analytics.ARRWaterfallCustomerCounts{Opening: 3, New: 1, Churned: 1, Closing: 3}, tot.Customers)
 	require.NotNil(t, tot.NDR)
 	assert.Equal(t, "0.8333", tot.NDR.String())
-	assert.Equal(t, 3, res.TotalItems)
-	require.Len(t, res.Items, 2)
-	assert.Equal(t, "cus_b", res.Items[0].CustomerID)
-	assert.Equal(t, "cus_d", res.Items[1].CustomerID)
-
-	pagePast, err := repo.QueryWaterfall(ctx, febQuery(types.ARRWaterfallClassifyByCustomer, 10, 10))
-	require.NoError(t, err)
-	assert.Empty(t, pagePast.Items)
-	assert.Equal(t, 3, pagePast.TotalItems)
+	assert.Equal(t, []string{"cus_a 120/20", "cus_d 40/40"}, rowSummary(res.Rows))
+	assert.Equal(t, 4, res.TotalRows)
 
 	q := febQuery(types.ARRWaterfallClassifyByCustomer, 10, 0)
 	q.Movement = types.ARRWaterfallMovementChurn
@@ -281,15 +291,35 @@ func TestQueryWaterfall_MovementsNDRAndPaging(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, dec("-50").Equal(filtered.Totals[0].Movements.Churn))
 	assert.True(t, filtered.Totals[0].Movements.New.IsZero())
-	require.Len(t, filtered.Items, 1)
-	assert.Equal(t, "cus_b", filtered.Items[0].CustomerID)
+	assert.Equal(t, []string{"cus_b 0/-50"}, rowSummary(filtered.Rows))
+
+	q = febQuery(types.ARRWaterfallClassifyByCustomer, 3, 0)
+	rows, err := repo.QueryWaterfall(ctx, q)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"cus_a 120/20", "cus_d 40/40", "cus_c 30/0"}, rowSummary(rows.Rows))
+	assert.Equal(t, 4, rows.TotalRows)
+	q.Offset = 3
+	rows, err = repo.QueryWaterfall(ctx, q)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"cus_b 0/-50"}, rowSummary(rows.Rows))
+	q.Offset = 10
+	rows, err = repo.QueryWaterfall(ctx, q)
+	require.NoError(t, err)
+	assert.Empty(t, rows.Rows)
+	assert.Equal(t, 4, rows.TotalRows)
+	q.Offset, q.Movement = 0, types.ARRWaterfallMovementExpansion
+	rows, err = repo.QueryWaterfall(ctx, q)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"cus_a 120/20"}, rowSummary(rows.Rows))
+	assert.Equal(t, 1, rows.TotalRows)
 
 	jan := febQuery(types.ARRWaterfallClassifyByCustomer, 0, 0)
-	jan.StartDate, jan.EndDate, jan.IncludeItems = arrDate(2026, 1, 1), arrDate(2026, 1, 31), false
+	jan.StartDate, jan.EndDate, jan.IncludeRows = arrDate(2026, 1, 1), arrDate(2026, 1, 31), false
 	janRes, err := repo.QueryWaterfall(ctx, jan)
 	require.NoError(t, err)
 	assert.True(t, janRes.Totals[0].Opening.IsZero())
 	assert.Nil(t, janRes.Totals[0].NDR)
+	assert.Empty(t, janRes.Rows, "totals only unless rows are asked for")
 }
 
 func TestQueryWaterfall_IntraPeriodChangesLongHistoryAndPartialPeriod(t *testing.T) {
@@ -297,7 +327,8 @@ func TestQueryWaterfall_IntraPeriodChangesLongHistoryAndPartialPeriod(t *testing
 		`('g1','t1','e1','cus_g','sg','p1','prod_a','2026-01-01','2026-02-05','usd',100,0),`+
 			`('g2','t1','e1','cus_g','sg','p1','prod_a','2026-02-15',NULL,'usd',300,0),`+
 			`('h1','t1','e1','cus_h','sh','p1','prod_a','2022-06-01',NULL,'usd',1000,0),`+
-			`('i1','t1','e1','cus_i','si','p1','prod_a','2026-01-01','2026-02-25','usd',50000,0)`)
+			`('i1','t1','e1','cus_i','si','p1','prod_a','2026-01-01','2026-02-25','usd',50000,0),`+
+			`('j1','t1','e1','cus_j','sj','p1','prod_a','2026-02-03','2026-02-10','usd',700,0)`)
 	q := febQuery(types.ARRWaterfallClassifyByCustomer, 10, 0)
 	q.EndDate = arrDate(2026, 2, 20)
 
@@ -312,9 +343,7 @@ func TestQueryWaterfall_IntraPeriodChangesLongHistoryAndPartialPeriod(t *testing
 	assert.True(t, total.Movements.New.IsZero())
 	assert.Equal(t, 3, total.Customers.Opening)
 	assert.Equal(t, 3, total.Customers.Closing)
-	require.Len(t, arr.Items, 1)
-	assert.Equal(t, "cus_g", arr.Items[0].CustomerID)
-	assert.Equal(t, types.ARRWaterfallMovementExpansion, arr.Items[0].Movement)
+	assert.Equal(t, []string{"cus_i 50000/0", "cus_h 1000/0", "cus_g 300/200"}, rowSummary(arr.Rows), "cus_j held no ARR at any month end")
 
 	q.Metric = types.ARRWaterfallMetricMRR
 	mrr, err := repo.QueryWaterfall(ctx, q)
@@ -344,8 +373,9 @@ func TestQueryWaterfall_BillingCustomerView(t *testing.T) {
 	assert.True(t, dec("3000").Equal(tot.Movements.New), tot.Movements.New)
 	assert.True(t, tot.Movements.Expansion.IsZero(), tot.Movements.Expansion)
 	assert.Equal(t, analytics.ARRWaterfallCustomerCounts{Opening: 4, New: 1, Closing: 5}, tot.Customers)
-	require.Len(t, res.Items, 1)
-	assert.Equal(t, "cus_brand_b", res.Items[0].CustomerID)
+	assert.Equal(t, []string{
+		"cus_brand_a 6000/0", "cus_brand_b 3000/3000", "cus_legal 1200/0", "cus_solo 500/0", "cus_brand_c 100/0",
+	}, rowSummary(res.Rows))
 
 	q := acmeQuery()
 	q.CustomerView = types.ARRWaterfallCustomerViewBilling
@@ -357,9 +387,7 @@ func TestQueryWaterfall_BillingCustomerView(t *testing.T) {
 	assert.True(t, dec("3000").Equal(tot.Movements.Expansion), tot.Movements.Expansion)
 	assert.True(t, dec("10800").Equal(tot.Closing), tot.Closing)
 	assert.Equal(t, analytics.ARRWaterfallCustomerCounts{Opening: 3, Closing: 3}, tot.Customers)
-	require.Len(t, res.Items, 1)
-	assert.Equal(t, "cus_legal", res.Items[0].CustomerID)
-	assert.Equal(t, types.ARRWaterfallMovementExpansion, res.Items[0].Movement)
+	assert.Equal(t, []string{"cus_legal 10200/3000", "cus_solo 500/0", "cus_brand_c 100/0"}, rowSummary(res.Rows))
 
 	q.CustomerIDs = []string{"cus_legal"}
 	res, err = repo.QueryWaterfall(ctx, q)

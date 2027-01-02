@@ -183,6 +183,11 @@ func addScheduleMonths(resp *dto.ContractSchedulesResponse, req *dto.CompleteDra
 		resp.InvoicedTotal = resp.InvoicedTotal.Add(inv.Total)
 		for _, line := range inv.Lines {
 			m.InvoicedBySource[line.Source] = m.InvoicedBySource[line.Source].Add(line.Amount)
+			if p := pobs[line.Source]; p != nil && p.RecognitionMethod() == types.RecognitionMethodAsInvoiced {
+				m.RecognizedBySource[line.Source] = m.RecognizedBySource[line.Source].Add(line.Amount)
+				m.Recognized = m.Recognized.Add(line.Amount)
+				resp.RecognizedTotal = resp.RecognizedTotal.Add(line.Amount)
+			}
 		}
 	}
 }
@@ -199,9 +204,13 @@ func monthARR(items []dto.CreateSubscriptionLineItemRequest, start time.Time, cu
 	return types.RoundToCurrencyPrecision(arr, currency)
 }
 
-// addMonthRevenue rounds both cumulative amounts before subtracting, as recognition does.
+// addMonthRevenue is what is earned over time; an as-invoiced POB earns with its invoices instead. It rounds both
+// cumulative amounts before subtracting, as recognition does.
 func addMonthRevenue(m *dto.ContractScheduleMonth, pobs map[string]*domainPOB.PerformanceObligation, start time.Time, currency string) {
 	for source, p := range pobs {
+		if p.RecognitionMethod() == types.RecognitionMethodAsInvoiced {
+			continue
+		}
 		earnedBy := func(asOf time.Time) decimal.Decimal {
 			earned := domainRevrec.Earned(p.AllocatedAmount(), p.ServiceStart(), *p.ServiceEnd(), p.RecognitionMethod(), p.AmortizationMethod(), asOf, start.Location())
 			return types.RoundToCurrencyPrecision(earned, currency)

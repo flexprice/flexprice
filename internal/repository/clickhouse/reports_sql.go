@@ -194,7 +194,7 @@ func buildBillingQueryWithUsage(rv *analytics.ResolvedView, db, usageDB, tenantI
 	var b strings.Builder
 	b.WriteString("SELECT " + strings.Join(selects, ", "))
 	if sq.From != nil {
-		b.WriteString(" FROM (" + sq.From(db) + ")")
+		b.WriteString(" FROM (" + sq.From(db, win.Where) + ")")
 	} else {
 		b.WriteString(" FROM " + db + "." + sq.Table)
 	}

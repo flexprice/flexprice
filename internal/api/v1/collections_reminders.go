@@ -4,18 +4,18 @@ import (
 	"net/http"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
-	"github.com/flexprice/flexprice/internal/ee/service"
+	"github.com/flexprice/flexprice/internal/ee/service/collections"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/gin-gonic/gin"
 )
 
 type ReminderHandler struct {
-	service service.ReminderService
+	service collections.ReminderService
 	log     *logger.Logger
 }
 
-func NewReminderHandler(service service.ReminderService, log *logger.Logger) *ReminderHandler {
+func NewReminderHandler(service collections.ReminderService, log *logger.Logger) *ReminderHandler {
 	return &ReminderHandler{service: service, log: log}
 }
 
@@ -78,6 +78,27 @@ func (h *ReminderHandler) GetReminder(c *gin.Context) {
 		return
 	}
 
+	c.JSON(http.StatusOK, resp)
+}
+
+// ListReminderThreads godoc
+// @Summary List email conversations for a reminder
+// @ID listReminderEmailThreads
+// @Tags Collections
+// @Produce json
+// @Security ApiKeyAuth
+// @x-scope "read"
+// @Param id path string true "Invoice ID"
+// @Success 200 {object} dto.EmailThreadsResponse
+// @Failure 403 {object} ierr.ErrorResponse "Collections is not enabled for this environment"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /collections/reminders/{id}/threads [get]
+func (h *ReminderHandler) ListReminderThreads(c *gin.Context) {
+	resp, err := h.service.ListThreads(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
 	c.JSON(http.StatusOK, resp)
 }
 

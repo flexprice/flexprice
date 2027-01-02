@@ -3,9 +3,12 @@
 # with the given ref (default origin/develop), run from the Go module that owns
 # the package. The repo has nested modules (tools/lint, internal/ee/e2eprobe),
 # and the root module cannot test their packages.
+# TEST_CHANGED_RACE=0 leaves out -race: faster, and CI still runs the suite with it.
 set -euo pipefail
 
 base=${1:-origin/develop}
+race=-race
+[ "${TEST_CHANGED_RACE:-1}" != 0 ] || race=
 merge_base=$(git merge-base "$base" HEAD)
 
 changed_go_files() {
@@ -80,7 +83,7 @@ fi
 
 status=0
 while read -r module pkgs; do
-	echo "go test -race $pkgs  (module $module)"
-	(cd "$module" && go test -race $pkgs) || status=1
+	echo "go test $race $pkgs  (module $module)"
+	(cd "$module" && go test $race $pkgs) || status=1
 done < <(echo "$packages" | awk '{pkgs[$1] = pkgs[$1] " " $2} END {for (m in pkgs) print m pkgs[m]}')
 exit $status

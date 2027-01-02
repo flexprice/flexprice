@@ -126,6 +126,10 @@ func (h *UserHandler) QueryUsers(c *gin.Context) {
 		return
 	}
 
+	if filter.QueryFilter == nil {
+		filter.QueryFilter = types.NewDefaultQueryFilter()
+	}
+
 	// Set default limit if not provided
 	if filter.GetLimit() == 0 {
 		filter.Limit = lo.ToPtr(types.GetDefaultFilter().Limit)

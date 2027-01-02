@@ -5,8 +5,11 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/collections"
+	"github.com/flexprice/flexprice/internal/domain/emaillog"
+	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 )
 
@@ -201,6 +204,8 @@ type CollectionsItem struct {
 	ReminderStatus       types.ReminderStatus `json:"reminder_status,omitempty"`
 	ReminderTone         types.ReminderTone   `json:"reminder_tone,omitempty"`
 	ReminderStatusReason string               `json:"reminder_status_reason,omitempty"`
+	ReplyCount           int                  `json:"reply_count,omitempty"`
+	LastReplyAt          *time.Time           `json:"last_reply_at,omitempty"`
 }
 
 // CollectionsBoardColumn is one board column with whole-column count and totals and a capped card list.
@@ -249,24 +254,35 @@ type InvoiceReminderResponse struct {
 	Amount        decimal.Decimal      `json:"amount" swaggertype:"string"`
 	DueDate       *time.Time           `json:"due_date,omitempty"`
 	DaysOverdue   int                  `json:"days_overdue"`
+	ReplyCount    int                  `json:"reply_count,omitempty"`
+	LastReplyAt   *time.Time           `json:"last_reply_at,omitempty"`
 	Status        types.ReminderStatus `json:"status"`
 	Tone          types.ReminderTone   `json:"tone"`
 	Subject       string               `json:"subject"`
 	Body          string               `json:"body"`
 	StatusReason  string               `json:"status_reason,omitempty"`
 	ApprovedAt    *time.Time           `json:"approved_at,omitempty"`
-	// Edited is true when the mail differs from what the system wrote; the Original fields then hold the system's version.
-	Edited          bool               `json:"edited"`
-	OriginalTone    types.ReminderTone `json:"original_tone,omitempty"`
-	OriginalSubject string             `json:"original_subject,omitempty"`
-	OriginalBody    string             `json:"original_body,omitempty"`
+	// Edited is true when a person changed the tone, subject or body from what the system wrote.
+	Edited bool `json:"edited"`
 	// ToneReason explains the tone shown: the invoice's age, "Tone set to firm by you", or "Approved with a firm tone, kept as approved". It says nothing about edits or status; use edited and status_reason.
 	ToneReason string `json:"tone_reason"`
 	// Email is where the email of an approved reminder stands; absent until one was queued.
 	Email *ReminderEmailStatus `json:"email,omitempty"`
+	// EmailExtras is what the email adds around its text, one entry per invoice it covers; only
+	// GET /collections/reminders/{id} returns it.
+	EmailExtras []*ReminderEmailExtras `json:"email_extras,omitempty"`
 	// CreatedAt and UpdatedAt are omitted until a person acts on the reminder.
 	CreatedAt *time.Time `json:"created_at,omitempty"`
 	UpdatedAt *time.Time `json:"updated_at,omitempty"`
+}
+
+// ReminderEmailExtras is what a reminder email carries for one invoice besides its text.
+type ReminderEmailExtras struct {
+	InvoiceID string `json:"invoice_id"`
+	// InvoiceURL is the hosted invoice the email's button opens; empty when this deployment serves none.
+	InvoiceURL string `json:"invoice_url,omitempty"`
+	// AttachPDF is the environment's setting; a PDF that cannot be produced when sending is left out.
+	AttachPDF bool `json:"attach_pdf"`
 }
 
 // ReminderEmailStatus is the latest email of an approved reminder; To is who it actually went to.
@@ -287,6 +303,61 @@ type ReminderSummary struct {
 	Approved      int                        `json:"approved"`
 	Held          int                        `json:"held"`
 	Skipped       int                        `json:"skipped"`
+	Replies       int                        `json:"replies"`
+	// RepliesAnswered counts the invoices whose customer replied and was answered since: Replies' progress.
+	RepliesAnswered int `json:"replies_answered"`
+}
+
+type EmailThreadsResponse struct {
+	Threads []*EmailThreadResponse `json:"threads"`
+}
+
+type EmailThreadResponse struct {
+	ID            string                  `json:"id"`
+	Provider      string                  `json:"provider"`
+	Subject       string                  `json:"subject,omitempty"`
+	Status        string                  `json:"status"`
+	LastMessageAt *time.Time              `json:"last_message_at,omitempty"`
+	Messages      []*EmailMessageResponse `json:"messages"`
+}
+
+type EmailMessageResponse struct {
+	ID          string     `json:"id"`
+	Direction   string     `json:"direction"`
+	FromAddress string     `json:"from_address"`
+	FromName    string     `json:"from_name,omitempty"`
+	ToAddresses []string   `json:"to_addresses"`
+	Subject     string     `json:"subject,omitempty"`
+	BodyText    string     `json:"body_text,omitempty"`
+	SentAt      *time.Time `json:"sent_at,omitempty"`
+	// Attachments names the files the email carried, such as the invoice PDF.
+	Attachments []string `json:"attachments,omitempty"`
+}
+
+// NewEmailThreadResponse is the thread without its messages, which the caller adds.
+func NewEmailThreadResponse(t *emailthread.EmailThread) *EmailThreadResponse {
+	return &EmailThreadResponse{
+		ID:       t.ID,
+		Provider: string(t.Provider),
+		Status:   string(t.ThreadStatus),
+		Subject:  lo.FromPtr(t.Subject),
+		Messages: []*EmailMessageResponse{},
+	}
+}
+
+func NewEmailMessageResponse(e *emaillog.EmailLog) *EmailMessageResponse {
+	return &EmailMessageResponse{
+		ID:        e.ID,
+		Direction: string(e.Direction),
+		// A sent email's From may carry a display name, which the thread shows apart.
+		FromAddress: types.BareAddress(e.FromAddress),
+		FromName:    lo.FromPtr(e.FromName),
+		ToAddresses: e.ToAddresses,
+		Subject:     e.Subject,
+		BodyText:    lo.FromPtr(e.BodyText),
+		SentAt:      e.SentAt,
+		Attachments: e.Attachments,
+	}
 }
 
 // ListRemindersRequest filters the reminder draft list; every field is optional.
@@ -348,8 +419,8 @@ func (r *ListRemindersRequest) Validate() error {
 	if err := r.validateRange(); err != nil {
 		return err
 	}
-	if r.Status != "" && !types.ReminderStatus(r.Status).Valid() {
-		return ierr.NewError("invalid status").WithHint("status must be pending, approved, held or skipped.").Mark(ierr.ErrValidation)
+	if r.Status != "" && r.Status != types.ReminderFilterNeedsReply && !types.ReminderStatus(r.Status).Valid() {
+		return ierr.NewError("invalid status").WithHint("status must be pending, approved, held, skipped or needs_reply.").Mark(ierr.ErrValidation)
 	}
 	return nil
 }

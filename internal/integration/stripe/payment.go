@@ -1431,12 +1431,13 @@ func (s *PaymentService) listStripeCustomerPaymentMethods(ctx context.Context, c
 		return nil, err
 	}
 
-	// Ensure customer is synced to Stripe
-	customerResp, err := s.customerSvc.EnsureCustomerSyncedToStripe(ctx, customerID, customerService)
+	stripeCustomerID, err := s.customerSvc.GetStripeCustomerID(ctx, customerID, customerService)
+	if ierr.IsNotFound(err) {
+		return &dto.ListSetupIntentsResponse{}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
-	stripeCustomerID := customerResp.Customer.Metadata[stripeCustomerIDMetadataKey]
 
 	// Get customer's default payment method ID
 	var defaultPaymentMethodID string

@@ -79,7 +79,7 @@ func TestCustomerLookups(t *testing.T) {
 }
 
 // resolve counts every customer whose name normalizes the same, whatever its punctuation, and resolves nothing from a
-// full page.
+// full page; both come back as nil, apart from a name no customer has.
 func TestResolve_SeesEveryEquivalentName(t *testing.T) {
 	ctx := testutil.SetupContext()
 	store := testutil.NewInMemoryCustomerStore()
@@ -100,7 +100,8 @@ func TestResolve_SeesEveryEquivalentName(t *testing.T) {
 
 	resolved, err := d.resolve(ctx, []string{"QUILL INK", "ACME"})
 	require.NoError(t, err)
-	require.Empty(t, resolved, "two customers normalize to quill ink; acme's page is full")
+	require.Equal(t, map[string]*CustomerRecord{"QUILL INK": nil, "ACME": nil}, resolved,
+		"two customers normalize to quill ink; acme's page is full: both are unsure, not missing")
 }
 
 func recordIDs(records []*CustomerRecord) []string {

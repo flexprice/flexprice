@@ -565,6 +565,11 @@ func (o CheckoutSessionQueryOptions) applyEntityQueryOptions(_ context.Context, 
 						[]map[string]string{{"subscription_id": f.Configuration.SubscriptionID}},
 						sqljson.Path("add_addon_batch_params"),
 					),
+					sqljson.ValueEQ(
+						entCheckout.FieldConfiguration,
+						f.Configuration.SubscriptionID,
+						sqljson.Path("change_plan_params", "subscription_id"),
+					),
 				))
 			}))
 		}

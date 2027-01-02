@@ -55,6 +55,7 @@ type WebhookHandler struct {
 	billingEntityService            service.BillingEntityService
 	emailNotificationService        service.EmailNotificationService
 	webhookPublisher                publisher.WebhookPublisher
+	emailThreadService              service.EmailThreadService
 }
 
 // NewWebhookHandler creates a new webhook handler
@@ -76,6 +77,7 @@ func NewWebhookHandler(
 	billingEntityService service.BillingEntityService,
 	emailNotificationService service.EmailNotificationService,
 	webhookPublisher publisher.WebhookPublisher,
+	emailThreadService service.EmailThreadService,
 ) *WebhookHandler {
 	return &WebhookHandler{
 		config:                          cfg,
@@ -95,6 +97,7 @@ func NewWebhookHandler(
 		billingEntityService:            billingEntityService,
 		emailNotificationService:        emailNotificationService,
 		webhookPublisher:                webhookPublisher,
+		emailThreadService:              emailThreadService,
 	}
 }
 
@@ -266,6 +269,13 @@ func (h *WebhookHandler) HandleStripeWebhook(c *gin.Context) {
 	// Get Stripe client and configuration
 	_, stripeConfig, err := stripeIntegration.Client.GetStripeClient(ctx)
 	if err != nil {
+		if ierr.IsNotFound(err) {
+			h.logger.Info(ctx, "Stripe connection not configured, ignoring webhook",
+				"tenant_id", tenantID,
+				"environment_id", environmentID)
+			c.JSON(http.StatusOK, gin.H{"message": "Webhook received"})
+			return
+		}
 		h.logger.Error(c.Request.Context(), "failed to get Stripe client and configuration",
 			"error", err,
 			"environment_id", environmentID,
@@ -1232,6 +1242,13 @@ func (h *WebhookHandler) HandleZohoBooksWebhook(c *gin.Context) {
 	}
 
 	zohoIntegration, err := h.integrationFactory.GetZohoBooksIntegration(ctx)
+	if ierr.IsNotFound(err) {
+		h.logger.Info(ctx, "Zoho Books connection not configured, ignoring webhook",
+			"tenant_id", tenantID,
+			"environment_id", environmentID)
+		c.JSON(http.StatusOK, gin.H{"message": "Webhook received"})
+		return
+	}
 	if err != nil || zohoIntegration == nil {
 		h.logger.Error(c.Request.Context(), "Zoho Books integration not available for webhook",
 			"error", err,
@@ -1534,4 +1551,33 @@ func (h *WebhookHandler) HandleEmailWebhook(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "Webhook processed successfully"})
+}
+
+// VerifyNylasWebhook answers the GET Nylas sends to verify the webhook URL when the webhook is created or
+// reactivated: it must echo the challenge query parameter within 10 seconds.
+func (h *WebhookHandler) VerifyNylasWebhook(c *gin.Context) {
+	challenge := c.Query("challenge")
+	if challenge == "" || len(challenge) > nylasChallengeMaxLen {
+		c.AbortWithStatus(http.StatusBadRequest)
+		return
+	}
+	c.Data(http.StatusOK, "text/plain", []byte(challenge))
+}
+
+// nylasChallengeMaxLen bounds the echoed challenge, so the public URL never reflects arbitrary input at length.
+const nylasChallengeMaxLen = 256
+
+// HandleNylasWebhook records mailbox notifications from Nylas: replies to dunning emails and expired grants.
+// One URL per deployment serves every tenant; the signature is checked against the deployment's webhook secret.
+func (h *WebhookHandler) HandleNylasWebhook(c *gin.Context) {
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		c.Error(ierr.WithError(err).WithHint("Failed to read request body").Mark(ierr.ErrValidation))
+		return
+	}
+	if err := h.emailThreadService.HandleNylasWebhook(c.Request.Context(), body, c.Request.Header); err != nil {
+		c.Error(err)
+		return
+	}
+	c.Status(http.StatusOK)
 }

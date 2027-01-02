@@ -509,7 +509,7 @@ func newCompleteFixture(t *testing.T, ctx context.Context, contract *domainContr
 	require.NoError(t, contracts.Create(ctx, contract.WithID("contract_1").WithStatus(types.StatusPublished).Build()))
 
 	aliases := testutil.NewInMemoryAliasStore()
-	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, nil, nil, nil, nil, nil, nil, nil)
+	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, nil, nil, nil)
 	svc := NewContractIngestService(contracts, testutil.NewMockPostgresClient(nil), subs, NewContractService(contracts), pobService,
 		nil, nil, nil, aliases, catalog, catalog, plans, &config.Configuration{}, logger.NewNoopLogger()).(*contractIngestService)
 	return &completeFixture{svc: svc, aliases: aliases, pobs: pobs, subs: subs, plans: plans, catalog: catalog}
@@ -614,12 +614,15 @@ func TestCompleteDraft_AttachesDraftSubscriptionAndPOBs(t *testing.T) {
 func TestCompleteDraft_AnyFixedRecognition(t *testing.T) {
 	onDelivery := platformPOB(0)
 	onDelivery.RecognitionMethod = types.RecognitionMethodPointInTime
+	asInvoiced := platformPOB(0)
+	asInvoiced.RecognitionMethod = types.RecognitionMethodAsInvoiced
 	tests := []struct {
 		name   string
 		charge dto.CreateContractChargeRequest
 		pob    dto.CreatePOBRequest
 	}{
 		{name: "monthly charge on delivery", charge: platformCharge("1200", types.BILLING_PERIOD_MONTHLY, 1, recurringRemainder()), pob: onDelivery},
+		{name: "monthly charge as invoiced", charge: platformCharge("1200", types.BILLING_PERIOD_MONTHLY, 1, recurringRemainder()), pob: asInvoiced},
 		{name: "one-time fee evenly", charge: platformCharge("500", "", 0, onceFixed("500")), pob: platformPOB(0)},
 	}
 	for _, tt := range tests {
