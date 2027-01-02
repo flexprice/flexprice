@@ -576,6 +576,17 @@ func (s *paymentService) UpdatePayment(ctx context.Context, id string, req dto.U
 	// so the lifecycle check and the update apply as one atomic step.
 	observedStatus := p.PaymentStatus
 
+	if req.ExpectedStatus != nil && observedStatus != *req.ExpectedStatus {
+		return nil, ierr.NewError("payment status changed during update").
+			WithHint("The payment was modified concurrently. Retry with the current payment state.").
+			WithReportableDetails(map[string]interface{}{
+				"payment_id":      id,
+				"expected_status": *req.ExpectedStatus,
+				"current_status":  observedStatus,
+			}).
+			Mark(ierr.ErrVersionConflict)
+	}
+
 	if req.PaymentStatus != nil {
 		// Payment status must follow the lifecycle: without this check the update
 		// API would accept any status for any payment, including settling one

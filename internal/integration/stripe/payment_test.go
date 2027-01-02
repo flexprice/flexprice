@@ -9,6 +9,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/entityintegrationmapping"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
@@ -274,9 +275,12 @@ func TestComputeCheckoutDiscount_NilCouponOrPromotionCode(t *testing.T) {
 
 type checkoutTestPaymentService struct {
 	interfaces.PaymentService
-	payment          *dto.PaymentResponse
-	updatePaymentErr error
-	updatePaymentReq dto.UpdatePaymentRequest
+	payment            *dto.PaymentResponse
+	currentPayment     *dto.PaymentResponse
+	getPaymentErr      error
+	updatePaymentErr   error
+	updatePaymentReq   dto.UpdatePaymentRequest
+	recordAttemptCalls int
 }
 
 func (f *checkoutTestPaymentService) UpdatePayment(_ context.Context, _ string, req dto.UpdatePaymentRequest) (*dto.PaymentResponse, error) {
@@ -288,16 +292,24 @@ func (f *checkoutTestPaymentService) UpdatePayment(_ context.Context, _ string, 
 }
 
 func (f *checkoutTestPaymentService) RecordAttempt(context.Context, string, dto.RecordAttemptRequest) error {
+	f.recordAttemptCalls++
 	return nil
 }
 
 func (f *checkoutTestPaymentService) GetPayment(_ context.Context, _ dto.GetPaymentRequest) (*dto.PaymentResponse, error) {
+	if f.getPaymentErr != nil {
+		return nil, f.getPaymentErr
+	}
+	if f.currentPayment != nil {
+		return f.currentPayment, nil
+	}
 	return f.payment, nil
 }
 
 type checkoutTestInvoiceService struct {
 	interfaces.InvoiceService
 	applyDiscountCalls int
+	reconcileCalls     int
 }
 
 func (f *checkoutTestInvoiceService) ApplyExternalInvoiceDiscount(_ context.Context, _ string, _ dto.ApplyExternalInvoiceDiscountRequest) error {
@@ -314,8 +326,56 @@ func (f *checkoutTestInvoiceService) GetInvoice(_ context.Context, id string) (*
 	}}, nil
 }
 
-func (f *checkoutTestInvoiceService) ReconcilePaymentStatus(_ context.Context, req dto.ReconcilePaymentStatusRequest) error {
+func (f *checkoutTestInvoiceService) ReconcilePaymentStatus(_ context.Context, _ dto.ReconcilePaymentStatusRequest) error {
+	f.reconcileCalls++
 	return nil
+}
+
+// Stripe delivers the same checkout.session.completed concurrently; every copy reads the
+// payment as PENDING, but only the delivery whose claim lands may touch the invoice.
+func TestHandleFlexPriceCheckoutPayment_ConcurrentDeliverySettlesOnce(t *testing.T) {
+	s := &PaymentService{logger: logger.NewNoopLogger()}
+	session := &stripe.CheckoutSession{AmountTotal: 2300, Currency: "usd"}
+	payment := &dto.PaymentResponse{
+		ID: "pay_1", Amount: decimal.NewFromInt(23), DestinationID: "inv_1", PaymentStatus: types.PaymentStatusPending,
+	}
+	invoiceSvc := &checkoutTestInvoiceService{}
+	paymentSvc := &checkoutTestPaymentService{
+		payment:          payment,
+		currentPayment:   &dto.PaymentResponse{ID: "pay_1", PaymentStatus: types.PaymentStatusSucceeded},
+		updatePaymentErr: ierr.NewError("payment status changed during update").Mark(ierr.ErrVersionConflict),
+	}
+
+	err := s.HandleFlexPriceCheckoutPayment(context.Background(), session, nil, payment, nil, invoiceSvc, paymentSvc)
+
+	require.NoError(t, err, "a duplicate delivery is acknowledged so Stripe stops retrying")
+	require.NotNil(t, paymentSvc.updatePaymentReq.ExpectedStatus)
+	require.Equal(t, types.PaymentStatusPending, *paymentSvc.updatePaymentReq.ExpectedStatus,
+		"the claim must be conditioned on the status the webhook validated")
+	require.Equal(t, 0, paymentSvc.recordAttemptCalls, "the losing delivery must not add an attempt")
+	require.Equal(t, 0, invoiceSvc.reconcileCalls, "the losing delivery must not pay the invoice again")
+}
+
+// A claim lost to a void is not a duplicate: Stripe captured money Flexprice did not record,
+// so the webhook must fail rather than be acknowledged.
+func TestHandleFlexPriceCheckoutPayment_ClaimLostToVoidIsNotAcknowledged(t *testing.T) {
+	s := &PaymentService{logger: logger.NewNoopLogger()}
+	session := &stripe.CheckoutSession{AmountTotal: 2300, Currency: "usd"}
+	payment := &dto.PaymentResponse{
+		ID: "pay_1", Amount: decimal.NewFromInt(23), DestinationID: "inv_1", PaymentStatus: types.PaymentStatusPending,
+	}
+	invoiceSvc := &checkoutTestInvoiceService{}
+	paymentSvc := &checkoutTestPaymentService{
+		payment:          payment,
+		currentPayment:   &dto.PaymentResponse{ID: "pay_1", PaymentStatus: types.PaymentStatusVoided},
+		updatePaymentErr: ierr.NewError("payment status changed during update").Mark(ierr.ErrVersionConflict),
+	}
+
+	err := s.HandleFlexPriceCheckoutPayment(context.Background(), session, nil, payment, nil, invoiceSvc, paymentSvc)
+
+	require.True(t, ierr.IsVersionConflict(err), "the lost claim must surface, got %v", err)
+	require.Equal(t, 0, paymentSvc.recordAttemptCalls)
+	require.Equal(t, 0, invoiceSvc.reconcileCalls)
 }
 
 func TestHandleFlexPriceCheckoutPayment_DiscountNotAppliedWhenPaymentClaimFails(t *testing.T) {
@@ -350,6 +410,94 @@ func TestHandleFlexPriceCheckoutPayment_DiscountAppliedAfterSuccessfulClaim(t *t
 	require.Equal(t, 1, invoiceSvc.applyDiscountCalls)
 	require.NotNil(t, paymentSvc.updatePaymentReq.Amount)
 	require.True(t, decimal.NewFromInt(80).Equal(*paymentSvc.updatePaymentReq.Amount))
+}
+
+type hostedTestPaymentService struct {
+	checkoutTestPaymentService
+	listed      []*dto.PaymentResponse
+	updateCalls int
+}
+
+func (f *hostedTestPaymentService) ListPayments(context.Context, *types.PaymentFilter) (*dto.ListPaymentsResponse, error) {
+	return &dto.ListPaymentsResponse{Items: f.listed}, nil
+}
+
+func (f *hostedTestPaymentService) UpdatePayment(ctx context.Context, id string, req dto.UpdatePaymentRequest) (*dto.PaymentResponse, error) {
+	f.updateCalls++
+	return f.checkoutTestPaymentService.UpdatePayment(ctx, id, req)
+}
+
+func TestCompleteHostedInvoicePayment_SettlesOnce(t *testing.T) {
+	meta := map[string]string{types.GatewayMetadataKeyStripeInvoiceID: "in_1"}
+	conflict := ierr.NewError("payment status changed during update").Mark(ierr.ErrVersionConflict)
+	tests := []struct {
+		name        string
+		listed      *dto.PaymentResponse
+		current     *dto.PaymentResponse
+		getErr      error
+		updateErr   error
+		wantErr     error
+		wantDone    bool
+		wantUpdates int
+	}{
+		{
+			name:        "pending payment is claimed",
+			listed:      &dto.PaymentResponse{ID: "pay_1", PaymentStatus: types.PaymentStatusPending, GatewayMetadata: meta},
+			wantDone:    true,
+			wantUpdates: 1,
+		},
+		{
+			name:        "claim lost to a concurrent delivery",
+			listed:      &dto.PaymentResponse{ID: "pay_1", PaymentStatus: types.PaymentStatusPending, GatewayMetadata: meta},
+			current:     &dto.PaymentResponse{ID: "pay_1", PaymentStatus: types.PaymentStatusSucceeded},
+			updateErr:   conflict,
+			wantErr:     errSettledByConcurrentDelivery,
+			wantUpdates: 1,
+		},
+		{
+			name:        "lost claim with unreadable payment keeps the conflict",
+			listed:      &dto.PaymentResponse{ID: "pay_1", PaymentStatus: types.PaymentStatusPending, GatewayMetadata: meta},
+			getErr:      ierr.NewError("db down").Mark(ierr.ErrDatabase),
+			updateErr:   conflict,
+			wantErr:     conflict,
+			wantUpdates: 1,
+		},
+		{
+			name: "delivery after the winning claim",
+			listed: &dto.PaymentResponse{
+				ID: "pay_1", PaymentStatus: types.PaymentStatusSucceeded, GatewayPaymentID: lo.ToPtr("pi_1"), GatewayMetadata: meta,
+			},
+			wantErr: errSettledByConcurrentDelivery,
+		},
+		{
+			name: "payment settled by another intent is not this delivery",
+			listed: &dto.PaymentResponse{
+				ID: "pay_1", PaymentStatus: types.PaymentStatusSucceeded, GatewayPaymentID: lo.ToPtr("pi_other"), GatewayMetadata: meta,
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := &PaymentService{logger: logger.NewNoopLogger()}
+			paymentSvc := &hostedTestPaymentService{
+				checkoutTestPaymentService: checkoutTestPaymentService{currentPayment: tt.current, getPaymentErr: tt.getErr, updatePaymentErr: tt.updateErr},
+				listed:                     []*dto.PaymentResponse{tt.listed},
+			}
+
+			done, err := s.completeHostedInvoicePayment(context.Background(), &stripe.PaymentIntent{ID: "pi_1"}, "inv_1", "in_1", paymentSvc)
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+			require.Equal(t, tt.wantDone, done)
+			require.Equal(t, tt.wantUpdates, paymentSvc.updateCalls)
+			if tt.wantUpdates > 0 {
+				require.Equal(t, types.PaymentStatusPending, lo.FromPtr(paymentSvc.updatePaymentReq.ExpectedStatus))
+			}
+		})
+	}
 }
 
 type externalTestPaymentService struct {
