@@ -908,7 +908,7 @@ lint: build-loglint
 lint-ci: build-loglint
 	@out=$$(go vet -vettool=./tools/bin/loglint ./internal/... 2>&1 | grep -v "^#" | grep -v "warning:"); if [ -n "$$out" ]; then echo "$$out"; exit 1; fi
 
-## lint-changed: one vet run for both analyzers: loglint on the whole repo, codelint on lines changed since LINT_BASE
+## lint-changed: run loglint on internal/, codelint and block spacing on lines changed since LINT_BASE
 lint-changed: build-flexlint
 	@go vet -vettool=./tools/bin/flexlint ./internal/... ./cmd/... ./ent/schema 2>&1 | ./tools/bin/changedlines -base $(LINT_BASE)
 

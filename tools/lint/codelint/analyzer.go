@@ -45,6 +45,7 @@ func run(pass *analysis.Pass) (interface{}, error) {
 	c.checkImports()
 	c.checkTests()
 	c.checkNames()
+	c.checkPackedFields()
 	c.checkPlacement()
 	c.checkExpansion()
 	c.checkLoChains()
@@ -75,7 +76,7 @@ func (c *checker) reportRange(start, end token.Pos, code, format string, args ..
 		message += fmt.Sprintf(" (lines %d-%d)", from.Line, to.Line)
 	}
 	switch code {
-	case codeExpansion, codeEntConversion, codeEntDefault:
+	case codeExpansion, codeEntConversion, codeEntDefault, codePackedFields:
 		code = "warning: " + code
 	}
 	c.pass.Reportf(start, "%s: %s", code, message)

@@ -12,12 +12,17 @@ func TestChangedLineAdvisories(t *testing.T) {
 	const log = path + ":1:2: LL010: lost clock"
 	const compiler = path + ":1:2: undefined: variable"
 	const blocking = path + ":8:2: CL007: type suffix"
+	const afterBlock = ":2: missing whitespace below this line (after-block)"
+	const existingBrace = path + ":7" + afterBlock
+	const changedBrace = path + ":8" + afterBlock
+	const removedGap = path + ":5" + afterBlock
 	const schema = "ent/schema/journal.go"
 	const schemaDefault = schema + ":8:2: warning: CL014: literal default"
 	const commandLog = "cmd/server/main.go:8:2: LL001: missing context"
 	changed := changes{
-		ranges:    map[string][]lineRange{path: {{start: 8, end: 8}}},
-		untracked: map[string]bool{schema: true, "cmd/server/main.go": true},
+		ranges:       map[string][]lineRange{path: {{start: 8, end: 8}}},
+		deletedAfter: map[string][]int{path: {5}},
+		untracked:    map[string]bool{schema: true, "cmd/server/main.go": true},
 	}
 
 	for _, tc := range []struct {
@@ -29,6 +34,12 @@ func TestChangedLineAdvisories(t *testing.T) {
 		{"visible on changed field", expansion, expansion + "\n", 0},
 		{"ignored on untouched field", path + ":7:2: warning: CL012: existing enum", "", 0},
 		{"span crosses a changed line", enum, enum + "\n", 0},
+		{"new statement below an unchanged brace", existingBrace, existingBrace + "\n", 1},
+		{"new brace above an unchanged statement", changedBrace, changedBrace + "\n", 1},
+		{"deleted blank line after a brace", removedGap, removedGap + "\n", 1},
+		{"deletion leaves other checks alone", path + ":5:2: CL007: type suffix", "", 0},
+		{"unchanged block and next line", path + ":6" + afterBlock, "", 0},
+		{"schema pilot does not extend spacing", schema + ":7" + afterBlock, "", 0},
 		{"log checkpoint stays silent", path + ":8:2: warning: LL008: checkpoint", "", 0},
 		{"log errors block outside the diff", log, log + "\n", 1},
 		{"changed command logs still block", commandLog, commandLog + "\n", 1},

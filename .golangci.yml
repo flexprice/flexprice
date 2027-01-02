@@ -9,6 +9,11 @@ run:
   timeout: 10m
   tests: true
 
+# Spacing findings share the same text. Show them together on the changed lines.
+issues:
+  max-same-issues: 0
+  max-issues-per-linter: 0
+
 linters:
   default: none
   enable:
@@ -18,8 +23,9 @@ linters:
     - nestif
     - nolintlint
     - revive
+    - wsl_v5
   settings:
-    # AGENTS.md "Readable, not short": these lo functions hide an accumulator,
+    # AGENTS.md "Collection operations": these lo functions hide an accumulator,
     # a flatten step, a lazy branch or a panic inside one expression. A loop
     # with a named result, or an explicit if, reads better every time. CL009
     # judges the shape of the lo calls that are allowed; this list is the
@@ -65,6 +71,11 @@ linters:
         - name: superfluous-else
         - name: identical-branches
         - name: redundant-import-alias
+    # flexlint runs after-block so an edit on either side of the gap counts.
+    wsl_v5:
+      default: none
+      enable:
+        - err
   exclusions:
     generated: lax
     # Entries are regular expressions matched anywhere in the path; anchor them.
@@ -87,6 +98,12 @@ formatters:
     # No local-prefixes: the codebase groups imports as stdlib, then everything
     # else, and make fmt-changed checks the same grouping whole-file.
     - goimports
+    - golines
+  settings:
+    golines:
+      max-len: 120
+      chain-split-dots: true
+      reformat-tags: false
   exclusions:
     paths:
       - ^ent/
