@@ -631,11 +631,13 @@ func (s *SubscriptionChangeV2Suite) TestPlanChange_RefusesAQuotaThatResetsApartF
 		billing types.BillingPeriod
 		drop    bool
 		cancel  bool
+		twice   bool
 		wantErr bool
 	}{
 		{name: "addon kept on a quarterly subscription", billing: types.BILLING_PERIOD_QUARTER, wantErr: true},
 		{name: "addon cancelled at period end still holds its quota", billing: types.BILLING_PERIOD_QUARTER, cancel: true, wantErr: true},
 		{name: "addon dropped with the change", billing: types.BILLING_PERIOD_QUARTER, drop: true},
+		{name: "addon attached twice, one dropped", billing: types.BILLING_PERIOD_QUARTER, drop: true, twice: true, wantErr: true},
 		{name: "a monthly subscription resets both together", billing: types.BILLING_PERIOD_MONTHLY},
 	}
 	for _, tc := range cases {
@@ -663,6 +665,12 @@ func (s *SubscriptionChangeV2Suite) TestPlanChange_RefusesAQuotaThatResetsApartF
 			if tc.cancel {
 				association.AddonStatus, association.EndDate = types.AddonStatusCancelled, lo.ToPtr(sub.CurrentPeriodEnd)
 				s.Require().NoError(s.GetStores().AddonAssociationRepo.Update(ctx, association))
+			}
+
+			if tc.twice {
+				second := *association
+				second.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_ADDON_ASSOCIATION)
+				s.Require().NoError(s.GetStores().AddonAssociationRepo.Create(ctx, &second))
 			}
 
 			req := s.changeRequest(s.td.pro.ID, types.ProrationBehaviorCreateProrations)

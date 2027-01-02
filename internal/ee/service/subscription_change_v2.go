@@ -241,20 +241,28 @@ func (s *subscriptionService) validatePlanChangeGrantWindows(ctx context.Context
 		return err
 	}
 
-	leaving := make(map[string]bool)
+	// Counted, since an addon can be attached twice and the change may drop one of them.
+	leaving := make(map[string]int)
 	for _, change := range r.changes {
 		if change.EntityType == types.SubscriptionChangeEntityTypeAddonAssociation && change.Behaviour == types.EntityChangeBehaviourDrop {
-			leaving[change.ReferenceID] = true
+			leaving[change.ReferenceID]++
 		}
 	}
 	for _, override := range r.closingEntitlementOverrides {
-		leaving[override.ID] = true
+		leaving[override.ID]++
 	}
 
 	for _, ecs := range ecsByFeature {
-		staying := lo.Reject(ecs, func(ec *entitlement.Entitlement, _ int) bool {
-			return leaving[ec.ID] || leaving[ec.EntityID]
-		})
+		dropped := make(map[string]int, len(ecs))
+		staying := make([]*entitlement.Entitlement, 0, len(ecs))
+		for _, ec := range ecs {
+			if leaving[ec.ID] > 0 || leaving[ec.EntityID] > dropped[ec.ID] {
+				dropped[ec.ID]++
+				continue
+			}
+			staying = append(staying, ec)
+		}
+
 		for i, ec := range staying {
 			for _, other := range staying[:i] {
 				if resetApart(r.updatedSub, other, ec, r.effectiveAt) {
