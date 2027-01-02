@@ -5,7 +5,9 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	coupon_domain "github.com/flexprice/flexprice/internal/domain/coupon"
+	"github.com/flexprice/flexprice/internal/domain/coupon_application"
 	coupon_association "github.com/flexprice/flexprice/internal/domain/coupon_association"
+	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -705,6 +707,7 @@ func (s *SubscriptionModificationServiceSuite) addLineCoupon(subID, lineID strin
 func (s *SubscriptionModificationServiceSuite) TestLinePercentagesStayWithin100() {
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	mar1 := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	feb15 := time.Date(2026, 2, 15, 0, 0, 0, 0, time.UTC)
 
 	for _, tc := range []struct {
 		name                 string
@@ -716,12 +719,18 @@ func (s *SubscriptionModificationServiceSuite) TestLinePercentagesStayWithin100(
 		{name: "exactly 100", first: 60, second: 40, firstStart: start, secStart: start},
 		{name: "110 together", first: 60, second: 50, firstStart: start, secStart: start, wantErr: true},
 		{name: "110 from the later start", first: 60, second: 50, firstStart: mar1, secStart: start, wantErr: true},
-		{name: "110 on separate dates", first: 60, second: 50, firstStart: start, firstEnd: &mar1, secStart: mar1},
+		{name: "110 in separate months", first: 60, second: 50, firstStart: start, firstEnd: &mar1, secStart: mar1},
+		{name: "110 in one month on separate dates", first: 60, second: 50, firstStart: start, firstEnd: &feb15, secStart: feb15, wantErr: true},
+		{name: "90 in one month on separate dates", first: 60, second: 30, firstStart: start, firstEnd: &feb15, secStart: feb15},
 	} {
 		s.Run(tc.name, func() {
 			cust := s.createCustomer("coup-pct-" + tc.name)
 			sub := s.createActiveSub(cust.ID)
+			sub.BillingAnchor, sub.StartDate = start, start
+			s.Require().NoError(s.GetStores().SubscriptionRepo.Update(s.GetContext(), sub))
 			li := s.createFixedLineItem(sub.ID, cust.ID, decimal.NewFromInt(1), types.InvoiceCadenceAdvance)
+			li.BillingPeriod, li.BillingPeriodCount, li.StartDate = types.BILLING_PERIOD_MONTHLY, 1, start
+			s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Update(s.GetContext(), li))
 			a, b := s.createCoupon(), s.createCoupon()
 			a.PercentageOff, b.PercentageOff = lo.ToPtr(decimal.NewFromInt(tc.first)), lo.ToPtr(decimal.NewFromInt(tc.second))
 			s.Require().NoError(s.GetStores().CouponRepo.Update(s.GetContext(), a))
@@ -730,6 +739,68 @@ func (s *SubscriptionModificationServiceSuite) TestLinePercentagesStayWithin100(
 			_, err := s.addLineCoupon(sub.ID, li.ID, a, tc.firstStart, tc.firstEnd)
 			s.Require().NoError(err)
 			_, err = s.addLineCoupon(sub.ID, li.ID, b, tc.secStart, tc.secondEnd)
+			s.Equal(tc.wantErr, err != nil, "%v", err)
+		})
+	}
+}
+
+// A 60% coupon from January already discounted the charge up to billedUntil; 50% is then added to the line.
+func (s *SubscriptionModificationServiceSuite) TestUsedCouponsLeaveRoomForNewOnes() {
+	ctx := s.GetContext()
+	date := func(month time.Month, day int) time.Time { return time.Date(2026, month, day, 0, 0, 0, 0, time.UTC) }
+	feb15 := date(2, 15)
+
+	for _, tc := range []struct {
+		name        string
+		cadence     types.CouponCadence
+		firstEnd    *time.Time
+		status      types.InvoiceStatus
+		billedFrom  time.Time
+		billedUntil time.Time
+		secondStart time.Time
+		wantErr     bool
+	}{
+		{name: "once used in January", cadence: types.CouponCadenceOnce, status: types.InvoiceStatusFinalized, billedFrom: date(1, 1), billedUntil: date(2, 1), secondStart: date(2, 1)},
+		{name: "once on a draft can still change", cadence: types.CouponCadenceOnce, status: types.InvoiceStatusDraft, billedFrom: date(1, 1), billedUntil: date(2, 1), secondStart: date(1, 1), wantErr: true},
+		{name: "once given back by a void", cadence: types.CouponCadenceOnce, status: types.InvoiceStatusVoided, billedFrom: date(1, 1), billedUntil: date(2, 1), secondStart: date(2, 1), wantErr: true},
+		{name: "forever still discounts March", cadence: types.CouponCadenceForever, status: types.InvoiceStatusFinalized, billedFrom: date(2, 1), billedUntil: date(3, 1), secondStart: feb15, wantErr: true},
+		{name: "swapped after February was billed", cadence: types.CouponCadenceForever, firstEnd: &feb15, status: types.InvoiceStatusFinalized, billedFrom: date(2, 1), billedUntil: date(3, 1), secondStart: feb15},
+		{name: "swapped before February is billed", cadence: types.CouponCadenceForever, firstEnd: &feb15, status: types.InvoiceStatusFinalized, billedFrom: date(1, 1), billedUntil: date(2, 1), secondStart: feb15, wantErr: true},
+	} {
+		s.Run(tc.name, func() {
+			cust := s.createCustomer("coup-used-" + tc.name)
+			sub := s.createActiveSub(cust.ID)
+			sub.BillingAnchor, sub.StartDate = date(1, 1), date(1, 1)
+			s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+			li := s.createFixedLineItem(sub.ID, cust.ID, decimal.NewFromInt(1), types.InvoiceCadenceAdvance)
+			li.BillingPeriod, li.BillingPeriodCount, li.StartDate = types.BILLING_PERIOD_MONTHLY, 1, date(1, 1)
+			s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Update(ctx, li))
+			first, second := s.createCoupon(), s.createCoupon()
+			first.Cadence, first.PercentageOff = tc.cadence, lo.ToPtr(decimal.NewFromInt(60))
+			second.Cadence, second.PercentageOff = types.CouponCadenceForever, lo.ToPtr(decimal.NewFromInt(50))
+			s.Require().NoError(s.GetStores().CouponRepo.Update(ctx, first))
+			s.Require().NoError(s.GetStores().CouponRepo.Update(ctx, second))
+
+			association, err := s.addLineCoupon(sub.ID, li.ID, first, date(1, 1), tc.firstEnd)
+			s.Require().NoError(err)
+			inv := &invoice.Invoice{
+				ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE), CustomerID: cust.ID, SubscriptionID: &sub.ID,
+				InvoiceType: types.InvoiceTypeSubscription, InvoiceStatus: tc.status, Currency: "usd",
+				EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+			}
+			inv.LineItems = []*invoice.InvoiceLineItem{{
+				ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE_LINE_ITEM), InvoiceID: inv.ID, SubscriptionLineItemID: &li.ID,
+				Amount: decimal.NewFromInt(100), PeriodStart: &tc.billedFrom, PeriodEnd: &tc.billedUntil,
+				EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+			}}
+			s.Require().NoError(s.GetStores().InvoiceRepo.CreateWithLineItems(ctx, inv))
+			s.Require().NoError(s.GetStores().CouponApplicationRepo.Create(ctx, &coupon_application.CouponApplication{
+				ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_COUPON_APPLICATION), CouponID: first.ID, CouponAssociationID: association.ID,
+				InvoiceID: inv.ID, InvoiceLineItemID: &inv.LineItems[0].ID, SubscriptionID: &sub.ID,
+				DiscountedAmount: decimal.NewFromInt(60), BaseModel: types.GetDefaultBaseModel(ctx),
+			}))
+
+			_, err = s.addLineCoupon(sub.ID, li.ID, second, tc.secondStart, nil)
 			s.Equal(tc.wantErr, err != nil, "%v", err)
 		})
 	}

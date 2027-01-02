@@ -369,23 +369,97 @@ func (s *couponAssociationService) validateAssociation(
 	if lineItem == nil || added.Coupon.Type != types.CouponTypePercentage {
 		return nil
 	}
-	return validateLinePercentages(added, attached)
+	attached, billedUntil, err := s.unusedCoupons(ctx, attached)
+	if err != nil {
+		return err
+	}
+	return validateLinePercentages(sub, lineItem, added, attached, billedUntil)
 }
 
-// validateLinePercentages rejects a percentage coupon that takes its line's total past 100% at any time.
-// The total only rises when a coupon starts, so checking each start is enough.
-// e.g. 60% from Jan with 50% from Mar → 110% on 1 Mar; 60% until the end of Feb with 50% from Mar → 60%, then 50%.
-func validateLinePercentages(added *coupon_association.CouponAssociation, attached []*coupon_association.CouponAssociation) error {
+// unusedCoupons drops the once coupons a finalized invoice already used, and returns the end of the last
+// period those invoices discounted: a coupon added now cannot change them.
+// e.g. 60% forever on a finalized February → 1 Mar.
+func (s *couponAssociationService) unusedCoupons(
+	ctx context.Context, attached []*coupon_association.CouponAssociation,
+) ([]*coupon_association.CouponAssociation, time.Time, error) {
+	var billedUntil time.Time
+	if len(attached) == 0 {
+		return attached, billedUntil, nil
+	}
+
+	filter := types.NewNoLimitCouponApplicationFilter()
+	for _, a := range attached {
+		filter.CouponAssociationIDs = append(filter.CouponAssociationIDs, a.ID)
+	}
+	applications, err := s.CouponApplicationRepo.List(ctx, filter)
+	if err != nil || len(applications) == 0 {
+		return attached, billedUntil, err
+	}
+
+	associationsByRowID := make(map[string][]string, len(applications))
+	invoiceFilter := types.NewNoLimitInvoiceFilter()
+	invoiceFilter.InvoiceStatus = []types.InvoiceStatus{types.InvoiceStatusFinalized}
+	for _, a := range applications {
+		if a.DiscountedAmount.IsPositive() {
+			rowID := lo.FromPtr(a.InvoiceLineItemID)
+			associationsByRowID[rowID] = append(associationsByRowID[rowID], a.CouponAssociationID)
+		}
+		invoiceFilter.InvoiceIDs = append(invoiceFilter.InvoiceIDs, a.InvoiceID)
+	}
+	invoices, err := s.InvoiceRepo.List(ctx, invoiceFilter)
+	if err != nil {
+		return nil, billedUntil, err
+	}
+
+	used := make(map[string]bool)
+	for _, inv := range invoices {
+		for _, row := range inv.LineItems {
+			for _, associationID := range associationsByRowID[row.ID] {
+				used[associationID] = true
+				billedUntil = types.LatestOf(billedUntil, lo.FromPtr(row.PeriodEnd))
+			}
+		}
+	}
+
+	unused := make([]*coupon_association.CouponAssociation, 0, len(attached))
+	for _, a := range attached {
+		if a.Coupon != nil && a.Coupon.Cadence == types.CouponCadenceOnce && used[a.ID] {
+			continue
+		}
+		unused = append(unused, a)
+	}
+	return unused, billedUntil, nil
+}
+
+// validateLinePercentages rejects a percentage coupon that takes one of its line's charges past 100%. A
+// coupon discounts the whole period it touches, and the total only rises in a period where one starts.
+// Periods before billedUntil are already invoiced, so the check starts after them.
+// e.g. monthly line, 60% until 15 Feb and 50% from 15 Feb → 110% of February; 50% from 1 Mar is fine.
+func validateLinePercentages(
+	sub *subscription.Subscription,
+	lineItem *subscription.SubscriptionLineItem,
+	added *coupon_association.CouponAssociation,
+	attached []*coupon_association.CouponAssociation,
+	billedUntil time.Time,
+) error {
 	onLine := append([]*coupon_association.CouponAssociation{added}, attached...)
 	for _, starting := range onLine {
-		at := starting.StartDate
-		if !added.Overlaps(at, at) {
+		at := types.LatestOf(types.LatestOf(starting.StartDate, lineItem.StartDate), billedUntil)
+		period := types.Period{Start: at, End: at}
+		if lineItem.BillingPeriod != "" && lineItem.BillingPeriod != types.BILLING_PERIOD_ONETIME {
+			var err error
+			period, err = longerItemPeriod(sub, lineItem, at)
+			if err != nil {
+				return err
+			}
+		}
+		if !added.Overlaps(period.Start, period.End) {
 			continue
 		}
 
 		total := decimal.Zero
 		for _, a := range onLine {
-			if a.Coupon != nil && a.Coupon.Type == types.CouponTypePercentage && a.Overlaps(at, at) {
+			if a.Coupon != nil && a.Coupon.Type == types.CouponTypePercentage && a.Overlaps(period.Start, period.End) {
 				total = total.Add(lo.FromPtr(a.Coupon.PercentageOff))
 			}
 		}
