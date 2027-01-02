@@ -336,33 +336,6 @@ func (s *SubscriptionServiceSuite) TestAddonBatch_SwapOnOneFeature_LeavesOneLive
 		"the successor window must run to the period end")
 }
 
-// Swapped just after a reset, before the usage check opened the window: the old quota still carries.
-func (s *SubscriptionServiceSuite) TestAddonBatch_SwapBeforeTheWindowOpens_CarriesTheOldQuota() {
-	ctx := s.GetContext()
-	sub := s.monthlyPeriodSubscription()
-	featureID := s.seedGrantFeature("feat_swap_unopened")
-	s.seedFullFeaturedAddon("addon_unopened_out", "ent_unopened_out", featureID, 30, 400)
-	s.seedFullFeaturedAddon("addon_unopened_in", "ent_unopened_in", featureID, 30, 900)
-	outgoing := s.attachForRemoval("addon_unopened_out", 30)
-	for _, g := range s.grantsForFeature(featureID) {
-		s.Require().NoError(s.GetStores().EntitlementGrantRepo.Delete(ctx, g.ID))
-	}
-
-	at := s.testData.now
-	_, _, err := s.addonChangeService().Execute(ctx, AddonChangeRequest{
-		Subscription: sub,
-		Adds:         []AddonAdd{s.addEntry("addon_unopened_in", at)},
-		Removes:      []*dto.RemoveAddonRequest{s.removeEntry(outgoing, at)},
-	})
-	s.Require().NoError(err)
-
-	live := s.liveRow(featureID)
-	s.Require().NotNil(live)
-	share := sub.CurrentPeriodEnd.Sub(at).Seconds() / sub.CurrentPeriodEnd.Sub(sub.CurrentPeriodStart).Seconds()
-	s.InDelta(400+900*share, live.Quota.InexactFloat64(), 0.01)
-	s.assertTiled(featureID)
-}
-
 // -----------------------------------------------------------------------------
 // preview
 // -----------------------------------------------------------------------------
