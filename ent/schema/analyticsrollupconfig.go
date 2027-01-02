@@ -9,7 +9,9 @@ import (
 )
 
 // AnalyticsRollupConfig stores stable property mappings for an environment.
-type AnalyticsRollupConfig struct{ ent.Schema }
+type AnalyticsRollupConfig struct {
+	ent.Schema
+}
 
 func (AnalyticsRollupConfig) Mixin() []ent.Mixin {
 	return []ent.Mixin{mixin.BaseMixin{}, mixin.EnvironmentMixin{}}
@@ -17,7 +19,10 @@ func (AnalyticsRollupConfig) Mixin() []ent.Mixin {
 
 func (AnalyticsRollupConfig) Fields() []ent.Field {
 	return []ent.Field{
-		field.String("id").SchemaType(map[string]string{"postgres": "varchar(50)"}).Unique().Immutable(),
+		field.String("id").
+			SchemaType(map[string]string{"postgres": "varchar(50)"}).
+			Unique().
+			Immutable(),
 		field.JSON("property_mappings", []types.PropertyMapping{}).
 			SchemaType(map[string]string{"postgres": "jsonb"}),
 		field.Time("live_ingestion_from").Optional().Nillable(),
