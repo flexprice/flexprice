@@ -6,6 +6,14 @@ import (
 	"testing"
 )
 
+func TestWithoutDBTransaction_DropsTxStore(t *testing.T) {
+	ctx := WithTxStore(context.WithValue(context.Background(), CtxDBTransaction, "tx"))
+
+	if _, ok := TxStoreLoadOrStore(WithoutDBTransaction(ctx), "k", func() any { return 1 }); ok {
+		t.Fatal("expected no tx store once the transaction is stripped")
+	}
+}
+
 func TestWriterPinning_DefaultUnpinned(t *testing.T) {
 	ctx := context.Background()
 
