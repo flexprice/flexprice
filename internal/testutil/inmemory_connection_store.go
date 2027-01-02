@@ -144,19 +144,20 @@ func connectionFilterFn(ctx context.Context, c *connection.Connection, filter in
 		return false
 	}
 
-	// Apply tenant filter
+	// Apply tenant and environment filters, unless the filter reads across tenants
 	tenantID := types.GetTenantID(ctx)
-	if tenantID != "" && c.TenantID != tenantID {
+	if !f.AcrossTenants && ((tenantID != "" && c.TenantID != tenantID) || !CheckEnvironmentFilter(ctx, c.EnvironmentID)) {
 		return false
 	}
 
-	// Apply environment filter
-	if !CheckEnvironmentFilter(ctx, c.EnvironmentID) {
+	if !connectionMatchesConditions(c, f.Filters) {
+		return false
+	}
+	if hash, _ := c.Metadata[types.MailboxMetaGrantHash].(string); f.GrantHash != "" && hash != f.GrantHash {
 		return false
 	}
 
-	// Apply published status filter - only return published connections
-	if c.Status != types.StatusPublished {
+	if !f.FiltersStatus() && c.Status != types.StatusPublished {
 		return false
 	}
 
@@ -276,4 +277,53 @@ func cloneEntitySyncConfig(c *types.EntitySyncConfig) *types.EntitySyncConfig {
 	}
 	clone := *c
 	return &clone
+}
+
+// GetForUpdate returns the connection of the tenant and environment in ctx, archived or not, as the repository does.
+func (s *InMemoryConnectionStore) GetForUpdate(ctx context.Context, id string) (*connection.Connection, error) {
+	item, err := s.store.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if item.TenantID != types.GetTenantID(ctx) || item.EnvironmentID != types.GetEnvironmentID(ctx) {
+		return nil, ierr.NewError("connection not found").WithHintf("Connection with ID %s was not found", id).Mark(ierr.ErrNotFound)
+	}
+	return copyConnection(item), nil
+}
+
+// connectionMatchesConditions applies the id and status conditions services use: eq, in and not_in. An in with no
+// values is skipped, as Postgres skips it.
+func connectionMatchesConditions(c *connection.Connection, conditions []*types.FilterCondition) bool {
+	for _, cond := range conditions {
+		if cond == nil || cond.Value == nil {
+			continue
+		}
+
+		var value string
+
+		switch lo.FromPtr(cond.Field) {
+		case "id":
+			value = c.ID
+		case "status":
+			value = string(c.Status)
+		default:
+			continue
+		}
+
+		switch lo.FromPtr(cond.Operator) {
+		case types.EQUAL:
+			if lo.FromPtr(cond.Value.String) != value {
+				return false
+			}
+		case types.IN:
+			if len(cond.Value.Array) > 0 && !lo.Contains(cond.Value.Array, value) {
+				return false
+			}
+		case types.NOT_IN:
+			if lo.Contains(cond.Value.Array, value) {
+				return false
+			}
+		}
+	}
+	return true
 }

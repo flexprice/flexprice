@@ -7,54 +7,80 @@ SETS = {
 }
 
 
-def strip_comments(s):
-    return re.sub(r"--[^\n]*", "", s)
+# Quoting simple object names is optional in the declaration, but significant in SELECT.
+VIEW_OBJECT = r"(?:flexprice|`flexprice`)\.(?:\w+|`\w+`)"
 
 
-def up_section(s, dbmate):
-    if not dbmate:
-        return s
-    m = re.search(r"-- migrate:up(.*?)(?:-- migrate:down|\Z)", s, re.S)
-    return m.group(1) if m else ""
+# Keep strings and identifiers opaque to comment, delimiter and whitespace handling.
+SQL_TOKEN = re.compile(
+    r"('(?:[^'\\]|\\.|'')*'"    # string literal
+    r'|"(?:[^"\\]|\\.|"")*"'   # double-quoted identifier
+    r"|`(?:[^`\\]|\\.|``)*`"   # backtick-quoted identifier
+    r"|--[^\n]*|/\*.*?\*/"      # comments
+    r"""|/\*|['"`;(),]|\s+)""", re.S
+)
+
+
+def statements(sql, dbmate):
+    if dbmate:
+        marker = re.search(r"(?m)^[ \t]*-- migrate:up\b[^\n]*", sql)
+        if not marker:
+            return
+        sql = sql[marker.end():]
+    parts = []
+    for token in SQL_TOKEN.split(sql):
+        if dbmate and token.startswith("-- migrate:down"):
+            break
+        if token in ("'", '"', "`", "/*"):
+            sys.exit("unterminated SQL quote or comment")
+        if token == ";":
+            yield "".join(parts)
+            parts.clear()
+        elif token.startswith(("--", "/*")):
+            parts.append(" ")
+        else:
+            parts.append(token)
+    if parts:
+        yield "".join(parts)
 
 
 def split_top(s, sep=","):
-    parts, depth, cur, quote = [], 0, "", None
-    for ch in s:
-        if quote:
-            cur += ch
-            if ch == quote:
-                quote = None
-            continue
-        if ch in "'\"`":
-            quote = ch
-        elif ch == "(":
+    parts, depth, start = [], 0, 0
+    for match in SQL_TOKEN.finditer(s):
+        token = match.group()
+        if token == "(":
             depth += 1
-        elif ch == ")":
+        elif token == ")":
             depth -= 1
-        elif ch == sep and depth == 0:
-            parts.append(cur)
-            cur = ""
-            continue
-        cur += ch
-    if cur.strip():
-        parts.append(cur)
+        elif token == sep and depth == 0:
+            parts.append(s[start:match.start()])
+            start = match.end()
+    if s[start:].strip():
+        parts.append(s[start:])
     return parts
 
 
-def norm(s):
-    return re.sub(r"\s+", " ", s.replace("`", "")).strip()
+def norm(s, *, preserve_identifiers=False):
+    def normalize(match):
+        token = match.group()
+        if token.isspace():
+            return " "
+        if not preserve_identifiers and re.fullmatch(r"`[A-Za-z_][A-Za-z_0-9]*`", token):
+            return token[1:-1]
+        return token
+
+    return SQL_TOKEN.sub(normalize, s).strip()
 
 
 def balanced(s, start):
     depth = 0
-    for i in range(start, len(s)):
-        if s[i] == "(":
+    for match in SQL_TOKEN.finditer(s, start):
+        if match.group() == "(":
             depth += 1
-        elif s[i] == ")":
+        elif match.group() == ")":
             depth -= 1
             if depth == 0:
-                return i
+                return match.start()
     raise ValueError("unbalanced parens")
 
 
@@ -96,10 +122,25 @@ def apply_item(t, item):
 def load(path, dbmate):
     tables = {}
     for f in sorted(glob.glob(os.path.join(path, "*.sql"))):
-        body = strip_comments(up_section(open(f).read(), dbmate))
-        for stmt in body.split(";"):
+        with open(f) as source:
+            body = source.read()
+        for stmt in statements(body, dbmate):
             stmt = stmt.strip()
             if not stmt:
+                continue
+            # Check the full target and SELECT, ignoring the replicated cluster clause.
+            view = re.fullmatch(
+                rf"CREATE MATERIALIZED VIEW (?:IF NOT EXISTS )?({VIEW_OBJECT})"
+                rf"(?: ON CLUSTER '[^']*')? TO ({VIEW_OBJECT}) AS (SELECT .+)",
+                norm(stmt, preserve_identifiers=True), re.I | re.S)
+            if view:
+                view_name, target, query = view.groups()
+                name = view_name.split(".")[1].strip("`")
+                definition = f"TO {target.replace('`', '')} AS {query}"
+                if name in tables:
+                    sys.exit(f"duplicate materialized view {name} in {f}")
+                tables[name] = new_table()
+                tables[name]["view"] = definition
                 continue
             m = re.match(r"CREATE TABLE\s+(?:IF NOT EXISTS\s+)?flexprice\.(\w+)", stmt, re.I)
             if m:
@@ -114,6 +155,8 @@ def load(path, dbmate):
                 sys.exit("unrecognised statement in %s: %s" % (f, norm(stmt)[:80]))
             if m.group(1) not in tables:
                 sys.exit("ALTER before CREATE for %s in %s" % (m.group(1), f))
+            if "view" in tables[m.group(1)]:
+                sys.exit(f"unsupported ALTER on materialized view {m.group(1)} in {f}")
             for item in split_top(m.group(2)):
                 apply_item(tables[m.group(1)], item)
     return tables
@@ -134,6 +177,8 @@ def main():
                 problems.append("%s: table %s extra (absent in replicated)" % (name, t))
                 continue
             a, b = base[t], tabs[t]
+            if a.get("view") != b.get("view"):
+                problems.append("%s.%s: materialized view definitions differ" % (name, t))
             for label, x, y in (("columns", a["cols"], b["cols"]), ("projections", a["proj"], b["proj"])):
                 if x != y:
                     problems.append("%s.%s %s: only in replicated %s; only in %s %s" % (
@@ -150,4 +195,5 @@ def main():
     print("clickhouse parity: %d tables identical across %d sets" % (len(base), len(sets)))
 
 
-main()
+if __name__ == "__main__":
+    main()

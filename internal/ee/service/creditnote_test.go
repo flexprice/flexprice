@@ -96,6 +96,9 @@ func (s *CreditNoteServiceSuite) setupService() {
 		SettingsRepo:               s.GetStores().SettingsRepo,
 		AlertLogsRepo:              s.GetStores().AlertLogsRepo,
 		WalletBalanceAlertPubSub:   types.WalletBalanceAlertPubSub{PubSub: testutil.NewInMemoryPubSub()},
+		// A credit note that settles an invoice closes its dunning threads.
+		EmailLogRepo:    s.GetStores().EmailLogRepo,
+		EmailThreadRepo: s.GetStores().EmailThreadRepo,
 	})
 }
 

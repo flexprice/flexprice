@@ -74,7 +74,13 @@ var billingMetrics = map[types.Metric]*BillingMetric{
 		Shapes:     types.AllShapes,
 		Currency:   true,
 	},
-	types.MetricInvoiceTotal:    invoiceTotalMetric(types.MetricInvoiceTotal),
+	types.MetricInvoiceTotal: invoiceTotalMetric(types.MetricInvoiceTotal),
+	types.MetricProductBilling: {
+		Metric:     types.MetricProductBilling,
+		Dimensions: []string{"product_id", "customer_id", "currency"},
+		Shapes:     types.AllShapes,
+		Currency:   true,
+	},
 	types.MetricNetBilling:      currencyMetric(types.MetricNetBilling, types.ShapeScalar, types.ShapeTimeseries),
 	types.MetricActiveCustomers: currencyMetric(types.MetricActiveCustomers, types.ShapeScalar),
 	types.MetricCheckoutSessions: {

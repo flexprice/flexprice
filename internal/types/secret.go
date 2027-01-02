@@ -44,6 +44,7 @@ const (
 	SecretProviderPaddle           SecretProvider = "paddle"
 	SecretProviderWhop             SecretProvider = "whop"
 	SecretProviderTabs             SecretProvider = "tabs"
+	SecretProviderNylas            SecretProvider = "nylas"
 	SecretProviderAWSMarketplace   SecretProvider = "aws_marketplace"
 	SecretProviderGCPMarketplace   SecretProvider = "gcp_marketplace"
 	SecretProviderAzureMarketplace SecretProvider = "azure_marketplace" // #nosec G101 -- provider enum value, not a secret
@@ -77,6 +78,7 @@ func (p SecretProvider) Validate() error {
 		SecretProviderPaddle,
 		SecretProviderWhop,
 		SecretProviderTabs,
+		SecretProviderNylas,
 		SecretProviderAWSMarketplace,
 		SecretProviderGCPMarketplace,
 		SecretProviderAzureMarketplace,

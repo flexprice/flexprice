@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/domain/accountingperiod"
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
 	accountingperiodsvc "github.com/flexprice/flexprice/internal/ee/service/accountingperiod"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -213,6 +214,29 @@ func TestPost(t *testing.T) {
 		_, err = store.Get(ctx, removedID)
 		require.True(t, ierr.IsNotFound(err))
 	})
+}
+
+type periodCalls struct {
+	accountingperiodsvc.AccountingPeriodService
+	dates []time.Time
+}
+
+func (p *periodCalls) PeriodFor(ctx context.Context, businessDate time.Time) (*accountingperiod.AccountingPeriod, error) {
+	p.dates = append(p.dates, businessDate)
+	return p.AccountingPeriodService.PeriodFor(ctx, businessDate)
+}
+
+func TestPostCreatesPeriodsOldestFirst(t *testing.T) {
+	_, store, periods := newReplaceService(t)
+	calls := &periodCalls{AccountingPeriodService: periods}
+	january, february := time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC), time.Date(2026, 2, 28, 0, 0, 0, 0, time.UTC)
+
+	err := NewJournalService(store, calls).Post(testutil.SetupContext(), testutil.NoJournalEntries, []*domainJournal.Entry{
+		domainJournal.NewBuilder(replaceEntry("pob_1", "100", types.JournalEntryStatusDraft, false)).WithBusinessDate(february).Build(),
+		domainJournal.NewBuilder(replaceEntry("pob_2", "100", types.JournalEntryStatusDraft, false)).WithBusinessDate(january).Build(),
+	})
+	require.NoError(t, err)
+	require.Equal(t, []time.Time{january, february}, calls.dates)
 }
 
 func TestPostInvoiceLinesInPlace(t *testing.T) {

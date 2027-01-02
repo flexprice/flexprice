@@ -69,17 +69,16 @@ func (EmailThread) Fields() []ent.Field {
 			Default(string(types.EmailThreadStatusOpen)).
 			GoType(types.EmailThreadStatus("")),
 
-		field.Time("last_message_at").
-			Optional().
-			Nillable(),
-
 		// awaiting_reply is true while the customer waits for an answer from the merchant. A reminder does not clear it;
 		// only a merchant answer to the latest customer message does.
 		field.Bool("awaiting_reply").
 			Default(false),
 
-		// last_exchange_at is when the customer last replied or the merchant last answered; reminders do not count.
-		field.Time("last_exchange_at").
+		// reply_count is how many messages the customer wrote in the thread, and last_reply_at when the latest was written.
+		field.Int("reply_count").
+			Default(0),
+
+		field.Time("last_reply_at").
 			Optional().
 			Nillable(),
 	}
@@ -92,6 +91,6 @@ func (EmailThread) Indexes() []ent.Index {
 		index.Fields("tenant_id", "environment_id", "connection_id", "provider_thread_id").
 			Unique().
 			StorageKey(Idx_email_threads_provider_thread).
-			Annotations(entsql.IndexWhere("connection_id IS NOT NULL AND ((status)::text = 'published'::text)")),
+			Annotations(entsql.IndexWhere("((connection_id IS NOT NULL) AND ((status)::text = 'published'::text))")),
 	}
 }

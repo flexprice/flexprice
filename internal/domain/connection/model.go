@@ -342,6 +342,9 @@ func convertMapToConnectionMetadata(metadata map[string]interface{}, providerTyp
 		return types.ConnectionMetadata{
 			ZohoBooks: zohoMetadata,
 		}
+	case types.SecretProviderNylas:
+		grantID, _ := metadata["grant_id"].(string)
+		return types.ConnectionMetadata{Nylas: &types.NylasConnectionMetadata{GrantID: grantID}}
 	default:
 		// For other providers or unknown types, use generic format
 		return types.ConnectionMetadata{
@@ -382,6 +385,17 @@ func FromEnt(entConn *ent.Connection) *Connection {
 			UpdatedBy: entConn.UpdatedBy,
 		},
 	}
+}
+
+// MailboxStatus is a Nylas mailbox's sender status, read from its metadata.
+// It is empty when the metadata has no status string, which matches no MailboxStatus value.
+func (c *Connection) MailboxStatus() types.MailboxStatus {
+	status, ok := c.Metadata[types.MailboxMetaSenderStatus].(string)
+	if !ok {
+		return ""
+	}
+
+	return types.MailboxStatus(status)
 }
 
 // GetSyncConfig returns the sync config or default (all disabled) if not set
@@ -538,4 +552,9 @@ func (c *Connection) MarketplaceUsage() (MarketplaceUsageConfig, error) {
 		}
 	}
 	return MarketplaceUsageConfig{Policy: policy, FinalFlushDelay: time.Duration(minutes) * time.Minute}, nil
+}
+
+// MailboxSendable reports a Nylas connection that email can be sent from.
+func (c *Connection) MailboxSendable() bool {
+	return c.MailboxStatus() == types.MailboxStatusConnected
 }

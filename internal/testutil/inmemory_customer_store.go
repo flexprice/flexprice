@@ -276,6 +276,13 @@ func customerFilterFn(ctx context.Context, c *customer.Customer, filter interfac
 		return false
 	}
 
+	// Apply the name words filter: any one, on the name less its periods, ignoring case, as the SQL does
+	if len(f.NameContainsAny) > 0 && !lo.SomeBy(f.NameContainsAny, func(word string) bool {
+		return strings.Contains(strings.ToLower(strings.ReplaceAll(c.Name, ".", "")), strings.ToLower(word))
+	}) {
+		return false
+	}
+
 	// Apply metadata filter (all key-value pairs must match — AND semantics, mirrors @> JSONB semantics)
 	if !f.MetadataFilter.Match(c.Metadata) {
 		return false

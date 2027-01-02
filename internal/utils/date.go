@@ -29,3 +29,8 @@ func Months(start, end time.Time) []time.Time {
 	}
 	return months
 }
+
+// SameTime reports whether two optional times are the same instant, or both unset.
+func SameTime(a, b *time.Time) bool {
+	return (a == nil && b == nil) || (a != nil && b != nil && a.Equal(*b))
+}

@@ -2838,6 +2838,53 @@ const docTemplate = `{
                 "x-scope": "read"
             }
         },
+        "/collections/reminders/{id}/threads": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Collections"
+                ],
+                "summary": "List email conversations for a reminder",
+                "operationId": "listReminderEmailThreads",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Invoice ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/EmailThreadsResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Collections is not enabled for this environment",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            }
+        },
         "/commitments": {
             "post": {
                 "security": [
@@ -3502,6 +3549,110 @@ const docTemplate = `{
                 "x-scope": "delete"
             }
         },
+        "/connections/mailbox/oauth/complete": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Connections"
+                ],
+                "summary": "Complete a Nylas mailbox connection",
+                "operationId": "completeMailboxOAuth",
+                "parameters": [
+                    {
+                        "description": "Code and state returned by Nylas",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/CompleteMailboxOAuthRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/CompleteMailboxOAuthResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid or expired authorization",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Authorization started by another session",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
+            }
+        },
+        "/connections/mailbox/oauth/start": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Connections"
+                ],
+                "summary": "Start a Nylas mailbox connection",
+                "operationId": "startMailboxOAuth",
+                "parameters": [
+                    {
+                        "description": "Mailbox provider",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/StartMailboxOAuthRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/StartMailboxOAuthResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
+            }
+        },
         "/contracts/search": {
             "post": {
                 "security": [
@@ -3908,7 +4059,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use to save one review step (overview, products, invoicing or revenue) of an uploaded contract: edited term values, confirmed terms, on overview the customer decision, on products the product decisions and added and removed charges, and on revenue the performance obligations. The older steps customer, charges, promises and terms still work. Refused once the contract is created.",
+                "description": "Use to save one review step (overview, products, invoicing or revenue) of an uploaded contract: edited term values, confirmed terms, on overview the customer decision, on products the product decisions and added and removed charges, and on revenue the performance obligations. Refused once the contract is created.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3933,11 +4084,7 @@ const docTemplate = `{
                             "overview",
                             "products",
                             "invoicing",
-                            "revenue",
-                            "customer",
-                            "charges",
-                            "promises",
-                            "terms"
+                            "revenue"
                         ],
                         "type": "string",
                         "description": "Review step",
@@ -5464,6 +5611,320 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Resource not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/customer/portal/subscriptions/{id}/change/execute": {
+            "post": {
+                "description": "Apply or schedule a plan change for the session customer's subscription, returning a checkout session when payment is required.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Customer Portal"
+                ],
+                "summary": "Change customer portal subscription plan",
+                "operationId": "changeCustomerPortalPlan",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Customer portal session token",
+                        "name": "X-Session-Token",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Subscription ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Plan change request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/PortalPlanChangeRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/PortalPlanChangeResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Invalid or expired session token",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Plan change is not permitted",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Subscription or plan not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "A checkout session is already pending",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/customer/portal/subscriptions/{id}/change/preview": {
+            "post": {
+                "description": "Preview a plan change for the session customer's subscription without applying it.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Customer Portal"
+                ],
+                "summary": "Preview customer portal plan change",
+                "operationId": "previewCustomerPortalPlanChange",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Customer portal session token",
+                        "name": "X-Session-Token",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Subscription ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Plan change preview request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/PortalPlanChangeRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/PortalPlanChangeResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Invalid or expired session token",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Plan change is not permitted",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Subscription or plan not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "A checkout session is already pending",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            }
+        },
+        "/customer/portal/subscriptions/{id}/change/scheduled": {
+            "delete": {
+                "description": "Cancel the scheduled plan change for the session customer's subscription.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Customer Portal"
+                ],
+                "summary": "Cancel customer portal scheduled plan change",
+                "operationId": "cancelCustomerPortalScheduledPlanChange",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Customer portal session token",
+                        "name": "X-Session-Token",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Subscription ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Scheduled plan change cancelled"
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Invalid or expired session token",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Cancellation is not permitted",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Subscription or scheduled plan change not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/customer/portal/subscriptions/{id}/plan-options": {
+            "get": {
+                "description": "List available plans and any scheduled plan change for the session customer's subscription.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Customer Portal"
+                ],
+                "summary": "List customer portal plan options",
+                "operationId": "listCustomerPortalPlanOptions",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Customer portal session token",
+                        "name": "X-Session-Token",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Subscription ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/PortalPlanOptionsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Invalid or expired session token",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Plan changes are not permitted",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Subscription not found",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -11676,7 +12137,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Returns billing status, recent invoices, usage and a plan with charges. Charges use expanded subscription line-item prices, including overrides; without a current subscription they use the configured self-serve plan. Pricing terms are not an invoice total.",
+                "description": "Returns billing status, recent finalized invoices, usage and a plan with charges. Charges use expanded subscription line-item prices, including overrides; without a current subscription they use the configured self-serve plan. Pricing terms are not an invoice total.",
                 "produces": [
                     "application/json"
                 ],
@@ -13530,7 +13991,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when showing ARR or MRR movement across periods (month, week, or day): opening, new, expansion, contraction, churn, closing, unit counts, and NDR, with optional paged per-customer or per-customer-product items.",
+                "description": "Use when showing ARR or MRR movement across periods (month, week, or day): opening, new, expansion, contraction, churn, closing, unit counts, and NDR, with optional paged rows (each customer or product with its ARR in every period).",
                 "consumes": [
                     "application/json"
                 ],
@@ -14928,7 +15389,7 @@ const docTemplate = `{
                         }
                     },
                     "409": {
-                        "description": "An invoice already exists for the cancellation period",
+                        "description": "An invoice already exists for the cancellation period, or a checkout is already open for this subscription",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -14999,6 +15460,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     },
+                    "409": {
+                        "description": "A checkout is already open for this subscription",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
                     "500": {
                         "description": "Server error",
                         "schema": {
@@ -15061,6 +15528,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Resource not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "A checkout is already open for this subscription",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -15131,6 +15604,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     },
+                    "409": {
+                        "description": "A checkout is already open for this subscription",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
                     "500": {
                         "description": "Server error",
                         "schema": {
@@ -15193,6 +15672,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Subscription or plan not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "A checkout is already open for this subscription",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -24560,38 +25045,6 @@ const docTemplate = `{
                 }
             }
         },
-        "ArrWaterfallItem": {
-            "type": "object",
-            "properties": {
-                "change": {
-                    "type": "string"
-                },
-                "closing": {
-                    "type": "string"
-                },
-                "customer_id": {
-                    "type": "string"
-                },
-                "customer_name": {
-                    "type": "string"
-                },
-                "movement": {
-                    "$ref": "#/definitions/types.ARRWaterfallMovement"
-                },
-                "opening": {
-                    "type": "string"
-                },
-                "period_start": {
-                    "type": "string"
-                },
-                "product_id": {
-                    "type": "string"
-                },
-                "product_name": {
-                    "type": "string"
-                }
-            }
-        },
         "ArrWaterfallMovements": {
             "type": "object",
             "properties": {
@@ -24628,10 +25081,12 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "period_end": {
-                    "type": "string"
+                    "type": "string",
+                    "format": "date"
                 },
                 "period_start": {
-                    "type": "string"
+                    "type": "string",
+                    "format": "date"
                 }
             }
         },
@@ -24663,7 +25118,8 @@ const docTemplate = `{
                 "granularity": {
                     "$ref": "#/definitions/types.ARRWaterfallGranularity"
                 },
-                "include_items": {
+                "include_rows": {
+                    "description": "one row per customer or product with its ARR in every period",
                     "type": "boolean"
                 },
                 "limit": {
@@ -24711,14 +25167,14 @@ const docTemplate = `{
                 "currency": {
                     "type": "string"
                 },
-                "items": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/ArrWaterfallItem"
-                    }
-                },
                 "pagination": {
                     "$ref": "#/definitions/types.PaginationResponse"
+                },
+                "rows": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ArrWaterfallRow"
+                    }
                 },
                 "status": {
                     "$ref": "#/definitions/types.ARRWaterfallStatus"
@@ -24728,6 +25184,48 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/ArrWaterfallPeriodTotal"
                     }
+                }
+            }
+        },
+        "ArrWaterfallRow": {
+            "type": "object",
+            "properties": {
+                "customer_id": {
+                    "type": "string"
+                },
+                "customer_name": {
+                    "type": "string"
+                },
+                "periods": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ArrWaterfallRowPeriod"
+                    }
+                },
+                "product_id": {
+                    "description": "empty for ARR without a product",
+                    "type": "string"
+                },
+                "product_name": {
+                    "type": "string"
+                }
+            }
+        },
+        "ArrWaterfallRowPeriod": {
+            "type": "object",
+            "properties": {
+                "change": {
+                    "type": "string"
+                },
+                "closing": {
+                    "type": "string"
+                },
+                "movements": {
+                    "$ref": "#/definitions/ArrWaterfallMovements"
+                },
+                "period_start": {
+                    "type": "string",
+                    "format": "date"
                 }
             }
         },
@@ -25985,6 +26483,9 @@ const docTemplate = `{
                 "invoice_number": {
                     "type": "string"
                 },
+                "last_reply_at": {
+                    "type": "string"
+                },
                 "paid_at": {
                     "type": "string"
                 },
@@ -25996,6 +26497,9 @@ const docTemplate = `{
                 },
                 "reminder_tone": {
                     "$ref": "#/definitions/types.ReminderTone"
+                },
+                "reply_count": {
+                    "type": "integer"
                 }
             }
         },
@@ -26356,6 +26860,31 @@ const docTemplate = `{
                 }
             }
         },
+        "CompleteMailboxOAuthRequest": {
+            "type": "object",
+            "required": [
+                "code",
+                "state"
+            ],
+            "properties": {
+                "code": {
+                    "type": "string",
+                    "maxLength": 2048
+                },
+                "state": {
+                    "type": "string",
+                    "maxLength": 4096
+                }
+            }
+        },
+        "CompleteMailboxOAuthResponse": {
+            "type": "object",
+            "properties": {
+                "result": {
+                    "$ref": "#/definitions/types.MailboxConnectResult"
+                }
+            }
+        },
         "ComputeInvoiceResponse": {
             "type": "object",
             "properties": {
@@ -26528,20 +27057,6 @@ const docTemplate = `{
                 }
             }
         },
-        "ContractReviewCheck": {
-            "type": "object",
-            "properties": {
-                "message": {
-                    "type": "string"
-                },
-                "path": {
-                    "type": "string"
-                },
-                "step": {
-                    "$ref": "#/definitions/types.ContractReviewStep"
-                }
-            }
-        },
         "ContractReviewCustomer": {
             "type": "object",
             "required": [
@@ -26632,10 +27147,11 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "recognition": {
-                    "description": "Recognition is straight_line (over ServiceDuration, or from ServiceStart to ServiceEnd) or point_in_time\n(on DeliveryDate).",
+                    "description": "Recognition is straight_line (over ServiceDuration, or from ServiceStart to ServiceEnd), point_in_time\n(on DeliveryDate) or as_invoiced (each invoice's amount on its date, with no dates of its own).",
                     "enum": [
                         "straight_line",
-                        "point_in_time"
+                        "point_in_time",
+                        "as_invoiced"
                     ],
                     "allOf": [
                         {
@@ -26681,13 +27197,6 @@ const docTemplate = `{
         "ContractReviewResponse": {
             "type": "object",
             "properties": {
-                "checks": {
-                    "description": "Checks are what does not add up across the contract.",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/ContractReviewCheck"
-                    }
-                },
                 "confirmed": {
                     "type": "array",
                     "items": {
@@ -26723,13 +27232,6 @@ const docTemplate = `{
                     "type": "object",
                     "additionalProperties": {
                         "$ref": "#/definitions/ContractReviewProduct"
-                    }
-                },
-                "promises": {
-                    "description": "Promises are the performance obligations: the saved ones, or one per charge until saved.",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/ContractReviewPromise"
                     }
                 },
                 "result": {
@@ -30662,6 +31164,82 @@ const docTemplate = `{
                 }
             }
         },
+        "EmailMessageResponse": {
+            "type": "object",
+            "properties": {
+                "attachments": {
+                    "description": "Attachments names the files the email carried, such as the invoice PDF.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "body_text": {
+                    "type": "string"
+                },
+                "direction": {
+                    "type": "string"
+                },
+                "from_address": {
+                    "type": "string"
+                },
+                "from_name": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "sent_at": {
+                    "type": "string"
+                },
+                "subject": {
+                    "type": "string"
+                },
+                "to_addresses": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "EmailThreadResponse": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "last_message_at": {
+                    "type": "string"
+                },
+                "messages": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/EmailMessageResponse"
+                    }
+                },
+                "provider": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "subject": {
+                    "type": "string"
+                }
+            }
+        },
+        "EmailThreadsResponse": {
+            "type": "object",
+            "properties": {
+                "threads": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/EmailThreadResponse"
+                    }
+                }
+            }
+        },
         "EntitlementResponse": {
             "type": "object",
             "properties": {
@@ -32764,7 +33342,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "edited": {
-                    "description": "Edited is true when the mail differs from what the system wrote; the Original fields then hold the system's version.",
+                    "description": "Edited is true when a person changed the tone, subject or body from what the system wrote.",
                     "type": "boolean"
                 },
                 "email": {
@@ -32775,6 +33353,13 @@ const docTemplate = `{
                         }
                     ]
                 },
+                "email_extras": {
+                    "description": "EmailExtras is what the email adds around its text, one entry per invoice it covers; only\nGET /collections/reminders/{id} returns it.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ReminderEmailExtras"
+                    }
+                },
                 "id": {
                     "type": "string"
                 },
@@ -32784,14 +33369,11 @@ const docTemplate = `{
                 "invoice_number": {
                     "type": "string"
                 },
-                "original_body": {
+                "last_reply_at": {
                     "type": "string"
                 },
-                "original_subject": {
-                    "type": "string"
-                },
-                "original_tone": {
-                    "$ref": "#/definitions/types.ReminderTone"
+                "reply_count": {
+                    "type": "integer"
                 },
                 "status": {
                     "$ref": "#/definitions/types.ReminderStatus"
@@ -34453,6 +35035,224 @@ const docTemplate = `{
                 }
             }
         },
+        "PortalCheckoutParams": {
+            "type": "object",
+            "properties": {
+                "cancel_url": {
+                    "type": "string"
+                },
+                "entity_creation_options": {
+                    "$ref": "#/definitions/EntityCreationOptions"
+                },
+                "failure_url": {
+                    "type": "string"
+                },
+                "idempotency_key": {
+                    "type": "string"
+                },
+                "metadata": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "payment_provider": {
+                    "$ref": "#/definitions/types.PaymentGatewayType"
+                },
+                "success_url": {
+                    "type": "string"
+                },
+                "use_saved_method": {
+                    "description": "Authorisation for this one payment, given while the customer is present.\nDeliberately not persisted. When false, checkout uses a payment link\n(send_invoice). When true, the customer must already have a chargeable\nsaved method; a declined charge still surfaces a link via payment_action.",
+                    "type": "boolean"
+                }
+            }
+        },
+        "PortalCheckoutSessionResponse": {
+            "type": "object",
+            "properties": {
+                "cancelled_at": {
+                    "type": "string"
+                },
+                "checkout_invoice_id": {
+                    "type": "string"
+                },
+                "checkout_payment_id": {
+                    "type": "string"
+                },
+                "checkout_status": {
+                    "$ref": "#/definitions/types.CheckoutStatus"
+                },
+                "completed_at": {
+                    "type": "string"
+                },
+                "entity_creation_result": {
+                    "$ref": "#/definitions/EntityCreationResult"
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "failure_reason": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "next_poll_after_ms": {
+                    "description": "NextPollAfterMs is how long to wait before reading again. Zero means stop.",
+                    "type": "integer"
+                },
+                "payment_action": {
+                    "$ref": "#/definitions/types.PaymentAction"
+                },
+                "payment_provider": {
+                    "$ref": "#/definitions/types.PaymentGatewayType"
+                },
+                "stale": {
+                    "description": "Stale reports that this response is stored state that was not checked against\nthe payment provider on this request — the read was debounced, or the gateway\ndid not answer. Show \"still checking\" rather than presenting it as final.",
+                    "type": "boolean"
+                },
+                "terminal": {
+                    "description": "Terminal reports whether the session has finished. Poll until it is true\nrather than hardcoding the status set.",
+                    "type": "boolean"
+                }
+            }
+        },
+        "PortalPlanChangeRequest": {
+            "type": "object",
+            "required": [
+                "target_plan_id"
+            ],
+            "properties": {
+                "checkout": {
+                    "$ref": "#/definitions/PortalCheckoutParams"
+                },
+                "idempotency_key": {
+                    "type": "string"
+                },
+                "target_plan_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "PortalPlanChangeResponse": {
+            "type": "object",
+            "properties": {
+                "change_type": {
+                    "$ref": "#/definitions/types.SubscriptionChangeType"
+                },
+                "changed_resources": {
+                    "$ref": "#/definitions/ChangedResources"
+                },
+                "checkout_session": {
+                    "$ref": "#/definitions/PortalCheckoutSessionResponse"
+                },
+                "effective_at": {
+                    "type": "string"
+                },
+                "from_plan": {
+                    "$ref": "#/definitions/PlanSummary"
+                },
+                "is_scheduled": {
+                    "type": "boolean"
+                },
+                "removed_addons": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/PortalRemovedAddon"
+                    }
+                },
+                "schedule_id": {
+                    "type": "string"
+                },
+                "scheduled_at": {
+                    "type": "string"
+                },
+                "timing": {
+                    "$ref": "#/definitions/types.PlanChangeTiming"
+                },
+                "to_plan": {
+                    "$ref": "#/definitions/PlanSummary"
+                }
+            }
+        },
+        "PortalPlanOption": {
+            "type": "object",
+            "properties": {
+                "blocked_reason": {
+                    "$ref": "#/definitions/types.PlanChangeBlockedReason"
+                },
+                "change_type": {
+                    "$ref": "#/definitions/types.SubscriptionChangeType"
+                },
+                "is_current": {
+                    "type": "boolean"
+                },
+                "plan": {
+                    "$ref": "#/definitions/PlanSummary"
+                },
+                "prices": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/PriceResponse"
+                    }
+                },
+                "tier": {
+                    "type": "integer"
+                },
+                "timing": {
+                    "$ref": "#/definitions/types.PlanChangeTiming"
+                }
+            }
+        },
+        "PortalPlanOptionsResponse": {
+            "type": "object",
+            "properties": {
+                "current_plan_id": {
+                    "type": "string"
+                },
+                "options": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/PortalPlanOption"
+                    }
+                },
+                "scheduled_change": {
+                    "$ref": "#/definitions/PortalScheduledPlanChange"
+                },
+                "subscription_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "PortalRemovedAddon": {
+            "type": "object",
+            "properties": {
+                "addon_id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "PortalScheduledPlanChange": {
+            "type": "object",
+            "properties": {
+                "cancellable": {
+                    "type": "boolean"
+                },
+                "schedule_id": {
+                    "type": "string"
+                },
+                "scheduled_at": {
+                    "type": "string"
+                },
+                "target_plan_id": {
+                    "type": "string"
+                }
+            }
+        },
         "PortalSessionResponse": {
             "type": "object",
             "properties": {
@@ -35234,6 +36034,22 @@ const docTemplate = `{
                 }
             }
         },
+        "ReminderEmailExtras": {
+            "type": "object",
+            "properties": {
+                "attach_pdf": {
+                    "description": "AttachPDF is the environment's setting; a PDF that cannot be produced when sending is left out.",
+                    "type": "boolean"
+                },
+                "invoice_id": {
+                    "type": "string"
+                },
+                "invoice_url": {
+                    "description": "InvoiceURL is the hosted invoice the email's button opens; empty when this deployment serves none.",
+                    "type": "string"
+                }
+            }
+        },
         "ReminderEmailStatus": {
             "type": "object",
             "properties": {
@@ -35274,6 +36090,13 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/CollectionsCurrencyTotal"
                     }
+                },
+                "replies": {
+                    "type": "integer"
+                },
+                "replies_answered": {
+                    "description": "RepliesAnswered counts the invoices whose customer replied and was answered since: Replies' progress.",
+                    "type": "integer"
                 },
                 "skipped": {
                     "type": "integer"
@@ -36580,6 +37403,33 @@ const docTemplate = `{
                 },
                 "usage": {
                     "description": "usage is the total usage amount from this source (optional, for additional context)",
+                    "type": "string"
+                }
+            }
+        },
+        "StartMailboxOAuthRequest": {
+            "type": "object",
+            "required": [
+                "provider"
+            ],
+            "properties": {
+                "provider": {
+                    "enum": [
+                        "google",
+                        "microsoft"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.MailboxProvider"
+                        }
+                    ]
+                }
+            }
+        },
+        "StartMailboxOAuthResponse": {
+            "type": "object",
+            "properties": {
+                "authorization_url": {
                     "type": "string"
                 }
             }
@@ -41909,14 +42759,6 @@ const docTemplate = `{
                 "address_state": {
                     "$ref": "#/definitions/extraction.Term"
                 },
-                "billing_address": {
-                    "description": "BillingAddress is the address parts on one line, kept for the portal that still reads it.",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/extraction.Term"
-                        }
-                    ]
-                },
                 "billing_email": {
                     "$ref": "#/definitions/extraction.Term"
                 },
@@ -43373,14 +44215,16 @@ const docTemplate = `{
                 "modify_subscription",
                 "wallet_topup",
                 "add_addon",
-                "pay_invoice"
+                "pay_invoice",
+                "change_plan"
             ],
             "x-enum-varnames": [
                 "CheckoutActionCreateSubscription",
                 "CheckoutActionModifySubscription",
                 "CheckoutActionWalletTopup",
                 "CheckoutActionAddAddon",
-                "CheckoutActionPayInvoice"
+                "CheckoutActionPayInvoice",
+                "CheckoutActionChangePlan"
             ]
         },
         "types.CheckoutConfiguration": {
@@ -43394,6 +44238,9 @@ const docTemplate = `{
                 },
                 "add_addon_params": {
                     "$ref": "#/definitions/types.AddAddonParams"
+                },
+                "change_plan_params": {
+                    "$ref": "#/definitions/types.ChangePlanParams"
                 },
                 "create_subscription_params": {
                     "$ref": "#/definitions/types.CreateSubscriptionParams"
@@ -44084,9 +44931,9 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                3600000000000,
                 7200000000000,
-                604800000000000
+                604800000000000,
+                3600000000000
             ],
             "properties": {
                 "unit": {
@@ -44097,9 +44944,9 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "EntitlementGrantMinDuration",
                 "ExportWorkflowTimeout",
-                "CollectionsPaidWindow"
+                "CollectionsPaidWindow",
+                "EntitlementGrantMinDuration"
             ]
         },
         "types.DurationUnit": {
@@ -45619,6 +46466,7 @@ const docTemplate = `{
                 "event_count",
                 "events_volume",
                 "invoice_total",
+                "product_billing",
                 "total_receivables",
                 "receivables_aging",
                 "days_to_pay",
@@ -45641,6 +46489,7 @@ const docTemplate = `{
                 "MetricEventCount",
                 "MetricEventsVolume",
                 "MetricInvoiceTotal",
+                "MetricProductBilling",
                 "MetricTotalReceivables",
                 "MetricReceivablesAging",
                 "MetricDaysToPay",
@@ -46276,12 +47125,14 @@ const docTemplate = `{
             "enum": [
                 "point_in_time",
                 "straight_line",
-                "as_consumed"
+                "as_consumed",
+                "as_invoiced"
             ],
             "x-enum-varnames": [
                 "RecognitionMethodPointInTime",
                 "RecognitionMethodStraightLine",
-                "RecognitionMethodAsConsumed"
+                "RecognitionMethodAsConsumed",
+                "RecognitionMethodAsInvoiced"
             ]
         },
         "types.RecurringPaymentStatus": {
@@ -46720,6 +47571,7 @@ const docTemplate = `{
                 "paddle",
                 "whop",
                 "tabs",
+                "nylas",
                 "aws_marketplace",
                 "gcp_marketplace",
                 "azure_marketplace"
@@ -46745,6 +47597,7 @@ const docTemplate = `{
                 "SecretProviderPaddle",
                 "SecretProviderWhop",
                 "SecretProviderTabs",
+                "SecretProviderNylas",
                 "SecretProviderAWSMarketplace",
                 "SecretProviderGCPMarketplace",
                 "SecretProviderAzureMarketplace"
@@ -49739,6 +50592,56 @@ const docTemplate = `{
                 }
             }
         },
+        "types.ChangePlanParams": {
+            "type": "object",
+            "required": [
+                "addon_behaviour",
+                "effective_at",
+                "from_plan_id",
+                "line_item_ids_by_price_id",
+                "on_pending_schedule",
+                "subscription_id",
+                "target_plan_id"
+            ],
+            "properties": {
+                "addon_behaviour": {
+                    "$ref": "#/definitions/types.EntityChangeBehaviour"
+                },
+                "addon_overrides": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/types.EntityChangeBehaviour"
+                    }
+                },
+                "closing_line_item_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "effective_at": {
+                    "type": "string"
+                },
+                "from_plan_id": {
+                    "type": "string"
+                },
+                "line_item_ids_by_price_id": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "on_pending_schedule": {
+                    "$ref": "#/definitions/types.OnPendingSchedulePolicy"
+                },
+                "subscription_id": {
+                    "type": "string"
+                },
+                "target_plan_id": {
+                    "type": "string"
+                }
+            }
+        },
         "types.CheckoutConfigurationFilter": {
             "type": "object",
             "properties": {
@@ -49831,6 +50734,7 @@ const docTemplate = `{
                 "not_due",
                 "overdue",
                 "chasing",
+                "replied",
                 "held",
                 "paid_this_week"
             ],
@@ -49838,6 +50742,7 @@ const docTemplate = `{
                 "CollectionsColumnNotDue",
                 "CollectionsColumnOverdue",
                 "CollectionsColumnChasing",
+                "CollectionsColumnReplied",
                 "CollectionsColumnHeld",
                 "CollectionsColumnPaidThisWeek"
             ]
@@ -49951,29 +50856,6 @@ const docTemplate = `{
             "x-enum-varnames": [
                 "ContractReviewChoiceExisting",
                 "ContractReviewChoiceNew"
-            ]
-        },
-        "types.ContractReviewStep": {
-            "type": "string",
-            "enum": [
-                "overview",
-                "products",
-                "invoicing",
-                "revenue",
-                "customer",
-                "charges",
-                "promises",
-                "terms"
-            ],
-            "x-enum-varnames": [
-                "ContractReviewStepOverview",
-                "ContractReviewStepProducts",
-                "ContractReviewStepInvoicing",
-                "ContractReviewStepRevenue",
-                "ContractReviewStepCustomer",
-                "ContractReviewStepCharges",
-                "ContractReviewStepPromises",
-                "ContractReviewStepTerms"
             ]
         },
         "types.ContractServiceDurationUnit": {
@@ -50311,6 +51193,28 @@ const docTemplate = `{
                 }
             }
         },
+        "types.MailboxConnectResult": {
+            "type": "string",
+            "enum": [
+                "connected",
+                "already_connected"
+            ],
+            "x-enum-varnames": [
+                "MailboxConnected",
+                "MailboxAlreadyConnected"
+            ]
+        },
+        "types.MailboxProvider": {
+            "type": "string",
+            "enum": [
+                "google",
+                "microsoft"
+            ],
+            "x-enum-varnames": [
+                "MailboxProviderGoogle",
+                "MailboxProviderMicrosoft"
+            ]
+        },
         "types.MarketplaceFailureReason": {
             "type": "string",
             "enum": [
@@ -50440,6 +51344,36 @@ const docTemplate = `{
                 "PaymentViewNeedsReview",
                 "PaymentViewMatched",
                 "PaymentViewExcluded"
+            ]
+        },
+        "types.PlanChangeBlockedReason": {
+            "type": "string",
+            "enum": [
+                "not_allowed",
+                "change_scheduled",
+                "subscription_not_eligible"
+            ],
+            "x-enum-varnames": [
+                "PlanChangeBlockedReasonNotAllowed",
+                "PlanChangeBlockedReasonChangeScheduled",
+                "PlanChangeBlockedReasonNotEligible"
+            ]
+        },
+        "types.PlanChangeTiming": {
+            "type": "string",
+            "enum": [
+                "now_prorated",
+                "now",
+                "now_with_credit",
+                "at_renewal",
+                "not_allowed"
+            ],
+            "x-enum-varnames": [
+                "PlanChangeTimingNowProrated",
+                "PlanChangeTimingNow",
+                "PlanChangeTimingNowWithCredit",
+                "PlanChangeTimingAtRenewal",
+                "PlanChangeTimingNotAllowed"
             ]
         },
         "types.PriceOverrideSource": {

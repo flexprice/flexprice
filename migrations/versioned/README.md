@@ -7,9 +7,16 @@ This replaces Ent AutoMigrate as the deploy mechanism. Ent stays the *source of
 truth* for the schema and the CI oracle; it no longer runs against a real database.
 
 ```text
-migrations/versioned/postgres/   the timeline, baseline first
-scripts/migrations/              adoption + the CI gates
+migrations/versioned/postgres/               the timeline, baseline first
+migrations/versioned/clickhouse/             ClickHouse, single node
+migrations/versioned/clickhouse/replicated/  ClickHouse, replicated cluster
+migrations/clickhouse/                       ClickHouse, what a default install applies
+scripts/migrations/                          adoption + the CI gates
 ```
+
+`migrations/baseline/` holds the schema snapshot the timeline starts from.
+`migrations/postgres/` is the older set of Postgres scripts, which Compose still
+runs when it creates the database. Neither takes new changes.
 
 ## Two kinds of database
 
@@ -110,6 +117,12 @@ earlier failure.
 `TODO` where the down block goes. Editing it is the review step, and it is where the
 decisions in this document get applied.
 
+**To run the SQL you drafted,** use `make migrate-up` with `DATABASE_URL` set to an
+empty local database. It stops at the baseline on a database built by
+`make migrate-local`, which syncs tables from the Ent schema and does not run
+these files. Never use `make migrate-ent`: it reads `.env`, which can point at
+production.
+
 Use `make migrate-new name=...` for an empty file when the change is not something
 Ent models — data backfills, functions, anything hand-written.
 
@@ -151,6 +164,9 @@ If the index is valid and the version is missing, verify the table, columns,
 uniqueness and predicate against the single-statement migration. Once they
 match, reconcile that one version in the migration ledger before resuming.
 Stop on a mismatch. An existence check alone cannot distinguish these cases.
+
+In a transactional file use `SET LOCAL`, never plain `SET`: a plain `SET` stays on
+the connection and applies to every later file in the same run.
 
 **ClickHouse takes one statement per file** — the protocol rejects multi-statement
 bodies outright. Enforced by `make migrate-check-clickhouse`.
@@ -198,16 +214,18 @@ a failed connection still exits 0 and hashes the empty string —
 
 ## CI gates
 
-`make migrate-check` runs the Postgres gates; CI adds two more.
+`make migrate-check` runs the gates marked "both". CI runs all of them.
 
 | Gate | Runs in | Catches |
 |---|---|---|
 | ent codegen current | CI | a schema edit without `make generate-ent` — first, because a stale `ent/` makes every later gate read the wrong schema and pass |
-| `migrate-check-sync` | both | a schema change that shipped without a migration |
+| `migrate-check-sync` | both | a missing migration or DDL that Ent repeatedly proposes |
 | `migrate-check-checksum` | both | edits to a shipped migration, and migrations missing from `.hashes` |
 | `migrate-check-order` | both | parallel branches merging out of timestamp order |
 | replay from zero | CI | the set does not apply to an empty database |
-| `migrate-check-clickhouse` | neither — disabled | multi-statement ClickHouse files |
+| `migrate-check-clickhouse` | both | multi-statement ClickHouse files |
+| `migrate-check-clickhouse-replication` | both | a replicated file without `ON CLUSTER` or a replicated engine, or a single-node file with one |
+| `migrate-check-clickhouse-parity` | both | a table, column, index or projection missing from one of the three ClickHouse folders |
 
 `.hashes` is authoritative and is not rewritten by the check. Adding a migration
 means recording it deliberately:
@@ -217,12 +235,11 @@ means recording it deliberately:
 git add migrations/.hashes
 ```
 
-The sync check builds two throwaway databases the way a fresh install is built —
-baseline, then migrations — and applies Ent to one of them, then compares schema
-fingerprints. It compares **end states,
-not proposed statements**, because Ent emits permanent noise for any index predicate
-whose spelling differs from Postgres' canonical form. "Is the diff empty?" can never
-be a pass/fail test; "do the two schemas match?" can.
+The sync check applies the committed migrations to two throwaway databases and
+runs Ent on one of them. Different schema fingerprints mean a migration is
+missing. If the fingerprints match, the check runs Ent again in dry-run mode
+on the database Ent just updated. Any remaining SQL fails the check because
+it would block migration generation.
 
 It builds throwaway databases on your local Postgres — the one
 `docker compose up -d postgres` provides on `:5432`. Point it elsewhere with
@@ -249,67 +266,37 @@ Nothing here detects them yet. The mechanism to build is a one-directional
 comparison the other way — objects the database has that Ent does not declare —
 run as a report against real deployments, not as a PR gate.
 
-## Index predicates — enforced by CI, not by memory
+## Partial index predicates
 
-Ent compares index predicates as strings. `checkout_status IN ('a','b')` is stored by
-Postgres as `= ANY (...)`, the comparison never converges, and Ent proposes rebuilding
-the index on every run forever. Six of the eight statements pending against production
-on 2026-08-19 were exactly this and nothing else.
+Ent compares index predicates as strings. PostgreSQL can store an `IN (...)`
+condition as `= ANY (...)` with explicit casts. When the Ent annotation differs
+from that stored form, Ent proposes dropping and recreating the same index on
+every run. Both databases have identical fingerprints, but the second Ent pass
+in `make migrate-check-sync` catches the repeated SQL.
 
-**Under versioned migrations this stops mattering for correctness.** AutoMigrate no
-longer runs against a real database, so a phantom cannot cause DDL anywhere. And the
-sync check compares end states rather than proposed statements, so both spellings
-deparse to the same stored form and cancel out — verified: reverting `usagerecord.go`
-to the naive spelling leaves `make migrate-check-sync` green.
+If CI reports a recurring index change, run `make migrate-generate name=check_predicates`
+against a scratch PostgreSQL instance matching CI (major version 16). The generator
+applies its proposed changes to a scratch database, then asks Ent for another diff.
+If changes recur, it refuses to write a draft and prints the stored predicates.
+Copy each expression into the corresponding `entsql.IndexWhere` or
+`entsql.IndexAnnotation.Where` in `ent/schema/`, preserving other index options.
+Run `make generate-ent` and `make migrate-check-sync` again.
 
-What it still costs is a noisy draft, and that is not harmless. `make
-migrate-generate` runs with `--allow-index-changes` so it can draft a genuine
-predicate change — measured: a real change drafts exactly the `DROP` + `CREATE` pair
-you want. But a non-canonical spelling drafts the **same two statements** for an
-index that needs nothing.
+A spelling correction alone needs no SQL migration. Rebuilding an equivalent
+index can lock a busy table.
 
-The reviewer cannot tell those apart by looking. Miss it, and you ship a migration
-that drops and rebuilds an index for no reason — on `events` or `feature_usage` that
-is an incident, not a nit.
+## A ClickHouse change goes in three folders
 
-You do not have to remember this — `make migrate-generate` enforces it, using a
-rule that needs no knowledge of what "canonical" means:
+| Folder | Who applies it |
+|---|---|
+| `migrations/clickhouse/` | `make migrate-clickhouse`, `./migrate clickhouse`, and the Helm migration Job unless `migration.clickhouseFile` names another file |
+| `migrations/versioned/clickhouse/` | Nobody automatically. The versioned form of the same change, for a single node |
+| `migrations/versioned/clickhouse/replicated/` | Nobody automatically. The same change for a replicated cluster, with `ON CLUSTER` and a `Replicated*` engine |
 
-> once the migrations satisfy Ent, Ent must have nothing left to propose.
+On a cluster, a statement without `ON CLUSTER` reaches one node, while the ledger
+replicates to all of them. The other replicas then report the migration as applied
+without having the table. That is why the replicated form has its own folder.
 
-So it builds a database from the migrations, asks Ent what it would still change,
-and fails on anything it names — because by definition that change is a no-op Ent
-will keep proposing forever. The failure prints the exact string to paste:
-
-```text
-phantom check: FAIL — Ent proposes changes the migrations already satisfy.
-  DROP INDEX "usagerecord_tenant_id_environm_38da5f..."
-  CREATE UNIQUE INDEX "usagerecord_..." WHERE status = 'published';
-
-Cause: an entsql.IndexWhere predicate is written in a form Postgres does not
-store. Replace it with what Postgres actually stores:
-
-  usagerecord_tenant_id_environm_38da5f...
-    entsql.IndexWhere("((status)::text = 'published'::text)")
-```
-
-It applies that test to its own draft and **refuses to write the file** when it
-finds residue. A draft containing no-op DDL is a trap: the
-`DROP`+`CREATE` pair is indistinguishable from a real predicate change once it is
-sitting in a migration. Fixing the annotation is two lines and the exact string is
-printed, so blocking is cheaper than a draft nobody can safely review.
-
-This only makes sense once the migrations already satisfy Ent: if a real migration
-is missing, the residue is that missing change rather than a phantom. In practice
-that holds, because you run the generator precisely to write the missing one.
-
-## Open decision — ClickHouse `ON CLUSTER`
-
-The incremental files here carry no `ON CLUSTER`, matching the existing single-node
-set. A replicated cluster needs it, or DDL lands on one node only while the ledger
-replicates — a replica then reports every migration applied while holding no tables.
-
-`migrations/baseline/clickhouse_baseline_replicated_20260819.sql` covers this for a
-fresh install. For incremental migrations the choice is a second directory, or
-requiring every deployment to define a `{cluster}` macro so one set serves both.
-Not decided here.
+`make migrate-check-clickhouse-parity` fails when the three folders disagree on
+tables, column names, indexes or projections. It does not compare column types,
+engines or `MODIFY` statements, so check those by eye.

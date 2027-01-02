@@ -109,6 +109,10 @@ func (r *fakeConnectionRepo) Delete(_ context.Context, c *connection.Connection)
 	return nil
 }
 
+func (r *fakeConnectionRepo) GetForUpdate(ctx context.Context, id string) (*connection.Connection, error) {
+	return r.Get(ctx, id)
+}
+
 func mustTestLogger(t *testing.T) *logger.Logger {
 	t.Helper()
 	cfg := &config.Configuration{
