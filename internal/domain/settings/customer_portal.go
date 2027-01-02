@@ -27,6 +27,25 @@ func (c CustomerPortalConfig) Validate() error {
 	return c.PlanChange.Validate()
 }
 
+// CostMetricsEnabled reports whether any enabled section contains an enabled
+// metric_cards tab with show_cost_metrics turned on.
+func (c CustomerPortalConfig) CostMetricsEnabled() bool {
+	for _, sec := range c.Sections {
+		if !sec.Enabled {
+			continue
+		}
+		for _, tab := range sec.Tabs {
+			if !tab.Enabled || tab.Type != "metric_cards" || tab.MetricCards == nil {
+				continue
+			}
+			if tab.MetricCards.ShowCostMetrics {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // CustomerPortalAnalyticsConfig holds analytics settings for the portal
 type CustomerPortalAnalyticsConfig struct {
 	UsageProperties *CustomerPortalUsageProperties `json:"usage_properties,omitempty"`

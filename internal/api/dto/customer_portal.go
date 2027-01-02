@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/shopspring/decimal"
 )
 
 // PortalAnalyticsRequest represents a request for usage analytics from the customer portal
@@ -41,22 +42,46 @@ type PortalCostAnalyticsRequest struct {
 	FeatureIDs []string  `json:"feature_ids,omitempty" example:"feat_123,feat_456"`
 	StartTime  time.Time `json:"start_time" binding:"required" example:"2024-01-01T00:00:00Z"`
 	EndTime    time.Time `json:"end_time" binding:"required" example:"2024-01-31T23:59:59Z"`
-	// Expand specifies which related entities to include. Supported values: "meter", "price"
-	Expand []string `json:"expand,omitempty" example:"meter,price"`
+	// Deprecated: ignored; kept for backwards-compatible JSON binding.
+	Expand []string `json:"expand,omitempty"`
 	// PropertyFilters filters usage events by property key and values, e.g. {"region": ["us-east-1"]}
 	PropertyFilters map[string][]string `json:"property_filters,omitempty"`
 }
 
 // ToInternalRequest converts the portal cost analytics request to an internal GetCostAnalyticsRequest
-// with the customer ID injected from the authentication context
+// with the customer ID injected from the authentication context. Expand is intentionally omitted so
+// internal meter and price objects are never loaded for portal callers.
 func (r *PortalCostAnalyticsRequest) ToInternalRequest(externalCustomerID string) *GetCostAnalyticsRequest {
 	return &GetCostAnalyticsRequest{
 		ExternalCustomerID: externalCustomerID,
 		FeatureIDs:         r.FeatureIDs,
 		StartTime:          r.StartTime,
 		EndTime:            r.EndTime,
-		Expand:             r.Expand,
 		PropertyFilters:    r.PropertyFilters,
+	}
+}
+
+// PortalCostAnalyticsResponse is the end-customer projection of GetDetailedCostAnalyticsResponse.
+// It returns only top-level cost and revenue figures for the authenticated customer's usage.
+type PortalCostAnalyticsResponse struct {
+	TotalRevenue          decimal.Decimal `json:"total_revenue" swaggertype:"string"`
+	TotalCost             decimal.Decimal `json:"total_cost" swaggertype:"string"`
+	CostUnavailableReason string          `json:"cost_unavailable_reason,omitempty"`
+	Currency              string          `json:"currency"`
+	StartTime             time.Time       `json:"start_time"`
+	EndTime               time.Time       `json:"end_time"`
+}
+
+// NewPortalCostAnalyticsResponse projects an internal detailed cost analytics response
+// into the customer-portal-safe DTO.
+func NewPortalCostAnalyticsResponse(resp *GetDetailedCostAnalyticsResponse) *PortalCostAnalyticsResponse {
+	return &PortalCostAnalyticsResponse{
+		TotalRevenue:          resp.TotalRevenue,
+		TotalCost:             resp.TotalCost,
+		CostUnavailableReason: resp.CostUnavailableReason,
+		Currency:              resp.Currency,
+		StartTime:             resp.StartTime,
+		EndTime:               resp.EndTime,
 	}
 }
 
