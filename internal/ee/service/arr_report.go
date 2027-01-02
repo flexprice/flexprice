@@ -26,7 +26,7 @@ const (
 )
 
 // GetARRWaterfall resolves report readiness, validates defaults and date guards,
-// queries arr_facts, and hydrates customer/product names for paged items.
+// queries arr_facts, and hydrates customer/product names for paged rows.
 func (s *arrService) GetARRWaterfall(ctx context.Context, req *dto.ArrWaterfallRequest) (*dto.ArrWaterfallResponse, error) {
 	enabled, err := s.settingsService.IsFeatureEnabled(ctx, types.FeatureFlagARR)
 	if err != nil {
@@ -37,7 +37,7 @@ func (s *arrService) GetARRWaterfall(ctx context.Context, req *dto.ArrWaterfallR
 			Status:     types.ARRWaterfallStatusDisabled,
 			Currencies: []string{},
 			Totals:     []dto.ArrWaterfallPeriodTotal{},
-			Items:      []dto.ArrWaterfallItem{},
+			Rows:       []dto.ArrWaterfallRow{},
 		}, nil
 	}
 
@@ -58,7 +58,7 @@ func (s *arrService) GetARRWaterfall(ctx context.Context, req *dto.ArrWaterfallR
 			Status:     types.ARRWaterfallStatusPreparing,
 			Currencies: []string{},
 			Totals:     []dto.ArrWaterfallPeriodTotal{},
-			Items:      []dto.ArrWaterfallItem{},
+			Rows:       []dto.ArrWaterfallRow{},
 		}, nil
 	}
 	asOf := maxTime(backfillEnd, replayEnd).UTC()
@@ -68,7 +68,7 @@ func (s *arrService) GetARRWaterfall(ctx context.Context, req *dto.ArrWaterfallR
 		return nil, err
 	}
 
-	customerNames, productNames, err := s.hydrateARRWaterfallNames(ctx, result.Items, query.ClassifyBy)
+	customerNames, productNames, err := s.hydrateARRWaterfallNames(ctx, result.Rows)
 	if err != nil {
 		return nil, err
 	}
@@ -142,7 +142,7 @@ func buildARRWaterfallQuery(req *dto.ArrWaterfallRequest, now time.Time) (*analy
 		CustomerIDs:  req.CustomerIDs,
 		PlanIDs:      req.PlanIDs,
 		ProductIDs:   req.ProductIDs,
-		IncludeItems: req.IncludeItems,
+		IncludeRows:  req.IncludeRows,
 		Movement:     req.Movement,
 		Limit:        limit,
 		Offset:       req.Offset,
@@ -241,8 +241,16 @@ func arrFilterLimitErr(field string) error {
 		Mark(ierr.ErrValidation)
 }
 
-func (s *arrService) hydrateARRWaterfallNames(ctx context.Context, items []analytics.ARRWaterfallItem, classifyBy types.ARRWaterfallClassifyBy) (map[string]string, map[string]string, error) {
-	customerIDs, productIDs := collectARRItemIDs(items, classifyBy)
+func (s *arrService) hydrateARRWaterfallNames(ctx context.Context, rows []analytics.ARRWaterfallRow) (map[string]string, map[string]string, error) {
+	var customerIDs, productIDs []string
+	for _, row := range rows {
+		if row.CustomerID != "" {
+			customerIDs = append(customerIDs, row.CustomerID)
+		}
+		if row.ProductID != "" {
+			productIDs = append(productIDs, row.ProductID)
+		}
+	}
 	customerNames, err := s.loadARRCustomerNames(ctx, customerIDs)
 	if err != nil {
 		return nil, nil, err
@@ -252,21 +260,6 @@ func (s *arrService) hydrateARRWaterfallNames(ctx context.Context, items []analy
 		return nil, nil, err
 	}
 	return customerNames, productNames, nil
-}
-
-func collectARRItemIDs(items []analytics.ARRWaterfallItem, classifyBy types.ARRWaterfallClassifyBy) ([]string, []string) {
-	customerIDs := make([]string, 0, len(items))
-	var productIDs []string
-	includeProducts := classifyBy == types.ARRWaterfallClassifyByProduct
-	for _, item := range items {
-		if item.CustomerID != "" {
-			customerIDs = append(customerIDs, item.CustomerID)
-		}
-		if includeProducts && item.ProductID != "" {
-			productIDs = append(productIDs, item.ProductID)
-		}
-	}
-	return lo.Uniq(customerIDs), lo.Uniq(productIDs)
 }
 
 func (s *arrService) loadARRCustomerNames(ctx context.Context, ids []string) (map[string]string, error) {
@@ -336,13 +329,8 @@ func mapARRWaterfallResponse(
 			PeriodStart: t.PeriodStart.Format(time.DateOnly),
 			PeriodEnd:   t.PeriodEnd.Format(time.DateOnly),
 			Opening:     t.Opening,
-			Movements: dto.ArrWaterfallMovements{
-				New:         nonZeroDecimalPtr(t.Movements.New),
-				Expansion:   nonZeroDecimalPtr(t.Movements.Expansion),
-				Contraction: nonZeroDecimalPtr(t.Movements.Contraction),
-				Churn:       nonZeroDecimalPtr(t.Movements.Churn),
-			},
-			Closing: t.Closing,
+			Movements:   mapARRWaterfallMovements(t.Movements),
+			Closing:     t.Closing,
 			Customers: dto.ArrWaterfallCustomerCounts{
 				Opening: t.Customers.Opening,
 				New:     t.Customers.New,
@@ -353,18 +341,23 @@ func mapARRWaterfallResponse(
 		})
 	}
 
-	items := make([]dto.ArrWaterfallItem, 0, len(res.Items))
-	for _, item := range res.Items {
-		items = append(items, dto.ArrWaterfallItem{
-			PeriodStart:  item.PeriodStart.Format(time.DateOnly),
-			CustomerID:   item.CustomerID,
-			CustomerName: customerNames[item.CustomerID],
-			ProductID:    item.ProductID,
-			ProductName:  productNames[item.ProductID],
-			Opening:      item.Opening,
-			Closing:      item.Closing,
-			Change:       item.Change,
-			Movement:     item.Movement,
+	rows := make([]dto.ArrWaterfallRow, 0, len(res.Rows))
+	for _, row := range res.Rows {
+		periods := make([]dto.ArrWaterfallRowPeriod, 0, len(row.Periods))
+		for _, p := range row.Periods {
+			periods = append(periods, dto.ArrWaterfallRowPeriod{
+				PeriodStart: p.PeriodStart.Format(time.DateOnly),
+				Closing:     p.Closing,
+				Change:      p.Change,
+				Movements:   mapARRWaterfallMovements(p.Movements),
+			})
+		}
+		rows = append(rows, dto.ArrWaterfallRow{
+			CustomerID:   row.CustomerID,
+			CustomerName: customerNames[row.CustomerID],
+			ProductID:    row.ProductID,
+			ProductName:  productNames[row.ProductID],
+			Periods:      periods,
 		})
 	}
 
@@ -379,16 +372,25 @@ func mapARRWaterfallResponse(
 		Currency:   res.Currency,
 		Currencies: currencies,
 		Totals:     totals,
-		Items:      items,
+		Rows:       rows,
 	}
-	if query.IncludeItems {
+	if query.IncludeRows {
 		resp.Pagination = &types.PaginationResponse{
-			Total:  res.TotalItems,
+			Total:  res.TotalRows,
 			Limit:  query.Limit,
 			Offset: query.Offset,
 		}
 	}
 	return resp
+}
+
+func mapARRWaterfallMovements(m analytics.ARRWaterfallMovements) dto.ArrWaterfallMovements {
+	return dto.ArrWaterfallMovements{
+		New:         nonZeroDecimalPtr(m.New),
+		Expansion:   nonZeroDecimalPtr(m.Expansion),
+		Contraction: nonZeroDecimalPtr(m.Contraction),
+		Churn:       nonZeroDecimalPtr(m.Churn),
+	}
 }
 
 func nonZeroDecimalPtr(d decimal.Decimal) *decimal.Decimal {

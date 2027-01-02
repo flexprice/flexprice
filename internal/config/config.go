@@ -1653,7 +1653,7 @@ func NewConfig() (*Configuration, error) {
 	// config.yaml predates this key. Env/yaml still override.
 	v.SetDefault("otel.traces.capture_exceptions", true)
 	v.SetDefault("logging.provider_calls_enabled", true)
-	// Customer email sender defaults, for deploys whose config.yaml (a Helm ConfigMap) predates these keys.
+	// Connected mailbox defaults, for deploys whose config.yaml (a Helm ConfigMap) predates these keys.
 	v.SetDefault("email.sender_domain", "mail.flexprice.io")
 	v.SetDefault("email.sender_local_part", "invoices")
 	v.SetDefault("email_events.enabled", true)

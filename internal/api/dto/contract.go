@@ -298,9 +298,9 @@ type ContractReviewPromise struct {
 	Value string `json:"value"`
 	// Kind is fixed; only fixed promises count towards the contract value.
 	Kind types.ContractPromiseKind `json:"kind" validate:"omitempty,oneof=fixed"`
-	// Recognition is straight_line (over ServiceDuration, or from ServiceStart to ServiceEnd) or point_in_time
-	// (on DeliveryDate).
-	Recognition types.RecognitionMethod `json:"recognition" validate:"omitempty,oneof=straight_line point_in_time"`
+	// Recognition is straight_line (over ServiceDuration, or from ServiceStart to ServiceEnd), point_in_time
+	// (on DeliveryDate) or as_invoiced (each invoice's amount on its date, with no dates of its own).
+	Recognition types.RecognitionMethod `json:"recognition" validate:"omitempty,oneof=straight_line point_in_time as_invoiced"`
 	// ServiceDuration is a straight_line duration in ServiceDurationUnit (day, month or year), counted from the
 	// contract's effective date; set it or the period, never both.
 	ServiceDuration     int                               `json:"service_duration,omitempty"`
@@ -355,21 +355,10 @@ type ContractReviewResponse struct {
 	Products map[string]ContractReviewProduct `json:"products"`
 	// ProductMatches suggests existing products for every charge, by charge path.
 	ProductMatches map[string]*ContractProductMatch `json:"product_matches"`
-	// Promises are the performance obligations: the saved ones, or one per charge until saved.
-	Promises []ContractReviewPromise `json:"promises"`
 	// SuggestedPromises are Ferry AI's promises, one per charge, whatever has been saved.
 	SuggestedPromises []ContractReviewPromise `json:"suggested_promises"`
 	// Revenue has one line per billed product: Ferry AI's, with the reviewer's changes from the revenue step.
 	Revenue []ContractReviewPromise `json:"revenue"`
-	// Checks are what does not add up across the contract.
-	Checks []ContractReviewCheck `json:"checks"`
-}
-
-// ContractReviewCheck is one thing to check on a review step, e.g. charges that do not come to the contract value.
-type ContractReviewCheck struct {
-	Step    types.ContractReviewStep `json:"step"`
-	Path    string                   `json:"path"`
-	Message string                   `json:"message"`
 }
 
 // ContractValidationsResponse is what stops a reviewed contract from being created; empty when nothing does.

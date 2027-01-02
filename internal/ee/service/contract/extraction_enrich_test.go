@@ -36,7 +36,6 @@ func northwind() *extraction.Result {
 				PostalCode: read("98101", 96, 1, "Seattle, WA 98101"),
 				Country:    read("US", 96, 1, "United States"),
 			},
-			BillingAddress: read("1200 Harbor Boulevard, Seattle, WA, 98101, US", 96, 1, "1200 Harbor Boulevard, Seattle, WA 98101, United States"),
 			PrimaryContact: read("Dana Whitfield, Chief Financial Officer", 97, 14, "Dana Whitfield, Chief Financial Officer"),
 			BillingEmail:   read("ap@northwindhealth.org", 94, 4, "ap@northwindhealth.org"),
 		},

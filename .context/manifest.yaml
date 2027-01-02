@@ -3,21 +3,16 @@ nodes:
 - file: internal/domain/invoice/AGENTS.md
   owns:
   - internal/domain/invoice/**
-  synced_sha: 8a1b776e6230d469e02f453f16cc54b5d7596a1a
-  synced_at: 2026-06-09 00:00:00+00:00
-- file: internal/service/AGENTS.md
-  owns:
-  - internal/service/**
-  synced_sha: 8a1b776e6230d469e02f453f16cc54b5d7596a1a
-  synced_at: 2026-06-09 00:00:00+00:00
+  synced_sha: 38f08718295fbf87ca580b5bfb2d7745be5a0acc
+  synced_at: '2026-12-30T12:46:29.061605+00:00'
 - file: internal/api/v1/AGENTS.md
   owns:
   - internal/api/v1/**
-  synced_sha: 8a1b776e6230d469e02f453f16cc54b5d7596a1a
-  synced_at: 2026-06-09 00:00:00+00:00
+  synced_sha: 1b2272d040c292a679c72235aac865a48742ebfe
+  synced_at: '2026-12-30T11:48:08.244136+00:00'
 - file: internal/temporal/workflows/invoice/AGENTS.md
   owns:
   - internal/temporal/workflows/invoice/**
   - internal/temporal/activities/**
-  synced_sha: 8a1b776e6230d469e02f453f16cc54b5d7596a1a
-  synced_at: 2026-06-09 00:00:00+00:00
+  synced_sha: 4ad9968cb24783f979367192a4f5fbfa2b046e37
+  synced_at: '2026-12-30T11:59:45.787221+00:00'

@@ -17,14 +17,15 @@ type CreditNote struct {
 	CustomerID string
 	ContractID string
 	Currency   string
+	Reason     types.CreditNoteReason
 	// Days in the customer's timezone; VoidedOn is zero when not voided.
 	FinalizedOn time.Time
 	VoidedOn    time.Time
 
 	Total                 decimal.Decimal
 	Tax                   decimal.Decimal
-	EarnedOverTimeLines   []*journal.Line
-	EarnedWhenBilledLines []*journal.Line
+	EarnedOverTimeLines   []Line
+	EarnedWhenBilledLines []Line
 }
 
 func (cn CreditNote) Entries() []*journal.Entry {

@@ -45,8 +45,8 @@ func (s *couponService) CreateCoupon(ctx context.Context, req dto.CreateCouponRe
 	// A fixed-amount coupon carries a currency and is matched against the subscription's,
 	// so one in an unsupported currency would silently never apply.
 	if c.Currency != "" {
-		settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-		ccCfg, err := GetSetting[types.CustomCurrencyConfig](settingsSvc, ctx, types.SettingKeyCustomCurrencyConfig)
+		settingsSvc := NewSettingsService(s.ServiceParams)
+		ccCfg, err := GetSetting[types.CustomCurrencyConfig](ctx, settingsSvc, types.SettingKeyCustomCurrencyConfig)
 		if err != nil {
 			return nil, err
 		}

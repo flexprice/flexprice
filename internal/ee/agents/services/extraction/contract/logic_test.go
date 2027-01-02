@@ -100,29 +100,22 @@ func TestSanitize_Address(t *testing.T) {
 		name        string
 		in          extraction.Customer
 		wantCountry string
-		wantJoined  string
-		wantConf    int
 	}{
 		{name: "full", in: extraction.Customer{Address: extraction.Address{Line1: sure("1200 Harbor Boulevard"), Line2: sure("Suite 4"), City: sure("Seattle"), State: sure("WA"), PostalCode: sure("98101"), Country: sure("US")}},
-			wantCountry: "US", wantJoined: "1200 Harbor Boulevard, Suite 4, Seattle, WA, 98101, US", wantConf: 95},
-		{name: "partial", in: extraction.Customer{Address: extraction.Address{City: sure("Berlin"), Country: sure("DE")}}, wantCountry: "DE", wantJoined: "Berlin, DE", wantConf: 95},
+			wantCountry: "US"},
+		{name: "partial", in: extraction.Customer{Address: extraction.Address{City: sure("Berlin"), Country: sure("DE")}}, wantCountry: "DE"},
 		{name: "missing", in: extraction.Customer{LegalName: sure("Northwind Health, Inc.")}},
-		{name: "three-letter country", in: extraction.Customer{Address: extraction.Address{Country: sure("usa")}}, wantCountry: "US", wantJoined: "usa", wantConf: 95},
-		{name: "UK is GB", in: extraction.Customer{Address: extraction.Address{Country: sure("UK")}}, wantCountry: "GB", wantJoined: "UK", wantConf: 95},
-		{name: "country name cleared but kept in the joined address", in: extraction.Customer{Address: extraction.Address{City: sure("Berlin"), Country: sure("Germany")}}, wantJoined: "Berlin, Germany", wantConf: 95},
-		{name: "region that is no country cleared", in: extraction.Customer{Address: extraction.Address{Country: sure("EU")}}, wantJoined: "EU", wantConf: 95},
-		{name: "code customer creation refuses cleared", in: extraction.Customer{Address: extraction.Address{Country: sure("AC")}}, wantJoined: "AC", wantConf: 95},
-		{name: "a part without a citation does not lower the confidence", in: extraction.Customer{Address: extraction.Address{City: sure("Seattle"), Country: extraction.Term{Value: "US"}}}, wantCountry: "US", wantJoined: "Seattle, US", wantConf: 95},
-		{name: "as sure as the least certain part", in: extraction.Customer{Address: extraction.Address{City: sure("Seattle"), PostalCode: extraction.Term{Value: "98101", Confidence: 40, Page: 2}}}, wantJoined: "Seattle, 98101", wantConf: 40},
+		{name: "three-letter country", in: extraction.Customer{Address: extraction.Address{Country: sure("usa")}}, wantCountry: "US"},
+		{name: "UK is GB", in: extraction.Customer{Address: extraction.Address{Country: sure("UK")}}, wantCountry: "GB"},
+		{name: "country name cleared", in: extraction.Customer{Address: extraction.Address{City: sure("Berlin"), Country: sure("Germany")}}},
+		{name: "region that is no country cleared", in: extraction.Customer{Address: extraction.Address{Country: sure("EU")}}},
+		{name: "code customer creation refuses cleared", in: extraction.Customer{Address: extraction.Address{Country: sure("AC")}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			r := &extraction.Result{Customer: tt.in}
 			extractor().sanitize(r)
 			require.Equal(t, tt.wantCountry, r.Customer.Country.Value)
-			require.Equal(t, tt.wantJoined, r.Customer.BillingAddress.Value)
-			require.Equal(t, tt.wantConf, r.Customer.BillingAddress.Confidence)
-			require.NotContains(t, r.Customer.BillingAddress.Quote, ",,")
 			if tt.in.Country.IsSet() && tt.wantCountry == "" {
 				require.Contains(t, r.Customer.Country.Note, "not an allowed value")
 			}

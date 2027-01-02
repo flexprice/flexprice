@@ -20,11 +20,12 @@ type EmailThread struct {
 	ProviderThreadID string
 	Subject          *string
 	// ThreadStatus is open or closed; a closed thread never reopens, and messages are still recorded on it.
-	ThreadStatus  types.EmailThreadStatus
-	LastMessageAt *time.Time
+	ThreadStatus types.EmailThreadStatus
 	// AwaitingReply is true while the latest message from the customer has no answer from the merchant.
-	AwaitingReply  bool
-	LastExchangeAt *time.Time
+	AwaitingReply bool
+	// ReplyCount is how many messages the customer wrote in the thread; LastReplyAt when the latest was written.
+	ReplyCount  int
+	LastReplyAt *time.Time
 	types.BaseModel
 }
 
@@ -43,9 +44,9 @@ func FromEnt(e *ent.EmailThread) *EmailThread {
 		ProviderThreadID: e.ProviderThreadID,
 		Subject:          e.Subject,
 		ThreadStatus:     e.ThreadStatus,
-		LastMessageAt:    e.LastMessageAt,
 		AwaitingReply:    e.AwaitingReply,
-		LastExchangeAt:   e.LastExchangeAt,
+		ReplyCount:       e.ReplyCount,
+		LastReplyAt:      e.LastReplyAt,
 		BaseModel: types.BaseModel{
 			TenantID:  e.TenantID,
 			Status:    types.Status(e.Status),

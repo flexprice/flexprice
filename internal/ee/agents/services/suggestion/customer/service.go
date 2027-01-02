@@ -3,9 +3,12 @@ package customer
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sort"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/alias"
@@ -68,22 +71,20 @@ func (s *CustomerSuggestionService) IsConfigured() bool {
 	return s.client != nil && s.client.IsConfigured() && s.modelName() != ""
 }
 
-// Suggest returns exactly one suggestion per item, in item order. Each step fills only the items still without a
-// suggestion: a name a person confirmed for a published customer resolves by its alias; on a bank payment, a name
-// exactly one customer has resolves by rule; the rest go to the matching agent, or get no pick when it is not
-// configured.
+// Suggest returns exactly one suggestion per item, in item order. Each step fills only the items still without one:
+// the name, by alias or (bank payment) exact name, full form first; then (bank payment) a narration naming exactly one
+// customer; the rest go to the matching agent, or get no pick when it is not configured.
 func (s *CustomerSuggestionService) Suggest(ctx context.Context, req *CustomerRequest) ([]*suggestiondomain.Suggestion, error) {
 	if err := s.validateRequest(req); err != nil {
 		return nil, err
 	}
 
 	suggestions := make([]*suggestiondomain.Suggestion, len(req.Items))
-	keys := s.nameKeys(req)
-	if err := s.resolveByAlias(ctx, keys, suggestions); err != nil {
+	if err := s.resolveByName(ctx, req, suggestions); err != nil {
 		return nil, err
 	}
 	if req.Subject == types.SuggestionSubjectBankPayment {
-		if err := s.resolveByExactName(ctx, keys, suggestions); err != nil {
+		if err := s.resolveByNarration(ctx, req, suggestions); err != nil {
 			return nil, err
 		}
 	}
@@ -93,18 +94,13 @@ func (s *CustomerSuggestionService) Suggest(ctx context.Context, req *CustomerRe
 	return suggestions, nil
 }
 
-// nameKeys is each item's name as AliasKey normalizes it, "" for an item without a name.
-func (s *CustomerSuggestionService) nameKeys(req *CustomerRequest) []string {
-	keys := make([]string, len(req.Items))
-	for i, q := range req.Items {
-		keys[i] = AliasKey(q.Name, req.Subject)
-	}
-	return keys
-}
-
-// resolveByAlias picks the published customer an item's name is a confirmed alias of.
-func (s *CustomerSuggestionService) resolveByAlias(ctx context.Context, keys []string, suggestions []*suggestiondomain.Suggestion) error {
-	wanted := uniqueKeys(keys, suggestions)
+// resolveByName tries each item's name in every form aliasKeyForms gives, the full name first: at each form an alias,
+// then on a bank payment the exact name. A full name so wins over a shorter one whose first word only looks like a
+// rail ("CARD FACTORY LTD" is Card Factory Ltd, not Factory), and an alias saved before a rail was stripped still
+// resolves. One alias lookup serves every form of every item.
+func (s *CustomerSuggestionService) resolveByName(ctx context.Context, req *CustomerRequest, suggestions []*suggestiondomain.Suggestion) error {
+	formsOf := lo.Map(req.Items, func(q *CustomerQuery, _ int) []string { return lo.Compact(aliasKeyForms(q.Name, req.Subject)) })
+	wanted := lo.Uniq(lo.Flatten(formsOf))
 	if len(wanted) == 0 {
 		return nil
 	}
@@ -114,9 +110,40 @@ func (s *CustomerSuggestionService) resolveByAlias(ctx context.Context, keys []s
 	}
 
 	records := map[string]*CustomerRecord{}
+	// An item whose form several customers have stops there: a shorter form must not hide that ambiguity.
+	stopped := make([]bool, len(formsOf))
+	for depth := 0; ; depth++ {
+		keys := make([]string, len(formsOf))
+		for i, forms := range formsOf {
+			if depth < len(forms) && !stopped[i] {
+				keys[i] = forms[depth]
+			}
+		}
+		if len(lo.Compact(keys)) == 0 {
+			return nil
+		}
+		if err := s.resolveByAlias(ctx, keys, ids, records, suggestions); err != nil {
+			return err
+		}
+		if req.Subject != types.SuggestionSubjectBankPayment {
+			continue
+		}
+		unsure, err := s.resolveByExactName(ctx, keys, suggestions)
+		if err != nil {
+			return err
+		}
+		for i, key := range keys {
+			stopped[i] = stopped[i] || unsure[key]
+		}
+	}
+}
+
+// resolveByAlias picks the published customer an item's key is a confirmed alias of. ids maps alias keys to
+// customers; records caches the customers read, nil for one no longer published.
+func (s *CustomerSuggestionService) resolveByAlias(ctx context.Context, keys []string, ids map[string]string, records map[string]*CustomerRecord, suggestions []*suggestiondomain.Suggestion) error {
 	for i, key := range keys {
-		id, ok := ids[key]
-		if !ok || suggestions[i] != nil {
+		id := ids[key]
+		if suggestions[i] != nil || id == "" {
 			continue
 		}
 		if _, read := records[id]; !read {
@@ -128,29 +155,168 @@ func (s *CustomerSuggestionService) resolveByAlias(ctx context.Context, keys []s
 			records[id] = record
 		}
 		if record := records[id]; record != nil {
-			suggestions[i] = s.ruleSuggestion(record, SignalAlias, "A person confirmed this name for the customer")
+			suggestions[i] = s.ruleSuggestion(record, maxConfidence, SignalAlias, "A person confirmed this name for the customer")
 		}
 	}
 	return nil
 }
 
-// resolveByExactName picks the customer when exactly one has the item's name.
-func (s *CustomerSuggestionService) resolveByExactName(ctx context.Context, keys []string, suggestions []*suggestiondomain.Suggestion) error {
+// resolveByExactName picks the customer when exactly one has the item's name. It returns the names several customers
+// have, or whose search filled its page.
+func (s *CustomerSuggestionService) resolveByExactName(ctx context.Context, keys []string, suggestions []*suggestiondomain.Suggestion) (map[string]bool, error) {
 	wanted := uniqueKeys(keys, suggestions)
 	if len(wanted) == 0 {
-		return nil
+		return nil, nil
 	}
 	resolved, err := s.resolve(ctx, wanted)
 	if err != nil {
-		return customerLookupFailed(err)
+		return nil, customerLookupFailed(err)
 	}
 
+	unsure := map[string]bool{}
 	for i, key := range keys {
-		if record := resolved[key]; record != nil && suggestions[i] == nil {
-			suggestions[i] = s.ruleSuggestion(record, SignalExactName, "The name matches one customer exactly")
+		record, seen := resolved[key]
+		if seen && record == nil {
+			unsure[key] = true
+		}
+		if record != nil && suggestions[i] == nil {
+			suggestions[i] = s.ruleSuggestion(record, maxConfidence, SignalExactName, "The name matches one customer exactly")
+		}
+	}
+	return unsure, nil
+}
+
+// resolveByNarration picks the customer whose name, or a name a person confirmed for it, the narration writes out as
+// whole words, when no other customer is named there. One alias lookup serves every item, and one customer search
+// each line, over a word of every phrase; more than maxNarrationSearches words, or a full page, resolves nothing.
+func (s *CustomerSuggestionService) resolveByNarration(ctx context.Context, req *CustomerRequest, suggestions []*suggestiondomain.Suggestion) error {
+	payee := AliasKey(req.Payee, types.SuggestionSubjectBankPayment)
+	phrasesOf := make([][]string, len(req.Items))
+	searchesOf := make([][]string, len(req.Items))
+	wanted := []string{}
+	for i, q := range req.Items {
+		if suggestions[i] == nil {
+			phrasesOf[i], searchesOf[i] = s.narrationPhrases(q.Narration, payee)
+			wanted = append(wanted, phrasesOf[i]...)
+		}
+	}
+	if len(wanted) == 0 {
+		return nil
+	}
+	aliasIDs, err := s.aliases.Find(ctx, types.AliasEntityTypeCustomer, lo.Uniq(wanted))
+	if err != nil {
+		return err
+	}
+	// Only aliases of published customers count, read in one query, so an archived one never makes a match look
+	// ambiguous.
+	aliased := map[string]*CustomerRecord{}
+	if ids := lo.Uniq(lo.Values(aliasIDs)); len(ids) > 0 {
+		q := types.NewNoLimitQueryFilter()
+		q.Status = lo.ToPtr(types.StatusPublished)
+		resp, err := s.customers.GetCustomers(ctx, &types.CustomerFilter{QueryFilter: q, CustomerIDs: ids})
+		if err != nil {
+			return customerLookupFailed(err)
+		}
+		for _, item := range resp.Items {
+			if item != nil && item.Customer != nil && isPublished(item.Customer) {
+				aliased[item.Customer.ID] = NewCustomerRecord(item.Customer)
+			}
+		}
+	}
+
+	for i, phrases := range phrasesOf {
+		if len(phrases) == 0 {
+			continue
+		}
+		record, err := s.namedInNarration(ctx, phrases, searchesOf[i], aliasIDs, aliased)
+		if err != nil {
+			return err
+		}
+		if record != nil {
+			suggestions[i] = s.ruleSuggestion(record, confidenceNarration, SignalNarration, "The narration names the customer")
 		}
 	}
 	return nil
+}
+
+// namedInNarration is the one published customer whose name or alias is among the phrases, or nil when none or
+// several are, or when the search is incomplete: more than maxNarrationSearches words, or a page filled. aliased holds
+// the published customers aliasIDs point to.
+func (s *CustomerSuggestionService) namedInNarration(ctx context.Context, phrases, searches []string, aliasIDs map[string]string, aliased map[string]*CustomerRecord) (*CustomerRecord, error) {
+	if len(searches) > maxNarrationSearches {
+		return nil, nil
+	}
+	named := map[string]*CustomerRecord{}
+	for _, phrase := range phrases {
+		if record := aliased[aliasIDs[phrase]]; record != nil {
+			named[record.ID] = record
+		}
+	}
+
+	q := types.NewDefaultQueryFilter()
+	q.Limit = lo.ToPtr(resolveLimit)
+	q.Status = lo.ToPtr(types.StatusPublished)
+	resp, err := s.customers.GetCustomers(ctx, &types.CustomerFilter{QueryFilter: q, NameContainsAny: searches})
+	if err != nil {
+		return nil, customerLookupFailed(err)
+	}
+	if len(resp.Items) == resolveLimit {
+		return nil, nil
+	}
+	for _, item := range resp.Items {
+		if item != nil && item.Customer != nil && isPublished(item.Customer) && lo.Contains(phrases, NormalizeName(item.Customer.Name)) {
+			named[item.Customer.ID] = NewCustomerRecord(item.Customer)
+		}
+	}
+	if len(named) != 1 {
+		return nil, nil
+	}
+	return lo.Values(named)[0], nil
+}
+
+// narrationPhrases lists the runs of up to maxNarrationWords narration words that could be a customer's name: at least
+// minNarrationName characters, one word neither a bank word nor holding digits, and neither the payee's name, wherever
+// it appears, nor a run of its words. It also returns each phrase's longest such word, to search customers on, so
+// every phrase is covered.
+func (s *CustomerSuggestionService) narrationPhrases(narration, payee string) ([]string, []string) {
+	payeeWords := strings.Fields(payee)
+	words := []string{}
+	for rest := strings.Fields(NormalizeName(narration)); len(rest) > 0; {
+		if len(payeeWords) > 0 && len(rest) >= len(payeeWords) && slices.Equal(rest[:len(payeeWords)], payeeWords) {
+			words, rest = append(words, "|"), rest[len(payeeWords):]
+			continue
+		}
+		words, rest = append(words, rest[0]), rest[1:]
+	}
+	bankWord := func(w string) bool {
+		return lo.Contains(narrationWords, w) || lo.Contains(bankPrefixes, strings.ToUpper(w))
+	}
+	nameWord := func(w string) bool { return !bankWord(w) && !strings.ContainsFunc(w, unicode.IsDigit) }
+
+	phrases, searches := []string{}, []string{}
+	for start := range words {
+		for end := start + 1; end <= len(words) && end-start <= maxNarrationWords; end++ {
+			run := words[start:end]
+			if lo.Contains(run, "|") {
+				break
+			}
+			phrase := strings.Join(run, " ")
+			// A run of the payee's own name ("optimality" of "optimality labs") is a shortened payee, not a customer.
+			ofPayee := payee != "" && strings.Contains(" "+payee+" ", " "+phrase+" ")
+			if utf8.RuneCountInString(strings.Join(run, "")) < minNarrationName || ofPayee || !lo.SomeBy(run, nameWord) {
+				continue
+			}
+			phrases = append(phrases, phrase)
+			search := ""
+			for _, w := range run {
+				if nameWord(w) && utf8.RuneCountInString(w) > utf8.RuneCountInString(search) {
+					search = w
+				}
+			}
+			searches = append(searches, search)
+		}
+	}
+	return phrases, lo.Uniq(searches)
 }
 
 // resolveByAI sends the items still without a suggestion to the matching agent in chunks. An item the agent does not
@@ -185,14 +351,14 @@ func (s *CustomerSuggestionService) resolveByAI(ctx context.Context, req *Custom
 	return nil
 }
 
-func (s *CustomerSuggestionService) ruleSuggestion(record *CustomerRecord, signal, reason string) *suggestiondomain.Suggestion {
+func (s *CustomerSuggestionService) ruleSuggestion(record *CustomerRecord, confidence int, signal, reason string) *suggestiondomain.Suggestion {
 	return s.customerSuggestion(&suggestiondomain.CustomerCandidate{
 		CustomerID: record.ID,
 		Name:       record.Name,
 		Email:      record.Email,
 		Evidence: &suggestiondomain.SuggestionEvidence{
 			Source:     types.SuggestionSourceRules,
-			Confidence: maxConfidence,
+			Confidence: confidence,
 			Signals:    []string{signal},
 			Reason:     reason,
 		},

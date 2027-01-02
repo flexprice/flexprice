@@ -2,7 +2,7 @@
 
 Status: **Proposed** — decisions settled, ready to scope
 Date: 2026-08-17
-Related: [bucketed-meter-cost-flow](../prds/bucketed-meter-cost-flow.md), [meter-usage-analytics-flow](../meter-usage-analytics-flow.md)
+Related: [bucketed-meter-cost-flow](../prds/bucketed-meter-cost-flow.md)
 
 This document is canonical. Requirement IDs referenced below:
 
