@@ -21,7 +21,8 @@ const repoRoot = resolve(__dirname, '..');
 function toKebab(operationId) {
   if (!operationId || typeof operationId !== 'string') return operationId;
   return operationId
-    .replace(/([A-Z])/g, '-$1')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1-$2')
+    .replace(/([a-z\d])([A-Z])/g, '$1-$2')
     .toLowerCase()
     .replace(/^-/, '');
 }
