@@ -529,6 +529,19 @@ func (s *addonChangeService) Persist(ctx context.Context, config *addonChangeCon
 			Mark(ierr.ErrValidation)
 	}
 
+	// A removal carries over what is left of the quota's open window. Just after a reset the usage check
+	// has not opened it yet, so open it while the leaving addon still counts.
+	if len(config.getDetaches()) > 0 {
+		cust, err := s.CustomerRepo.Get(ctx, config.getSubscription().CustomerID)
+		if err != nil {
+			return err
+		}
+		if _, _, err := NewEntitlementGrantService(s.ServiceParams).EnsureGrantsForSubscriptions(ctx, cust,
+			[]*subscription.Subscription{config.getSubscription()}, clock.Now()); err != nil {
+			return err
+		}
+	}
+
 	// Removals run first so a swap frees its entitlement slot before the additions claim it.
 	if err := s.persistRemovals(ctx, config); err != nil {
 		return err
