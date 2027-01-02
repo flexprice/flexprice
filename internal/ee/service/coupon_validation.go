@@ -9,6 +9,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/coupon"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 )
 
 // CouponValidationError represents validation errors with structured details
@@ -43,7 +44,8 @@ func NewCouponValidationService(params ServiceParams) CouponValidationService {
 }
 
 // ValidateCoupon validates a coupon with optional subscription context
-// This is a stateless method that accepts coupon and subscription objects directly
+// This is a stateless method that accepts coupon and subscription objects directly. It decides whether a
+// coupon may be attached; an attached coupon keeps applying after it expires, fills up or is archived.
 func (s *couponValidationService) ValidateCoupon(ctx context.Context, coupon coupon.Coupon, subscription *subscription.Subscription) error {
 	var subscriptionID *string
 	if subscription != nil {
@@ -71,7 +73,7 @@ func (s *couponValidationService) ValidateCoupon(ctx context.Context, coupon cou
 
 	// Priority 4: Subscription-specific validation
 	if subscription != nil {
-		if err := s.validateCouponCadence(ctx, coupon, subscription); err != nil {
+		if err := s.validateCouponCadence(coupon); err != nil {
 			return err
 		}
 	}
@@ -199,20 +201,24 @@ func (s *couponValidationService) validateCouponRedemption(coupon coupon.Coupon)
 	return nil
 }
 
-// validateCouponForInvoiceSpecific implements cadence-specific validation for invoice application
-func (s *couponValidationService) validateCouponCadence(ctx context.Context, coupon coupon.Coupon, subscription *subscription.Subscription) error {
-	s.Logger.Debug(ctx, "validating coupon cadence for invoice",
-		"coupon_id", coupon.ID,
-		"cadence", coupon.Cadence)
-
-	// Validate cadence-specific rules
+// validateCouponCadence rejects a coupon whose cadence can't be billed. How often an attached coupon
+// has been used is checked when it is applied, never here.
+func (s *couponValidationService) validateCouponCadence(coupon coupon.Coupon) error {
 	switch coupon.Cadence {
-	case types.CouponCadenceOnce:
-		return s.validateOnceCadence(ctx, coupon, subscription)
-	case types.CouponCadenceForever:
-		return s.validateForeverCadence(coupon, subscription)
+	case types.CouponCadenceOnce, types.CouponCadenceForever:
+		return nil
 	case types.CouponCadenceRepeated:
-		return s.validateRepeatedCadence(ctx, coupon, subscription)
+		if lo.FromPtr(coupon.DurationInPeriods) > 0 {
+			return nil
+		}
+		return &CouponValidationError{
+			Code:    types.CouponValidationErrorCodeInvalidRepeatedCadence,
+			Message: "Repeated cadence requires valid duration_in_periods",
+			Details: map[string]interface{}{
+				"coupon_id":           coupon.ID,
+				"duration_in_periods": coupon.DurationInPeriods,
+			},
+		}
 	default:
 		return &CouponValidationError{
 			Code:    types.CouponValidationErrorCodeInvalidCadence,
@@ -223,126 +229,4 @@ func (s *couponValidationService) validateCouponCadence(ctx context.Context, cou
 			},
 		}
 	}
-}
-
-// validateOnceCadenceForInvoice validates "once" cadence - coupon should only be applied to first invoice
-func (s *couponValidationService) validateOnceCadence(ctx context.Context, coupon coupon.Coupon, subscription *subscription.Subscription) error {
-	s.Logger.Debug(ctx, "validating once cadence for invoice",
-		"coupon_id", coupon.ID,
-		"subscription_id", subscription.ID)
-
-	// Use optimized query to check if this coupon has already been applied to this subscription
-	// This is much more efficient than fetching all invoices and counting them
-	filter := types.NewCouponApplicationFilter()
-	filter.SubscriptionIDs = []string{subscription.ID}
-	filter.CouponIDs = []string{coupon.ID}
-	existingApplicationCount, err := s.CouponApplicationRepo.Count(ctx, filter)
-	if err != nil {
-		return &CouponValidationError{
-			Code:    types.CouponValidationErrorCodeDatabaseError,
-			Message: "Failed to count existing applications for once cadence validation",
-			Details: map[string]interface{}{
-				"subscription_id": subscription.ID,
-				"coupon_id":       coupon.ID,
-				"error":           err.Error(),
-			},
-		}
-	}
-
-	s.Logger.Debug(ctx, "existing applications count for once cadence validation",
-		"coupon_id", coupon.ID,
-		"subscription_id", subscription.ID,
-		"existing_applications", existingApplicationCount)
-
-	// For "once" cadence, this coupon should not have been applied before in this subscription
-	if existingApplicationCount > 1 {
-		return &CouponValidationError{
-			Code:    types.CouponValidationErrorCodeOnceCadenceViolation,
-			Message: "Once cadence coupon can only be applied once per subscription",
-			Details: map[string]interface{}{
-				"coupon_id":             coupon.ID,
-				"subscription_id":       subscription.ID,
-				"existing_applications": existingApplicationCount,
-			},
-		}
-	}
-
-	s.Logger.Debug(ctx, "once cadence validation passed - no previous applications found",
-		"coupon_id", coupon.ID,
-		"subscription_id", subscription.ID)
-
-	return nil
-}
-
-// validateForeverCadence validates "forever" cadence - coupon is always applied
-func (s *couponValidationService) validateForeverCadence(coupon coupon.Coupon, subscription *subscription.Subscription) error {
-	s.Logger.Debug(context.Background(), "validating forever cadence for invoice",
-		"coupon_id", coupon.ID,
-		"subscription_id", subscription.ID)
-	// Forever cadence coupons are always valid for application
-	// Even if the coupon has expired, it should still be applied to invoices
-	// where it was already associated with the subscription
-	// This follows the requirement: "coupon expires, it will still be applied on all future invoices"
-
-	return nil
-}
-
-// validateRepeatedCadenceForInvoice validates "repeated" cadence - coupon applied for duration_in_periods times
-func (s *couponValidationService) validateRepeatedCadence(ctx context.Context, coupon coupon.Coupon, subscription *subscription.Subscription) error {
-	s.Logger.Debug(ctx, "validating repeated cadence for invoice",
-		"coupon_id", coupon.ID,
-		"duration_in_periods", coupon.DurationInPeriods)
-
-	// Check if duration_in_periods is set for repeated cadence
-	if coupon.DurationInPeriods == nil || *coupon.DurationInPeriods <= 0 {
-		return &CouponValidationError{
-			Code:    types.CouponValidationErrorCodeInvalidRepeatedCadence,
-			Message: "Repeated cadence requires valid duration_in_periods",
-			Details: map[string]interface{}{
-				"coupon_id":           coupon.ID,
-				"duration_in_periods": coupon.DurationInPeriods,
-			},
-		}
-	}
-
-	// Use optimized query to count existing applications for this coupon and subscription
-	// This is much more efficient than the previous approach of getting all invoices and their applications
-	filter := types.NewCouponApplicationFilter()
-	filter.SubscriptionIDs = []string{subscription.ID}
-	filter.CouponIDs = []string{coupon.ID}
-	existingApplicationCount, err := s.CouponApplicationRepo.Count(ctx, filter)
-	if err != nil {
-		s.Logger.Info(ctx, "failed to count existing applications for repeated cadence validation",
-			"coupon_id", coupon.ID,
-			"subscription_id", subscription.ID,
-			"error", err)
-		// Don't fail validation if we can't count applications - allow the application to proceed
-		return nil
-	}
-
-	s.Logger.Debug(ctx, "existing applications count for repeated cadence validation",
-		"coupon_id", coupon.ID,
-		"subscription_id", subscription.ID,
-		"existing_applications", existingApplicationCount)
-
-	// For repeated cadence, check if we've exceeded the duration_in_periods limit
-	if existingApplicationCount >= *coupon.DurationInPeriods {
-		return &CouponValidationError{
-			Code:    types.CouponValidationErrorCodeRepeatedCadenceLimitReached,
-			Message: "Repeated cadence coupon has reached its application limit",
-			Details: map[string]interface{}{
-				"coupon_id":             coupon.ID,
-				"subscription_id":       subscription.ID,
-				"duration_in_periods":   *coupon.DurationInPeriods,
-				"existing_applications": existingApplicationCount,
-			},
-		}
-	}
-
-	s.Logger.Debug(ctx, "repeated cadence validation passed",
-		"coupon_id", coupon.ID,
-		"existing_applications", existingApplicationCount,
-		"duration_in_periods", *coupon.DurationInPeriods)
-
-	return nil
 }

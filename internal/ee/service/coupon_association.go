@@ -11,6 +11,7 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
 )
 
 type CouponAssociationService interface {
@@ -18,7 +19,9 @@ type CouponAssociationService interface {
 	DeleteCouponAssociation(ctx context.Context, id string) error
 	ListCouponAssociations(ctx context.Context, filter *types.CouponAssociationFilter) (*dto.ListCouponAssociationsResponse, error)
 	ApplyCouponsToSubscription(ctx context.Context, subscription *subscription.Subscription, coupons []dto.SubscriptionCouponRequest) error
-	ResolveCouponRefs(ctx context.Context, sub *subscription.Subscription, inputs []dto.SubscriptionCouponInput, defaultStart time.Time, targetPriceIDs []string) ([]types.CouponRef, error)
+	// ResolveCoupon validates a coupon request and returns the association it would create, without saving it.
+	ResolveCoupon(ctx context.Context, sub *subscription.Subscription, req dto.SubscriptionCouponRequest) (*coupon_association.CouponAssociation, error)
+	ResolveCouponRefs(ctx context.Context, sub *subscription.Subscription, inputs []dto.SubscriptionCouponInput, defaultStart time.Time, targetLineItems []*subscription.SubscriptionLineItem) ([]types.CouponRef, error)
 	CreateCouponRefAssociations(ctx context.Context, sub *subscription.Subscription, refs []types.CouponRef, lineItemID string) error
 }
 
@@ -260,44 +263,23 @@ func (s *couponAssociationService) ApplyCouponsToSubscription(ctx context.Contex
 		}
 	}
 
-	// Validate each coupon request
-	for i, couponReq := range coupons {
-		if err := couponReq.Validate(); err != nil {
-			return ierr.WithError(err).
-				WithHint("Coupon request validation failed").
-				WithReportableDetails(map[string]interface{}{
-					"index": i,
-				}).
-				Mark(ierr.ErrValidation)
-		}
-
-		// Get coupon details for validation
-		coupon, err := s.CouponRepo.Get(ctx, couponReq.CouponID)
+	for _, couponReq := range coupons {
+		// Resolved one at a time, so each sees the ones before it on the same line.
+		association, err := s.ResolveCoupon(ctx, subscription, couponReq)
 		if err != nil {
 			return err
 		}
 
-		couponReq.EndDate, err = s.validateCouponForSubscription(ctx, coupon, subscription, couponReq.StartDate, couponReq.EndDate)
-		if err != nil {
-			return err
-		}
-
-		// Create coupon association request
-		// LineItemID is used directly if provided (coupon applies to specific line item)
-		// If omitted, coupon applies at subscription level
-		createReq := dto.CreateCouponAssociationRequest{
-			CouponID:               couponReq.CouponID,
-			SubscriptionID:         subscription.ID,
-			SubscriptionLineItemID: couponReq.LineItemID,
-			StartDate:              couponReq.StartDate.UTC(),
-			EndDate:                couponReq.EndDate,
+		_, err = s.createCouponAssociation(ctx, dto.CreateCouponAssociationRequest{
+			ID:                     association.ID,
+			CouponID:               association.CouponID,
+			SubscriptionID:         association.SubscriptionID,
+			SubscriptionLineItemID: association.SubscriptionLineItemID,
+			StartDate:              association.StartDate,
+			EndDate:                association.EndDate,
 			SubscriptionPhaseID:    couponReq.SubscriptionPhaseID,
 			Metadata:               map[string]string{},
-		}
-
-		// Create the coupon association, reusing the coupon fetched above for
-		// validation instead of making createCouponAssociation re-fetch it.
-		_, err = s.createCouponAssociation(ctx, createReq, coupon)
+		}, association.Coupon)
 		if err != nil {
 			return err
 		}
@@ -319,30 +301,186 @@ func (s *couponAssociationService) toCouponAssociationResponse(ca *coupon_associ
 	return resp
 }
 
-func (s *couponAssociationService) validateCouponForSubscription(ctx context.Context, c *coupon.Coupon, sub *subscription.Subscription, startDate time.Time, endDate *time.Time) (*time.Time, error) {
-	if err := NewCouponValidationService(s.ServiceParams).ValidateCoupon(ctx, *c, sub); err != nil {
-		return nil, ierr.WithError(err).
+func (s *couponAssociationService) ResolveCoupon(ctx context.Context, sub *subscription.Subscription, req dto.SubscriptionCouponRequest) (*coupon_association.CouponAssociation, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	c, err := s.CouponRepo.Get(ctx, req.CouponID)
+	if err != nil {
+		return nil, err
+	}
+
+	association := &coupon_association.CouponAssociation{
+		ID:                     types.GenerateUUIDWithPrefix(types.UUID_PREFIX_COUPON_ASSOCIATION),
+		CouponID:               c.ID,
+		SubscriptionID:         sub.ID,
+		SubscriptionLineItemID: req.LineItemID,
+		StartDate:              req.StartDate.UTC(),
+		EndDate:                req.EndDate,
+		Coupon:                 c,
+	}
+	if req.LineItemID == nil {
+		return association, s.validateAssociation(ctx, sub, nil, association, nil)
+	}
+
+	lineItem, err := s.SubscriptionLineItemRepo.Get(ctx, *req.LineItemID)
+	if err != nil {
+		return nil, err
+	}
+	filter := types.NewNoLimitCouponAssociationFilter()
+	filter.SubscriptionIDs = []string{sub.ID}
+	filter.SubscriptionLineItemIDs = []string{lineItem.ID}
+	attached, err := s.CouponAssociationRepo.List(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	if err := endRepeatedCoupons(sub, []*subscription.SubscriptionLineItem{lineItem}, attached); err != nil {
+		return nil, err
+	}
+	return association, s.validateAssociation(ctx, sub, lineItem, association, attached)
+}
+
+// validateAssociation holds the rules every way of attaching a coupon shares: the coupon is redeemable,
+// it ends after its N periods (set on added), and percentages on a line stay within 100%. lineItem is
+// nil for a whole-subscription coupon; attached are the coupons already on the line.
+func (s *couponAssociationService) validateAssociation(
+	ctx context.Context,
+	sub *subscription.Subscription,
+	lineItem *subscription.SubscriptionLineItem,
+	added *coupon_association.CouponAssociation,
+	attached []*coupon_association.CouponAssociation,
+) error {
+	if err := NewCouponValidationService(s.ServiceParams).ValidateCoupon(ctx, *added.Coupon, sub); err != nil {
+		return ierr.WithError(err).
 			WithHint("Coupon validation failed").
 			WithReportableDetails(map[string]interface{}{
-				"coupon_id":       c.ID,
+				"coupon_id":       added.CouponID,
 				"subscription_id": sub.ID,
 			}).
 			Mark(ierr.ErrValidation)
 	}
-	if c.Cadence != types.CouponCadenceRepeated || c.DurationInPeriods == nil || endDate != nil {
-		return endDate, nil
-	}
-	computed, err := computeCouponEndDate(startDate, sub.BillingAnchor, sub.BillingPeriod, sub.BillingPeriodCount, *c.DurationInPeriods, sub.Timezone)
+
+	end, err := couponEndDate(added, sub, lineItem)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return &computed, nil
+	added.EndDate = end
+
+	if lineItem == nil || added.Coupon.Type != types.CouponTypePercentage {
+		return nil
+	}
+	attached, billedUntil, err := s.unusedCoupons(ctx, attached)
+	if err != nil {
+		return err
+	}
+	return validateLinePercentages(sub, lineItem, added, attached, billedUntil)
 }
 
-// ResolveCouponRefs validates coupon inputs and fans them out to one ref per target price.
+// unusedCoupons drops the once coupons a finalized invoice already used, and returns the end of the last
+// period those invoices discounted: a coupon added now cannot change them.
+// e.g. 60% forever on a finalized February → 1 Mar.
+func (s *couponAssociationService) unusedCoupons(
+	ctx context.Context, attached []*coupon_association.CouponAssociation,
+) ([]*coupon_association.CouponAssociation, time.Time, error) {
+	var billedUntil time.Time
+	if len(attached) == 0 {
+		return attached, billedUntil, nil
+	}
+
+	filter := types.NewNoLimitCouponApplicationFilter()
+	for _, a := range attached {
+		filter.CouponAssociationIDs = append(filter.CouponAssociationIDs, a.ID)
+	}
+	applications, err := s.CouponApplicationRepo.List(ctx, filter)
+	if err != nil || len(applications) == 0 {
+		return attached, billedUntil, err
+	}
+
+	associationsByRowID := make(map[string][]string, len(applications))
+	invoiceFilter := types.NewNoLimitInvoiceFilter()
+	invoiceFilter.InvoiceStatus = []types.InvoiceStatus{types.InvoiceStatusFinalized}
+	for _, a := range applications {
+		if a.DiscountedAmount.IsPositive() {
+			rowID := lo.FromPtr(a.InvoiceLineItemID)
+			associationsByRowID[rowID] = append(associationsByRowID[rowID], a.CouponAssociationID)
+		}
+		invoiceFilter.InvoiceIDs = append(invoiceFilter.InvoiceIDs, a.InvoiceID)
+	}
+	invoices, err := s.InvoiceRepo.List(ctx, invoiceFilter)
+	if err != nil {
+		return nil, billedUntil, err
+	}
+
+	used := make(map[string]bool)
+	for _, inv := range invoices {
+		for _, row := range inv.LineItems {
+			for _, associationID := range associationsByRowID[row.ID] {
+				used[associationID] = true
+				billedUntil = types.LatestOf(billedUntil, lo.FromPtr(row.PeriodEnd))
+			}
+		}
+	}
+
+	unused := make([]*coupon_association.CouponAssociation, 0, len(attached))
+	for _, a := range attached {
+		if a.Coupon != nil && a.Coupon.Cadence == types.CouponCadenceOnce && used[a.ID] {
+			continue
+		}
+		unused = append(unused, a)
+	}
+	return unused, billedUntil, nil
+}
+
+// validateLinePercentages rejects a percentage coupon that takes one of its line's charges past 100%. A
+// coupon discounts the whole period it touches, and the total only rises in a period where one starts.
+// Periods before billedUntil are already invoiced, so the check starts after them.
+// e.g. monthly line, 60% until 15 Feb and 50% from 15 Feb → 110% of February; 50% from 1 Mar is fine.
+func validateLinePercentages(
+	sub *subscription.Subscription,
+	lineItem *subscription.SubscriptionLineItem,
+	added *coupon_association.CouponAssociation,
+	attached []*coupon_association.CouponAssociation,
+	billedUntil time.Time,
+) error {
+	onLine := append([]*coupon_association.CouponAssociation{added}, attached...)
+	for _, starting := range onLine {
+		at := types.LatestOf(types.LatestOf(starting.StartDate, lineItem.StartDate), billedUntil)
+		period := types.Period{Start: at, End: at}
+		if lineItem.BillingPeriod != "" && lineItem.BillingPeriod != types.BILLING_PERIOD_ONETIME {
+			var err error
+			period, err = longerItemPeriod(sub, lineItem, at)
+			if err != nil {
+				return err
+			}
+		}
+		if !added.Overlaps(period.Start, period.End) {
+			continue
+		}
+
+		total := decimal.Zero
+		for _, a := range onLine {
+			if a.Coupon != nil && a.Coupon.Type == types.CouponTypePercentage && a.Overlaps(period.Start, period.End) {
+				total = total.Add(lo.FromPtr(a.Coupon.PercentageOff))
+			}
+		}
+		if total.GreaterThan(decimal.NewFromInt(100)) {
+			return ierr.NewError("coupons on this charge add up to more than 100%").
+				WithHintf("Coupons on this charge add up to %s%%. The maximum is 100%%.", total.String()).
+				WithReportableDetails(map[string]interface{}{
+					"coupon_id":                 added.CouponID,
+					"subscription_line_item_id": lo.FromPtr(added.SubscriptionLineItemID),
+				}).
+				Mark(ierr.ErrValidation)
+		}
+	}
+	return nil
+}
+
+// ResolveCouponRefs validates coupon inputs and fans them out to one ref per target line item.
 // Association IDs are pre-generated; redemptions are not incremented here.
-func (s *couponAssociationService) ResolveCouponRefs(ctx context.Context, sub *subscription.Subscription, inputs []dto.SubscriptionCouponInput, defaultStart time.Time, targetPriceIDs []string) ([]types.CouponRef, error) {
+func (s *couponAssociationService) ResolveCouponRefs(ctx context.Context, sub *subscription.Subscription, inputs []dto.SubscriptionCouponInput, defaultStart time.Time, targetLineItems []*subscription.SubscriptionLineItem) ([]types.CouponRef, error) {
 	var refs []types.CouponRef
+	attachedByLineID := make(map[string][]*coupon_association.CouponAssociation)
 	for _, input := range inputs {
 		if err := input.Validate(); err != nil {
 			return nil, err
@@ -351,15 +489,11 @@ func (s *couponAssociationService) ResolveCouponRefs(ctx context.Context, sub *s
 		if err != nil {
 			return nil, err
 		}
-		startDate := lo.FromPtrOr(input.StartDate, defaultStart)
-		endDate, err := s.validateCouponForSubscription(ctx, c, sub, startDate, input.EndDate)
-		if err != nil {
-			return nil, err
-		}
 
-		priceIDs := targetPriceIDs
+		lineItems := targetLineItems
 		if input.PriceID != nil {
-			if !lo.Contains(targetPriceIDs, *input.PriceID) {
+			lineItem, ok := lo.Find(targetLineItems, func(li *subscription.SubscriptionLineItem) bool { return li.PriceID == *input.PriceID })
+			if !ok {
 				return nil, ierr.NewError("coupon price_id does not match any target price").
 					WithHint("price_id must be one of the prices being added").
 					WithReportableDetails(map[string]interface{}{
@@ -368,16 +502,25 @@ func (s *couponAssociationService) ResolveCouponRefs(ctx context.Context, sub *s
 					}).
 					Mark(ierr.ErrValidation)
 			}
-			priceIDs = []string{*input.PriceID}
+			lineItems = []*subscription.SubscriptionLineItem{lineItem}
 		}
-		for _, priceID := range priceIDs {
-			refs = append(refs, types.CouponRef{
+
+		for _, li := range lineItems {
+			ref := types.CouponRef{
 				AssociationID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_COUPON_ASSOCIATION),
 				CouponID:      c.ID,
-				PriceID:       lo.ToPtr(priceID),
-				StartDate:     startDate.UTC(),
-				EndDate:       endDate,
-			})
+				PriceID:       lo.ToPtr(li.PriceID),
+				StartDate:     lo.FromPtrOr(input.StartDate, defaultStart).UTC(),
+				EndDate:       input.EndDate,
+			}
+			association := couponRefAssociation(ref, li)
+			association.Coupon = c
+			if err := s.validateAssociation(ctx, sub, li, association, attachedByLineID[li.ID]); err != nil {
+				return nil, err
+			}
+			ref.EndDate = association.EndDate
+			attachedByLineID[li.ID] = append(attachedByLineID[li.ID], association)
+			refs = append(refs, ref)
 		}
 	}
 	return refs, nil
@@ -403,27 +546,4 @@ func (s *couponAssociationService) CreateCouponRefAssociations(ctx context.Conte
 		}
 	}
 	return nil
-}
-
-// computeCouponEndDate advances startDate through n billing periods using the
-// subscription's billing anchor and period configuration (same logic as invoice
-// scheduling), then subtracts 1s so the result is strictly before the (n+1)th
-// period start — ensuring the ActiveOnly filter (end_date >= period_start) does
-// not match that next period.
-func computeCouponEndDate(startDate, billingAnchor time.Time, period types.BillingPeriod, periodCount, n int, timezone string) (time.Time, error) {
-	current := startDate
-	for i := 0; i < n; i++ {
-		next, err := types.NextBillingDate(&types.NextBillingDateParams{
-			CurrentPeriodStart: current,
-			BillingAnchor:      billingAnchor,
-			Unit:               periodCount,
-			Period:             period,
-			Timezone:           timezone,
-		})
-		if err != nil {
-			return startDate, err
-		}
-		current = next
-	}
-	return current.Add(-time.Second), nil
 }

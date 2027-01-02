@@ -29,6 +29,16 @@ func (ca *CouponAssociation) IsSubscriptionLineItemLevel() bool {
 	return ca.SubscriptionLineItemID != nil
 }
 
+// Overlaps reports whether the coupon covers any part of [start, end). Touching edges don't count, and
+// start == end is a single instant. A coupon removed from its own start covers nothing.
+// e.g. a coupon until 1 Mar covers [1 Feb, 1 Mar) but not [1 Mar, 1 Apr).
+func (ca *CouponAssociation) Overlaps(start, end time.Time) bool {
+	if !ca.StartDate.Before(end) && !ca.StartDate.Equal(start) {
+		return false
+	}
+	return ca.EndDate == nil || (ca.EndDate.After(start) && ca.EndDate.After(ca.StartDate))
+}
+
 func FromEnt(e *ent.CouponAssociation) *CouponAssociation {
 	if e == nil {
 		return nil

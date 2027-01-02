@@ -4,8 +4,6 @@ import (
 	"context"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
-	"github.com/flexprice/flexprice/internal/domain/coupon"
-	"github.com/flexprice/flexprice/internal/domain/coupon_association"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -118,7 +116,7 @@ func (s *invoiceService) wipeCouponApplications(ctx context.Context, inv *invoic
 }
 
 // resolveCurrentInvoiceCoupons resolves coupons currently standing against this invoice's
-// subscription, scoped to its billing period and filtered to price IDs on its line items.
+// subscription and its grouped children.
 func (s *invoiceService) resolveCurrentInvoiceCoupons(ctx context.Context, inv *invoice.Invoice) ([]dto.InvoiceCoupon, []dto.InvoiceLineItemCoupon, error) {
 	if inv.SubscriptionID == nil || inv.PeriodStart == nil || inv.PeriodEnd == nil {
 		return nil, nil, nil
@@ -135,51 +133,13 @@ func (s *invoiceService) resolveCurrentInvoiceCoupons(ctx context.Context, inv *
 	}
 
 	subs := append([]*subscription.Subscription{sub}, children...)
-	subByID := lo.SliceToMap(subs, func(x *subscription.Subscription) (string, *subscription.Subscription) {
-		return x.ID, x
-	})
-
-	couponValidationService := NewCouponValidationService(s.ServiceParams)
-	filter := func(c *coupon.Coupon, a *coupon_association.CouponAssociation) bool {
-		owner, ok := subByID[a.SubscriptionID]
-		if !ok {
-			return false
-		}
-		return couponValidationService.ValidateCoupon(ctx, *c, owner) == nil
-	}
-
-	sel, err := selectSubscriptionCoupons(ctx, s.ServiceParams, subs, *inv.PeriodStart, *inv.PeriodEnd, filter)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	priceIDs := make(map[string]bool, len(inv.LineItems))
+	billsNextCycle := false
 	for _, li := range inv.LineItems {
-		if li.PriceID != nil {
-			priceIDs[*li.PriceID] = true
+		own := lo.FromPtrOr(li.SubscriptionID, sub.ID) == sub.ID
+		if own && li.SubscriptionLineItemID != nil && li.PeriodStart != nil && !li.PeriodStart.Before(*inv.PeriodEnd) {
+			billsNextCycle = true
+			break
 		}
 	}
-
-	// Only the parent's subscription-level coupons.
-	invoiceCoupons := lo.Map(sel.SubLevel[sub.ID], func(a *coupon_association.CouponAssociation, _ int) dto.InvoiceCoupon {
-		return dto.InvoiceCoupon{CouponID: a.CouponID, CouponAssociationID: &a.ID}
-	})
-
-	lineItemCoupons := make([]dto.InvoiceLineItemCoupon, 0)
-	for sliID, assocs := range sel.LineLevel {
-		priceID := sel.SubLineItemIDToPriceID[sliID]
-		if priceID == "" || !priceIDs[priceID] {
-			continue
-		}
-		lineItemCoupons = append(lineItemCoupons, lo.Map(assocs, func(a *coupon_association.CouponAssociation, _ int) dto.InvoiceLineItemCoupon {
-			return dto.InvoiceLineItemCoupon{
-				LineItemID:             priceID,
-				SubscriptionLineItemID: lo.ToPtr(sliID),
-				CouponID:               a.CouponID,
-				CouponAssociationID:    &a.ID,
-			}
-		})...)
-	}
-
-	return invoiceCoupons, lineItemCoupons, nil
+	return selectInvoiceCoupons(ctx, s.ServiceParams, subs, *inv.PeriodStart, *inv.PeriodEnd, billsNextCycle)
 }

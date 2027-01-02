@@ -13,8 +13,6 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
-	"github.com/flexprice/flexprice/internal/domain/coupon"
-	"github.com/flexprice/flexprice/internal/domain/coupon_association"
 	"github.com/flexprice/flexprice/internal/domain/entitlement"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
@@ -2595,19 +2593,14 @@ func (s *billingService) CreateInvoiceRequestForCharges(
 	// on the invoice — a set the merge preserves.
 	result = applyLineItemGrouping(sub, result)
 
-	// Apply Coupons if any - both subscription level and line item level.
-	// Selection mechanics (fetch active associations + split sub/line + price mapping) are shared
-	// with the analytics path via selectSubscriptionCoupons; billing supplies its own validation
-	// predicate (ValidateCoupon over the eager-loaded coupon).
-	couponValidationService := NewCouponValidationService(s.ServiceParams)
-	filter := func(c *coupon.Coupon, _ *coupon_association.CouponAssociation) bool {
-		return couponValidationService.ValidateCoupon(ctx, *c, sub) == nil
-	}
-	sel, err := selectSubscriptionCoupons(ctx, s.ServiceParams, []*subscription.Subscription{sub}, periodStart, periodEnd, filter)
+	lineItems := append(result.FixedCharges, result.UsageCharges...)
+	billsNextCycle := lo.SomeBy(lineItems, func(li dto.CreateInvoiceLineItemRequest) bool {
+		return li.SubscriptionLineItemID != nil && li.PeriodStart != nil && !li.PeriodStart.Before(periodEnd)
+	})
+	validCoupons, validLineItemCoupons, err := selectInvoiceCoupons(ctx, s.ServiceParams, []*subscription.Subscription{sub}, periodStart, periodEnd, billsNextCycle)
 	if err != nil {
 		return nil, err
 	}
-	validCoupons, validLineItemCoupons := invoiceCouponsFromSelection(sel, append(result.FixedCharges, result.UsageCharges...))
 
 	// Resolve tax rates for invoice level (invoice-level only per scope)
 	// Prepare minimal request for tax resolution using subscription context
@@ -2641,7 +2634,7 @@ func (s *billingService) CreateInvoiceRequestForCharges(
 		PeriodEnd:        &periodEnd,
 		BillingReason:    reason,
 		Metadata:         metadata,
-		LineItems:        append(result.FixedCharges, result.UsageCharges...),
+		LineItems:        lineItems,
 		InvoiceCoupons:   validCoupons,
 		LineItemCoupons:  validLineItemCoupons,
 		PreparedTaxRates: preparedTaxRates,
@@ -3711,14 +3704,10 @@ func (s *billingService) applyCouponPreview(ctx context.Context, req *dto.Create
 		return nil
 	}
 
-	inv, err := req.ToInvoice(ctx)
-	if err != nil {
-		return err
-	}
-	if len(inv.LineItems) != len(req.LineItems) {
-		return ierr.NewError("preview invoice line items diverged from the request").
-			WithHint("cannot map coupon discounts back onto preview line items").
-			Mark(ierr.ErrSystem)
+	// ToInvoice would reject a custom currency, which is converted only when the invoice is created.
+	inv := &invoice.Invoice{SubscriptionID: req.SubscriptionID, Currency: req.Currency, PeriodStart: req.PeriodStart, PeriodEnd: req.PeriodEnd}
+	for _, charge := range req.LineItems {
+		inv.LineItems = append(inv.LineItems, charge.ToInvoiceLineItem(ctx, inv))
 	}
 
 	result, err := NewCouponApplicationService(s.ServiceParams).CalculateCouponsForInvoice(ctx, dto.ApplyCouponsToInvoiceRequest{
@@ -3740,47 +3729,6 @@ func (s *billingService) applyCouponPreview(ctx context.Context, req *dto.Create
 		req.LineItems[i].InvoiceLevelDiscount = lo.ToPtr(lo.FromPtr(req.LineItems[i].InvoiceLevelDiscount).Add(share))
 	}
 	return nil
-}
-
-// invoiceCouponsFromSelection turns selected coupon associations into an invoice's subscription-level
-// and line-item coupons. Line coupons are kept only for line items whose price is on the invoice. The
-// wallet's real-time balance uses it too, so its discount matches the invoice.
-func invoiceCouponsFromSelection(
-	sel *subscriptionCouponSelection, lineItems []dto.CreateInvoiceLineItemRequest,
-) ([]dto.InvoiceCoupon, []dto.InvoiceLineItemCoupon) {
-	invoicePriceIDs := make(map[string]bool)
-	for _, lineItem := range lineItems {
-		if lineItem.PriceID != nil {
-			invoicePriceIDs[*lineItem.PriceID] = true
-		}
-	}
-
-	subscriptionCoupons := make([]dto.InvoiceCoupon, 0)
-	for _, assocs := range sel.SubLevel {
-		for _, assoc := range assocs {
-			subscriptionCoupons = append(subscriptionCoupons, dto.InvoiceCoupon{
-				CouponID:            assoc.CouponID,
-				CouponAssociationID: &assoc.ID,
-			})
-		}
-	}
-
-	lineItemCoupons := make([]dto.InvoiceLineItemCoupon, 0)
-	for sliID, assocs := range sel.LineLevel {
-		priceID, ok := sel.SubLineItemIDToPriceID[sliID]
-		if !ok || priceID == "" || !invoicePriceIDs[priceID] {
-			continue
-		}
-		for _, assoc := range assocs {
-			lineItemCoupons = append(lineItemCoupons, dto.InvoiceLineItemCoupon{
-				LineItemID:             priceID,
-				SubscriptionLineItemID: lo.ToPtr(sliID),
-				CouponID:               assoc.CouponID,
-				CouponAssociationID:    &assoc.ID,
-			})
-		}
-	}
-	return subscriptionCoupons, lineItemCoupons
 }
 
 // listActiveLineItems returns published line items of subscriptionID not ended before from.

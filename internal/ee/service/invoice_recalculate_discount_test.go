@@ -147,6 +147,8 @@ func (s *RecalculateDiscountOnInvoiceSuite) createSubscriptionDraftInvoice(
 		Quantity:         decimal.NewFromInt(1),
 		Currency:         "usd",
 		PriceID:          lo.ToPtr(priceID),
+		PeriodStart:      &periodStart,
+		PeriodEnd:        &periodEnd,
 		LineItemDiscount: decimal.Zero,
 		BaseModel:        types.GetDefaultBaseModel(s.GetContext()),
 	}
@@ -585,6 +587,8 @@ func (s *RecalculateDiscountOnInvoiceSuite) TestLineItemLevelCoupon() {
 	s.NoError(s.GetStores().CouponAssociationRepo.Create(ctx, assoc))
 
 	inv := s.createSubscriptionDraftInvoice("inv_discount_5", sub, periodStart, periodEnd, decimal.NewFromInt(50), "price_5")
+	inv.LineItems[0].SubscriptionLineItemID = &sli.ID
+	s.NoError(s.GetStores().InvoiceLineItemRepo.Update(ctx, inv.LineItems[0]))
 
 	first, err := s.applyDiscount(ctx, inv.ID)
 	s.NoError(err)

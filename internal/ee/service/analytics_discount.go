@@ -4,41 +4,24 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/coupon"
+	"github.com/flexprice/flexprice/internal/domain/coupon_association"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/shopspring/decimal"
 )
 
 // analyticsCoupon is the applicator's pure view of a coupon association: the coupon plus the
-// active window from its association. It intentionally has no coupon_association dependency so
-// the applicator stays trivially unit-testable. Callers are responsible for validity/cadence/type
-// filtering: the applicator does NOT call IsValid and assumes only applicable percentage coupons
-// are passed in.
+// active window from its association. Callers are responsible for cadence/type filtering: the
+// applicator assumes only applicable percentage coupons are passed in.
 type analyticsCoupon struct {
 	Coupon    *coupon.Coupon
 	StartDate time.Time
 	EndDate   *time.Time
 }
 
-// activeAt reports whether the association window covers t. EndDate nil = open-ended; both
-// bounds inclusive.
-func (ac analyticsCoupon) activeAt(t time.Time) bool {
-	if t.Before(ac.StartDate) {
-		return false
-	}
-	if ac.EndDate != nil && t.After(*ac.EndDate) {
-		return false
-	}
-	return true
-}
-
-// activeOverlaps reports whether the association window overlaps [start, end]. EndDate nil =
-// open-ended; both bounds inclusive (a coupon with EndDate == start is still considered active).
-// This matches the repo's CouponAssociation ActiveOnly filter (end_date >= period_start).
-func (ac analyticsCoupon) activeOverlaps(start, end time.Time) bool {
-	if ac.EndDate != nil && ac.EndDate.Before(start) {
-		return false
-	}
-	return !ac.StartDate.After(end)
+// covers reports whether the coupon covers any part of [start, end), by the same rule as an invoice.
+func (ac analyticsCoupon) covers(start, end time.Time) bool {
+	window := coupon_association.CouponAssociation{StartDate: ac.StartDate, EndDate: ac.EndDate}
+	return window.Overlaps(start, end)
 }
 
 type discountInput struct {
@@ -91,14 +74,14 @@ func ApplyAnalyticsDiscounts(in *discountInput) *discountOutput {
 	if len(in.Points) == 0 {
 
 		discount := compound(in.SubTotal, in.Currency, in.LineCoupons, in.SubCoupons,
-			func(c *analyticsCoupon) bool { return c.activeOverlaps(in.RangeStart, in.RangeEnd) })
+			func(c *analyticsCoupon) bool { return c.covers(in.RangeStart, in.RangeEnd) })
 		return &discountOutput{TotalDiscount: discount, SubTotal: in.SubTotal.Sub(discount)}
 	}
 
 	totalDiscount := decimal.Zero
 	for i := range in.Points {
 		discount := compound(in.Points[i].Cost, in.Currency, in.LineCoupons, in.SubCoupons,
-			func(c *analyticsCoupon) bool { return c.activeAt(in.Points[i].Timestamp) })
+			func(c *analyticsCoupon) bool { return c.covers(in.Points[i].Timestamp, in.Points[i].Timestamp) })
 		totalDiscount = totalDiscount.Add(discount)
 		in.Points[i].Discount = discount
 	}

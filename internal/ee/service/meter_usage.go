@@ -2901,8 +2901,7 @@ func loadAnalyticsCoupons(ctx context.Context, sp ServiceParams, data *Analytics
 
 	filter := func(c *coupon.Coupon, _ *ca.CouponAssociation) bool {
 		return c.Type == types.CouponTypePercentage &&
-			(c.Cadence == types.CouponCadenceForever || c.Cadence == types.CouponCadenceRepeated) &&
-			c.IsValid()
+			(c.Cadence == types.CouponCadenceForever || c.Cadence == types.CouponCadenceRepeated)
 	}
 	sel, err := selectSubscriptionCoupons(ctx, sp, data.Subscriptions, start, end, filter)
 	if err != nil {

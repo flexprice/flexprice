@@ -69,11 +69,10 @@ func TestApplyAnalyticsDiscounts_NonWindowed(t *testing.T) {
 	}
 }
 
-func TestApplyAnalyticsDiscounts_OverlapBoundaryInclusive(t *testing.T) {
+func TestApplyAnalyticsDiscounts_TouchingEdgeIsNotCovered(t *testing.T) {
 	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	t1 := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
-	// Coupon EndDate == RangeStart must still overlap (both bounds inclusive),
-	// so a 10% discount applies.
+	// A coupon that ended exactly when the range starts covers none of it, as on an invoice.
 	out := ApplyAnalyticsDiscounts(&discountInput{
 		Currency:   "USD",
 		SubTotal:   dec("100.00"),
@@ -81,8 +80,8 @@ func TestApplyAnalyticsDiscounts_OverlapBoundaryInclusive(t *testing.T) {
 		RangeStart: t0,
 		RangeEnd:   t1,
 	})
-	if !out.TotalDiscount.Equal(dec("10")) || !out.SubTotal.Equal(dec("90")) {
-		t.Fatalf("boundary-inclusive: discount=%s net=%s", out.TotalDiscount, out.SubTotal)
+	if !out.TotalDiscount.IsZero() || !out.SubTotal.Equal(dec("100")) {
+		t.Fatalf("touching edge: discount=%s net=%s", out.TotalDiscount, out.SubTotal)
 	}
 }
 

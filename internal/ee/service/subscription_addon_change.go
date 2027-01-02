@@ -271,8 +271,7 @@ func (s *addonChangeService) Resolve(ctx context.Context, req AddonChangeRequest
 
 		refs := addReq.CouponRefs
 		if refs == nil {
-			priceIDs := lo.Map(params.getLineItems(), func(li *subscription.SubscriptionLineItem, _ int) string { return li.PriceID })
-			refs, err = NewCouponAssociationService(s.ServiceParams).ResolveCouponRefs(ctx, sub, addReq.Coupons, params.getRequestedStart(), priceIDs)
+			refs, err = NewCouponAssociationService(s.ServiceParams).ResolveCouponRefs(ctx, sub, addReq.Coupons, params.getRequestedStart(), params.getLineItems())
 			if err != nil {
 				sub.LineItems = originalLineItems
 				return nil, err
@@ -424,12 +423,7 @@ func (s *addonChangeService) quote(ctx context.Context, config *addonChangeConfi
 	for _, attach := range config.getAttaches() {
 		for _, li := range attach.getLineItems() {
 			for _, ref := range attach.getCoupons()[li.ID] {
-				coupons = append(coupons, dto.InvoiceLineItemCoupon{
-					LineItemID:             li.PriceID,
-					SubscriptionLineItemID: lo.ToPtr(li.ID),
-					CouponID:               ref.CouponID,
-					CouponAssociationID:    lo.ToPtr(ref.AssociationID),
-				})
+				coupons = append(coupons, newInvoiceLineItemCoupon(li.PriceID, couponRefAssociation(ref, li)))
 			}
 		}
 	}
