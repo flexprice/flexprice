@@ -12,8 +12,13 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 )
 
+type RollupConfigCreateResult struct {
+	*usageanalytics.RollupConfig
+	Created bool
+}
+
 type AnalyticsRollupConfigService interface {
-	Create(context.Context, []types.PropertyMapping) (*usageanalytics.RollupConfig, error)
+	Create(context.Context, []types.PropertyMapping) (*RollupConfigCreateResult, error)
 	Get(context.Context) (*usageanalytics.RollupConfig, error)
 	Delete(context.Context) error
 }
@@ -86,7 +91,7 @@ func (s *analyticsRollupConfigService) Get(ctx context.Context) (*usageanalytics
 	return c, nil
 }
 
-func (s *analyticsRollupConfigService) Create(ctx context.Context, mappings []types.PropertyMapping) (*usageanalytics.RollupConfig, error) {
+func (s *analyticsRollupConfigService) Create(ctx context.Context, mappings []types.PropertyMapping) (*RollupConfigCreateResult, error) {
 	if err := validateRollupScope(ctx); err != nil {
 		return nil, err
 	}
@@ -111,7 +116,7 @@ func (s *analyticsRollupConfigService) Create(ctx context.Context, mappings []ty
 		sameMappings := slices.Equal(prev.PropertyMappings, mappings)
 		// Retrying creation while backfill is pending preserves the original cutover.
 		if prev.Status == types.StatusPublished && !prev.BackfillComplete && sameMappings {
-			return prev, nil
+			return &RollupConfigCreateResult{RollupConfig: prev}, nil
 		}
 		if prev.Status != types.StatusArchived {
 			return nil, ierr.NewError("rollup configuration already exists").Mark(ierr.ErrAlreadyExists)
@@ -122,10 +127,14 @@ func (s *analyticsRollupConfigService) Create(ctx context.Context, mappings []ty
 
 		prev.Status = types.StatusPublished
 		prev.LiveIngestionFrom = &cutover
-		return s.repo.UpdateRollupState(ctx, prev)
+		restored, err := s.repo.UpdateRollupState(ctx, prev)
+		if err != nil {
+			return nil, err
+		}
+		return &RollupConfigCreateResult{RollupConfig: restored}, nil
 	}
 
-	return s.repo.Create(ctx, &usageanalytics.RollupConfig{
+	created, err := s.repo.Create(ctx, &usageanalytics.RollupConfig{
 		ID:                types.GenerateUUIDWithPrefix(types.UUIDPrefixAnalyticsRollupConfig),
 		EnvironmentID:     types.GetEnvironmentID(ctx),
 		BaseModel:         types.GetDefaultBaseModel(ctx),
@@ -133,6 +142,11 @@ func (s *analyticsRollupConfigService) Create(ctx context.Context, mappings []ty
 		LiveIngestionFrom: &cutover,
 		PropertyMappings:  mappings,
 	})
+	if err != nil {
+		return nil, err
+	}
+
+	return &RollupConfigCreateResult{RollupConfig: created, Created: true}, nil
 }
 
 func nextRollupCutover() time.Time {
