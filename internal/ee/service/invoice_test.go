@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ThreeDotsLabs/watermill/message"
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/commitment"
 	"github.com/flexprice/flexprice/internal/domain/connection"
@@ -1348,6 +1349,11 @@ func (s *InvoiceServiceSuite) TestPaidDraftIsIssuedAtItsBoundary() {
 	processor := NewPaymentProcessorService(s.service.(*invoiceService).ServiceParams).(*paymentProcessor)
 	s.Require().NoError(processor.handleInvoicePostProcessing(ctx, paid))
 
+	published := lo.ContainsBy(s.GetWebhookPublisher().(*testutil.InMemoryWebhookPublisher).Events(), func(e *types.WebhookEvent) bool {
+		return e.EventName == types.WebhookEventInvoiceUpdatePayment && e.EntityID == draft.ID
+	})
+	s.True(published, "settling by payment publishes the invoice's payment update")
+
 	got, err := s.invoiceRepo.Get(ctx, draft.ID)
 	s.Require().NoError(err)
 	s.Equal(types.InvoiceStatusFinalized, got.InvoiceStatus)
@@ -1508,8 +1514,8 @@ func (s *InvoiceServiceSuite) TestUpdatePaymentStatus() {
 	}
 }
 
-// A payment that settles an invoice closes its dunning threads; a partial payment leaves them open, and another
-// invoice's threads are never touched.
+// A payment that settles an invoice closes its dunning threads once its payment event is consumed; a partial payment
+// leaves them open, and another invoice's threads are never touched.
 func (s *InvoiceServiceSuite) TestPaymentClosesTheThreadsOfASettledInvoice() {
 	full, part := decimal.NewFromInt(15), decimal.NewFromInt(5)
 	tests := []struct {
@@ -1546,6 +1552,33 @@ func (s *InvoiceServiceSuite) TestPaymentClosesTheThreadsOfASettledInvoice() {
 			},
 		},
 		{
+			name: "a processor payment clearing a balance reported as succeeded closes the threads",
+			pay: func(ctx context.Context, invoiceID string) error {
+				inv, err := s.invoiceRepo.Get(ctx, invoiceID)
+				s.Require().NoError(err)
+				inv.PaymentStatus = types.PaymentStatusSucceeded
+				inv.AmountPaid = part
+				inv.AmountRemaining = full.Sub(part)
+				s.Require().NoError(s.invoiceRepo.Update(ctx, inv))
+
+				paid := &payment.Payment{
+					ID:                types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PAYMENT),
+					DestinationType:   types.PaymentDestinationTypeInvoice,
+					DestinationID:     invoiceID,
+					PaymentMethodType: types.PaymentMethodTypeOffline,
+					Amount:            full,
+					Currency:          "usd",
+					PaymentStatus:     types.PaymentStatusSucceeded,
+					BaseModel:         types.GetDefaultBaseModel(ctx),
+				}
+				s.Require().NoError(s.GetStores().PaymentRepo.Create(ctx, paid))
+
+				processor := NewPaymentProcessorService(s.service.(*invoiceService).ServiceParams).(*paymentProcessor)
+				return processor.handleInvoicePostProcessing(ctx, paid)
+			},
+			wantClosed: true,
+		},
+		{
 			name: "partial payment reported as succeeded leaves the threads open",
 			pay: func(ctx context.Context, invoiceID string) error {
 				return s.service.ReconcilePaymentStatus(ctx, dto.ReconcilePaymentStatusRequest{
@@ -1563,6 +1596,7 @@ func (s *InvoiceServiceSuite) TestPaymentClosesTheThreadsOfASettledInvoice() {
 			paidThread, otherThread := s.openThread(ctx, paid), s.openThread(ctx, other)
 
 			s.Require().NoError(tt.pay(ctx, paid))
+			s.Require().NoError(s.consumePublishedEvents())
 
 			wantStatus := types.EmailThreadStatusOpen
 			if tt.wantClosed {
@@ -1575,41 +1609,37 @@ func (s *InvoiceServiceSuite) TestPaymentClosesTheThreadsOfASettledInvoice() {
 	}
 }
 
-// A payment is recorded even when its invoice's dunning threads cannot be closed: settlement never rolls back for them.
-func (s *InvoiceServiceSuite) TestPaymentSettlesTheInvoiceWhenItsThreadsCannotBeClosed() {
+// A payment event whose threads cannot be closed fails, so Kafka delivers it again, and the redelivery closes them.
+func (s *InvoiceServiceSuite) TestPaymentEventIsRetriedWhenItsThreadsCannotBeClosed() {
+	ctx := s.GetContext()
 	full := decimal.NewFromInt(15)
+	id := s.owedInvoice(ctx)
+	threadID := s.openThread(ctx, id)
 
-	pays := map[string]func(ctx context.Context, invoiceID string) error{
-		"manual mark paid": func(ctx context.Context, invoiceID string) error {
-			return s.service.UpdatePaymentStatus(ctx, invoiceID, types.PaymentStatusSucceeded, &full)
-		},
-		"gateway payment": func(ctx context.Context, invoiceID string) error {
-			return s.service.ReconcilePaymentStatus(ctx, dto.ReconcilePaymentStatusRequest{
-				InvoiceID:     invoiceID,
-				PaymentStatus: types.PaymentStatusSucceeded,
-				Amount:        &full,
-			})
-		},
+	s.Require().NoError(s.service.UpdatePaymentStatus(ctx, id, types.PaymentStatusSucceeded, &full))
+
+	s.threads.fails = errors.New("email threads unavailable")
+	s.Require().Error(s.consumePublishedEvents(), "the failure goes back to Kafka")
+	s.threads.fails = nil
+	s.Equal(types.EmailThreadStatusOpen, s.threadStatus(ctx, threadID), "the thread could not be closed")
+
+	s.Require().NoError(s.consumePublishedEvents())
+	s.Equal(types.EmailThreadStatusClosed, s.threadStatus(ctx, threadID), "the redelivery closes it")
+}
+
+// consumePublishedEvents hands every webhook event published so far to the dunning threads consumer, as Kafka would.
+func (s *InvoiceServiceSuite) consumePublishedEvents() error {
+	consumer := NewDunningThreadsConsumer(s.service.(*invoiceService).ServiceParams, types.DunningThreadEventsPubSub{})
+	for _, event := range s.GetWebhookPublisher().(*testutil.InMemoryWebhookPublisher).Events() {
+		payload, err := json.Marshal(event)
+		s.Require().NoError(err)
+
+		if err := consumer.processEvent(context.Background(), message.NewMessage(event.ID, payload)); err != nil {
+			return err
+		}
 	}
-	for name, pay := range pays {
-		s.Run(name, func() {
-			ctx := s.GetContext()
-			id := s.owedInvoice(ctx)
-			threadID := s.openThread(ctx, id)
 
-			s.threads.fails = errors.New("email threads unavailable")
-			err := pay(ctx, id)
-			s.threads.fails = nil
-			s.Require().NoError(err)
-
-			s.Equal(types.EmailThreadStatusOpen, s.threadStatus(ctx, threadID), "the thread could not be closed")
-
-			got, err := s.invoiceRepo.Get(ctx, id)
-			s.Require().NoError(err)
-			s.Equal(types.PaymentStatusSucceeded, got.PaymentStatus)
-			s.True(got.AmountRemaining.IsZero(), "remaining %s", got.AmountRemaining)
-		})
-	}
+	return nil
 }
 
 // openThread stores an open dunning thread on the invoice and returns its id.

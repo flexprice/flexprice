@@ -2646,7 +2646,6 @@ func (s *invoiceService) UpdatePaymentStatus(ctx context.Context, id string, sta
 		if err := s.InvoiceRepo.Update(txCtx, inv); err != nil {
 			return err
 		}
-		closeSettledInvoiceThreads(txCtx, s.ServiceParams, inv)
 		return nil
 	})
 	if err != nil {
@@ -2691,8 +2690,7 @@ func (s *invoiceService) UpdatePaymentStatus(ctx context.Context, id string, sta
 		NewPaymentService(s.ServiceParams).VoidOpenPaymentLinks(ctx, inv.ID, linkVoidReasonInvoicePaid)
 	}
 
-	// Publish webhook events
-	s.publishSystemEvent(ctx, types.WebhookEventInvoiceUpdatePayment, inv.ID)
+	publishInvoicePaymentUpdate(ctx, s.ServiceParams, inv.ID)
 
 	return nil
 }
@@ -2783,7 +2781,6 @@ func (s *invoiceService) ReconcilePaymentStatus(ctx context.Context, req dto.Rec
 	if err := s.InvoiceRepo.Update(ctx, inv); err != nil {
 		return err
 	}
-	closeSettledInvoiceThreads(ctx, s.ServiceParams, inv)
 
 	if req.PaymentStatus == types.PaymentStatusSucceeded || req.PaymentStatus == types.PaymentStatusOverpaid {
 		if err := s.HandleIncompleteSubscriptionPayment(ctx, inv); err != nil {
@@ -2829,8 +2826,7 @@ func (s *invoiceService) ReconcilePaymentStatus(ctx context.Context, req dto.Rec
 		NewPaymentService(s.ServiceParams).VoidOpenPaymentLinks(ctx, inv.ID, linkVoidReasonInvoicePaid)
 	}
 
-	// Publish webhook events
-	s.publishSystemEvent(ctx, types.WebhookEventInvoiceUpdatePayment, inv.ID)
+	publishInvoicePaymentUpdate(ctx, s.ServiceParams, inv.ID)
 
 	return nil
 }
@@ -6597,26 +6593,15 @@ func (s *invoiceService) shouldAllowToPayInvoice(ctx context.Context, inv *dto.I
 		Mark(ierr.ErrInvalidOperation)
 }
 
-// closeSettledInvoiceThreads closes a settled invoice's dunning threads in its own transaction once the invoice update
-// commits. A failure is logged and never rolls back the settlement: the payment is already recorded, and a thread
-// left open on a paid invoice sends nothing, since reminders stop once the invoice is no longer owed.
-func closeSettledInvoiceThreads(ctx context.Context, p ServiceParams, inv *invoice.Invoice) {
-	if !inv.PaidInFull() {
-		return
+// publishInvoicePaymentUpdate publishes invoice.update.payment once the payment change commits, so a consumer that
+// reads the invoice again sees the change, and a rolled-back change is never announced.
+func publishInvoicePaymentUpdate(ctx context.Context, p ServiceParams, invoiceID string) {
+	publishCtx := types.WithoutDBTransaction(ctx)
+	publish := func() {
+		publishInvoiceWebhook(publishCtx, p, types.WebhookEventInvoiceUpdatePayment, invoiceID)
 	}
 
-	settled := *inv
-	runCtx := types.WithoutDBTransaction(ctx)
-	run := func() {
-		err := p.DB.WithTx(runCtx, func(txCtx context.Context) error {
-			return NewEmailThreadService(p).CloseInvoiceThreads(txCtx, settled.ID)
-		})
-		if err != nil {
-			p.Logger.Error(runCtx, "could not close a settled invoice's dunning threads", "error", err, "invoice_id", settled.ID)
-		}
-	}
-
-	if !types.RegisterPostCommit(ctx, run) {
-		run()
+	if !types.RegisterPostCommit(ctx, publish) {
+		publish()
 	}
 }

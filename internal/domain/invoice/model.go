@@ -255,6 +255,11 @@ func (i *Invoice) PaidInFull() bool {
 	return i.PaymentStatus.SettlesInvoice() && !i.AmountRemaining.IsPositive()
 }
 
+// NoLongerOwed reports whether nothing more will be collected on the invoice: it is paid in full or voided.
+func (i *Invoice) NoLongerOwed() bool {
+	return i.InvoiceStatus == types.InvoiceStatusVoided || i.PaidInFull()
+}
+
 // ResolveServicePeriod returns the coverage envelope of this invoice's selected line items.
 // A nil include selects all items. The end stays exclusive; invalid periods are ignored.
 func (i *Invoice) ResolveServicePeriod(include func(*InvoiceLineItem) bool) (start, end *time.Time) {

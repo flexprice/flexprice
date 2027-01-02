@@ -1069,6 +1069,9 @@ func (c *creditNoteService) RecalculateInvoiceAmountsForCreditNote(ctx context.C
 		return nil
 	}
 
+	paymentStatusBefore := inv.PaymentStatus
+	paidInFullBefore := inv.PaidInFull()
+
 	// Update amounts and payment status based on credit note type
 	if cn.CreditNoteType == types.CreditNoteTypeRefund {
 		ctx = activity.WithAction(ctx, inv.ID, activity.InvoiceRefunded)
@@ -1097,7 +1100,12 @@ func (c *creditNoteService) RecalculateInvoiceAmountsForCreditNote(ctx context.C
 	if err := c.InvoiceRepo.Update(ctx, inv); err != nil {
 		return err
 	}
-	closeSettledInvoiceThreads(ctx, c.ServiceParams, inv)
+
+	// Also when only PaidInFull changed: ReconcilePaymentStatus can leave an invoice SUCCEEDED with money owed, and
+	// clearing that balance keeps the status.
+	if inv.PaymentStatus != paymentStatusBefore || inv.PaidInFull() != paidInFullBefore {
+		publishInvoicePaymentUpdate(ctx, c.ServiceParams, inv.ID)
+	}
 
 	// Log the changes made
 	c.Logger.Info(ctx, "invoice amounts recalculated after credit note",

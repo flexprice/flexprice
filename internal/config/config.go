@@ -88,6 +88,7 @@ type Configuration struct {
 	EmailEvents            EmailEventsConfig            `mapstructure:"email_events" validate:"omitempty"`
 	ARREvents              ARREventsConfig              `mapstructure:"arr_events" validate:"omitempty"`
 	AccountingEvents       AccountingEventsConfig       `mapstructure:"accounting_events" validate:"omitempty"`
+	DunningThreadEvents    DunningThreadEventsConfig    `mapstructure:"dunning_thread_events" validate:"omitempty"`
 	OnboardingEvents       OnboardingEventsConfig       `mapstructure:"onboarding_events" validate:"omitempty"`
 	WebhookRetryJob        WebhookRetryJobConfig        `mapstructure:"webhook_retry_job" validate:"omitempty"`
 	Gemini                 GeminiConfig                 `mapstructure:"gemini" validate:"omitempty"`
@@ -1513,6 +1514,13 @@ type AccountingEventsConfig struct {
 	ConsumerGroup string `mapstructure:"consumer_group" default:"accounting-events-consumer"`
 }
 
+// DunningThreadEventsConfig is the consumer group that closes a settled invoice's dunning threads from webhook.topic
+// events.
+type DunningThreadEventsConfig struct {
+	Enabled       bool   `mapstructure:"enabled" default:"true"`
+	ConsumerGroup string `mapstructure:"consumer_group" default:"dunning-thread-events-consumer"`
+}
+
 type ResendEmailConfig struct {
 	APIKey        string `mapstructure:"api_key" validate:"omitempty"`
 	WebhookSecret string `mapstructure:"webhook_secret" validate:"omitempty"`
@@ -1666,6 +1674,8 @@ func NewConfig() (*Configuration, error) {
 	v.SetDefault("arr_events.rate_limit", 50)
 	v.SetDefault("accounting_events.enabled", true)
 	v.SetDefault("accounting_events.consumer_group", "accounting-events-consumer")
+	v.SetDefault("dunning_thread_events.enabled", true)
+	v.SetDefault("dunning_thread_events.consumer_group", "dunning-thread-events-consumer")
 	v.SetDefault("arr.calc_version", 1)
 
 	// Step 5: Read the YAML file

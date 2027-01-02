@@ -986,6 +986,9 @@ func (p *paymentProcessor) handleInvoicePostProcessing(ctx context.Context, paym
 		return err
 	}
 
+	paymentStatusBefore := invoice.PaymentStatus
+	paidInFullBefore := invoice.PaidInFull()
+
 	// Get all successful payments for this invoice
 	filter := &types.PaymentFilter{
 		DestinationType: lo.ToPtr(string(types.PaymentDestinationTypeInvoice)),
@@ -1069,14 +1072,16 @@ func (p *paymentProcessor) handleInvoicePostProcessing(ctx context.Context, paym
 			}
 			unclaimed = stale
 		}
-		if err := p.InvoiceRepo.Update(txCtx, invoice); err != nil {
-			return err
-		}
-		closeSettledInvoiceThreads(txCtx, p.ServiceParams, invoice)
-		return nil
+		return p.InvoiceRepo.Update(txCtx, invoice)
 	})
 	if err != nil {
 		return err
+	}
+
+	// Also when only PaidInFull changed: ReconcilePaymentStatus can leave an invoice SUCCEEDED with money owed, and
+	// clearing that balance keeps the status.
+	if invoice.PaymentStatus != paymentStatusBefore || invoice.PaidInFull() != paidInFullBefore {
+		publishInvoicePaymentUpdate(ctx, p.ServiceParams, invoice.ID)
 	}
 	if len(unclaimed) > 0 {
 		p.Logger.Error(ctx, "finalized a paid invoice carrying instalments that are no longer scheduled",

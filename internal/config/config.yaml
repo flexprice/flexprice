@@ -780,6 +780,11 @@ accounting_events:
   enabled: true
   consumer_group: "accounting-events-consumer"
 
+# Closes the dunning email threads of a paid or voided invoice from invoice.update.payment and invoice.update.voided events on webhook.topic.
+dunning_thread_events:
+  enabled: true
+  consumer_group: "dunning-thread-events-consumer"
+
 onboarding_events:
   enabled: true
   topic: "onboarding_events"

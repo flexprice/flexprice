@@ -281,6 +281,7 @@ func main() {
 			provideEmailEventsPubSub,
 			provideARREventsPubSub,
 			provideAccountingEventsPubSub,
+			provideDunningThreadEventsPubSub,
 			provideUsageBenchmarkPubSub,
 		),
 	)
@@ -352,6 +353,7 @@ func main() {
 			collections.NewReminderService,
 			service.NewARRService,
 			service.NewAccountingEventsConsumer,
+			service.NewDunningThreadsConsumer,
 			service.NewEntitlementService,
 			service.NewEntitlementGrantService,
 			service.NewPaymentService,
@@ -773,6 +775,7 @@ func startServer(
 	emailNotificationService service.EmailNotificationService,
 	arrService service.ARRService,
 	accountingEventsConsumer *service.AccountingEventsConsumer,
+	dunningThreadsConsumer *service.DunningThreadsConsumer,
 	params service.ServiceParams,
 	chStore *clickhouse.ClickHouseStore,
 	contractIngest contractsvc.ContractIngestService,
@@ -792,7 +795,7 @@ func startServer(
 			log.Fatal(context.Background(), "Kafka consumer required for local mode")
 		}
 		// Register all handlers and start router once
-		registerRouterHandlers(router, webhookService, integrationEventService, onboardingService, eventConsumptionSvc, costSheetUsageSvc, walletBalanceAlertSvc, usageRollupBenchmarkSvc, rawEventConsumptionSvc, meterUsageTrackingSvc, activityConsumer, emailNotificationService, arrService, accountingEventsConsumer, cfg, true)
+		registerRouterHandlers(router, webhookService, integrationEventService, onboardingService, eventConsumptionSvc, costSheetUsageSvc, walletBalanceAlertSvc, usageRollupBenchmarkSvc, rawEventConsumptionSvc, meterUsageTrackingSvc, activityConsumer, emailNotificationService, arrService, accountingEventsConsumer, dunningThreadsConsumer, cfg, true)
 		startRouter(lc, router, log)
 		startTemporalWorker(lc, log, temporalClient, temporalService, params, webhookService, chStore, contractIngest, bankTransactions, systemEventRepo)
 
@@ -800,7 +803,7 @@ func startServer(
 		startAPIServer(lc, r, cfg, log)
 	case types.ModeAPI:
 		// Register all handlers and start router once (no event consumption)
-		registerRouterHandlers(router, webhookService, integrationEventService, onboardingService, eventConsumptionSvc, costSheetUsageSvc, walletBalanceAlertSvc, usageRollupBenchmarkSvc, rawEventConsumptionSvc, meterUsageTrackingSvc, activityConsumer, emailNotificationService, arrService, accountingEventsConsumer, cfg, false)
+		registerRouterHandlers(router, webhookService, integrationEventService, onboardingService, eventConsumptionSvc, costSheetUsageSvc, walletBalanceAlertSvc, usageRollupBenchmarkSvc, rawEventConsumptionSvc, meterUsageTrackingSvc, activityConsumer, emailNotificationService, arrService, accountingEventsConsumer, dunningThreadsConsumer, cfg, false)
 		startRouter(lc, router, log)
 
 		// Registered last so fx's reverse-order stop drains HTTP before deps close.
@@ -810,7 +813,7 @@ func startServer(
 		// Register webhook handler and start router so that webhook events
 		// published by temporal activities (e.g. invoice finalization) are
 		// consumed and delivered via Svix/native in the same process.
-		registerRouterHandlers(router, webhookService, integrationEventService, onboardingService, eventConsumptionSvc, costSheetUsageSvc, walletBalanceAlertSvc, usageRollupBenchmarkSvc, rawEventConsumptionSvc, meterUsageTrackingSvc, activityConsumer, emailNotificationService, arrService, accountingEventsConsumer, cfg, false)
+		registerRouterHandlers(router, webhookService, integrationEventService, onboardingService, eventConsumptionSvc, costSheetUsageSvc, walletBalanceAlertSvc, usageRollupBenchmarkSvc, rawEventConsumptionSvc, meterUsageTrackingSvc, activityConsumer, emailNotificationService, arrService, accountingEventsConsumer, dunningThreadsConsumer, cfg, false)
 		startRouter(lc, router, log)
 		startTemporalWorker(lc, log, temporalClient, temporalService, params, webhookService, chStore, contractIngest, bankTransactions, systemEventRepo)
 	case types.ModeConsumer:
@@ -819,7 +822,7 @@ func startServer(
 		}
 
 		// Register all handlers and start router once
-		registerRouterHandlers(router, webhookService, integrationEventService, onboardingService, eventConsumptionSvc, costSheetUsageSvc, walletBalanceAlertSvc, usageRollupBenchmarkSvc, rawEventConsumptionSvc, meterUsageTrackingSvc, activityConsumer, emailNotificationService, arrService, accountingEventsConsumer, cfg, true)
+		registerRouterHandlers(router, webhookService, integrationEventService, onboardingService, eventConsumptionSvc, costSheetUsageSvc, walletBalanceAlertSvc, usageRollupBenchmarkSvc, rawEventConsumptionSvc, meterUsageTrackingSvc, activityConsumer, emailNotificationService, arrService, accountingEventsConsumer, dunningThreadsConsumer, cfg, true)
 		startRouter(lc, router, log)
 	case types.ModeAdmin:
 		startAPIServer(lc, adminRouter, cfg, log)
@@ -946,6 +949,7 @@ func registerRouterHandlers(
 	emailNotificationService service.EmailNotificationService,
 	arrService service.ARRService,
 	accountingEventsConsumer *service.AccountingEventsConsumer,
+	dunningThreadsConsumer *service.DunningThreadsConsumer,
 	cfg *config.Configuration,
 	includeProcessingHandlers bool,
 ) {
@@ -967,6 +971,7 @@ func registerRouterHandlers(
 		emailNotificationService.RegisterHandler(router, cfg)
 		arrService.RegisterHandler(router, cfg)
 		accountingEventsConsumer.RegisterHandler(router, cfg)
+		dunningThreadsConsumer.RegisterHandler(router, cfg)
 	}
 }
 
@@ -1099,6 +1104,29 @@ func provideAccountingEventsPubSub(
 		},
 	})
 	return types.AccountingEventsPubSub{PubSub: pubSub}
+}
+
+func provideDunningThreadEventsPubSub(
+	lc fx.Lifecycle,
+	cfg *config.Configuration,
+	logger *logger.Logger,
+) types.DunningThreadEventsPubSub {
+	mode := cfg.Deployment.Mode
+	if !cfg.DunningThreadEvents.Enabled || (mode != "" && mode != types.ModeLocal && mode != types.ModeConsumer) {
+		return types.DunningThreadEventsPubSub{}
+	}
+	// A new group skips the topic's history, as the other webhook.topic consumers do.
+	pubSub, err := kafkaPubsub.NewPubSubFromConfig(cfg, logger, cfg.DunningThreadEvents.ConsumerGroup, kafkaPubsub.StartAtNewest())
+	if err != nil {
+		logger.Fatal(context.Background(), "failed to create pubsub for dunning thread events", "error", err)
+		return types.DunningThreadEventsPubSub{}
+	}
+	lc.Append(fx.Hook{
+		OnStop: func(context.Context) error {
+			return pubSub.Close()
+		},
+	})
+	return types.DunningThreadEventsPubSub{PubSub: pubSub}
 }
 
 // serviceParamsProviders build the ServiceParams every service consumes from the base params.
