@@ -239,7 +239,7 @@ spec:
       default/async_insert_busy_timeout_ms: {{ .Values.clickhouse.altinity.asyncInsert.busyTimeoutMs }}
       default/async_insert_max_data_size: {{ .Values.clickhouse.altinity.asyncInsert.maxDataSize }}
       default/async_insert_stale_timeout_ms: {{ .Values.clickhouse.altinity.asyncInsert.staleTimeoutMs }}
-      default/wait_for_async_insert: 0
+      default/wait_for_async_insert: {{ if .Values.clickhouse.altinity.asyncInsert.waitForAsyncInsert }}1{{ else }}0{{ end }}
       {{- end }}
       default/log_queries: 1
       default/log_query_threads: 1
