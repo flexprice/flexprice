@@ -115,7 +115,7 @@ func TestCollections_EveryRouteIsForbiddenWhileDisabled(t *testing.T) {
 	require.True(t, ierr.IsPermissionDenied(err), "an explicit enabled false wins over the global default")
 
 	f.setCollections(t, ctx, true)
-	f.withEmail(t, ctx, emailsOn)
+	f.withEmail(ctx, t, emailsOn)
 
 	for name, call := range calls {
 		if name != "list" && name != "get" {

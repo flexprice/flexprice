@@ -53,6 +53,20 @@ type Message struct {
 	Body     string    `json:"body"`
 	// Folders are the message's folder (Microsoft, IMAP) or label (Google) ids; Google's sent label is "SENT".
 	Folders []string `json:"folders"`
+	// Headers is nil unless the message was fetched with its headers. IMAP and EWS mailboxes return only the headers
+	// Nylas generates, so a custom header set at send time may be missing.
+	Headers []Header `json:"headers"`
+}
+
+// Header is the trimmed value of the message's first header with the name, in any case.
+func (m *Message) Header(name string) string {
+	for _, h := range m.Headers {
+		if strings.EqualFold(h.Name, name) {
+			return strings.TrimSpace(h.Value)
+		}
+	}
+
+	return ""
 }
 
 // InFolders reports whether the message is filed in any of the folder ids.
@@ -86,6 +100,12 @@ type sendAttachment struct {
 	Content     string `json:"content"`
 }
 
+// Header is one message header, as Nylas sends custom headers and returns a fetched message's headers.
+type Header struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
 type sendRequest struct {
 	From             []Address        `json:"from,omitempty"`
 	To               []Address        `json:"to"`
@@ -95,6 +115,7 @@ type sendRequest struct {
 	Body             string           `json:"body"`
 	ReplyToMessageID string           `json:"reply_to_message_id,omitempty"`
 	Attachments      []sendAttachment `json:"attachments,omitempty"`
+	CustomHeaders    []Header         `json:"custom_headers,omitempty"`
 }
 
 type sendResponse struct {

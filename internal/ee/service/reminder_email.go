@@ -177,7 +177,7 @@ func (s *emailNotificationService) replyStopsReminder(ctx context.Context, e *em
 	}
 	if awaiting {
 		return ierr.NewError("customer replied after approval").
-			WithHint("The customer replied after this reminder was approved, so it was not sent. Answer them from your connected mailbox").
+			WithHint("The customer replied after this reminder was approved, so it was not sent. Answer them from Replies or from the connected mailbox.").
 			Mark(ierr.ErrInvalidOperation)
 	}
 	return nil

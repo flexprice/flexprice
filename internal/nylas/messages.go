@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"maps"
 	"mime"
 	"net/http"
 	"net/mail"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
@@ -42,6 +44,10 @@ func newSendRequest(msg emailtypes.OutboundEmail, replyToMessageID string) (send
 		Subject:          msg.Subject,
 		Body:             msg.HTML,
 		ReplyToMessageID: replyToMessageID,
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(msg.Headers)) {
+		req.CustomHeaders = append(req.CustomHeaders, Header{Name: name, Value: msg.Headers[name]})
 	}
 
 	if req.Body == "" {
@@ -117,7 +123,7 @@ func (c *client) Send(ctx context.Context, grantID string, msg emailtypes.Outbou
 func (c *client) GetMessage(ctx context.Context, grantID, messageID string) (*Message, error) {
 	var out messageResponse
 
-	path := "/v3/grants/" + url.PathEscape(grantID) + "/messages/" + url.PathEscape(messageID)
+	path := "/v3/grants/" + url.PathEscape(grantID) + "/messages/" + url.PathEscape(messageID) + "?fields=include_headers"
 	if err := c.do(ctx, http.MethodGet, path, nil, nil, &out); err != nil {
 		return nil, err
 	}

@@ -12,6 +12,14 @@ import (
 // state leaves it out until a settlement releases it.
 const MetaHeldForConsoleReply = "held_for_console_reply"
 
+// MetaAmbiguousReplyCopy marks a held mailbox message that matched more than one console reply as their copy, listing
+// those replies' ids comma-separated: it is never taken as one reply's copy unless every other reply it matched was
+// rejected, and is released once every reply it matched is settled.
+const MetaAmbiguousReplyCopy = "ambiguous_reply_copy"
+
+// MetaConsoleReplyID is the console reply whose id a mailbox's Sent message carried in its header: that reply's copy.
+const MetaConsoleReplyID = "console_reply_id"
+
 // EmailLog records one email sent to a customer and its delivery status, or one received from a customer in a dunning
 // thread. Rows with EmailThreadID and SentAt set are that thread's messages.
 type EmailLog struct {

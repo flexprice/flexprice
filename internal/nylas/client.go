@@ -39,7 +39,8 @@ type Client interface {
 	// sent when present; plain text is escaped into HTML so line breaks survive.
 	Send(ctx context.Context, grantID string, msg emailtypes.OutboundEmail, replyToMessageID string) (emailtypes.SendResult, error)
 
-	// GetMessage reads one message of a grant, used when a webhook only carries a truncated message.
+	// GetMessage reads one message of a grant with its headers, used when a webhook carries a truncated message or no
+	// headers.
 	GetMessage(ctx context.Context, grantID, messageID string) (*Message, error)
 
 	// ListThreadMessagesPage reads one page of a grant's thread from pageToken; an empty token reads the first page.

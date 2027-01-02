@@ -22,6 +22,7 @@ type ReminderService interface {
 	List(ctx context.Context, req *dto.ListRemindersRequest) (*dto.ListRemindersResponse, error)
 	Get(ctx context.Context, invoiceID string) (*dto.InvoiceReminderResponse, error)
 	ListThreads(ctx context.Context, invoiceID string) (*dto.EmailThreadsResponse, error)
+	ReplyToThread(ctx context.Context, invoiceID, threadID, idempotencyKey string, req *dto.SendEmailThreadReplyRequest) (*dto.EmailMessageResponse, error)
 	UpdateReminder(ctx context.Context, invoiceID string, req *dto.UpdateReminderRequest) (*dto.InvoiceReminderResponse, error)
 	BulkUpdateReminders(ctx context.Context, req *dto.BulkUpdateRemindersRequest) (*dto.BulkUpdateRemindersResponse, error)
 }
@@ -194,6 +195,14 @@ func (s *reminderService) ListThreads(ctx context.Context, invoiceID string) (*d
 	}
 
 	return service.NewEmailThreadService(s.ServiceParams).ListInvoiceThreads(ctx, invoiceID)
+}
+
+func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID, idempotencyKey string, req *dto.SendEmailThreadReplyRequest) (*dto.EmailMessageResponse, error) {
+	if err := requireCollectionsEnabled(ctx, s.ServiceParams); err != nil {
+		return nil, err
+	}
+
+	return service.NewEmailThreadService(s.ServiceParams).ReplyToThread(ctx, invoiceID, threadID, idempotencyKey, req)
 }
 
 func (s *reminderService) UpdateReminder(ctx context.Context, invoiceID string, req *dto.UpdateReminderRequest) (*dto.InvoiceReminderResponse, error) {

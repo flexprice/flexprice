@@ -154,7 +154,7 @@ func newReminderFixture(t *testing.T, ctx context.Context) *reminderFixture {
 	}
 	require.NoError(t, f.tenants.Create(ctx, &tenant.Tenant{ID: types.GetTenantID(ctx), Name: "Flex"}))
 	f.setCollections(t, ctx, true)
-	f.withEmail(t, ctx, emailsOn)
+	f.withEmail(ctx, t, emailsOn)
 
 	return f
 }

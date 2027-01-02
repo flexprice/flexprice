@@ -286,14 +286,14 @@ func (s *emailNotificationService) ListEmails(ctx context.Context, filter *types
 	return &resp, nil
 }
 
-// RequireCustomerEmailsEnabled is honoured by every send, including replies sent straight from a connected mailbox.
-func (s *emailNotificationService) RequireCustomerEmailsEnabled(ctx context.Context) error {
-	if !s.Config.Email.IsProviderConfigured() {
+// requireCustomerEmailsEnabled is honoured by every send, including replies sent straight from a connected mailbox.
+func requireCustomerEmailsEnabled(ctx context.Context, params ServiceParams) error {
+	if !params.Config.Email.IsProviderConfigured() {
 		return ierr.NewError("customer emails are disabled").
 			WithHint("Emails to customers are not enabled in this deployment").
 			Mark(ierr.ErrInvalidOperation)
 	}
-	cfg, err := GetSetting[settings.EmailNotificationConfig](ctx, NewSettingsService(s.ServiceParams).(*settingsService), types.SettingKeyEmailNotificationConfig)
+	cfg, err := GetSetting[settings.EmailNotificationConfig](ctx, NewSettingsService(params).(*settingsService), types.SettingKeyEmailNotificationConfig)
 	if err != nil {
 		return err
 	}
@@ -309,7 +309,7 @@ func (s *emailNotificationService) RequireCustomerEmailsEnabled(ctx context.Cont
 // An automatic email that cannot be sent is recorded as skipped, with the reason; one with no
 // Reply-To is not recorded at all and returns a nil email.
 func (s *emailNotificationService) queue(ctx context.Context, out outgoingEmail) (*emaillog.EmailLog, error) {
-	if err := s.RequireCustomerEmailsEnabled(ctx); err != nil {
+	if err := requireCustomerEmailsEnabled(ctx, s.ServiceParams); err != nil {
 		return nil, err
 	}
 

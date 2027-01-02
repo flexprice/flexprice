@@ -6,18 +6,25 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/cockroachdb/errors"
+	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
 	collectionsdomain "github.com/flexprice/flexprice/internal/domain/collections"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
+	"github.com/flexprice/flexprice/internal/domain/settings"
+	"github.com/flexprice/flexprice/internal/email/emailtypes"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/nylas"
+	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/security"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -536,4 +543,392 @@ func TestHandleNylasWebhook_AGrantNotificationAsksForTheMailboxToBeReconnected(t
 
 	require.NoError(t, svc.HandleNylasWebhook(ctx, []byte(body), signedNylasHeader(body, "secret")))
 	require.Equal(t, string(types.MailboxStatusReauthRequired), status())
+}
+
+// uncertainReply is a console reply that failed after Nylas may have sent it, queued at queuedAt.
+func uncertainReply(queuedAt time.Time, text string) *emaillog.EmailLog {
+	return &emaillog.EmailLog{
+		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_LOG), TemplateKey: types.EmailTemplateDunningReply,
+		Direction: types.EmailDirectionOutbound, DeliveryStatus: types.EmailDeliveryStatusFailed,
+		StatusReason: lo.ToPtr(replyMayHaveSentReason + ": timeout"), ToAddresses: []string{"ap@acme.test"},
+		BodyText: lo.ToPtr(text), BaseModel: types.BaseModel{Status: types.StatusPublished, CreatedAt: queuedAt},
+	}
+}
+
+// mailboxCopy is a message filed in the mailbox's Sent folder, sent at sentAt and recorded a second later; replyID is
+// the console reply header it carries, if any.
+func mailboxCopy(providerID string, sentAt time.Time, text, replyID string) *emaillog.EmailLog {
+	m := sentMessage(providerID, types.EmailDirectionOutbound, sentAt)
+	m.ToAddresses, m.BodyText, m.CreatedAt = []string{"ap@acme.test"}, lo.ToPtr(text), sentAt.Add(time.Second)
+
+	m.Metadata = types.Metadata{}
+	if replyID != "" {
+		m.Metadata[emaillog.MetaConsoleReplyID] = replyID
+	}
+
+	return m
+}
+
+func TestConsoleReplyCopiesPairsAHeaderlessCopyOnlyWhenUnambiguous(t *testing.T) {
+	noon := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	const text = "Thanks, noted."
+
+	t.Run("one reply, one copy", func(t *testing.T) {
+		r := uncertainReply(noon, text)
+		c := mailboxCopy("msg-copy", noon.Add(5*time.Second), text, "")
+		copies, ambiguous := consoleReplyCopies([]*emaillog.EmailLog{r}, []*emaillog.EmailLog{r, c}, "ar@flex.test")
+		require.Equal(t, c, copies[r.ID])
+		require.Empty(t, ambiguous)
+	})
+
+	t.Run("one copy, two replies with its text", func(t *testing.T) {
+		a, b := uncertainReply(noon, text), uncertainReply(noon.Add(time.Second), text)
+		c := mailboxCopy("msg-copy", noon.Add(5*time.Second), text, "")
+		copies, ambiguous := consoleReplyCopies([]*emaillog.EmailLog{a, b}, []*emaillog.EmailLog{a, b, c}, "ar@flex.test")
+		require.Empty(t, copies, "the copy settles neither reply")
+		require.ElementsMatch(t, []string{a.ID, b.ID}, ambiguous[c.ID])
+	})
+
+	t.Run("one reply, two copies with its text", func(t *testing.T) {
+		r := uncertainReply(noon, text)
+		c1 := mailboxCopy("msg-copy-1", noon.Add(5*time.Second), text, "")
+		c2 := mailboxCopy("msg-copy-2", noon.Add(time.Minute), text, "")
+		copies, ambiguous := consoleReplyCopies([]*emaillog.EmailLog{r}, []*emaillog.EmailLog{r, c1, c2}, "ar@flex.test")
+		require.Empty(t, copies, "an independent answer may share the reply's text")
+		require.Equal(t, map[string][]string{c1.ID: {r.ID}, c2.ID: {r.ID}}, ambiguous)
+	})
+
+	t.Run("copy sent after the reply's window", func(t *testing.T) {
+		r := uncertainReply(noon, text)
+		c := mailboxCopy("msg-answer", noon.Add(consoleReplyWindow+time.Second), text, "")
+		copies, ambiguous := consoleReplyCopies([]*emaillog.EmailLog{r}, []*emaillog.EmailLog{r, c}, "ar@flex.test")
+		require.Empty(t, copies, "the mailbox answer is the merchant's own")
+		require.Empty(t, ambiguous)
+	})
+
+	t.Run("copy sent before the reply was queued", func(t *testing.T) {
+		r := uncertainReply(noon, text)
+		c := mailboxCopy("msg-answer", noon.Add(-copyClockSkew-time.Second), text, "")
+		c.CreatedAt = noon.Add(time.Second) // recorded late
+		copies, ambiguous := consoleReplyCopies([]*emaillog.EmailLog{r}, []*emaillog.EmailLog{r, c}, "ar@flex.test")
+		require.Empty(t, copies)
+		require.Empty(t, ambiguous)
+	})
+
+	t.Run("copy once ambiguous, left matching one reply", func(t *testing.T) {
+		r, other := uncertainReply(noon, text), uncertainReply(noon.Add(time.Second), text)
+		other.DeliveryStatus, other.StatusReason = types.EmailDeliveryStatusSent, nil
+		c := mailboxCopy("msg-copy", noon.Add(5*time.Second), text, "")
+		c.Metadata[emaillog.MetaAmbiguousReplyCopy] = r.ID + "," + other.ID
+		copies, ambiguous := consoleReplyCopies([]*emaillog.EmailLog{r}, []*emaillog.EmailLog{r, other, c}, "ar@flex.test")
+		require.Empty(t, copies, "the other reply settling by its own copy does not make this one the reply's")
+		require.ElementsMatch(t, []string{r.ID, other.ID}, ambiguous[c.ID])
+	})
+
+	t.Run("copy once ambiguous, the other reply rejected", func(t *testing.T) {
+		r, other := uncertainReply(noon, text), uncertainReply(noon.Add(time.Second), text)
+		other.StatusReason = lo.ToPtr("rejected")
+		c := mailboxCopy("msg-copy", noon.Add(5*time.Second), text, "")
+		c.Metadata[emaillog.MetaAmbiguousReplyCopy] = r.ID + "," + other.ID
+		copies, ambiguous := consoleReplyCopies([]*emaillog.EmailLog{r}, []*emaillog.EmailLog{r, other, c}, "ar@flex.test")
+		require.Equal(t, c, copies[r.ID], "a rejected reply sent nothing, so the copy is the one left's")
+		require.Empty(t, ambiguous)
+	})
+
+	t.Run("copy once one of a reply's several copies", func(t *testing.T) {
+		r := uncertainReply(noon, text)
+		c := mailboxCopy("msg-copy", noon.Add(5*time.Second), text, "")
+		c.Metadata[emaillog.MetaAmbiguousReplyCopy] = r.ID
+		copies, ambiguous := consoleReplyCopies([]*emaillog.EmailLog{r}, []*emaillog.EmailLog{r, c}, "ar@flex.test")
+		require.Empty(t, copies, "an independent answer may share the reply's text")
+		require.Equal(t, []string{r.ID}, ambiguous[c.ID])
+	})
+
+	t.Run("header copy among replies with the same text", func(t *testing.T) {
+		a, b := uncertainReply(noon, text), uncertainReply(noon.Add(time.Second), text)
+		c := mailboxCopy("msg-copy", noon.Add(5*time.Second), text, b.ID)
+		copies, ambiguous := consoleReplyCopies([]*emaillog.EmailLog{a, b}, []*emaillog.EmailLog{a, b, c}, "ar@flex.test")
+		require.Equal(t, map[string]*emaillog.EmailLog{b.ID: c}, copies, "the header names its reply")
+		require.Empty(t, ambiguous)
+	})
+
+	t.Run("header copy claimed leaves the headerless one to the other reply", func(t *testing.T) {
+		a, b := uncertainReply(noon, text), uncertainReply(noon.Add(time.Second), text)
+		withHeader := mailboxCopy("msg-copy-a", noon.Add(5*time.Second), text, a.ID)
+		headerless := mailboxCopy("msg-copy-b", noon.Add(6*time.Second), text, "")
+		logs := []*emaillog.EmailLog{a, b, withHeader, headerless}
+		copies, ambiguous := consoleReplyCopies([]*emaillog.EmailLog{a, b}, logs, "ar@flex.test")
+		require.Equal(t, map[string]*emaillog.EmailLog{a.ID: withHeader, b.ID: headerless}, copies)
+		require.Empty(t, ambiguous)
+	})
+}
+
+// A customer's Reply-To is kept on their message, and the console's answer goes there; without one it goes to From.
+func TestConsoleReplyGoesToTheCustomersReplyTo(t *testing.T) {
+	match := &grantThreadMatch{ThreadID: "thr_1", EntityType: types.SystemEntityTypeInvoice, EntityID: "inv_1", ConnectionID: "conn_1"}
+	from := []nylas.Address{{Email: "Notifications@Acme.test", Name: "Acme"}}
+
+	withReplyTo := newMessageLog(match, "cust_1", &nylas.Message{ID: "m1", From: from,
+		ReplyTo: []nylas.Address{{Email: " AP@Acme.test "}}})
+	require.Equal(t, "notifications@acme.test", withReplyTo.FromAddress)
+	require.Equal(t, "ap@acme.test", replyRecipient(withReplyTo))
+
+	without := newMessageLog(match, "cust_1", &nylas.Message{ID: "m2", From: from})
+	require.Equal(t, "notifications@acme.test", replyRecipient(without))
+}
+
+// The idempotency key's limit is 128 characters, whatever their encoding.
+func TestReplyIdempotencyKeyLimitCountsCharacters(t *testing.T) {
+	req := &dto.SendEmailThreadReplyRequest{BodyText: "We will pay on Friday."}
+
+	_, _, err := validateThreadReply("thr_1", strings.Repeat("é", 128), req)
+	require.NoError(t, err, "128 two-byte characters are within the limit")
+
+	_, _, err = validateThreadReply("thr_1", strings.Repeat("é", 129), req)
+	require.True(t, ierr.IsValidation(err), "129 characters are over it: %v", err)
+}
+
+// stalledDB never hands out a connection, as a writer pool exhausted by other work. It records the ctx each
+// transaction waited with and fails as that ctx's deadline would.
+type stalledDB struct {
+	postgres.IClient
+	waits *[]stalledWait
+}
+
+type stalledWait struct {
+	err         error
+	deadline    time.Time
+	hasDeadline bool
+}
+
+func (d stalledDB) WithTx(ctx context.Context, _ func(context.Context) error) error {
+	deadline, ok := ctx.Deadline()
+	*d.waits = append(*d.waits, stalledWait{err: ctx.Err(), deadline: deadline, hasDeadline: ok})
+
+	return context.DeadlineExceeded
+}
+
+// Recording a reply's outcome outlives the request, but not an exhausted writer pool: it gives up after its own
+// deadline, so the reply slot it holds is freed for the next reply.
+func TestReplyOutcomeRecordingGivesUpOnAnExhaustedPool(t *testing.T) {
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel() // the client went away while the reply was sending
+
+	log := &emaillog.EmailLog{ID: "elog_1", FromAddress: "ar@flex.test", AnsweredEmailLogID: lo.ToPtr("elog_0")}
+	for name, record := range map[string]func(*emailThreadService){
+		"sent":   func(svc *emailThreadService) { _, _ = svc.recordSentReply(cancelled, log, "thr_1", "msg-1") },
+		"failed": func(svc *emailThreadService) { svc.abandonThreadReply(cancelled, log, "thr_1", true, context.Canceled) },
+	} {
+		var waits []stalledWait
+		svc := &emailThreadService{ServiceParams{DB: stalledDB{waits: &waits}, Logger: logger.NewNoopLogger()}}
+
+		record(svc)
+
+		require.NotEmpty(t, waits, "%s: the outcome was not recorded", name)
+		for _, wait := range waits {
+			require.NoError(t, wait.err, "%s: the recording was cancelled with the request", name)
+			require.True(t, wait.hasDeadline, "%s: the recording waits on the pool without a deadline", name)
+			require.LessOrEqual(t, time.Until(wait.deadline), replyRecordWait, "%s: the recording waits past its deadline", name)
+		}
+	}
+}
+
+// replyFixture is the mailbox fixture with customer emails turned on, and the thread service over it.
+func replyFixture(t *testing.T) (*mailboxFixture, *emailThreadService, context.Context) {
+	t.Helper()
+
+	f, ctx := newMailboxFixture(t)
+	f.svc.Config.Email.Enabled = true
+	f.svc.Config.Email.Provider = string(types.EmailProviderLocal)
+	require.NoError(t, f.svc.SettingsRepo.Create(ctx, &settings.Setting{
+		ID:            types.GenerateUUIDWithPrefix("setting"),
+		Key:           types.SettingKeyEmailNotificationConfig,
+		Value:         map[string]interface{}{"enabled": true},
+		EnvironmentID: types.GetEnvironmentID(ctx),
+		BaseModel:     types.GetDefaultBaseModel(ctx),
+	}))
+
+	return f, &emailThreadService{ServiceParams: f.svc.ServiceParams}, ctx
+}
+
+// A console reply is fenced like a reminder: it goes out through a live mailbox, and is refused without reaching
+// Nylas once the mailbox was removed.
+func TestReplyToThread_IsNotSentFromARemovedMailbox(t *testing.T) {
+	f, svc, ctx := replyFixture(t)
+	client, calls := nylasServer(t, `{"data":{"id":"msg-1","thread_id":"pthread-1"}}`)
+	conn := f.connect(ctx, t, "conn_ar", "grant")
+	email := emailtypes.OutboundEmail{IdempotencyKey: "reply:1", From: "ar@flex.test", To: []string{"ap@acme.test"}, Text: "Thanks"}
+
+	_, reached, err := svc.sendThreadReply(ctx, client, conn.ID, "grant", email, "msg-0")
+	require.NoError(t, err)
+	require.True(t, reached)
+	require.Equal(t, 1, *calls)
+
+	conn.Status = types.StatusArchived
+	require.NoError(t, f.conns.Delete(ctx, conn))
+	_, reached, err = svc.sendThreadReply(ctx, client, conn.ID, "grant", email, "msg-0")
+	require.True(t, ierr.IsInvalidOperation(err), "refused: %v", err)
+	require.False(t, reached, "known to have sent nothing")
+	require.Equal(t, 1, *calls, "nothing reaches Nylas from a removed mailbox")
+}
+
+// A console reply is sent only from a mailbox of the invoice's billing entity, the scope a reminder picks its mailbox
+// in: a thread mailbox owned by another entity is refused before anything is sent.
+func TestReplyToThread_MailboxMustBelongToTheInvoicesBillingEntity(t *testing.T) {
+	f, svc, ctx := replyFixture(t)
+	require.NoError(t, f.svc.SettingsRepo.Create(ctx, &settings.Setting{
+		ID:            types.GenerateUUIDWithPrefix("setting"),
+		Key:           types.SettingKeyBillingEntityConfig,
+		Value:         map[string]interface{}{"mode": string(types.BillingEntityModeEnabled)},
+		EnvironmentID: types.GetEnvironmentID(ctx),
+		BaseModel:     types.GetDefaultBaseModel(ctx),
+	}))
+	require.NoError(t, f.svc.InvoiceRepo.Create(ctx, &invoice.Invoice{
+		ID:              "inv_be",
+		BillingEntityID: lo.ToPtr("be_1"),
+		BaseModel:       types.GetDefaultBaseModel(ctx),
+	}))
+
+	grant, err := f.svc.EncryptionService.Encrypt("grant")
+	require.NoError(t, err)
+
+	scoped, err := NewBillingEntityService(f.svc.ServiceParams).ScopeToInvoice(ctx, "inv_be")
+	require.NoError(t, err)
+
+	for owner, allowed := range map[string]bool{"be_1": true, "be_2": false} {
+		conn := &connection.Connection{
+			ID:                  "conn_" + owner,
+			Name:                "AR mailbox",
+			ProviderType:        types.SecretProviderNylas,
+			EnvironmentID:       types.GetEnvironmentID(ctx),
+			BillingEntityID:     lo.ToPtr(owner),
+			EncryptedSecretData: types.ConnectionMetadata{Nylas: &types.NylasConnectionMetadata{GrantID: grant}},
+			Metadata:            map[string]interface{}{types.MailboxMetaSenderStatus: string(types.MailboxStatusConnected)},
+			BaseModel:           types.GetDefaultBaseModel(ctx),
+		}
+		require.NoError(t, f.conns.Create(ctx, conn))
+
+		got, grantID, err := svc.replyMailbox(scoped, conn.ID)
+		if allowed {
+			require.NoError(t, err)
+			require.Equal(t, conn.ID, got.ID)
+			require.Equal(t, "grant", grantID)
+
+			continue
+		}
+
+		require.True(t, ierr.IsInvalidOperation(err), "another entity's mailbox is refused: %v", err)
+		require.ErrorContains(t, err, "thread mailbox is unavailable")
+	}
+
+	_, _, err = svc.replyMailbox(scoped, "")
+	require.True(t, ierr.IsNotFound(err), "a thread without a mailbox is refused: %v", err)
+}
+
+// Console replies hold a writer connection while they send, so only a few send at once; one beyond that waits for a
+// slot and, if none frees up, is refused before its log exists, so the same key can be sent again.
+func TestReplyToThread_SendsAreBoundedPerProcess(t *testing.T) {
+	_, svc, ctx := replyFixture(t)
+	for range cap(replySendSlots) {
+		replySendSlots <- struct{}{} // every slot is taken by a reply already sending
+
+		t.Cleanup(func() { <-replySendSlots })
+	}
+
+	// The request gives up waiting for a slot, as it would once replySendWait passed.
+	waiting, cancel := context.WithCancel(ctx)
+	cancel()
+
+	_, err := svc.ReplyToThread(waiting, "inv_1", "thr_1", "key-1", &dto.SendEmailThreadReplyRequest{BodyText: "We will look into it."})
+	require.True(t, ierr.IsServiceUnavailable(err), "refused for a retry: %v", err)
+
+	sum := sha256.Sum256([]byte("key-1"))
+	replayed, err := svc.replayThreadReply(ctx, "inv_1", "reply:thr_1:"+hex.EncodeToString(sum[:16]))
+	require.NoError(t, err, "no log is left, so the same key can be sent again")
+	require.Nil(t, replayed)
+
+	<-replySendSlots // one reply finishes
+
+	release, err := acquireReplySendSlot(ctx)
+	require.NoError(t, err, "a freed slot is taken")
+	release()
+
+	replySendSlots <- struct{}{} // so cleanup frees exactly the slots this test took
+}
+
+// A reply Nylas may have accepted is failed with a reason that says so: a retry with the same key says to check the
+// conversation. A rejection or rate limit sent nothing, and its retry is told to send a new reply.
+func TestReplyToThread_ReplyThatMayHaveGoneOutIsNotOfferedAgain(t *testing.T) {
+	f, svc, ctx := replyFixture(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	t.Cleanup(srv.Close)
+
+	conn := f.connect(ctx, t, "conn_ar", "grant")
+
+	_, reached, sendErr := svc.sendThreadReply(ctx, testNylasClient(t, srv.URL), conn.ID, "grant", emailtypes.OutboundEmail{IdempotencyKey: "reply:1"}, "")
+	require.True(t, reached)
+	require.True(t, replySendUncertain(sendErr), "a 5xx may have been sent: %v", sendErr)
+
+	key := "reply:thr_1:abc"
+	log := &emaillog.EmailLog{
+		ID:             "elog_reply",
+		EnvironmentID:  types.GetEnvironmentID(ctx),
+		EntityType:     types.SystemEntityTypeInvoice,
+		EntityID:       "inv_1",
+		TemplateKey:    types.EmailTemplateDunningReply,
+		Provider:       types.EmailProviderNylas,
+		DeliveryStatus: types.EmailDeliveryStatusQueued,
+		IdempotencyKey: &key,
+		EmailThreadID:  lo.ToPtr("thr_1"),
+		BaseModel:      types.GetDefaultBaseModel(ctx),
+	}
+	log = failReplyMaybeSent(log, sendErr.Error())
+	require.NoError(t, f.logs.Create(ctx, log)) // as abandonThreadReply leaves it (TestEchoOfAPossiblySentConsoleReplyRecordsTheAnswer)
+
+	// A concurrent request with the same key, refused at the log's unique key, is answered as a retry.
+	dup := *log
+	dup.ID = "elog_reply_dup"
+	_, err := svc.reserveThreadReply(ctx, "inv_1", &dup)
+	require.ErrorContains(t, err, "reply already attempted")
+
+	_, err = svc.replayThreadReply(ctx, "inv_other", key)
+	require.True(t, ierr.IsNotFound(err), "not shown under another invoice: %v", err)
+	_, err = svc.replayThreadReply(ctx, "inv_1", key)
+	require.ErrorContains(t, err, "reply already attempted")
+	require.Contains(t, errors.FlattenHints(err), "may already have been sent")
+
+	rejectedKey := "reply:thr_1:def"
+	rejected := emaillog.NewEmailLogBuilder(log).WithDeliveryStatus(types.EmailDeliveryStatusFailed).WithStatusReason("rejected").Build()
+	rejected.ID, rejected.IdempotencyKey = "elog_reply_rejected", &rejectedKey
+	require.NoError(t, f.logs.Create(ctx, rejected))
+	_, err = svc.replayThreadReply(ctx, "inv_1", rejectedKey)
+	require.ErrorContains(t, err, "reply already attempted")
+	require.Contains(t, errors.FlattenHints(err), "did not go through", "a definite failure is not reported as maybe sent")
+
+	require.False(t, replySendUncertain(ierr.NewError("rejected").Mark(ierr.ErrValidation)), "a 4xx sent nothing")
+}
+
+// Invoice email keys are chosen by clients and share one key space with console replies: an invoice email under a
+// reply's key is not replayed as the reply.
+func TestReplyToThread_InvoiceEmailUnderAReplyKeyIsNotReplayed(t *testing.T) {
+	f, svc, ctx := replyFixture(t)
+	key := "reply:thr_1:taken"
+	require.NoError(t, f.logs.Create(ctx, &emaillog.EmailLog{
+		ID:             "elog_invoice",
+		EnvironmentID:  types.GetEnvironmentID(ctx),
+		EntityType:     types.SystemEntityTypeInvoice,
+		EntityID:       "inv_1",
+		TemplateKey:    types.EmailTemplateInvoiceFinalized,
+		Provider:       types.EmailProviderResend,
+		DeliveryStatus: types.EmailDeliveryStatusSent,
+		SentAt:         lo.ToPtr(time.Now()), // as complete as a sent reply's log
+		IdempotencyKey: &key,
+		Metadata:       types.Metadata{},
+		BaseModel:      types.GetDefaultBaseModel(ctx),
+	}))
+
+	_, err := svc.replayThreadReply(ctx, "inv_1", key)
+	require.True(t, ierr.IsVersionConflict(err), "an invoice email is not replayed as a reply: %v", err)
 }
