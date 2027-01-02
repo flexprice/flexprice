@@ -25,7 +25,9 @@ func NewRollupConfigRepository(client postgres.IClient, shared cache.BaseCache) 
 	return &rollupConfigRepository{client: client, cache: shared}
 }
 
-type rollupCacheEntry struct{ Config *usageanalytics.RollupConfig }
+type rollupCacheEntry struct {
+	Config *usageanalytics.RollupConfig
+}
 
 func (r *rollupConfigRepository) LookupForIngestion(ctx context.Context) (*usageanalytics.RollupConfig, error) {
 	if r.cache == nil || r.client.TxFromContext(ctx) != nil {
@@ -66,9 +68,13 @@ func (r *rollupConfigRepository) invalidateAfterCommit(ctx context.Context) {
 func (r *rollupConfigRepository) Lookup(ctx context.Context) (*usageanalytics.RollupConfig, error) {
 	span := StartRepositorySpan(ctx, "analytics_rollup_config", "lookup", nil)
 	defer FinishSpan(span)
+
 	row, err := r.client.Reader(ctx).AnalyticsRollupConfig.Query().Where(
-		cfg.TenantID(types.GetTenantID(ctx)), cfg.EnvironmentID(types.GetEnvironmentID(ctx)),
-		cfg.StatusIn(string(types.StatusPublished), string(types.StatusArchived))).Only(ctx)
+		cfg.TenantID(types.GetTenantID(ctx)),
+		cfg.EnvironmentID(types.GetEnvironmentID(ctx)),
+		cfg.StatusIn(string(types.StatusPublished), string(types.StatusArchived)),
+	).
+		Only(ctx)
 	if ent.IsNotFound(err) {
 		SetSpanSuccess(span)
 		return nil, nil
@@ -77,17 +83,27 @@ func (r *rollupConfigRepository) Lookup(ctx context.Context) (*usageanalytics.Ro
 		SetSpanError(span, err)
 		return nil, ierr.WithError(err).WithHint("Failed to load analytics rollup configuration").Mark(ierr.ErrDatabase)
 	}
+
 	SetSpanSuccess(span)
+
 	return usageanalytics.RollupConfigFromEnt(row), nil
 }
 
 func (r *rollupConfigRepository) Create(ctx context.Context, c *usageanalytics.RollupConfig) (*usageanalytics.RollupConfig, error) {
 	span := StartRepositorySpan(ctx, "analytics_rollup_config", "create", nil)
 	defer FinishSpan(span)
+
 	row, err := r.client.Writer(ctx).AnalyticsRollupConfig.Create().
-		SetID(c.ID).SetTenantID(types.GetTenantID(ctx)).SetEnvironmentID(types.GetEnvironmentID(ctx)).
-		SetPropertySlots(c.PropertySlots).SetNillableLiveIngestionFrom(c.LiveIngestionFrom).
-		SetCreatedBy(c.CreatedBy).SetUpdatedBy(c.UpdatedBy).SetCreatedAt(c.CreatedAt).SetUpdatedAt(c.UpdatedAt).Save(ctx)
+		SetID(c.ID).
+		SetTenantID(types.GetTenantID(ctx)).
+		SetEnvironmentID(types.GetEnvironmentID(ctx)).
+		SetPropertyMappings(c.PropertyMappings).
+		SetNillableLiveIngestionFrom(c.LiveIngestionFrom).
+		SetCreatedBy(c.CreatedBy).
+		SetUpdatedBy(c.UpdatedBy).
+		SetCreatedAt(c.CreatedAt).
+		SetUpdatedAt(c.UpdatedAt).
+		Save(ctx)
 	if err != nil {
 		SetSpanError(span, err)
 		if ent.IsConstraintError(err) {
@@ -95,23 +111,35 @@ func (r *rollupConfigRepository) Create(ctx context.Context, c *usageanalytics.R
 		}
 		return nil, ierr.WithError(err).WithHint("Failed to create rollup configuration").Mark(ierr.ErrDatabase)
 	}
+
 	r.invalidateAfterCommit(ctx)
 	SetSpanSuccess(span)
+
 	return usageanalytics.RollupConfigFromEnt(row), nil
 }
 
 func (r *rollupConfigRepository) UpdateRollupState(ctx context.Context, c *usageanalytics.RollupConfig) (*usageanalytics.RollupConfig, error) {
 	span := StartRepositorySpan(ctx, "analytics_rollup_config", "update_rollup_state", map[string]any{"id": c.ID})
 	defer FinishSpan(span)
+
 	update := r.client.Writer(ctx).AnalyticsRollupConfig.UpdateOneID(c.ID).
-		Where(cfg.TenantID(types.GetTenantID(ctx)), cfg.EnvironmentID(types.GetEnvironmentID(ctx)), cfg.Version(c.Version)).
+		Where(
+			cfg.TenantID(types.GetTenantID(ctx)),
+			cfg.EnvironmentID(types.GetEnvironmentID(ctx)),
+			cfg.Version(c.Version),
+		).
 		SetBackfillComplete(false).
-		SetUpdatedBy(types.GetUserID(ctx)).SetUpdatedAt(clock.Now()).SetStatus(string(c.Status)).AddVersion(1)
+		SetUpdatedBy(types.GetUserID(ctx)).
+		SetUpdatedAt(clock.Now()).
+		SetStatus(string(c.Status)).
+		AddVersion(1)
+
 	if c.Status == types.StatusArchived {
 		update.ClearLiveIngestionFrom()
 	} else {
 		update.SetNillableLiveIngestionFrom(c.LiveIngestionFrom)
 	}
+
 	row, err := update.Save(ctx)
 	if err != nil {
 		SetSpanError(span, err)
@@ -120,17 +148,26 @@ func (r *rollupConfigRepository) UpdateRollupState(ctx context.Context, c *usage
 		}
 		return nil, ierr.WithError(err).WithHint("Failed to update rollup configuration").Mark(ierr.ErrDatabase)
 	}
+
 	r.invalidateAfterCommit(ctx)
 	SetSpanSuccess(span)
+
 	return usageanalytics.RollupConfigFromEnt(row), nil
 }
 
 func (r *rollupConfigRepository) MarkBackfilled(ctx context.Context, id string, version int64) error {
 	span := StartRepositorySpan(ctx, "analytics_rollup_config", "mark_backfilled", nil)
 	defer FinishSpan(span)
+
 	err := r.client.Writer(ctx).AnalyticsRollupConfig.UpdateOneID(id).
-		Where(cfg.TenantID(types.GetTenantID(ctx)), cfg.EnvironmentID(types.GetEnvironmentID(ctx)), cfg.Version(version), cfg.Status(string(types.StatusPublished))).
-		SetBackfillComplete(true).Exec(ctx)
+		Where(
+			cfg.TenantID(types.GetTenantID(ctx)),
+			cfg.EnvironmentID(types.GetEnvironmentID(ctx)),
+			cfg.Version(version),
+			cfg.Status(string(types.StatusPublished)),
+		).
+		SetBackfillComplete(true).
+		Exec(ctx)
 	if err != nil {
 		SetSpanError(span, err)
 		if ent.IsNotFound(err) {
@@ -138,7 +175,9 @@ func (r *rollupConfigRepository) MarkBackfilled(ctx context.Context, id string, 
 		}
 		return ierr.WithError(err).WithHint("Failed to publish analytics backfill").Mark(ierr.ErrDatabase)
 	}
+
 	r.invalidateAfterCommit(ctx)
 	SetSpanSuccess(span)
+
 	return nil
 }

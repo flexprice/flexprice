@@ -10,9 +10,11 @@ import (
 
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
+	"entgo.io/ent/dialect/sql/sqljson"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/analyticsrollupconfig"
 	"github.com/flexprice/flexprice/ent/predicate"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 // AnalyticsRollupConfigUpdate is the builder for updating AnalyticsRollupConfig entities.
@@ -68,9 +70,15 @@ func (_u *AnalyticsRollupConfigUpdate) ClearUpdatedBy() *AnalyticsRollupConfigUp
 	return _u
 }
 
-// SetPropertySlots sets the "property_slots" field.
-func (_u *AnalyticsRollupConfigUpdate) SetPropertySlots(v map[string]string) *AnalyticsRollupConfigUpdate {
-	_u.mutation.SetPropertySlots(v)
+// SetPropertyMappings sets the "property_mappings" field.
+func (_u *AnalyticsRollupConfigUpdate) SetPropertyMappings(v []types.PropertyMapping) *AnalyticsRollupConfigUpdate {
+	_u.mutation.SetPropertyMappings(v)
+	return _u
+}
+
+// AppendPropertyMappings appends value to the "property_mappings" field.
+func (_u *AnalyticsRollupConfigUpdate) AppendPropertyMappings(v []types.PropertyMapping) *AnalyticsRollupConfigUpdate {
+	_u.mutation.AppendPropertyMappings(v)
 	return _u
 }
 
@@ -197,8 +205,13 @@ func (_u *AnalyticsRollupConfigUpdate) sqlSave(ctx context.Context) (_node int, 
 	if _u.mutation.EnvironmentIDCleared() {
 		_spec.ClearField(analyticsrollupconfig.FieldEnvironmentID, field.TypeString)
 	}
-	if value, ok := _u.mutation.PropertySlots(); ok {
-		_spec.SetField(analyticsrollupconfig.FieldPropertySlots, field.TypeJSON, value)
+	if value, ok := _u.mutation.PropertyMappings(); ok {
+		_spec.SetField(analyticsrollupconfig.FieldPropertyMappings, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedPropertyMappings(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, analyticsrollupconfig.FieldPropertyMappings, value)
+		})
 	}
 	if value, ok := _u.mutation.LiveIngestionFrom(); ok {
 		_spec.SetField(analyticsrollupconfig.FieldLiveIngestionFrom, field.TypeTime, value)
@@ -275,9 +288,15 @@ func (_u *AnalyticsRollupConfigUpdateOne) ClearUpdatedBy() *AnalyticsRollupConfi
 	return _u
 }
 
-// SetPropertySlots sets the "property_slots" field.
-func (_u *AnalyticsRollupConfigUpdateOne) SetPropertySlots(v map[string]string) *AnalyticsRollupConfigUpdateOne {
-	_u.mutation.SetPropertySlots(v)
+// SetPropertyMappings sets the "property_mappings" field.
+func (_u *AnalyticsRollupConfigUpdateOne) SetPropertyMappings(v []types.PropertyMapping) *AnalyticsRollupConfigUpdateOne {
+	_u.mutation.SetPropertyMappings(v)
+	return _u
+}
+
+// AppendPropertyMappings appends value to the "property_mappings" field.
+func (_u *AnalyticsRollupConfigUpdateOne) AppendPropertyMappings(v []types.PropertyMapping) *AnalyticsRollupConfigUpdateOne {
+	_u.mutation.AppendPropertyMappings(v)
 	return _u
 }
 
@@ -434,8 +453,13 @@ func (_u *AnalyticsRollupConfigUpdateOne) sqlSave(ctx context.Context) (_node *A
 	if _u.mutation.EnvironmentIDCleared() {
 		_spec.ClearField(analyticsrollupconfig.FieldEnvironmentID, field.TypeString)
 	}
-	if value, ok := _u.mutation.PropertySlots(); ok {
-		_spec.SetField(analyticsrollupconfig.FieldPropertySlots, field.TypeJSON, value)
+	if value, ok := _u.mutation.PropertyMappings(); ok {
+		_spec.SetField(analyticsrollupconfig.FieldPropertyMappings, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedPropertyMappings(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, analyticsrollupconfig.FieldPropertyMappings, value)
+		})
 	}
 	if value, ok := _u.mutation.LiveIngestionFrom(); ok {
 		_spec.SetField(analyticsrollupconfig.FieldLiveIngestionFrom, field.TypeTime, value)

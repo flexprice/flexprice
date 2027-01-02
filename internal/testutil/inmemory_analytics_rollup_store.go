@@ -3,7 +3,7 @@ package testutil
 import (
 	"context"
 	"errors"
-	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -27,7 +27,7 @@ func cloneRollup(c *usageanalytics.RollupConfig) *usageanalytics.RollupConfig {
 		return nil
 	}
 	out := *c
-	out.PropertySlots = maps.Clone(c.PropertySlots)
+	out.PropertyMappings = slices.Clone(c.PropertyMappings)
 	return &out
 }
 

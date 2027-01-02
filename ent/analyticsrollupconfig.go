@@ -11,6 +11,7 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
 	"github.com/flexprice/flexprice/ent/analyticsrollupconfig"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 // AnalyticsRollupConfig is the model entity for the AnalyticsRollupConfig schema.
@@ -32,8 +33,8 @@ type AnalyticsRollupConfig struct {
 	UpdatedBy string `json:"updated_by,omitempty"`
 	// EnvironmentID holds the value of the "environment_id" field.
 	EnvironmentID string `json:"environment_id,omitempty"`
-	// PropertySlots holds the value of the "property_slots" field.
-	PropertySlots map[string]string `json:"property_slots,omitempty"`
+	// PropertyMappings holds the value of the "property_mappings" field.
+	PropertyMappings []types.PropertyMapping `json:"property_mappings,omitempty"`
 	// LiveIngestionFrom holds the value of the "live_ingestion_from" field.
 	LiveIngestionFrom *time.Time `json:"live_ingestion_from,omitempty"`
 	// BackfillComplete holds the value of the "backfill_complete" field.
@@ -48,7 +49,7 @@ func (*AnalyticsRollupConfig) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case analyticsrollupconfig.FieldPropertySlots:
+		case analyticsrollupconfig.FieldPropertyMappings:
 			values[i] = new([]byte)
 		case analyticsrollupconfig.FieldBackfillComplete:
 			values[i] = new(sql.NullBool)
@@ -121,12 +122,12 @@ func (_m *AnalyticsRollupConfig) assignValues(columns []string, values []any) er
 			} else if value.Valid {
 				_m.EnvironmentID = value.String
 			}
-		case analyticsrollupconfig.FieldPropertySlots:
+		case analyticsrollupconfig.FieldPropertyMappings:
 			if value, ok := values[i].(*[]byte); !ok {
-				return fmt.Errorf("unexpected type %T for field property_slots", values[i])
+				return fmt.Errorf("unexpected type %T for field property_mappings", values[i])
 			} else if value != nil && len(*value) > 0 {
-				if err := json.Unmarshal(*value, &_m.PropertySlots); err != nil {
-					return fmt.Errorf("unmarshal field property_slots: %w", err)
+				if err := json.Unmarshal(*value, &_m.PropertyMappings); err != nil {
+					return fmt.Errorf("unmarshal field property_mappings: %w", err)
 				}
 			}
 		case analyticsrollupconfig.FieldLiveIngestionFrom:
@@ -205,8 +206,8 @@ func (_m *AnalyticsRollupConfig) String() string {
 	builder.WriteString("environment_id=")
 	builder.WriteString(_m.EnvironmentID)
 	builder.WriteString(", ")
-	builder.WriteString("property_slots=")
-	builder.WriteString(fmt.Sprintf("%v", _m.PropertySlots))
+	builder.WriteString("property_mappings=")
+	builder.WriteString(fmt.Sprintf("%v", _m.PropertyMappings))
 	builder.WriteString(", ")
 	if v := _m.LiveIngestionFrom; v != nil {
 		builder.WriteString("live_ingestion_from=")

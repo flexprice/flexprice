@@ -30027,14 +30027,14 @@
       },
       "CreateAnalyticsRollupConfig": {
         "required": [
-          "property_slots"
+          "property_mappings"
         ],
         "type": "object",
         "properties": {
-          "property_slots": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "string"
+          "property_mappings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/types.PropertyMapping"
             }
           }
         }
@@ -52558,6 +52558,20 @@
         ],
         "x-speakeasy-name-override": "PriceOverrideSource"
       },
+      "types.PropertyMapping": {
+        "type": "object",
+        "properties": {
+          "column": {
+            "type": "string",
+            "example": "property_1"
+          },
+          "event_property": {
+            "type": "string",
+            "example": "project_id"
+          }
+        },
+        "x-speakeasy-name-override": "PropertyMapping"
+      },
       "types.ReminderStatus": {
         "type": "string",
         "enum": [
@@ -52981,10 +52995,10 @@
           "live_ingestion_from": {
             "type": "string"
           },
-          "property_slots": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "string"
+          "property_mappings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/types.PropertyMapping"
             }
           },
           "status": {

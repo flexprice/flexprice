@@ -13,7 +13,9 @@ import (
 func TestAnalyticsBackfillRebuildUsesDailyRepository(t *testing.T) {
 	ctx := usageRollupCtx()
 	configs := &testutil.InMemoryRollupConfigStore{}
-	_, err := NewAnalyticsRollupConfigService(configs).Create(ctx, map[string]string{"property_1": "project"})
+	_, err := NewAnalyticsRollupConfigService(configs).Create(ctx, []types.PropertyMapping{
+		{Column: "property_1", EventProperty: "project"},
+	})
 	require.NoError(t, err)
 	daily := &testutil.InMemoryAnalyticsRollupDailyStore{}
 	activities := AnalyticsBackfillActivities{Params: ServiceParams{RollupConfigs: configs, AnalyticsRollupDailyRepo: daily}}

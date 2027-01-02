@@ -763,7 +763,9 @@ func (s *UsageAnalyticsSuite) TestRollupReusesSubscriptionCustomerZones() {
 	queries := &rollupQuerySpy{Repository: params.UsageAnalyticsRepo}
 	params.UsageAnalyticsRepo = queries
 	configs := &testutil.InMemoryRollupConfigStore{}
-	cfg, err := NewAnalyticsRollupConfigService(configs).Create(ctx, map[string]string{"property_3": "user"})
+	cfg, err := NewAnalyticsRollupConfigService(configs).Create(ctx, []types.PropertyMapping{
+		{Column: "property_3", EventProperty: "user"},
+	})
 	s.Require().NoError(err)
 	s.Require().NoError(configs.MarkBackfilled(ctx, cfg.ID, cfg.Version))
 	s.svc = NewUsageAnalyticsService(params, configs)
@@ -789,7 +791,9 @@ func (s *UsageAnalyticsSuite) TestRollupConfiguration() {
 	repo := &testutil.InMemoryRollupConfigStore{}
 	cfg := NewAnalyticsRollupConfigService(repo)
 	s.svc = NewUsageAnalyticsService(s.params, repo)
-	req := map[string]string{"property_3": "user"}
+	req := []types.PropertyMapping{
+		{Column: "property_3", EventProperty: "user"},
+	}
 	_, err := cfg.Create(ctx, req)
 	s.Require().NoError(err)
 	s.Require().NoError(cfg.Delete(ctx))
@@ -821,7 +825,9 @@ func (s *UsageAnalyticsSuite) TestRollupConfiguration() {
 func (s *UsageAnalyticsSuite) TestRollupValidatesOnlyIncludedMeters() {
 	ctx := s.GetContext()
 	repo := &testutil.InMemoryRollupConfigStore{}
-	cfg, err := NewAnalyticsRollupConfigService(repo).Create(ctx, map[string]string{"property_1": "user"})
+	cfg, err := NewAnalyticsRollupConfigService(repo).Create(ctx, []types.PropertyMapping{
+		{Column: "property_1", EventProperty: "user"},
+	})
 	s.Require().NoError(err)
 	s.Require().NoError(repo.MarkBackfilled(ctx, cfg.ID, cfg.Version))
 	s.svc = NewUsageAnalyticsService(s.params, repo)
