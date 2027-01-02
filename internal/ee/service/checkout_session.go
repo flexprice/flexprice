@@ -946,6 +946,17 @@ func (s *checkoutSessionService) StartPayFirstCheckoutSession(
 	session.CheckoutInvoiceID = lo.ToPtr(draftInvoiceID)
 
 	if err := s.CheckoutSessionRepo.Create(ctx, session); err != nil {
+		owner, ownerErr := s.CheckoutSessionRepo.GetByCheckoutInvoiceID(types.WithForceWriter(ctx), draftInvoiceID)
+		if ownerErr != nil {
+			s.Logger.Error(ctx, "failed to check whether another checkout session owns the draft invoice",
+				"invoice_id", draftInvoiceID,
+				"error", ownerErr,
+			)
+		}
+		if owner != nil {
+			return nil, err
+		}
+
 		// Compute already debited prepaid credits; archiving alone would not return them.
 		s.voidCheckoutInvoiceIfPartiallyPaid(ctx, session, draftInvoiceID)
 		if delErr := archiveDraftInvoice(ctx, s.ServiceParams, draftInvoiceID); delErr != nil {

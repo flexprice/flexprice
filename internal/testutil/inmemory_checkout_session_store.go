@@ -41,6 +41,16 @@ func (s *InMemoryCheckoutSessionStore) Create(ctx context.Context, session *doma
 			}
 		}
 	}
+	if session.CheckoutInvoiceID != nil {
+		owner, err := s.GetByCheckoutInvoiceID(ctx, *session.CheckoutInvoiceID)
+		if err != nil {
+			return err
+		}
+		if owner != nil {
+			return ierr.NewError("active checkout session for this invoice already exists").
+				Mark(ierr.ErrAlreadyExists)
+		}
+	}
 	return s.InMemoryStore.Create(ctx, session.ID, cloneCheckoutSession(session))
 }
 
