@@ -132,7 +132,9 @@ func discountedLineItems(inv *invoice.Invoice, lineItemCoupon dto.InvoiceLineIte
 		if !sameLine || !li.Amount.IsPositive() {
 			continue
 		}
-		if association == nil || association.Overlaps(*li.PeriodStart, *li.PeriodEnd) {
+		// A charge added through the API may have no dates of its own; it then runs for the invoice's period.
+		start, end := lo.CoalesceOrEmpty(li.PeriodStart, inv.PeriodStart), lo.CoalesceOrEmpty(li.PeriodEnd, inv.PeriodEnd)
+		if association == nil || association.Overlaps(lo.FromPtr(start), lo.FromPtr(end)) {
 			covered = append(covered, li)
 		}
 	}
@@ -144,8 +146,12 @@ func discountedLineItems(inv *invoice.Invoice, lineItemCoupon dto.InvoiceLineIte
 	if c.Cadence != types.CouponCadenceOnce || len(covered) == 0 {
 		return covered
 	}
-	first := lo.MinBy(covered, func(a, b *invoice.InvoiceLineItem) bool { return a.PeriodStart.Before(*b.PeriodStart) })
-	return lo.Filter(covered, func(li *invoice.InvoiceLineItem, _ int) bool { return li.PeriodStart.Equal(*first.PeriodStart) })
+	first := lo.MinBy(covered, func(a, b *invoice.InvoiceLineItem) bool {
+		return lo.FromPtr(a.PeriodStart).Before(lo.FromPtr(b.PeriodStart))
+	})
+	return lo.Filter(covered, func(li *invoice.InvoiceLineItem, _ int) bool {
+		return lo.FromPtr(li.PeriodStart).Equal(lo.FromPtr(first.PeriodStart))
+	})
 }
 
 // couponPreparation is the outcome of the pure computation phase: the totals,

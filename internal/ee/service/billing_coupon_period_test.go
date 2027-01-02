@@ -334,6 +334,26 @@ func (s *BillingCouponPeriodSuite) TestLineCouponDiscountsEveryCoveredPeriod() {
 	}
 }
 
+func (s *BillingCouponPeriodSuite) TestChargeWithoutDatesRunsForTheInvoicePeriod() {
+	for _, tc := range []struct {
+		cadence types.CouponCadence
+		start   time.Time
+		want    string
+	}{
+		{types.CouponCadenceForever, couponDay(3, 1), "50"},
+		{types.CouponCadenceOnce, couponDay(3, 1), "50"},
+		{types.CouponCadenceForever, couponDay(4, 1), "0"},
+	} {
+		sub := s.quarterlySub(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION))
+		s.attach(sub, &sub.LineItems[0].ID, coupon.Coupon{PercentageOff: lo.ToPtr(dec("50")), Cadence: tc.cadence}, tc.start, nil)
+		charge := monthlyCharge(sub, couponDay(1, 1))
+		charge.PeriodStart, charge.PeriodEnd = nil, nil
+
+		_, got, _ := s.bill(sub, couponDay(1, 1), couponDay(4, 1), []dto.CreateInvoiceLineItemRequest{charge}, nil)
+		s.Equal([]string{tc.want}, got, "%s from %s", tc.cadence, tc.start)
+	}
+}
+
 func (s *BillingCouponPeriodSuite) TestRepeatedLineCouponAddedAfterTheQuarterWasBilled() {
 	for periods, want := range map[int][]string{2: {"0", "0", "0"}, 3: {"50", "0", "0"}} {
 		sub := s.quarterlySub(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION))
