@@ -2,6 +2,7 @@ package clickhouse
 
 import (
 	"context"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/clickhouse"
 	"github.com/flexprice/flexprice/internal/domain/usageanalytics"
@@ -68,4 +69,14 @@ func (r *meterUsageExpandedRepository) BulkInsert(ctx context.Context, rows []us
 	}
 	SetSpanSuccess(span)
 	return nil
+}
+
+// ListDailyRollupPartitionsToRebuild finds affected partitions even when an earlier run completed expansion.
+func (r *meterUsageExpandedRepository) ListDailyRollupPartitionsToRebuild(ctx context.Context) ([]time.Time, error) {
+	tenant, env := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
+	const query = `SELECT arraySort(groupUniqArray(toStartOfDay(local_day_start, 'UTC')))
+ FROM meter_usage_expanded WHERE tenant_id=? AND environment_id=? AND is_backfill=1`
+	var partitionDates []time.Time
+	err := r.store.GetConn().QueryRow(backfillQuery(ctx), query, tenant, env).Scan(&partitionDates)
+	return partitionDates, err
 }

@@ -119,6 +119,7 @@ type ServiceParams struct {
 	RawEventRepo                 events.RawEventRepository
 	MeterUsageRepo               events.MeterUsageRepository
 	MeterUsageExpandedRepo       usageanalytics.MeterUsageExpandedRepository
+	AnalyticsRollupDailyRepo     usageanalytics.AnalyticsRollupDailyRepository
 	RollupConfigs                usageanalytics.RollupConfigRepository
 	UsageAnalyticsRepo           usageanalytics.Repository
 	MeterUsageCheckpointRepo     meterusagecheckpoint.Repository
@@ -263,6 +264,7 @@ func NewServiceParams(
 	rawEventRepo events.RawEventRepository,
 	meterUsageRepo events.MeterUsageRepository,
 	meterUsageExpandedRepo usageanalytics.MeterUsageExpandedRepository,
+	analyticsRollupDailyRepo usageanalytics.AnalyticsRollupDailyRepository,
 	rollupConfigs usageanalytics.RollupConfigRepository,
 	usageAnalyticsRepo usageanalytics.Repository,
 	meterUsageCheckpointRepo meterusagecheckpoint.Repository,
@@ -377,6 +379,7 @@ func NewServiceParams(
 		RawEventRepo:                 rawEventRepo,
 		MeterUsageRepo:               meterUsageRepo,
 		MeterUsageExpandedRepo:       meterUsageExpandedRepo,
+		AnalyticsRollupDailyRepo:     analyticsRollupDailyRepo,
 		RollupConfigs:                rollupConfigs,
 		UsageAnalyticsRepo:           usageAnalyticsRepo,
 		MeterUsageCheckpointRepo:     meterUsageCheckpointRepo,

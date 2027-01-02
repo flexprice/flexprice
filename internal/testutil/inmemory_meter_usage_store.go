@@ -3,6 +3,7 @@ package testutil
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -1444,3 +1445,11 @@ func sortedByCount(counts map[string]uint64) []string {
 
 // Ensure interface compliance
 var _ events.MeterUsageRepository = (*InMemoryMeterUsageStore)(nil)
+
+// Backfill pagination is covered by ClickHouse integration tests.
+func (*InMemoryMeterUsageStore) ListMeterUsageDaysToBackfill(context.Context, time.Time) ([]time.Time, error) {
+	return nil, errors.ErrUnsupported
+}
+func (*InMemoryMeterUsageStore) ReadMeterUsagePage(context.Context, time.Time, time.Time, *events.BackfillCursor) ([]*events.MeterUsage, *events.BackfillCursor, error) {
+	return nil, nil, errors.ErrUnsupported
+}

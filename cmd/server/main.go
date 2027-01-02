@@ -176,6 +176,7 @@ func main() {
 			repository.NewMeterUsageRepository,
 			repository.NewRollupConfigRepository,
 			repository.NewMeterUsageExpandedRepository,
+			repository.NewAnalyticsRollupDailyRepository,
 			repository.NewUsageAnalyticsRepository,
 			repository.NewActivityRepository,
 			repository.NewMeterRepository,

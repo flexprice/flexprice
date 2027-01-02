@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/ent"
-	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/flexprice/flexprice/internal/types"
 )
 
@@ -47,15 +46,4 @@ type RollupConfigRepository interface {
 	Create(ctx context.Context, c *RollupConfig) (*RollupConfig, error)
 	MarkBackfilled(ctx context.Context, id string, version int64) error
 	UpdateRollupState(ctx context.Context, c *RollupConfig) (*RollupConfig, error)
-}
-
-type ExpandedUsage struct {
-	Record        *events.MeterUsage
-	LocalDayStart time.Time
-	IsBackfill    bool
-	Slots         [8]string
-}
-
-type MeterUsageExpandedRepository interface {
-	BulkInsert(ctx context.Context, rows []ExpandedUsage) error
 }
