@@ -43,6 +43,20 @@ Internal domain milestones enqueue messages onto **system-events Kafka topics** 
 3. **WebhookPublisher** (backed by shared Kafka producer) emits final envelope (potential persistence of `systemevent` aggregates — follow `publisher` package interplay with `repository/ent/SystemEvent`).
 4. **Svix integration** optionally delivers routed events (see Svix handlers in webhook API endpoints for dashboard onboarding). The dashboard endpoint (`GET /v1/webhooks/dashboard`) requires webhook write permission.
 
+### Other readers of the same topic
+
+Outbound webhooks are one of five consumer groups that can read the system-events topic (`webhook.topic`). A new event type reaches all of them, so each must ignore what it does not handle.
+
+| Consumer group | Config section | What it does |
+| --- | --- | --- |
+| `system-events-consumer` | `webhook` | Outbound webhooks, this page |
+| `integration-events-consumer` | `integration_events` | Starts provider syncs |
+| `email-events-consumer` | `email_events` | Emails finalized invoices to customers |
+| `arr-events-consumer` | `arr_events` | Updates ARR facts from contract changes |
+| `accounting-events-consumer` | `accounting_events` | Posts journal entries and syncs contracts |
+
+Each section has an `enabled` switch, on by default. Email also needs `email.enabled` and `email.provider`, which are off by default, so four of the five run on a default install.
+
 ### Async operations
 
 Entire outbound path asynchronous — HTTP API returns before delivery confirmation semantics unless awaiting internal publish only.

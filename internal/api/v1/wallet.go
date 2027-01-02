@@ -1,6 +1,7 @@
 package v1
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 
@@ -100,18 +101,9 @@ func (h *WalletHandler) GetWalletsByCustomerID(c *gin.Context) {
 		return
 	}
 
-	// If expand is requested, add breakdown
 	if expand.Has(types.ExpandCreditsAvailableBreakdown) {
 		for _, w := range wallets {
-			breakdown, err := h.walletService.GetCreditsAvailableBreakdown(c.Request.Context(), w.Wallet.ID)
-			if err != nil {
-				h.logger.Error(c.Request.Context(), "failed to get credits available breakdown",
-					"error", err,
-					"wallet_id", w.Wallet.ID)
-				// Don't fail the request, just log the error and continue without breakdown
-			} else {
-				w.CreditsAvailableBreakdown = breakdown
-			}
+			w.CreditsAvailableBreakdown = h.fetchCreditsAvailableBreakdown(c.Request.Context(), w.Wallet.ID)
 		}
 	}
 
@@ -167,19 +159,10 @@ func (h *WalletHandler) GetCustomerWallets(c *gin.Context) {
 		return
 	}
 
-	// Handle expand: credits_available_breakdown
 	if expand.Has(types.ExpandCreditsAvailableBreakdown) && req.IncludeRealTimeBalance {
 		for _, wallet := range wallets {
 			if wallet.Wallet != nil {
-				breakdown, err := h.walletService.GetCreditsAvailableBreakdown(c.Request.Context(), wallet.Wallet.ID)
-				if err != nil {
-					h.logger.Error(c.Request.Context(), "failed to get credits available breakdown",
-						"error", err,
-						"wallet_id", wallet.Wallet.ID)
-					// Don't fail the request, just log the error and continue without breakdown
-				} else {
-					wallet.CreditsAvailableBreakdown = breakdown
-				}
+				wallet.CreditsAvailableBreakdown = h.fetchCreditsAvailableBreakdown(c.Request.Context(), wallet.Wallet.ID)
 			}
 		}
 	}
@@ -360,17 +343,8 @@ func (h *WalletHandler) GetWalletBalance(c *gin.Context) {
 		return
 	}
 
-	// Handle expand: credits_available_breakdown
 	if expand.Has(types.ExpandCreditsAvailableBreakdown) {
-		breakdown, err := h.walletService.GetCreditsAvailableBreakdown(c.Request.Context(), walletID)
-		if err != nil {
-			h.logger.Error(c.Request.Context(), "failed to get credits available breakdown",
-				"error", err,
-				"wallet_id", walletID)
-			// Don't fail the request, just log the error and continue without breakdown
-		} else {
-			balance.CreditsAvailableBreakdown = breakdown
-		}
+		balance.CreditsAvailableBreakdown = h.fetchCreditsAvailableBreakdown(c.Request.Context(), walletID)
 	}
 
 	c.JSON(http.StatusOK, balance)
@@ -411,17 +385,8 @@ func (h *WalletHandler) GetWalletBalanceForceCached(c *gin.Context) {
 		return
 	}
 
-	// Handle expand: credits_available_breakdown
 	if expand.Has(types.ExpandCreditsAvailableBreakdown) {
-		breakdown, err := h.walletService.GetCreditsAvailableBreakdown(c.Request.Context(), walletID)
-		if err != nil {
-			h.logger.Error(c.Request.Context(), "failed to get credits available breakdown",
-				"error", err,
-				"wallet_id", walletID)
-			// Don't fail the request, just log the error and continue without breakdown
-		} else {
-			balance.CreditsAvailableBreakdown = breakdown
-		}
+		balance.CreditsAvailableBreakdown = h.fetchCreditsAvailableBreakdown(c.Request.Context(), walletID)
 	}
 
 	c.JSON(http.StatusOK, balance)
@@ -647,38 +612,7 @@ func (h *WalletHandler) ListWallets(c *gin.Context) {
 		}
 	}
 
-	resp, err := h.walletService.GetWallets(c.Request.Context(), &filter)
-	if err != nil {
-		h.logger.Error(c.Request.Context(), "Failed to list wallets", "error", err)
-		c.Error(err)
-		return
-	}
-
-	// Convert domain models to DTOs
-	items := make([]*dto.WalletResponse, len(resp.Items))
-	for i, w := range resp.Items {
-		items[i] = dto.FromWallet(w)
-
-		// If expand is requested, add breakdown
-		if expand.Has(types.ExpandCreditsAvailableBreakdown) {
-			breakdown, err := h.walletService.GetCreditsAvailableBreakdown(c.Request.Context(), w.ID)
-			if err != nil {
-				h.logger.Error(c.Request.Context(), "failed to get credits available breakdown",
-					"error", err,
-					"wallet_id", w.ID)
-				// Don't fail the request, just log the error and continue without breakdown
-			} else {
-				items[i].CreditsAvailableBreakdown = breakdown
-			}
-		}
-	}
-
-	response := &types.ListResponse[*dto.WalletResponse]{
-		Items:      items,
-		Pagination: resp.Pagination,
-	}
-
-	c.JSON(http.StatusOK, response)
+	h.respondWithWalletList(c, &filter, expand)
 }
 
 // @Summary Query wallets
@@ -707,7 +641,6 @@ func (h *WalletHandler) QueryWallets(c *gin.Context) {
 		filter.Limit = lo.ToPtr(types.GetDefaultFilter().Limit)
 	}
 
-	// Parse and validate expand parameter
 	var expand types.Expand
 	if filter.QueryFilter != nil && filter.QueryFilter.Expand != nil {
 		expand = types.NewExpand(*filter.QueryFilter.Expand)
@@ -719,36 +652,38 @@ func (h *WalletHandler) QueryWallets(c *gin.Context) {
 		}
 	}
 
-	resp, err := h.walletService.GetWallets(c.Request.Context(), &filter)
+	h.respondWithWalletList(c, &filter, expand)
+}
+
+func (h *WalletHandler) fetchCreditsAvailableBreakdown(ctx context.Context, walletID string) *types.CreditBreakdown {
+	breakdown, err := h.walletService.GetCreditsAvailableBreakdown(ctx, walletID)
+	if err != nil {
+		h.logger.Error(ctx, "failed to get credits available breakdown",
+			"error", err,
+			"wallet_id", walletID)
+		return nil
+	}
+	return breakdown
+}
+
+func (h *WalletHandler) respondWithWalletList(c *gin.Context, filter *types.WalletFilter, expand types.Expand) {
+	resp, err := h.walletService.GetWallets(c.Request.Context(), filter)
 	if err != nil {
 		h.logger.Error(c.Request.Context(), "Failed to list wallets", "error", err)
 		c.Error(err)
 		return
 	}
 
-	// Convert domain models to DTOs
 	items := make([]*dto.WalletResponse, len(resp.Items))
 	for i, w := range resp.Items {
 		items[i] = dto.FromWallet(w)
-
-		// If expand is requested, add breakdown
 		if expand.Has(types.ExpandCreditsAvailableBreakdown) {
-			breakdown, err := h.walletService.GetCreditsAvailableBreakdown(c.Request.Context(), w.ID)
-			if err != nil {
-				h.logger.Error(c.Request.Context(), "failed to get credits available breakdown",
-					"error", err,
-					"wallet_id", w.ID)
-				// Don't fail the request, just log the error and continue without breakdown
-			} else {
-				items[i].CreditsAvailableBreakdown = breakdown
-			}
+			items[i].CreditsAvailableBreakdown = h.fetchCreditsAvailableBreakdown(c.Request.Context(), w.ID)
 		}
 	}
 
-	response := &types.ListResponse[*dto.WalletResponse]{
+	c.JSON(http.StatusOK, &types.ListResponse[*dto.WalletResponse]{
 		Items:      items,
 		Pagination: resp.Pagination,
-	}
-
-	c.JSON(http.StatusOK, response)
+	})
 }

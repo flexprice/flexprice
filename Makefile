@@ -183,7 +183,8 @@ wt-ports:
 # Run Ent schema migrations against local Docker postgres
 .PHONY: migrate-local
 migrate-local:
-	@set -a && [ -f .env.local ] && . ./.env.local; set +a; \
+	@[ -f .env.local ] || { echo "ERROR: .env.local not found. Refusing to migrate, because .env may point at a shared database." >&2; exit 1; }
+	@set -a && . ./.env.local && set +a && \
 	go run ./cmd/migrate postgres
 
 .PHONY: test test-verbose test-coverage
@@ -318,7 +319,7 @@ generate-migration:
 	@echo "SQL migration file generated in migrations/ent/"
 
 # Initialize databases and required topics
-init-db: up migrate-postgres migrate-clickhouse generate-ent migrate-ent seed-db
+init-db: up migrate-postgres migrate-clickhouse generate-ent migrate-local seed-db
 	@echo "Database initialization complete"
 
 # One-off: seed Svix event-types on a new/self-hosted env.
@@ -444,7 +445,7 @@ clean-docker:
 # Full local setup
 .PHONY: setup-local
 setup-local: up init-db init-kafka
-	@echo "Local setup complete. You can now run 'make run-server-local' to start the server"
+	@echo "Local setup complete. The API is running at http://localhost:8080"
 
 # Clean everything and start fresh
 .PHONY: clean-start
@@ -488,7 +489,7 @@ dev-setup:
 	@echo "Step 2: Building FlexPrice application image..."
 	@make build-image
 	@echo "Step 3: Running database migrations and initializing Kafka..."
-	@make migrate-postgres migrate-clickhouse migrate-ent seed-db init-kafka
+	@make migrate-postgres migrate-clickhouse migrate-local seed-db init-kafka
 	@echo "Step 4: Starting FlexPrice services..."
 	@make start-flexprice
 	@echo ""
@@ -936,7 +937,7 @@ fmt-changed:
 test-changed:
 	@scripts/bash/test_changed.sh $(LINT_BASE)
 
-## check-agent-docs: every path an AGENTS.md or SKILL.md names must exist; skill frontmatter is well-formed
+## check-agent-docs: every path and path.go:Symbol an AGENTS.md, docs/map card or SKILL.md names must exist; skill frontmatter is well-formed
 check-agent-docs:
 	@scripts/bash/check_agent_docs.sh
 

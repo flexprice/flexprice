@@ -389,6 +389,9 @@ func (c *contractIngestService) draftRevenue(r *extraction.Result, doc *reviewDo
 		}
 		if termOK {
 			first, last, ok := c.promisePeriod(line, termStart)
+			if line.Recognition == types.RecognitionMethodAsInvoiced {
+				first, last, ok = termStart, termEnd, true
+			}
 			switch {
 			case !ok:
 				flag(line.Source, "Set when “%s” is delivered.", charge.DisplayName)
@@ -397,7 +400,7 @@ func (c *contractIngestService) draftRevenue(r *extraction.Result, doc *reviewDo
 			case first.Before(termStart) || last.After(termEnd):
 				flag(line.Source, "“%s” is delivered outside the contract term, %s to %s.", charge.DisplayName, termStart.Format(messageDateLayout), termEnd.Format(messageDateLayout))
 			}
-			if pob.RecognitionMethod == types.RecognitionMethodStraightLine {
+			if pob.RecognitionMethod != types.RecognitionMethodPointInTime {
 				last = last.AddDate(0, 0, 1)
 			}
 			pob.ServiceStart, pob.ServiceEnd = c.midnight(first, req.Timezone), c.midnight(last, req.Timezone)

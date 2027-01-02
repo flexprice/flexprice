@@ -30,8 +30,6 @@ type reviewDoc struct {
 	Products       map[string]dto.ContractReviewProduct `json:"products,omitempty"`
 	AddedCharges   []types.ContractChargeKind           `json:"added_charges,omitempty"`
 	RemovedCharges []string                             `json:"removed_charges,omitempty"`
-	// Promises are the saved performance obligations; nil means one per charge.
-	Promises *[]dto.ContractReviewPromise `json:"promises,omitempty"`
 	// Revenue holds the revenue lines the reviewer changed, by charge path. A line with no Kind keeps the product's
 	// amount, and one with no Recognition its timing.
 	Revenue map[string]dto.ContractReviewPromise `json:"revenue,omitempty"`
@@ -93,12 +91,7 @@ func (c *contractIngestService) SaveReviewStep(ctx context.Context, contractID s
 		}
 	}
 	if req.Promises != nil {
-		if step == types.ContractReviewStepRevenue {
-			err = c.applyRevenue(out.Result, doc, req.Promises)
-		} else {
-			err = c.applyPromises(ctx, step, doc, len(current.Charges), req.Promises)
-		}
-		if err != nil {
+		if err := c.applyRevenue(step, out.Result, doc, req.Promises); err != nil {
 			return nil, err
 		}
 	}
@@ -256,7 +249,7 @@ func (c *contractIngestService) applyChargeChanges(step types.ContractReviewStep
 	if len(req.AddCharges) == 0 && req.RemovedCharges == nil {
 		return nil
 	}
-	if step != types.ContractReviewStepCharges && step != types.ContractReviewStepProducts {
+	if step != types.ContractReviewStepProducts {
 		return ierr.NewError("charges changed on the wrong step").
 			WithHint("Add and remove charges on the products step").
 			Mark(ierr.ErrValidation)
@@ -350,10 +343,6 @@ func (c *contractIngestService) reviewView(ctx context.Context, contract *domain
 			revenue[i].FirstDay, revenue[i].LastDay = first.Format(dateLayout), last.Format(dateLayout)
 		}
 	}
-	promises := suggested
-	if doc.Promises != nil {
-		promises = *doc.Promises
-	}
 
 	return &dto.ContractReviewResponse{
 		ContractID:        contract.ID(),
@@ -363,69 +352,9 @@ func (c *contractIngestService) reviewView(ctx context.Context, contract *domain
 		Customer:          doc.Customer,
 		Products:          doc.Products,
 		ProductMatches:    matches,
-		Promises:          promises,
 		SuggestedPromises: suggested,
 		Revenue:           revenue,
-		Checks:            c.reviewChecks(&result, promises),
 	}, nil
-}
-
-// reviewChecks lists what does not add up across the reviewed contract: charges that miss the contract value, a
-// charge invoiced at a cadence the term does not divide into, a promise outside the term, and a stated end date the
-// term length contradicts. Each needs the values it compares; a missing one skips the check.
-// TODO(FLE-3155): remove with the response's checks once the portal shows the validations instead.
-func (c *contractIngestService) reviewChecks(r *extraction.Result, promises []dto.ContractReviewPromise) []dto.ContractReviewCheck {
-	checks := []dto.ContractReviewCheck{}
-	termMonths, monthsOK := c.parseInt(r.Term.TermMonths.Value)
-	monthsOK = monthsOK && termMonths > 0
-	termStart, startOK := c.parseDate(r.Term.EffectiveDate.Value)
-	termEnd, endOK := c.parseDate(r.Derived.EndDate.Value)
-
-	if want, err := decimal.NewFromString(r.ContractValue.Value); err == nil && monthsOK {
-		total, priced := decimal.Zero, true
-		for _, ch := range r.Charges {
-			if ch.Removed {
-				continue
-			}
-			v, err := decimal.NewFromString(c.chargeValue(ch, termMonths, r.Billing.Currency.Value))
-			if err != nil {
-				priced = false
-				break
-			}
-			total = total.Add(v)
-		}
-		if priced && !total.Equal(want) {
-			checks = append(checks, dto.ContractReviewCheck{Step: types.ContractReviewStepCharges, Path: contractValuePath,
-				Message: fmt.Sprintf("The charges come to %s over the term, not the contract value of %s.", total, want)})
-		}
-	}
-
-	for i, ch := range r.Charges {
-		if ch.Removed || ch.Kind != types.ContractChargeKindRecurringFixed || !monthsOK {
-			continue
-		}
-		every := types.MonthsPerPeriod(types.BillingPeriod(lo.CoalesceOrEmpty(ch.BillingPeriod.Value, ch.AmountPeriod.Value)))
-		if every > 0 && termMonths%every != 0 {
-			checks = append(checks, dto.ContractReviewCheck{Step: types.ContractReviewStepCharges, Path: c.catalog.chargePath(i) + "." + billingPeriodField,
-				Message: fmt.Sprintf("“%s” is invoiced every %d months, which does not divide the %d-month term.", ch.Name.Value, every, termMonths)})
-		}
-	}
-
-	if startOK && endOK {
-		for i, p := range promises {
-			from, to, ok := c.promisePeriod(p, termStart)
-			if ok && (from.Before(termStart) || to.After(termEnd)) {
-				checks = append(checks, dto.ContractReviewCheck{Step: types.ContractReviewStepPromises, Path: fmt.Sprintf("promises[%d]", i),
-					Message: fmt.Sprintf("“%s” falls outside the contract term, %s to %s.", lo.CoalesceOrEmpty(p.Name, p.ProductName), termStart.Format(dateLayout), termEnd.Format(dateLayout))})
-			}
-		}
-	}
-
-	if stated, ok := c.parseDate(r.Term.EndDate.Value); ok && endOK && !stated.Equal(termEnd) {
-		checks = append(checks, dto.ContractReviewCheck{Step: types.ContractReviewStepTerms, Path: termMonthsPath,
-			Message: fmt.Sprintf("The contract states an end date of %s, but a %d-month term from %s ends on %s.", stated.Format(dateLayout), termMonths, termStart.Format(dateLayout), termEnd.Format(dateLayout))})
-	}
-	return checks
 }
 
 // promisePeriod is when a promise is delivered: its delivery date, its service period, or its duration from the term
@@ -458,7 +387,7 @@ func (c *contractIngestService) productMatches(ctx context.Context, contractID s
 
 // applyProductChoices replaces the product decisions; every key must be a charge of this contract.
 func (c *contractIngestService) applyProductChoices(ctx context.Context, step types.ContractReviewStep, doc *reviewDoc, charges int, choices map[string]dto.ContractReviewProduct) error {
-	if step != types.ContractReviewStepCharges && step != types.ContractReviewStepProducts {
+	if step != types.ContractReviewStepProducts {
 		return ierr.NewError("products saved on the wrong step").
 			WithHint("Save product decisions on the products step").
 			Mark(ierr.ErrValidation)
@@ -480,53 +409,14 @@ func (c *contractIngestService) applyProductChoices(ctx context.Context, step ty
 	return nil
 }
 
-// applyPromises replaces the performance obligations; the old promises step only.
-// TODO(FLE-3155): remove with validPromiseDates, reviewDoc.Promises and the response's promises once the portal saves
-// the revenue step.
-func (c *contractIngestService) applyPromises(ctx context.Context, step types.ContractReviewStep, doc *reviewDoc, charges int, promises []dto.ContractReviewPromise) error {
-	if step != types.ContractReviewStepPromises {
+// applyRevenue replaces the reviewer's changes to the revenue lines, keeping only what differs from the product: a
+// changed amount, or a changed timing. An incomplete line is saved, and reported by the validations.
+func (c *contractIngestService) applyRevenue(step types.ContractReviewStep, extracted *extraction.Result, doc *reviewDoc, lines []dto.ContractReviewPromise) error {
+	if step != types.ContractReviewStepRevenue {
 		return ierr.NewError("promises saved on the wrong step").
 			WithHint("Save promises on the revenue step").
 			Mark(ierr.ErrValidation)
 	}
-	for i, p := range promises {
-		promises[i].FirstDay, promises[i].LastDay = "", ""
-		path := "promises[" + strconv.Itoa(i) + "]"
-		if !c.validAmount(p.Value) {
-			return c.invalidValue(path+".value", p.Value)
-		}
-		if p.Kind == "" {
-			return c.invalidValue(path+".kind", string(p.Kind))
-		}
-		if p.Recognition == "" {
-			return c.invalidValue(path+".recognition", string(p.Recognition))
-		}
-		if err := c.validPromiseDates(path, p); err != nil {
-			return err
-		}
-		if _, ok := c.chargeIndex(p.Source, charges); p.Source != "" && !ok {
-			return c.invalidValue(path+".source", p.Source)
-		}
-		if p.ProductID != "" {
-			if err := c.validProductChoice(ctx, path, dto.ContractReviewProduct{Choice: types.ContractReviewChoiceExisting, ProductID: p.ProductID}); err != nil {
-				return err
-			}
-			continue
-		}
-		if strings.TrimSpace(p.ProductName) == "" {
-			return ierr.NewError("promise has no product").
-				WithHintf("Choose a product or name a new one for %s", path).
-				WithReportableDetails(map[string]any{"path": path}).
-				Mark(ierr.ErrValidation)
-		}
-	}
-	doc.Promises = &promises
-	return nil
-}
-
-// applyRevenue replaces the reviewer's changes to the revenue lines, keeping only what differs from the product: a
-// changed amount, or a changed timing. An incomplete line is saved, and reported by the validations.
-func (c *contractIngestService) applyRevenue(extracted *extraction.Result, doc *reviewDoc, lines []dto.ContractReviewPromise) error {
 	r, err := c.reviewed(extracted, doc)
 	if err != nil {
 		return err
@@ -559,7 +449,8 @@ func (c *contractIngestService) applyRevenue(extracted *extraction.Result, doc *
 		value, _ := decimal.NewFromString(line.Value)
 		price, priceErr := decimal.NewFromString(product.Value)
 		sameAmount := line.Value == product.Value || (line.Value != "" && priceErr == nil && value.Equal(price))
-		if (line.Value != "" || line.Kind != "") && !sameAmount {
+		// An as-invoiced line earns what is invoiced, so its amount always follows the product.
+		if (line.Value != "" || line.Kind != "") && !sameAmount && line.Recognition != types.RecognitionMethodAsInvoiced {
 			change.Kind, change.Value = types.ContractPromiseKindFixed, line.Value
 		}
 		if change.Kind != "" || change.Recognition != "" {
@@ -570,10 +461,11 @@ func (c *contractIngestService) applyRevenue(extracted *extraction.Result, doc *
 	return nil
 }
 
-// revenueTiming is only the timing of a line: a delivery date, a duration, or a service period.
+// revenueTiming is only the timing of a line: a delivery date, a duration, a service period, or none when as-invoiced.
 func (c *contractIngestService) revenueTiming(line dto.ContractReviewPromise) dto.ContractReviewPromise {
 	timing := dto.ContractReviewPromise{Recognition: line.Recognition}
 	switch {
+	case line.Recognition == types.RecognitionMethodAsInvoiced:
 	case line.Recognition == types.RecognitionMethodPointInTime:
 		timing.DeliveryDate = line.DeliveryDate
 	case line.ServiceDurationUnit != "":
@@ -594,49 +486,6 @@ func (c *contractIngestService) validRevenueTiming(path string, timing dto.Contr
 	}
 	if timing.ServiceDuration < 0 || timing.ServiceDuration > maxDuration[timing.ServiceDurationUnit] {
 		return c.invalidValue(path+".service_duration", strconv.Itoa(timing.ServiceDuration))
-	}
-	return nil
-}
-
-// validPromiseDates checks a point-in-time promise has only a delivery date, and a straight-line one either
-// a duration in months or a start and an end on or after it, never both.
-func (c *contractIngestService) validPromiseDates(path string, p dto.ContractReviewPromise) error {
-	if p.Recognition != types.RecognitionMethodStraightLine {
-		if _, ok := c.parseDate(p.DeliveryDate); !ok {
-			return c.invalidValue(path+"."+deliveryDateField, p.DeliveryDate)
-		}
-		if p.ServiceStart != "" {
-			return c.invalidValue(path+"."+serviceStartField, p.ServiceStart)
-		}
-		if p.ServiceEnd != "" {
-			return c.invalidValue(path+"."+serviceEndField, p.ServiceEnd)
-		}
-		if p.ServiceDuration != 0 || p.ServiceDurationUnit != "" {
-			return c.invalidValue(path+".service_duration", strconv.Itoa(p.ServiceDuration))
-		}
-		return nil
-	}
-	if p.DeliveryDate != "" {
-		return c.invalidValue(path+"."+deliveryDateField, p.DeliveryDate)
-	}
-	if p.ServiceDuration != 0 || p.ServiceDurationUnit != "" {
-		if longest, ok := maxDuration[p.ServiceDurationUnit]; !ok || p.ServiceDuration <= 0 || p.ServiceDuration > longest {
-			return c.invalidValue(path+".service_duration", strconv.Itoa(p.ServiceDuration))
-		}
-		if p.ServiceStart != "" {
-			return c.invalidValue(path+"."+serviceStartField, p.ServiceStart)
-		}
-		if p.ServiceEnd != "" {
-			return c.invalidValue(path+"."+serviceEndField, p.ServiceEnd)
-		}
-		return nil
-	}
-	start, ok := c.parseDate(p.ServiceStart)
-	if !ok {
-		return c.invalidValue(path+"."+serviceStartField, p.ServiceStart)
-	}
-	if end, ok := c.parseDate(p.ServiceEnd); !ok || end.Before(start) {
-		return c.invalidValue(path+"."+serviceEndField, p.ServiceEnd)
 	}
 	return nil
 }
@@ -827,7 +676,7 @@ func (c *contractIngestService) chargeIndex(path string, charges int) (int, bool
 }
 
 func (c *contractIngestService) applyCustomerChoice(ctx context.Context, step types.ContractReviewStep, doc *reviewDoc, choice *dto.ContractReviewCustomer) error {
-	if step != types.ContractReviewStepCustomer && step != types.ContractReviewStepOverview {
+	if step != types.ContractReviewStepOverview {
 		return ierr.NewError("customer saved on the wrong step").
 			WithHint("Save the customer decision on the overview step").
 			Mark(ierr.ErrValidation)
@@ -868,7 +717,7 @@ func (c *contractIngestService) termsByPath(r *extraction.Result) map[string]*ex
 
 func (c *contractIngestService) stepTerm(terms map[string]*extraction.Term, step types.ContractReviewStep, path string) (*extraction.Term, error) {
 	t, ok := terms[path]
-	if !ok || (c.stepFor(path) != step && c.oldStepFor(path) != step) {
+	if !ok || c.stepFor(path) != step {
 		return nil, ierr.NewError("unknown term for this step").
 			WithHintf("%s is not a term of the %s step", path, step).
 			WithReportableDetails(map[string]any{"path": path, "step": step}).
@@ -893,15 +742,13 @@ func (c *contractIngestService) editedPaths(extracted, reviewed *extraction.Resu
 // validValue checks a term value against the format the extraction uses for that field.
 func (c *contractIngestService) validValue(path, value string) bool {
 	switch path[strings.LastIndex(path, ".")+1:] {
-	case "signed_date", "effective_date", "end_date", "expiry":
+	case "signed_date", "effective_date":
 		return c.validDate(value)
-	case "term_months", "renewal_term_months", "notice_days":
+	case "term_months":
 		return c.validCount(value)
-	case "auto_renew":
-		return value == "true" || value == "false"
-	case "amount", "list_amount", "included_quantity", "contract_value":
+	case "amount", "list_amount", "contract_value":
 		return c.validAmount(value)
-	case "amount_period", "billing_period", "period":
+	case "amount_period", "billing_period":
 		return c.validPeriod(value)
 	case "billing_timing":
 		return c.validTiming(value)

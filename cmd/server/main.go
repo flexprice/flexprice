@@ -32,6 +32,7 @@ import (
 	adminsvc "github.com/flexprice/flexprice/internal/ee/service/admin"
 	banktransactionsvc "github.com/flexprice/flexprice/internal/ee/service/banktransaction"
 	billingsvc "github.com/flexprice/flexprice/internal/ee/service/billing"
+	"github.com/flexprice/flexprice/internal/ee/service/collections"
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
 	journalsvc "github.com/flexprice/flexprice/internal/ee/service/journal"
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
@@ -45,6 +46,7 @@ import (
 	integrationevents "github.com/flexprice/flexprice/internal/integration/events"
 	"github.com/flexprice/flexprice/internal/kafka"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/nylas"
 	"github.com/flexprice/flexprice/internal/pdf"
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/publisher"
@@ -221,6 +223,7 @@ func main() {
 			repository.NewFXRateRepository,
 			repository.NewHostedInvoiceTokenRepository,
 			repository.NewEmailLogRepository,
+			repository.NewEmailThreadRepository,
 			repository.NewTaxAssociationRepository,
 			repository.NewCouponRepository,
 			repository.NewCouponAssociationRepository,
@@ -309,7 +312,7 @@ func main() {
 			provideStorageResolver,
 			// Customer email provider (resend or log), chosen by email.provider.
 			email.NewProvider,
-			email.NewNylasClient,
+			nylas.NewClient,
 			syncExport.NewExportService,
 			fx.Annotate(service.NewServiceParams, fx.ResultTags(`name:"base"`)),
 			service.NewOAuthService,
@@ -348,11 +351,10 @@ func main() {
 			service.NewInvoiceService,
 			service.NewFeatureService,
 			service.NewActivityService,
-			service.NewCollectionsService,
+			collections.NewCollectionsService,
+			collections.NewReminderService,
 			service.NewARRService,
 			service.NewAccountingEventsConsumer,
-			service.NewReminderService,
-			service.NewEmailSenderService,
 			service.NewEntitlementService,
 			service.NewEntitlementGrantService,
 			service.NewPaymentService,
@@ -368,6 +370,8 @@ func main() {
 			service.NewCreditNoteService,
 			service.NewRefundService,
 			service.NewConnectionService,
+			service.NewMailboxService,
+			service.NewEmailThreadService,
 			service.NewMarketplaceService,
 			service.NewUsageRecordService,
 			service.NewEntityIntegrationMappingService,
@@ -476,9 +480,10 @@ func provideHandlers(
 	temporalService temporalservice.TemporalService,
 	featureService service.FeatureService,
 	activityService service.ActivityService,
-	collectionsService service.CollectionsService,
-	reminderService service.ReminderService,
-	emailSenderService service.EmailSenderService,
+	collectionsService collections.CollectionsService,
+	reminderService collections.ReminderService,
+	mailboxService service.MailboxService,
+	emailThreadService service.EmailThreadService,
 	entitlementService service.EntitlementService,
 	paymentService service.PaymentService,
 	paymentProcessorService service.PaymentProcessorService,
@@ -588,12 +593,12 @@ func provideHandlers(
 		RevenueAnalytics:         v1.NewRevenueAnalyticsHandler(revenueAnalyticsService, costsheetUsageTrackingService, cfg, logger),
 		CreditNote:               v1.NewCreditNoteHandler(creditNoteService, logger),
 		Refund:                   v1.NewRefundHandler(refundService, logger),
-		Connection:               v1.NewConnectionHandler(connectionService, emailSenderService, logger),
+		Connection:               v1.NewConnectionHandler(connectionService, mailboxService, logger),
 		Marketplace:              v1.NewMarketplaceHandler(marketplaceService, logger),
 		UsageRecord:              v1.NewUsageRecordHandler(usageRecordService, logger),
 		Integration:              v1.NewIntegrationHandler(integrationSyncService, entityIntegrationMappingService, connectionService, logger),
 		Paddle:                   v1.NewPaddleHandler(integrationFactory, logger),
-		Webhook:                  v1.NewWebhookHandler(cfg, svixClient, logger, integrationFactory, customerService, paymentService, invoiceService, planService, subscriptionService, entityIntegrationMappingService, checkoutSessionService, refundService, db, webhookService, billingEntityService, emailNotificationService, serviceParams.WebhookPublisher),
+		Webhook:                  v1.NewWebhookHandler(cfg, svixClient, logger, integrationFactory, customerService, paymentService, invoiceService, planService, subscriptionService, entityIntegrationMappingService, checkoutSessionService, refundService, db, webhookService, billingEntityService, emailNotificationService, serviceParams.WebhookPublisher, emailThreadService),
 		Coupon:                   v1.NewCouponHandler(couponService, couponAssociationService, logger),
 		Addon:                    v1.NewAddonHandler(addonService, entitlementService, temporalService, logger),
 		Product:                  v1.NewProductHandler(productService, logger),

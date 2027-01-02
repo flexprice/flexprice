@@ -199,6 +199,11 @@ func GetCurrencyConfig(code string) CurrencyConfig {
 	return CurrencyConfig{Precision: DEFAULT_PRECISION}
 }
 
+// NormalizeCurrency trims and lowercases a currency code, the form currencies are stored and filtered in.
+func NormalizeCurrency(currency string) string {
+	return strings.ToLower(strings.TrimSpace(currency))
+}
+
 func IsMatchingCurrency(a, b string) bool {
 	return strings.EqualFold(a, b)
 }

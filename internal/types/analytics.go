@@ -109,6 +109,7 @@ const (
 // Billing family metrics.
 const (
 	MetricInvoiceTotal       Metric = "invoice_total"
+	MetricProductBilling     Metric = "product_billing"
 	MetricTotalReceivables   Metric = "total_receivables"
 	MetricReceivablesAging   Metric = "receivables_aging"
 	MetricDaysToPay          Metric = "days_to_pay"

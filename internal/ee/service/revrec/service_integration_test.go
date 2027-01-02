@@ -154,7 +154,7 @@ func newTestStack(t *testing.T, ctx context.Context, src testSources) *testStack
 	creditNotes := testutil.NewInMemoryCreditNoteStore()
 	settingsStore := testutil.NewInMemorySettingsStore()
 	journal := journalsvc.NewJournalService(store, periods)
-	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, subs, invoices, creditNotes, taxes, prices, settingsStore, journal)
+	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, prices, settingsStore, journal)
 	payments := testutil.NewInMemoryPaymentStore()
 	refunds := testutil.NewInMemoryRefundStore()
 	billing := billingsvc.NewBillingAccountingService(invoices, creditNotes, payments, refunds, taxes, subs, customers, contracts, pobService)
@@ -162,8 +162,8 @@ func newTestStack(t *testing.T, ctx context.Context, src testSources) *testStack
 	if src.wrapSubs != nil {
 		subRepo = src.wrapSubs(subs)
 	}
-	svc := revrec.NewRevenueRecognitionService(testutil.NewMockPostgresClient(nil), journal, contractsvc.NewContractService(contracts), pobService, periods,
-		contracts, invoices, creditNotes, taxes, subRepo, customers, settingsStore, nil, nil)
+	svc := revrec.NewRevenueRecognitionService(testutil.NewMockPostgresClient(nil), journal, contractsvc.NewContractService(contracts), pobService, billing, periods,
+		contracts, subRepo, customers, settingsStore, nil, nil)
 	revenue := &asOfRevenue{RevenueRecognitionService: svc}
 	accounting := testAccounting{billing: billing,
 		AccountingService: accountingsvc.NewAccountingService(testutil.NewMockPostgresClient(nil), journal, billing, revenue)}
@@ -185,8 +185,8 @@ func newTestStack(t *testing.T, ctx context.Context, src testSources) *testStack
 		customers:     customers,
 		settingsStore: settingsStore,
 		pobService:    pobService,
-		contractRec:   revrec.NewContractRecognizer(contracts, pobService, periods, journal, subs, customers),
-		invoiceRec:    revrec.NewInvoiceRecognizer(invoices, creditNotes, taxes, contracts, journal, periods, subs, customers),
+		contractRec:   revrec.NewContractRecognizer(contracts, pobService, periods, journal, subs, customers, billing),
+		invoiceRec:    revrec.NewInvoiceRecognizer(billing, journal, periods),
 	}
 }
 
@@ -555,14 +555,14 @@ func TestBackfill(t *testing.T) {
 	backfill()
 	c, err := st.contracts.GetBySubscriptionID(ctx, "subs_2")
 	require.NoError(t, err)
-	pobIDs, err := st.pobService.POBIDsForInvoiceLines(ctx, c.ID(), annual.LineItems[:1])
+	pobs, err := st.pobService.POBsForInvoiceLines(ctx, c.ID(), annual.LineItems[:1])
 	require.NoError(t, err)
 
 	balances := map[types.LedgerAccountKey]decimal.Decimal{}
 	for _, e := range saved() {
 		require.True(t, e.ContractID() == c.ID() || e.ContractID() == "contract_1")
 		for _, l := range e.Lines() {
-			if l.POBID() == pobIDs[annual.LineItems[0].ID] && !e.BusinessDate().After(time.Date(2026, 2, 28, 0, 0, 0, 0, time.UTC)) {
+			if l.POBID() == pobs[annual.LineItems[0].ID].ID() && !e.BusinessDate().After(time.Date(2026, 2, 28, 0, 0, 0, 0, time.UTC)) {
 				balances[l.Account()] = balances[l.Account()].Add(l.Account().NormalBalance(l.Net()))
 			}
 		}

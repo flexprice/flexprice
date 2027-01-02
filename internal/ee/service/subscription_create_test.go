@@ -181,7 +181,7 @@ func (s *SubscriptionServiceSuite) TestCreateSubscription_AutoFinalize() {
 			s.seedFixedPricePlan(planID, decimal.NewFromInt(50), tt.trialDays)
 
 			settingsSvc := NewSettingsService(s.service.(*subscriptionService).ServiceParams).(*settingsService)
-			cfg, err := GetSetting[types.InvoiceConfig](settingsSvc, ctx, types.SettingKeyInvoiceConfig)
+			cfg, err := GetSetting[types.InvoiceConfig](ctx, settingsSvc, types.SettingKeyInvoiceConfig)
 			s.Require().NoError(err)
 			cfg.AutoFinalize = tt.autoFinalize
 			s.Require().NoError(UpdateSetting(settingsSvc, ctx, types.SettingKeyInvoiceConfig, cfg))

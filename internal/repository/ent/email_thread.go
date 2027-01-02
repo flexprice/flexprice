@@ -47,9 +47,9 @@ func (r *emailThreadRepository) Create(ctx context.Context, t *domainEmailThread
 		SetProviderThreadID(t.ProviderThreadID).
 		SetNillableSubject(t.Subject).
 		SetThreadStatus(t.ThreadStatus).
-		SetNillableLastMessageAt(t.LastMessageAt).
 		SetAwaitingReply(t.AwaitingReply).
-		SetNillableLastExchangeAt(t.LastExchangeAt).
+		SetReplyCount(t.ReplyCount).
+		SetNillableLastReplyAt(t.LastReplyAt).
 		SetCreatedAt(t.CreatedAt).
 		SetUpdatedAt(t.UpdatedAt).
 		SetCreatedBy(t.CreatedBy).
@@ -142,14 +142,14 @@ func (r *emailThreadRepository) Update(ctx context.Context, t *domainEmailThread
 		).
 		SetThreadStatus(t.ThreadStatus).
 		SetAwaitingReply(t.AwaitingReply).
+		SetReplyCount(t.ReplyCount).
 		SetUpdatedAt(clock.Now()).
 		SetUpdatedBy(types.GetUserID(ctx))
 	if t.Status != "" {
 		u.SetStatus(string(t.Status))
 	}
 	setOrClearField(t.Subject, u.SetSubject, u.ClearSubject)
-	setOrClearField(t.LastMessageAt, u.SetLastMessageAt, u.ClearLastMessageAt)
-	setOrClearField(t.LastExchangeAt, u.SetLastExchangeAt, u.ClearLastExchangeAt)
+	setOrClearField(t.LastReplyAt, u.SetLastReplyAt, u.ClearLastReplyAt)
 	if _, err := u.Save(ctx); err != nil {
 		SetSpanError(span, err)
 		if conflict := threadConflict(err, t); conflict != nil {
