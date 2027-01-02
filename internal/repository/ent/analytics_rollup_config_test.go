@@ -123,7 +123,7 @@ func TestRollupConfigSharedCache(t *testing.T) {
 	}
 }
 
-func TestRollupConfigIngestionReadsPrimary(t *testing.T) {
+func TestRollupConfigIngestionReadsReplica(t *testing.T) {
 	writer, replica := &stubDriver{}, &stubDriver{}
 	client := postgres.NewClient(&postgres.EntClients{
 		Writer:    entgen.NewClient(entgen.Driver(writer)),
@@ -136,6 +136,6 @@ func TestRollupConfigIngestionReadsPrimary(t *testing.T) {
 		_, err := repo.LookupForIngestion(ctx)
 		require.Error(t, err) // Both drivers fail after recording the query.
 	}
-	require.Equal(t, 2, writer.queries)
-	require.Zero(t, replica.queries)
+	require.Equal(t, 2, replica.queries)
+	require.Zero(t, writer.queries)
 }

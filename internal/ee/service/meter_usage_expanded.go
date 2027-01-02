@@ -92,46 +92,48 @@ func expandedUsageTimezones(ctx context.Context, s ServiceParams, records []*eve
 		}
 	}
 
-	if len(missing) > 0 {
-		filter := types.NewNoLimitCustomerFilter()
-		filter.ExternalIDs = missing
-		// Historical usage can belong to customers archived since ingestion.
-		filter.Filters = []*types.FilterCondition{{
-			Field:    lo.ToPtr("status"),
-			Operator: lo.ToPtr(types.IN),
-			DataType: lo.ToPtr(types.DataTypeArray),
-			Value:    &types.Value{Array: []string{string(types.StatusPublished), string(types.StatusArchived)}},
-		}}
-		customers, err := s.CustomerRepo.ListAll(ctx, filter)
-		if err != nil {
-			s.Logger.Error(ctx, "expanded usage customer lookup failed", "error", err, "customer_count", len(missing))
-		}
+	if len(missing) == 0 {
+		return zones
+	}
 
-		// External IDs can be reused after archival. Prefer the published customer,
-		// falling back to the most recently created archived customer.
-		byExternalID := make(map[string]*customer.Customer, len(customers))
-		for _, c := range customers {
-			prev := byExternalID[c.ExternalID]
-			if prev == nil || c.Status == types.StatusPublished ||
-				(prev.Status == types.StatusArchived && c.CreatedAt.After(prev.CreatedAt)) {
-				byExternalID[c.ExternalID] = c
-			}
-		}
+	filter := types.NewNoLimitCustomerFilter()
+	filter.ExternalIDs = missing
+	filter.Filters = []*types.FilterCondition{{
+		Field:    lo.ToPtr("status"),
+		Operator: lo.ToPtr(types.IN),
+		DataType: lo.ToPtr(types.DataTypeArray),
+		Value:    &types.Value{Array: []string{string(types.StatusPublished), string(types.StatusArchived)}},
+	}}
 
-		for _, c := range byExternalID {
-			zone := c.Timezone
-			if zone == "" {
-				zone = "UTC"
-			}
-			if err := types.ValidateTimezone(zone); err != nil {
-				continue
-			}
-			zones[c.ExternalID] = zone
-			if c.Status == types.StatusPublished {
-				s.InMemoryCache.Set(ctx, cache.GenerateKey(ctx, "analytics_customer_timezone", c.ExternalID), zone, time.Minute)
-			}
+	customers, err := s.CustomerRepo.ListAll(ctx, filter)
+	if err != nil {
+		s.Logger.Error(ctx, "expanded usage customer lookup failed", "error", err, "customer_count", len(missing))
+	}
+
+	// For reused IDs, prefer the published customer, then the newest archived one.
+	byExternalID := make(map[string]*customer.Customer, len(customers))
+	for _, c := range customers {
+		prev := byExternalID[c.ExternalID]
+		if prev == nil || c.Status == types.StatusPublished ||
+			(prev.Status == types.StatusArchived && c.CreatedAt.After(prev.CreatedAt)) {
+			byExternalID[c.ExternalID] = c
 		}
 	}
+
+	for _, c := range byExternalID {
+		zone := c.Timezone
+		if zone == "" {
+			zone = "UTC"
+		}
+		if err := types.ValidateTimezone(zone); err != nil {
+			continue
+		}
+		zones[c.ExternalID] = zone
+		if c.Status == types.StatusPublished {
+			s.InMemoryCache.Set(ctx, cache.GenerateKey(ctx, "analytics_customer_timezone", c.ExternalID), zone, time.Minute)
+		}
+	}
+
 	return zones
 }
 
