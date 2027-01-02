@@ -158,6 +158,50 @@ func (s *billingService) loadEntitlementGrantsByMeterID(
 	return out, nil
 }
 
+// holdUsageUntilNextWindow keeps a wallet balance from charging usage past a quota's last window in full:
+// the usage check opens the next window minutes after that usage arrives. An invoice opens every window
+// first, so it must not use this. A quota not live at asOf has no next window.
+func (s *billingService) holdUsageUntilNextWindow(
+	ctx context.Context,
+	sub *subscription.Subscription,
+	grantsByMeterID map[string][]*entitlementgrant.EntitlementGrant,
+	periodEnd, asOf time.Time,
+) error {
+	lastByMeterID := make(map[string]*entitlementgrant.EntitlementGrant)
+	for meterID, grants := range grantsByMeterID {
+		last := lo.MaxBy(grants, func(a, b *entitlementgrant.EntitlementGrant) bool { return a.ValidTo.After(b.ValidTo) })
+		if !last.ValidTo.After(asOf) && last.ValidTo.Before(periodEnd) {
+			lastByMeterID[meterID] = last
+		}
+	}
+	if len(lastByMeterID) == 0 {
+		return nil
+	}
+
+	active, err := NewSubscriptionService(s.ServiceParams).GetActiveSubscriptionEntitlementsForSubscription(ctx, sub, asOf)
+	if err != nil {
+		return err
+	}
+	hasQuota := make(map[string]bool, len(active))
+	for _, e := range active {
+		if e.HasGrantConfig() && e.IsLiveAt(asOf) {
+			hasQuota[e.FeatureID] = true
+		}
+	}
+
+	for meterID, last := range lastByMeterID {
+		if !hasQuota[last.FeatureID()] {
+			continue
+		}
+		grantsByMeterID[meterID] = append(grantsByMeterID[meterID], entitlementgrant.NewEntitlementGrantBuilder(nil).
+			WithMeasure(last.Measure).
+			WithUnlimited(true).
+			WithWindow(last.ValidTo, periodEnd).
+			Build())
+	}
+	return nil
+}
+
 // adjustMeterUsageGrants folds the meter's EG overage into the line item.
 // Quantity measure: overage re-enters the pricer as the billable quantity.
 // Amount measure: overage is already money and bypasses the pricer.

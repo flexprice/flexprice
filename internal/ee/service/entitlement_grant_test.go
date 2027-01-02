@@ -3138,6 +3138,56 @@ func (s *EntitlementGrantSuite) TestMonthlyQuota_BillsEachMonthAgainstItsOwnQuot
 	}
 }
 
+// In the first minutes of a month its window is not open yet, and the wallet must not charge that usage in full.
+func (s *EntitlementGrantSuite) TestMonthlyQuota_WalletBeforeTheMonthsWindowOpens() {
+	start := time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC)
+	end := start.AddDate(0, 3, 0)
+	cases := []struct {
+		name   string
+		source types.UsageSource
+		opened bool
+		ended  bool
+		want   string
+	}{
+		{name: "before the usage check", source: types.UsageSourceWallet, want: "7500"},
+		{name: "after the usage check", source: types.UsageSourceWallet, opened: true, want: "15000"},
+		{name: "the quota ended with the month", source: types.UsageSourceWallet, ended: true, want: "60000"},
+		{name: "an invoice never holds usage back", source: types.UsageSourceInvoiceCreation, want: "60000"},
+	}
+	for i, tc := range cases {
+		s.Run(tc.name, func() {
+			ctx, tag := s.GetContext(), fmt.Sprintf("wallet-%d", i)
+			cust, sub, item := s.monthlyQuotaFixture(tag, types.BILLING_PERIOD_QUARTER, start, end, start, "UTC")
+			subs := []*subscription.Subscription{sub}
+			// Both months go 1,000 over the 6,000 quota.
+			s.seedMeterUsage(cust.ExternalID, item.MeterID, start.AddDate(0, 0, 14), 7000)
+			s.Require().NoError(s.alertService.EvaluateAndAlertEntitlementGrants(ctx, cust, subs, start.AddDate(0, 0, 15)))
+
+			now := start.AddDate(0, 1, 0).Add(2 * time.Minute)
+			s.seedMeterUsage(cust.ExternalID, item.MeterID, now.Add(-time.Minute), 7000)
+			if tc.opened {
+				s.Require().NoError(s.alertService.EvaluateAndAlertEntitlementGrants(ctx, cust, subs, now))
+			}
+			if tc.ended {
+				ecs, err := s.GetStores().EntitlementRepo.ListByPlanIDs(ctx, []string{"plan-" + tag})
+				s.Require().NoError(err)
+				s.Require().Len(ecs, 1)
+				ecs[0].EndDate = lo.ToPtr(start.AddDate(0, 1, 0))
+				_, err = s.GetStores().EntitlementRepo.Update(ctx, ecs[0])
+				s.Require().NoError(err)
+			}
+
+			params := s.buildServiceParams()
+			usage, err := NewSubscriptionService(params).GetMeterUsageForSubscription(ctx, sub, &dto.GetUsageBySubscriptionRequest{
+				SubscriptionID: sub.ID, StartTime: start, EndTime: end, Source: string(tc.source)})
+			s.Require().NoError(err)
+			_, total, err := (&billingService{ServiceParams: params}).CalculateMeterUsageCharges(ctx, sub, usage, start, end, tc.source, &now)
+			s.Require().NoError(err)
+			s.True(total.Equal(decimal.RequireFromString(tc.want)), "want %s, got %s", tc.want, total)
+		})
+	}
+}
+
 // A mid-period change scales a monthly quota by what is left of its own month.
 func (s *EntitlementGrantSuite) TestMonthlyQuota_ProratesAgainstItsMonth() {
 	start := time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC)

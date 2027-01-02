@@ -163,6 +163,11 @@ func (s *billingService) CalculateMeterUsageCharges(
 	if err != nil {
 		return nil, decimal.Zero, err
 	}
+	if source == types.UsageSourceWallet {
+		if err := s.holdUsageUntilNextWindow(ctx, sub, grantsByMeterID, periodEnd, asOf); err != nil {
+			return nil, decimal.Zero, err
+		}
+	}
 
 	priceService := NewPriceService(s.ServiceParams)
 
