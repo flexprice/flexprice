@@ -81,6 +81,18 @@ func (f AliasFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.AliasMutation", m)
 }
 
+// The AnalyticsRollupConfigFunc type is an adapter to allow the use of ordinary
+// function as AnalyticsRollupConfig mutator.
+type AnalyticsRollupConfigFunc func(context.Context, *ent.AnalyticsRollupConfigMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f AnalyticsRollupConfigFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.AnalyticsRollupConfigMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.AnalyticsRollupConfigMutation", m)
+}
+
 // The AnalyticsViewFunc type is an adapter to allow the use of ordinary
 // function as AnalyticsView mutator.
 type AnalyticsViewFunc func(context.Context, *ent.AnalyticsViewMutation) (ent.Value, error)
