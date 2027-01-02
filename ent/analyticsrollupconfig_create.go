@@ -13,6 +13,7 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/analyticsrollupconfig"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 // AnalyticsRollupConfigCreate is the builder for creating a AnalyticsRollupConfig entity.
@@ -113,9 +114,9 @@ func (_c *AnalyticsRollupConfigCreate) SetNillableEnvironmentID(v *string) *Anal
 	return _c
 }
 
-// SetPropertySlots sets the "property_slots" field.
-func (_c *AnalyticsRollupConfigCreate) SetPropertySlots(v map[string]string) *AnalyticsRollupConfigCreate {
-	_c.mutation.SetPropertySlots(v)
+// SetPropertyMappings sets the "property_mappings" field.
+func (_c *AnalyticsRollupConfigCreate) SetPropertyMappings(v []types.PropertyMapping) *AnalyticsRollupConfigCreate {
+	_c.mutation.SetPropertyMappings(v)
 	return _c
 }
 
@@ -247,8 +248,8 @@ func (_c *AnalyticsRollupConfigCreate) check() error {
 	if _, ok := _c.mutation.UpdatedAt(); !ok {
 		return &ValidationError{Name: "updated_at", err: errors.New(`ent: missing required field "AnalyticsRollupConfig.updated_at"`)}
 	}
-	if _, ok := _c.mutation.PropertySlots(); !ok {
-		return &ValidationError{Name: "property_slots", err: errors.New(`ent: missing required field "AnalyticsRollupConfig.property_slots"`)}
+	if _, ok := _c.mutation.PropertyMappings(); !ok {
+		return &ValidationError{Name: "property_mappings", err: errors.New(`ent: missing required field "AnalyticsRollupConfig.property_mappings"`)}
 	}
 	if _, ok := _c.mutation.BackfillComplete(); !ok {
 		return &ValidationError{Name: "backfill_complete", err: errors.New(`ent: missing required field "AnalyticsRollupConfig.backfill_complete"`)}
@@ -320,9 +321,9 @@ func (_c *AnalyticsRollupConfigCreate) createSpec() (*AnalyticsRollupConfig, *sq
 		_spec.SetField(analyticsrollupconfig.FieldEnvironmentID, field.TypeString, value)
 		_node.EnvironmentID = value
 	}
-	if value, ok := _c.mutation.PropertySlots(); ok {
-		_spec.SetField(analyticsrollupconfig.FieldPropertySlots, field.TypeJSON, value)
-		_node.PropertySlots = value
+	if value, ok := _c.mutation.PropertyMappings(); ok {
+		_spec.SetField(analyticsrollupconfig.FieldPropertyMappings, field.TypeJSON, value)
+		_node.PropertyMappings = value
 	}
 	if value, ok := _c.mutation.LiveIngestionFrom(); ok {
 		_spec.SetField(analyticsrollupconfig.FieldLiveIngestionFrom, field.TypeTime, value)
@@ -430,15 +431,15 @@ func (u *AnalyticsRollupConfigUpsert) ClearUpdatedBy() *AnalyticsRollupConfigUps
 	return u
 }
 
-// SetPropertySlots sets the "property_slots" field.
-func (u *AnalyticsRollupConfigUpsert) SetPropertySlots(v map[string]string) *AnalyticsRollupConfigUpsert {
-	u.Set(analyticsrollupconfig.FieldPropertySlots, v)
+// SetPropertyMappings sets the "property_mappings" field.
+func (u *AnalyticsRollupConfigUpsert) SetPropertyMappings(v []types.PropertyMapping) *AnalyticsRollupConfigUpsert {
+	u.Set(analyticsrollupconfig.FieldPropertyMappings, v)
 	return u
 }
 
-// UpdatePropertySlots sets the "property_slots" field to the value that was provided on create.
-func (u *AnalyticsRollupConfigUpsert) UpdatePropertySlots() *AnalyticsRollupConfigUpsert {
-	u.SetExcluded(analyticsrollupconfig.FieldPropertySlots)
+// UpdatePropertyMappings sets the "property_mappings" field to the value that was provided on create.
+func (u *AnalyticsRollupConfigUpsert) UpdatePropertyMappings() *AnalyticsRollupConfigUpsert {
+	u.SetExcluded(analyticsrollupconfig.FieldPropertyMappings)
 	return u
 }
 
@@ -599,17 +600,17 @@ func (u *AnalyticsRollupConfigUpsertOne) ClearUpdatedBy() *AnalyticsRollupConfig
 	})
 }
 
-// SetPropertySlots sets the "property_slots" field.
-func (u *AnalyticsRollupConfigUpsertOne) SetPropertySlots(v map[string]string) *AnalyticsRollupConfigUpsertOne {
+// SetPropertyMappings sets the "property_mappings" field.
+func (u *AnalyticsRollupConfigUpsertOne) SetPropertyMappings(v []types.PropertyMapping) *AnalyticsRollupConfigUpsertOne {
 	return u.Update(func(s *AnalyticsRollupConfigUpsert) {
-		s.SetPropertySlots(v)
+		s.SetPropertyMappings(v)
 	})
 }
 
-// UpdatePropertySlots sets the "property_slots" field to the value that was provided on create.
-func (u *AnalyticsRollupConfigUpsertOne) UpdatePropertySlots() *AnalyticsRollupConfigUpsertOne {
+// UpdatePropertyMappings sets the "property_mappings" field to the value that was provided on create.
+func (u *AnalyticsRollupConfigUpsertOne) UpdatePropertyMappings() *AnalyticsRollupConfigUpsertOne {
 	return u.Update(func(s *AnalyticsRollupConfigUpsert) {
-		s.UpdatePropertySlots()
+		s.UpdatePropertyMappings()
 	})
 }
 
@@ -945,17 +946,17 @@ func (u *AnalyticsRollupConfigUpsertBulk) ClearUpdatedBy() *AnalyticsRollupConfi
 	})
 }
 
-// SetPropertySlots sets the "property_slots" field.
-func (u *AnalyticsRollupConfigUpsertBulk) SetPropertySlots(v map[string]string) *AnalyticsRollupConfigUpsertBulk {
+// SetPropertyMappings sets the "property_mappings" field.
+func (u *AnalyticsRollupConfigUpsertBulk) SetPropertyMappings(v []types.PropertyMapping) *AnalyticsRollupConfigUpsertBulk {
 	return u.Update(func(s *AnalyticsRollupConfigUpsert) {
-		s.SetPropertySlots(v)
+		s.SetPropertyMappings(v)
 	})
 }
 
-// UpdatePropertySlots sets the "property_slots" field to the value that was provided on create.
-func (u *AnalyticsRollupConfigUpsertBulk) UpdatePropertySlots() *AnalyticsRollupConfigUpsertBulk {
+// UpdatePropertyMappings sets the "property_mappings" field to the value that was provided on create.
+func (u *AnalyticsRollupConfigUpsertBulk) UpdatePropertyMappings() *AnalyticsRollupConfigUpsertBulk {
 	return u.Update(func(s *AnalyticsRollupConfigUpsert) {
-		s.UpdatePropertySlots()
+		s.UpdatePropertyMappings()
 	})
 }
 

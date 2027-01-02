@@ -29,19 +29,22 @@ func TestRollupConfigIngestionCache(t *testing.T) {
 
 	created, err := repo.Create(ctx, &usageanalytics.RollupConfig{
 		ID:        types.GenerateUUIDWithPrefix(types.UUIDPrefixAnalyticsRollupConfig),
-		BaseModel: types.GetDefaultBaseModel(ctx), PropertySlots: map[string]string{"property_1": "project"},
+		BaseModel: types.GetDefaultBaseModel(ctx),
+		PropertyMappings: []types.PropertyMapping{
+			{Column: "property_1", EventProperty: "project"},
+		},
 	})
 	require.NoError(t, err)
 	active, err := repo.LookupForIngestion(ctx)
 	require.NoError(t, err)
 	require.NotNil(t, active)
 	require.Equal(t, created.ID, active.ID)
-	require.Equal(t, created.PropertySlots, active.PropertySlots)
+	require.Equal(t, created.PropertyMappings, active.PropertyMappings)
 	require.Equal(t, types.StatusPublished, active.Status)
 	hit, err := repo.LookupForIngestion(ctx)
 	require.NoError(t, err)
 	require.Equal(t, active.ID, hit.ID)
-	require.Equal(t, active.PropertySlots, hit.PropertySlots)
+	require.Equal(t, active.PropertyMappings, hit.PropertyMappings)
 
 	// Lifecycle writes must not mutate or evict the cached row until commit.
 	require.NoError(t, client.WithTx(ctx, func(tx context.Context) error {
@@ -81,7 +84,10 @@ func TestRollupConfigSharedCache(t *testing.T) {
 	require.Nil(t, missing)
 	created, err := api.Create(ctx, &usageanalytics.RollupConfig{
 		ID: types.GenerateUUIDWithPrefix(types.UUIDPrefixAnalyticsRollupConfig), BaseModel: types.GetDefaultBaseModel(ctx),
-		LiveIngestionFrom: &cut, PropertySlots: map[string]string{"property_1": "project"},
+		LiveIngestionFrom: &cut,
+		PropertyMappings: []types.PropertyMapping{
+			{Column: "property_1", EventProperty: "project"},
+		},
 	})
 	require.NoError(t, err)
 	for range 2 {

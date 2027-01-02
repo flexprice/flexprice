@@ -27696,13 +27696,13 @@ const docTemplate = `{
         "CreateAnalyticsRollupConfig": {
             "type": "object",
             "required": [
-                "property_slots"
+                "property_mappings"
             ],
             "properties": {
-                "property_slots": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "type": "string"
+                "property_mappings": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.PropertyMapping"
                     }
                 }
             }
@@ -50812,6 +50812,19 @@ const docTemplate = `{
                 "PriceOverrideSourceMarkup"
             ]
         },
+        "types.PropertyMapping": {
+            "type": "object",
+            "properties": {
+                "column": {
+                    "type": "string",
+                    "example": "property_1"
+                },
+                "event_property": {
+                    "type": "string",
+                    "example": "project_id"
+                }
+            }
+        },
         "types.ReminderStatus": {
             "type": "string",
             "enum": [
@@ -51207,10 +51220,10 @@ const docTemplate = `{
                 "live_ingestion_from": {
                     "type": "string"
                 },
-                "property_slots": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "type": "string"
+                "property_mappings": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.PropertyMapping"
                     }
                 },
                 "status": {
